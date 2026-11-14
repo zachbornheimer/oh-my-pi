@@ -86,6 +86,7 @@ import { rewriteGitWorktreeAdd } from "./bash-worktree-rewrite";
 import { canUseInteractiveBashPty } from "./bash-pty-selection";
 import { invalidateGithubCacheForBashCommand, invalidateGithubCacheForBashResult } from "./gh-cache-invalidation";
 import { serviceLogs, startService, type ServiceReady } from "../launch/services";
+import { brokerJobOwner, spawnBrokerJob } from "./job-owner";
 import { O2CTL_COMMAND, o2ctlNamespaces, shellCommandsWithO2ctl } from "../o2ctl";
 import { canLaunchNamed, canManageServices } from "../o2ctl/services";
 import { formatArtifactErrorNotice } from "./output-meta-format";
@@ -2165,6 +2166,36 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			// The service is the session's shell as a process of its own: it starts from this
 			// shell's exports, functions and aliases, with the host files behind its URL paths.
 			const seed = await this.#sessionSeed(sessionId, hostCwd, signal);
+			// A detached call under a session wired to a broker runs under the broker's job owner, not omp's own
+			// daemon broker: the owner outlives this process and wakes the session when the command exits.
+			const jobOwner = rawDetached === true ? brokerJobOwner(Bun.env) : undefined;
+			if (jobOwner) {
+				if (!sessionId) throw new ToolError("A broker-owned job needs a session id to wake, and this session has none.");
+				if (ready !== undefined) pendingNotices.push("Ignored ready: a broker-owned job reports only when it exits.");
+				let job: { dir: string };
+				try {
+					job = await spawnBrokerJob(jobOwner, {
+						sessionId,
+						toolCallId,
+						command,
+						cwd: commandCwd,
+						env: sessionEnv,
+						signal,
+					});
+				} catch (error) {
+					throw new ToolError(error instanceof Error ? error.message : String(error));
+				}
+				const lines = [
+					`${name}: running under the broker, outliving this process`,
+					`job: ${job.dir}`,
+					"When it exits the broker wakes this session with the output as a new prompt.",
+					...pendingNotices,
+				];
+				return {
+					content: [{ type: "text", text: lines.join("\n") }],
+					details: { service: { name, state: "running", ready: false, timedOut: false } },
+				};
+			}
 			// Only a readiness wait can outlast a steer; without `ready` the start
 			// returns once the process spawns.
 			const service = await startService(
