@@ -14,6 +14,7 @@ import {
 	createInterruptedTurnAbortMessage,
 	hasRestorableTurn,
 	INTERRUPTED_TURN_ERROR,
+	PARKED_TOOL_CALL_CUSTOM_TYPE,
 	SESSION_EXIT_CUSTOM_TYPE,
 	TOOL_EXECUTION_START_CUSTOM_TYPE,
 } from "@oh-my-pi/pi-coding-agent/session/exit-diagnostics";
@@ -201,6 +202,51 @@ describe("AgentSession.restoreInterruptedTurn (omp --restore)", () => {
 		await running;
 		return sessionManager.getSessionFile()!;
 	}
+
+	it("answers a parked call from its settled job and goes on without running the tool again", async () => {
+		const executed: string[] = [];
+		const sessionManager = SessionManager.inMemory();
+		sessionManager.appendMessage({ role: "user", content: "run the long build", timestamp: Date.now() });
+		sessionManager.appendMessage(
+			assistantMessage(model, [{ type: "toolCall", id: "call_parked", name: "probe", arguments: { value: "build" } }]),
+		);
+		sessionManager.appendCustomEntry(PARKED_TOOL_CALL_CUSTOM_TYPE, {
+			toolCallId: "call_parked",
+			toolName: "probe",
+			jobId: "build-job",
+		});
+		sessionManager.appendCustomEntry(SESSION_EXIT_CUSTOM_TYPE, {
+			reason: "parked",
+			kind: "normal",
+			recordedAt: "2026-11-14T00:00:00.000Z",
+			pendingToolCalls: [{ toolCallId: "call_parked", toolName: "probe" }],
+		});
+		const { session, mock } = open(sessionManager, [probeTool(executed)], [
+			{ content: ["build finished"], stopReason: "stop" },
+		]);
+
+		// Parked, not interrupted: nothing to continue while the job is still running.
+		await expect(session.restoreInterruptedTurn()).resolves.toBe(false);
+		expect(session.fillParkedToolCalls(new Map())).toBe(0);
+		expect(session.parkedToolCalls()).toHaveLength(1);
+
+		const settled = new Map([["build-job", { text: "build ok\n[exit code 0]", isError: false }]]);
+		expect(session.fillParkedToolCalls(settled)).toBe(1);
+		expect(session.parkedToolCalls()).toEqual([]);
+		// A second resume cannot answer the same call twice.
+		expect(session.fillParkedToolCalls(settled)).toBe(0);
+
+		await expect(session.restoreInterruptedTurn()).resolves.toBe(true);
+		await session.waitForIdle();
+
+		expect(executed).toEqual([]);
+		expect(mock.calls.length).toBe(1);
+		const results = session.agent.state.messages.filter(message => message.role === "toolResult");
+		expect(results).toHaveLength(1);
+		expect(results[0]).toMatchObject({ toolCallId: "call_parked", isError: false });
+		const last = session.agent.state.messages.at(-1);
+		expect(last?.role === "assistant" && last.content).toContainEqual({ type: "text", text: "build finished" });
+	});
 
 	const reopen = async (file: string, tools?: AgentTool[], responses?: MockHandler[]) =>
 		open(await SessionManager.open(file), tools, responses);
