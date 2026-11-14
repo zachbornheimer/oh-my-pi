@@ -44,6 +44,7 @@
 ### Added
 
 - Added the Gemini Decision 1 judge (`google/gemini-decision-1`) for the `judge` role, and `models.yml` accepts the `google-decisions` API ([#19060](https://github.com/can1357/oh-my-pi/pull/19060) by [@kevcube](https://github.com/kevcube))
+- Added `isolation.backend: "command"` with a companion `isolation.command` setting, so isolated task workspaces can be created by an external tool such as a custom worktree script: the command's printed worktree root becomes the subagent's workspace, omp validates it against the parent repository, and teardown stays with the external tool ([#16792](https://github.com/can1357/oh-my-pi/pull/16792) by [@zachbornheimer](https://github.com/zachbornheimer))
 - `ssh://` host listing, `ssh://` autocomplete and `/ssh list` now include the `Host` aliases from `~/.ssh/config` and `/etc/ssh/ssh_config` (following `Include`); `ssh.json` entries win on a name clash
 - Added `find.verifyModel`, a model selector whose judge answers only `find`'s passage verification while filename and sketch ranking stay on the `judge` role ([#19006](https://github.com/can1357/oh-my-pi/pull/19006) by [@alphastorm](https://github.com/alphastorm))
 - Added `omp bench --account` to benchmark a specific stored OAuth account, and report rejected priority requests instead of silently benchmarking standard speed.
