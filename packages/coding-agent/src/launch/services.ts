@@ -44,6 +44,8 @@ export interface ServiceStart {
 	command: string;
 	cwd?: string;
 	pty?: boolean;
+	/** Run the service under the broker so it outlives this process; its exit is replayed on resume. No pty. */
+	detached?: boolean;
 	ready?: ServiceReady;
 	/** Regex; each output line it matches is reported to the owning session while the service runs. */
 	notify?: string;
@@ -460,7 +462,7 @@ export async function startService(
 		}),
 		env: { ...shell.env, ...params.env },
 		cwd: serviceDirectory(urlCwd === undefined ? params.cwd : undefined, session.cwd),
-		pty: params.pty ?? true,
+		pty: params.detached === true ? false : (params.pty ?? true),
 		ready: ready
 			? {
 					log: ready.log,
@@ -470,6 +472,9 @@ export async function startService(
 				}
 			: undefined,
 		notify: params.notify,
+		restart: "no",
+		persist: cfgLaunchPersist.get(session.settings),
+		detached: params.detached === true,
 	};
 	const persist = cfgLaunchPersist.get(session.settings);
 	// Session services live on this process's lease; persistent ones until stopped.
