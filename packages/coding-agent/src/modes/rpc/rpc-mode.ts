@@ -84,6 +84,7 @@ import { executeAcpBuiltinSlashCommand } from "../../slash-commands/acp-builtins
 import { buildAvailableSlashCommands } from "../../slash-commands/available-commands";
 import type { SlashCommandHostFeature } from "../../slash-commands/types";
 import { listLogoutAccounts, logoutCredential } from "../../slash-commands/helpers/logout";
+import { registerParkedSession } from "../../tools/broker-register";
 import { cfgSttEnabled } from "../../stt/settings";
 import { isDictationAvailable } from "../../stt/stt-controller";
 import { canTurnThinkingOff } from "../../thinking/levels";
@@ -2290,6 +2291,9 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			// Releasing the session's leases starts private unit shutdown, but
 			// process.exit() cannot await the host's registered exit callback.
 			await disposeLocalMcpHost();
+			// The session is on disk now: tell the session broker it is a stored row, so a finished
+			// detached job can wake it. Unset OMP_BROKER_SOCK makes this a no-op; a failure never blocks exit.
+			await registerParkedSession(Bun.env, session.sessionId);
 		} catch (error) {
 			if (!persistenceFailure || error !== persistenceFailure) throw error;
 			await disposeLocalMcpHost();
