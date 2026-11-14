@@ -18,6 +18,10 @@
 - Compound bash approval prompts now show each command segment separately and identify which segments are allowed and which require approval.
 - The `todo` tool's `done`, `drop`, and `rm` ops now accept several tasks at once, as an array or a single string separated by newlines, `;`, `,`, or spaces; text matching an existing task exactly is never split.
 
+### Changed
+
+- Prose-only TTSR rules now defer reminders until completion instead of interrupting by default; explicit `interruptMode: always` still interrupts and tool-scoped rules retain the global mode.
+
 ### Fixed
 
 - Fixed `^` model mentions and `/switch` argument completions missing discovered models for the rest of a session after provider discovery failed at startup; using those lists now retries the failed discovery, and an open `^` list updates once it recovers models.
