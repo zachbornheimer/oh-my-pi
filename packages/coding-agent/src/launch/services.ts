@@ -44,6 +44,8 @@ export interface ServiceStart {
 	command: string;
 	cwd?: string;
 	pty?: boolean;
+	/** Run the service under the broker so it outlives this process; its exit is replayed on resume. No pty. */
+	detached?: boolean;
 	ready?: ServiceReady;
 	/** Regex; each output line it matches is reported to the owning session while the service runs. */
 	notify?: string;
@@ -460,7 +462,7 @@ export async function startService(
 		}),
 		env: { ...shell.env, ...params.env },
 		cwd: serviceDirectory(urlCwd === undefined ? params.cwd : undefined, session.cwd),
-		pty: params.pty ?? true,
+		pty: params.detached === true ? false : (params.pty ?? true),
 		ready: ready
 			? {
 					log: ready.log,
@@ -471,11 +473,15 @@ export async function startService(
 			: undefined,
 		notify: params.notify,
 	};
+	const detached = params.detached === true;
 	const persist = cfgLaunchPersist.get(session.settings);
-	// Session services live on this process's lease; persistent ones until stopped.
-	const policy: Partial<UnitPolicy> = persist
-		? { hold: "persist", restart: "no", survive: "exec" }
-		: { hold: "leases", idleMs: 0, onIdle: "stop", restart: "no", survive: "exec" };
+	// Session services live on this process's lease; persistent ones until stopped; detached ones
+	// outlive this process in their own session and replay their completion on resume.
+	const policy: Partial<UnitPolicy> = detached
+		? { hold: "detached", restart: "no", survive: "detached" }
+		: persist
+			? { hold: "persist", restart: "no", survive: "exec" }
+			: { hold: "leases", idleMs: 0, onIdle: "stop", restart: "no", survive: "exec" };
 	const ref = { kind: SERVICE_KIND, scope, key: params.name };
 	const opened = await request(
 		session,
@@ -488,7 +494,7 @@ export async function startService(
 			owner: openOwner(session, params.notify),
 			replace: true,
 			awaitReady: readyInterrupt === undefined,
-			lease: !persist,
+			lease: !persist && !detached,
 		},
 		signal,
 	).catch(async (error: unknown) => {

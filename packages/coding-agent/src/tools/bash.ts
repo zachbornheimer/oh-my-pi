@@ -527,6 +527,7 @@ const bashSchemaBase = type({
 
 const bashSchemaWithService = bashSchemaBase.merge({
 	"name?": SERVICE_NAME,
+	"detached?": "boolean",
 	"ready?": SERVICE_READY,
 });
 
@@ -540,6 +541,7 @@ export interface BashToolInput {
 	command: string;
 	timeout?: number;
 	name?: string;
+	detached?: boolean;
 	ready?: ServiceReady;
 	/** Report matching output lines after promotion, or while a named service runs. */
 	notify?: string;
@@ -1977,6 +1979,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			command: rawCommand,
 			timeout: rawTimeout,
 			name: rawName,
+			detached: rawDetached,
 			ready: rawReady,
 			notify: rawNotify,
 			pty,
@@ -2025,6 +2028,9 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		const ready = normalizeReady(rawReady);
 		const notifySource = blankToUndefined(rawNotify);
 		const pendingNotices: string[] = [];
+		if (rawDetached === true && pty === true) throw new ToolError("A detached service cannot use a pty.");
+		if (rawDetached === true && name === undefined)
+			pendingNotices.push("Ignored detached: service-only, and no service name was given.");
 		if (name !== undefined) {
 			if (!this.#launchEnabled) throw new ToolError("Service launch is disabled in this session.");
 			// Without a readiness condition nothing marks this as a service but `name`, while
@@ -2168,6 +2174,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 					command,
 					cwd: commandCwd,
 					pty: pty ?? true,
+					detached: rawDetached === true,
 					ready,
 					notify: notifySource,
 					env: { ...seed.env, ...sessionEnv },

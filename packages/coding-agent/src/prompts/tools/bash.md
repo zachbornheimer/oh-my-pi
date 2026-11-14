@@ -11,8 +11,10 @@ Don't trunc output by habit, result will be summarized and saved as an artifact.
 {% endif %}
 {% if hasLaunch %}
 Long-lived services:
+
 - Use `name` for a supervised server, `ready` to await startup. No command `timeout`; pty defaults true.
 - ready needs log regex or port (both if given); host defaults localhost, ready.timeout 30s.
+- `detached`: broker-owned, survives omp exiting; its exit is delivered to this session when it resumes. No pty.
 - `notify` (regex) sends each matching output line as a follow-up while the service runs.
 {% if canManageServices %}
 - `o2ctl services add <name> <pid|%job>` adopts a job you intentionally backgrounded. NEVER adopt another tool's self-managed daemon.
