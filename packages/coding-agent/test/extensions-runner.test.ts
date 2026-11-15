@@ -383,6 +383,19 @@ describe("ExtensionRunner", () => {
 		expect(rec).toEqual(["initialized"]);
 	});
 
+	it("reports background work from the host, and assumes some when the host does not say", () => {
+		const runner = bareRunner();
+		// A host that cannot say must read as busy: an extension that exits on idle would kill the jobs.
+		init(runner);
+		expect(runner.createContext().hasBackgroundWork()).toBe(true);
+
+		let working = false;
+		init(runner, { context: { hasBackgroundWork: () => working } });
+		expect(runner.createContext().hasBackgroundWork()).toBe(false);
+		working = true;
+		expect(runner.createContext().hasBackgroundWork()).toBe(true);
+	});
+
 	describe("shortcut conflicts", () => {
 		const shortcut = (key: string) =>
 			ext(`pi.registerShortcut(${JSON.stringify(key)}, { description: "test", handler: async () => {} });`);
