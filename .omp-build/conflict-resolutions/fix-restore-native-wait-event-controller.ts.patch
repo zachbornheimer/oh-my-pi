@@ -23,7 +23,7 @@ diff --git a/packages/coding-agent/src/modes/controllers/event-controller.ts b/p
  		this.#streamingReveal.stop();
 @@ -1360,6 +1366,7 @@
  			const signature = `${userText}\u0000${imageCount}`;
- 
+
  			this.#resetReadGroup();
 +			this.#resolveDisplaceablePoll();
  			this.#resolveDisplaceableTodo();
@@ -32,7 +32,7 @@ diff --git a/packages/coding-agent/src/modes/controllers/event-controller.ts b/p
 @@ -1488,6 +1495,32 @@
  		}
  	}
- 
+
 +	/**
 +	 * Resolve the pending displaceable poll block before the next block lands.
 +	 * A follow-up `wait` call displaces it — the stale "waiting on N jobs" frame
@@ -64,7 +64,7 @@ diff --git a/packages/coding-agent/src/modes/controllers/event-controller.ts b/p
  		if (!previous) return;
 @@ -1509,18 +1542,22 @@
  	}
- 
+
  	/**
 -	 * Detach the todo displacement tracker and return its component when live,
 -	 * without touching its animation state. `#handleToolExecutionEnd` settles a
