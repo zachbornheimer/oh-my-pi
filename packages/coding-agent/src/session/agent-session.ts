@@ -10224,6 +10224,7 @@ if (brokerSessionParked(this.sessionId)) {
 				// OMP-owned Chromium alive (#5643).
 				void this.dispose().finally(() => process.exit(0));
 			},
+			restart: () => false,
 			resolvePlanReview: () => false,
 			getPendingPlanReview: () => undefined,
 			openPlanReview: async () => false,
