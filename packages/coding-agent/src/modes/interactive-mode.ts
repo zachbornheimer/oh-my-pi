@@ -1736,7 +1736,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	mcpTestEscapeHandlers = new Set<() => void>();
 	lastLeftTapTime = 0;
 	shutdownRequested = false;
-	#restartRequested = false;
+	#restartRequest: { executable?: string } | undefined;
 	#isShuttingDown = false;
 	/**
 	 * Cancellation scope of the current `shutdown()`/`restart()` close attempt.
@@ -8346,7 +8346,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	 * exec. On Windows (no exec semantics) or on exec failure, falls back to
 	 * spawning the replacement and lingering only to forward its exit code.
 	 */
-	async restart(): Promise<void> {
+	async restart(options?: { executable?: string }): Promise<void> {
 		if (this.#isShuttingDown) return;
 		this.#beginClose();
 		try {
@@ -8360,7 +8360,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		// Pass the profile explicitly: native exec does not inherit Bun's process.env updates.
 		const activeProfile = getActiveProfile();
 		const cmd = [
-			...resolveCliEntryCmd(),
+			...(options?.executable ? [options.executable] : resolveCliEntryCmd()),
 			...restartArgv(
 				process.argv.slice(2),
 				sessionFile ? path.resolve(sessionFile) : undefined,
@@ -8504,8 +8504,8 @@ export class InteractiveMode implements InteractiveModeContext {
 	}
 
 	/** Like {@link requestShutdown}, but at the settled boundary relaunch in place (`/restart`) instead of quitting. */
-	requestRestart(): void {
-		this.#restartRequested = true;
+	requestRestart(options: { executable?: string } = {}): void {
+		this.#restartRequest = options;
 		this.requestShutdown();
 	}
 
@@ -8530,11 +8530,12 @@ export class InteractiveMode implements InteractiveModeContext {
 		) {
 			return;
 		}
-		if (this.#restartRequested) {
+		if (this.#restartRequest) {
 			// A failed restart must leave the session running, not fall back to the pending quit.
-			this.#restartRequested = false;
+			const request = this.#restartRequest;
+			this.#restartRequest = undefined;
 			this.shutdownRequested = false;
-			await this.restart();
+			await this.restart(request);
 			return;
 		}
 		await this.shutdown({ cancellable: false });

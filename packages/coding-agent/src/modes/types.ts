@@ -416,11 +416,11 @@ export interface InteractiveModeContext {
 	/** Close and quit. Operator quits are cancellable by extensions; pass `cancellable: false` for forced closes. */
 	shutdown(options?: { cancellable?: boolean }): Promise<void>;
 	/** Tear down like {@link shutdown}, then relaunch the CLI with the original launch flags, resuming this session. */
-	restart(): Promise<void>;
+	restart(options?: { executable?: string }): Promise<void>;
 	/** Request graceful shutdown at the next fully settled boundary, including background turns. */
 	requestShutdown(): void;
 	/** Request an in-place relaunch (`/restart`) at the next fully settled boundary. */
-	requestRestart(): void;
+	requestRestart(options?: { executable?: string }): void;
 	checkShutdownRequested(): Promise<void>;
 
 	// Extension UI integration

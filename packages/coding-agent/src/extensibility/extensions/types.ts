@@ -789,6 +789,12 @@ export interface ExtensionLiveSession {
 	stop(): Promise<void>;
 }
 
+/** Options for {@link ExtensionContext.restart}. */
+export interface ExtensionRestartOptions {
+	/** Compiled omp binary to exec instead of the running one, e.g. a build installed after this process started. */
+	executable?: string;
+}
+
 export interface ExtensionContext {
 	/** UI methods for user interaction */
 	ui: ExtensionUIContext;
@@ -824,10 +830,11 @@ export interface ExtensionContext {
 	shutdown(): void;
 	/**
 	 * Relaunch omp in place, like `/restart`: once the session is fully settled it is torn down and the CLI is
-	 * exec'd again on the binary now on disk (same pid, tab and terminal title), restoring this session. Returns
-	 * false, with nothing scheduled, when the host cannot restart in place (every mode but the TUI).
+	 * exec'd again (same pid, tab and terminal title), restoring this session. Without `executable` it re-execs the
+	 * running binary's path; pass one to relaunch on a newly installed build. Returns false, with nothing scheduled,
+	 * when the host cannot restart in place (every mode but the TUI).
 	 */
-	restart(): boolean;
+	restart(options?: ExtensionRestartOptions): boolean;
 	/**
 	 * Answer the open interactive plan review as if the operator picked `choice` in it.
 	 * `refine` needs non-empty `input.feedback`, which is sent as the next planning prompt.
@@ -2467,7 +2474,7 @@ export interface ExtensionContextActions {
 	hasPendingMessages: () => boolean;
 	shutdown: () => void;
 	/** Schedule an in-place relaunch. Omitted by hosts that cannot restart in place. */
-	restart?: () => void;
+	restart?: (options?: ExtensionRestartOptions) => void;
 	resolvePlanReview?: (
 		reviewId: string,
 		choice: PlanReviewChoice,

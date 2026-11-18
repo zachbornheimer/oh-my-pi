@@ -252,8 +252,9 @@ describe("ExtensionRunner", () => {
 
 		const restart = vi.fn();
 		runner.initialize(actions, { ...contextActions, restart });
-		expect(runner.createContext().restart()).toBe(true);
+		expect(runner.createContext().restart({ executable: "/opt/omp/build-new/omp" })).toBe(true);
 		expect(restart).toHaveBeenCalledTimes(1);
+		expect(restart).toHaveBeenCalledWith({ executable: "/opt/omp/build-new/omp" });
 	});
 
 	describe("shortcut conflicts", () => {

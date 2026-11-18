@@ -1823,9 +1823,9 @@ export class ExtensionRunner {
 			abort: () => this.#abortFn(),
 			hasPendingMessages: () => this.#hasPendingMessagesFn(),
 			shutdown: () => this.#shutdownHandler(),
-			restart: () => {
+			restart: options => {
 				if (!this.#restartHandler) return false;
-				this.#restartHandler();
+				this.#restartHandler(options);
 				return true;
 			},
 			resolvePlanReview: (reviewId, choice, input) => this.#resolvePlanReviewFn(reviewId, choice, input),
