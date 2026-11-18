@@ -1,7 +1,9 @@
 # Memory Guidance
+
 Root: memory://root
 Rules:
 {{#if memory_summary}}
+
 - Read `memory://root/memory_summary.md` first.
 - If needed, inspect `memory://root/MEMORY.md` and `memory://root/skills/<name>/SKILL.md`.
 {{/if}}
