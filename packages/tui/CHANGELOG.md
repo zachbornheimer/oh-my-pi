@@ -22,6 +22,9 @@
 - Improved composer behavior while an ask dialog is pending: the composer indicates that typing there will skip the question, folds to a compact state when appropriate, and offers an explicit Skip & send action for drafts that bypass the ask.
 - Added support for folded and faint composer states and clearer visual indication when the interface is awaiting an answer.
 - Model search now supports `provider/model` queries, prioritizing exact provider matches and searching that provider's model IDs first.
+### Added
+
+- Recognize a Tern pane (`TERN_PANE` and `TERN_PANE_SOCKET`) as a terminal multiplexer so launches can target it; it does not take the multiplexer screen-grid render path
 
 ### Fixed
 

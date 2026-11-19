@@ -241,6 +241,8 @@
 
 - Removed the legacy standalone disassembler tools and their associated prompt instructions.
 - Removed the Copy and Edit-in-editor buttons from the Tern plan review sheet; use selection copying and double-click editing instead.
+- `/fork pane`, `/fork window`, and `/fork tab` now work inside a Tern pane instead of reporting that no terminal multiplexer was detected, and extensions can launch Tern panes and tabs through `ctx.ui.openTerminal`
+- Long-running subagents use less CPU and memory per update as their sessions grow ([#19486](https://github.com/can1357/oh-my-pi/pull/19486) by [@H4vC](https://github.com/H4vC))
 
 ## [18.21.0] - 2026-11-16
 
