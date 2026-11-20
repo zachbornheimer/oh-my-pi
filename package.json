@@ -168,6 +168,7 @@
 		"oxfmt": "catalog:",
 		"oxlint": "catalog:",
 		"ts-morph": "catalog:",
+		"tsrs": "7.1.0-beta.tsrs2",
 		"typescript": "catalog:"
 	},
 	"overrides": {
