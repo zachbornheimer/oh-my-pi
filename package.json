@@ -3,7 +3,10 @@
 	"private": true,
 	"homepage": "https://omp.sh",
 	"license": "MIT",
-	"author": { "name": "Stencil Labs, Inc.", "url": "https://stencil.so" },
+	"author": {
+		"name": "Stencil Labs, Inc.",
+		"url": "https://stencil.so"
+	},
 	"workspaces": {
 		"packages": [
 			"packages/*",
@@ -168,6 +171,7 @@
 		"oxfmt": "catalog:",
 		"oxlint": "catalog:",
 		"ts-morph": "catalog:",
+		"tsrs": "7.1.0-beta.tsrs2",
 		"typescript": "catalog:"
 	},
 	"overrides": {
