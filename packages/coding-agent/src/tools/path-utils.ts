@@ -270,7 +270,16 @@ export async function splitPathAndSelPreferringLiteral(
 	cwd: string,
 ): Promise<{ path: string; sel?: string }> {
 	const strict = splitPathAndSel(rawPath);
-	if (strict.sel === undefined) return strict;
+	if (strict.sel === undefined) {
+		const pair = /^(.*:\d+):(\d+)$/.exec(rawPath);
+		if (
+			pair &&
+			(await probeLiteralPathExists(pair[1], cwd)) === "exists" &&
+			(await probeLiteralPathExists(rawPath, cwd)) === "missing"
+		)
+			return { path: pair[1], sel: pair[2] };
+		return strict;
+	}
 	const probe = await probeLiteralPathExists(rawPath, cwd);
 	if (probe === "exists" || (probe === "unknown" && process.platform !== "win32")) return { path: rawPath };
 	const unfolded = splitPathAndSel(rawPath, { foldListColons: false });
@@ -304,7 +313,16 @@ export function probeLiteralPathExistsSync(filePath: string, cwd: string): "exis
  */
 export function splitPathAndSelPreferringLiteralSync(rawPath: string, cwd: string): { path: string; sel?: string } {
 	const strict = splitPathAndSel(rawPath);
-	if (strict.sel === undefined) return strict;
+	if (strict.sel === undefined) {
+		const pair = /^(.*:\d+):(\d+)$/.exec(rawPath);
+		if (
+			pair &&
+			probeLiteralPathExistsSync(pair[1], cwd) === "exists" &&
+			probeLiteralPathExistsSync(rawPath, cwd) === "missing"
+		)
+			return { path: pair[1], sel: pair[2] };
+		return strict;
+	}
 	const probe = probeLiteralPathExistsSync(rawPath, cwd);
 	if (probe === "exists" || (probe === "unknown" && process.platform !== "win32")) return { path: rawPath };
 	const unfolded = splitPathAndSel(rawPath, { foldListColons: false });
