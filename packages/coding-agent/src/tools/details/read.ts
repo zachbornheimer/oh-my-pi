@@ -1,3 +1,4 @@
+import { isVideoPath } from "../../utils/video-preview";
 import type { SummaryResult } from "@oh-my-pi/pi-natives";
 import { formatNumberedLine } from "../hashline-format";
 import { LINE_RANGE_CHUNK_SOURCE, parseLineRanges } from "../line-ranges";
@@ -94,8 +95,6 @@ const INTERNAL_URL_SELECTOR_PART_RE = new RegExp(
 );
 
 const BARE_LINE_RE = /^\d+$/;
-// A video minute:second pair remains a selector for the video reader.
-const VIDEO_PATH_RE = /\.(?:mp4|m4v|mov|mkv|webm|avi|flv|wmv|mpe?g)$/i;
 
 // A comma list whose chunks carry their own `raw` (`:1-32:raw,48-50:raw`, `:raw:5,raw:9-12`).
 const RAW_CHUNK_SRC = `(?:raw:)?${LIST_CHUNK_SRC}(?::raw)?`;
@@ -249,7 +248,7 @@ export function splitPathAndSel(
 		BARE_LINE_RE.test(list) &&
 		basePath.includes(":") &&
 		!basePath.includes(",") &&
-		!VIDEO_PATH_RE.test(basePath.split(":")[0]!)
+		!isVideoPath(basePath.split(":")[0]!)
 	)
 		return { path: rawPath };
 	if (options?.foldListColons !== false) ({ basePath, list } = foldListColons(basePath, list, 1));
