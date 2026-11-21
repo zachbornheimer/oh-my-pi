@@ -13,7 +13,7 @@ Payload: one section per file. A `# path` line opens it; the lines after it say 
 {{#if xml}}
 - NEVER put text outside the elements.
 {{else}}
-- NEVER start a change line with `# `: it opens the next file.
+- NEVER start a change line with `#`: it opens the next file.
 {{/if}}
 - Files apply independently: one that fails stays unchanged and is reported; the others still apply.
 - You MUST check the returned diffs. Wrong or not applied? Send that file again with a more exact instruction.
