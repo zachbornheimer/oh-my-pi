@@ -5,6 +5,15 @@
 ### Breaking Changes
 
 - Merged the `grep` and `glob` tools into `find`. `find` takes `pattern` (exact regex over file contents; `glob`, `path`, `case`, `gitignore`, `skip` refine it), `glob` or `path` alone (exact file and directory names, also lists a directory), or `query` (judged search by description). The modes do not mix, and an argument the chosen mode would ignore is refused with the reason. The `grep` and `glob` tool names, the `grep.enabled` and `glob.enabled` settings (`grep.contextBefore`/`grep.contextAfter` remain), and the `GrepTool`/`GlobTool` exports are removed; `grep`, `glob` and `search` in a tool list now resolve to `find`, and `find` is available without a judge model (only `query` needs one). Extension and hook `tool_call`/`tool_result` events for these tools now arrive as `find` events, and the legacy `isGrepToolResult`/`isFindToolResult` guards narrow on the result's `mode`.
+- Native `task` calls require an existing `ataskId` or explicit `proof` and `regression` check specifications. Atask owns durable task state and verified completion; worker exit alone is insufficient. Extensions can dispatch the same native runtime through `ctx.task` without asking a model to spawn work. Missing or incompatible atask installations retain explicit local proof/regression enforcement and label its provenance; existing atask objectives remain pending until atask verifies them.
+
+- Extensions, hooks and custom tools draw with `@oh-my-pi/pi-tui` instead of `@oh-my-pi/pi-tui`. Tool `renderCall`/`renderResult`, message and thinking renderers, `ctx.ui.custom`, `ctx.ui.setWidget`, `setHeader` and `setFooter` return pi-tui nodes (JSX), or a `{ render(width): string[] }` rows object, which keeps old row renderers working once they drop their pi-tui imports. UI factories receive a `ui` host (`requestRender`, `size`, `suspend`) instead of the `TUI`, and renderers receive pi-tui's theme plus `bold`/`italic`/`underline`/`strikethrough`/`inverse`. See [Migrating from pi-tui](../../docs/extensions.md#migrating-from-pi-tui).
+- An extension importing `@oh-my-pi/pi-tui` (or `@mariozechner/pi-tui`, `@earendil-works/pi-tui`) no longer loads; the load error names the import and the migration guide. `@oh-my-pi/pi-tui` now resolves to the host's copy, also in compiled binaries.
+- `ctx.ui.setEditorComponent`/`getEditorComponent` are removed: use the `ctx.ui.composer` hooks (`addKeyHandler`, `addDecorator`, `setSubmitTransform`, `setShape`).
+- `registerComposerShape` takes a `ComposerShape` (`id`, `label`, `row`, `sideWidth`, optional `top`/`bottom` and layout facts) instead of `{ label, style: ComposerStyle }`.
+- Tool `describeCall`/`describeResult` are removed; return nodes from `renderCall`/`renderResult`, which Tern draws natively.
+- `ctx.ui.custom` options drop the pi-tui `overlayOptions` (anchors, sizes, margins); `fullscreen` is now an option of its own; `onHandle` receives `{ closed, close() }`.
+- The package root no longer re-exports pi-tui components and helpers (`Text`, `Container`, `Markdown`, `Spacer`, the `modes/components` classes, `formTheme`, `styledSpans`, `compactText`, `rowsText`, `getSettingsListTheme`, …); it exports `ansiSpans` and the theme service instead.
 
 ### Added
 
@@ -228,6 +237,14 @@
 - Fixed the "No default model selected" startup warning still showing after first-run setup had selected a model ([#8053](https://github.com/can1357/oh-my-pi/issues/8053), [#19985](https://github.com/can1357/oh-my-pi/pull/19985) by [@JamieJ5926](https://github.com/JamieJ5926))
 - Fixed `new_context` silently dropping the rollover when a non-message journal append (goal mode usage bookkeeping) raced the experimental leaf guard; journal appends no longer abort the boundary, a transcript append still does, and a skipped explicit rollover now warns instead of looking successful ([#20063](https://github.com/can1357/oh-my-pi/issues/20063))
 - `/omfg` now dismisses its panel once the rule is saved and shows the saved path in the status line; errors keep the panel open ([#20069](https://github.com/can1357/oh-my-pi/pull/20069) by [@suiso11](https://github.com/suiso11))
+- Recheck retained blocked native tasks after parent repair even when their stop hook no longer declares work because the files are already landed.
+
+- Failed native task verification now continues the parent with its blockers instead of parking indefinitely after an error notice.
+
+- Native task setup errors now return stable blockers, and terminal reporting failures no longer count a background child twice.
+
+- Native atask check runners remain bundleable through CommonJS dependencies without changing proof and regression exit codes.
+
 - Fixed the bash tool treating leading `cd` targets with active glob, brace, or named-user home expansion as literal working directories; these commands now stay with the shell ([#20024](https://github.com/can1357/oh-my-pi/pull/20024) by [@eggpeat](https://github.com/eggpeat))
 - Fixed AST edits and searches across several targets duplicating explicit `local://` file names (such as `local://example.ts/example.ts`) or replacing symlinked file names in previews, search results, and the edit journal ([#20025](https://github.com/can1357/oh-my-pi/pull/20025) by [@eggpeat](https://github.com/eggpeat))
 - Fixed Claude-format plugin agents losing tools whose Claude Code names match no OMP built-in: frontmatter `tools:` now translates `WebFetch`, `WebSearch`, `TodoWrite`, `AskUserQuestion`, `MultiEdit`, `Agent`, and the rest to their OMP equivalents, and `Agent` infers unrestricted spawns like `Task` ([#19887](https://github.com/can1357/oh-my-pi/pull/19887) by [@joseotaviorf](https://github.com/joseotaviorf))
