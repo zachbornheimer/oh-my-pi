@@ -127,6 +127,7 @@ import type {
 	RpcSessionState,
 	RpcSubagentSubscriptionLevel,
 } from "./rpc-types";
+import { recordHostLoad } from "../../session/host-events";
 
 const INVALID_TEXT_CURSOR_ERROR = "cursor must be an integer UTF-16 offset within text";
 
@@ -2091,8 +2092,11 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 		const projectPath = await resolveActiveProjectRegistryPath(cwd);
 		clearPluginRootsAndCaches(projectPath ? [projectPath] : undefined);
 		await session.refreshSkillsAndCommands();
+		recordHostLoad(session.sessionManager, "skills", "reload-plugins");
 		await session.refreshCustomTools({ retryFailed: true });
+		recordHostLoad(session.sessionManager, "tools", "reload-plugins");
 		await session.refreshExtensions();
+		recordHostLoad(session.sessionManager, "extensions", "reload-plugins");
 		await emitAvailableCommandsUpdate();
 	};
 	const emitAvailableCommandsUpdate = async () => {
