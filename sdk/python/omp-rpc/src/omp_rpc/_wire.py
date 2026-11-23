@@ -1303,6 +1303,8 @@ class NoticeEvent:
     """A UI that keeps notices on screen shows only the latest of a topic."""
     clears: tuple[str, ...] | None = None
     """Topics this notice makes stale; a UI retracts those blocks."""
+    persistent_key: str | None = None
+    """Retained UI notice identity; an empty message clears only this key. Replayed when a mode subscribes."""
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -2834,6 +2836,7 @@ def parse_notice_event(value: object, path: str = "NoticeEvent") -> NoticeEvent:
         source=optional(payload, "source", decode_str, path),
         topic=optional(payload, "topic", decode_str, path),
         clears=optional(payload, "clears", array(decode_str), path),
+        persistent_key=optional(payload, "persistentKey", decode_str, path),
     )
 
 
