@@ -362,7 +362,7 @@ describe("extensions hot reload", () => {
 			const messages = session.messages.filter(
 				message => message.role === "custom" && message.customType === "generation-probe",
 			);
-			expect(messages.map(message => message.content)).toEqual(["A", "B"]);
+			expect(messages.flatMap(message => message.role === "custom" ? [message.content] : [])).toEqual(["A", "B"]);
 		} finally {
 			gate.resolve();
 			delete globals[gateKey];
@@ -405,7 +405,7 @@ describe("extensions hot reload", () => {
 			const messages = session.messages.filter(
 				message => message.role === "custom" && message.customType === "authority-probe",
 			);
-			expect(messages.map(message => message.content)).toEqual(["restarted", "restored"]);
+			expect(messages.flatMap(message => message.role === "custom" ? [message.content] : [])).toEqual(["restarted", "restored"]);
 		} finally {
 			delete globals[key];
 		}
