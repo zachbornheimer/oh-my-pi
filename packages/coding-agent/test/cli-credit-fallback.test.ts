@@ -24,8 +24,48 @@ function model(id: string) {
 	};
 }
 
+interface RecoveryScenario {
+	name: string;
+	role?: string;
+	primary?: string;
+	status: number;
+	message: string;
+	exhausted: boolean;
+	sequence: string[];
+	exit: number;
+	concrete?: boolean;
+	cancel?: boolean;
+}
+const liveConfig = process.env.OMP_LIVE_FALLBACK_CONFIG
+	? (Bun.YAML.parse(await Bun.file(process.env.OMP_LIVE_FALLBACK_CONFIG).text()) as {
+			modelRoles: Record<string, string>;
+			retry: { fallbackChains: Record<string, string[]> };
+		})
+	: undefined;
+const liveRoles: RecoveryScenario[] = liveConfig
+	? Object.entries(liveConfig.modelRoles).map(([role, selector]) => {
+			if (selector.startsWith("@")) throw new Error(`Installed alias-backed role remains unsupported: ${role}`);
+			const primary = selector.replace(/:[^/:]+$/, "");
+			const chain = liveConfig.retry.fallbackChains[role] ?? liveConfig.retry.fallbackChains.default!;
+			const fallback = chain.map(entry => entry.replace(/:[^/:]+$/, "")).find(entry => entry !== primary);
+			if (!fallback) throw new Error(`No distinct fallback: ${role}`);
+			return {
+				name: `live role ${role}`,
+				role,
+				primary: selector,
+				fallback,
+				status: 403,
+				message: creditError,
+				exhausted: false,
+				sequence: [primary.slice(primary.indexOf("/") + 1), fallback.slice(fallback.indexOf("/") + 1)],
+				exit: 0,
+				concrete: true,
+			};
+		})
+	: [];
 describe("real CLI exhausted route recovery", () => {
-	test.each([
+	test.each<RecoveryScenario>([
+		...liveRoles,
 		{
 			name: "concrete primary credit exhaustion",
 			status: 403,
@@ -71,6 +111,10 @@ describe("real CLI exhausted route recovery", () => {
 	])(
 		"$name",
 		async scenario => {
+			const provider = scenario.primary?.split("/")[0] ?? "loopback";
+			const primaryId = scenario.sequence[0]!;
+			const fallbackId = scenario.sequence[1] ?? "fallback";
+			const selectedRole = scenario.role ?? "task";
 			const tempDir = mkdtempSync(path.join(tmpdir(), "omp-credit-fallback-"));
 			const requests: Array<{ model: string; messages: unknown }> = [];
 			let cancelRequest: (() => void) | undefined;
@@ -90,7 +134,7 @@ describe("real CLI exhausted route recovery", () => {
 						cancelRequest();
 						return cancelled.promise;
 					}
-					if (body.model === "primary" || scenario.exhausted) {
+					if (body.model === primaryId || scenario.exhausted) {
 						return Response.json({ error: { message: scenario.message } }, { status: scenario.status });
 					}
 					return new Response(
@@ -110,11 +154,11 @@ describe("real CLI exhausted route recovery", () => {
 					path.join(agentDir, "models.yml"),
 					JSON.stringify({
 						providers: {
-							loopback: {
+							[provider]: {
 								baseUrl: `${server.url.origin}/v1`,
 								api: "openai-completions",
 								auth: "none",
-								models: [model("primary"), model("fallback")],
+								models: [model(primaryId), model(fallbackId)],
 							},
 						},
 					}),
@@ -123,9 +167,9 @@ describe("real CLI exhausted route recovery", () => {
 					path.join(agentDir, "config.yml"),
 					JSON.stringify({
 						modelRoles: {
-							default: "loopback/fallback",
-							task: scenario.concrete ? "loopback/primary" : "@memory",
+							default: `${provider}/${fallbackId}`,
 							memory: "loopback/primary",
+							[selectedRole]: scenario.primary ?? (scenario.concrete ? "loopback/primary" : "@memory"),
 						},
 						defaultThinkingLevel: "off",
 						retry: {
@@ -139,7 +183,7 @@ describe("real CLI exhausted route recovery", () => {
 							baseDelayMs: 1,
 							maxDelayMs: 100,
 							fallbackRevertPolicy: "never",
-							fallbackChains: { task: ["loopback/primary", "loopback/fallback"] },
+							fallbackChains: { [selectedRole]: [`${provider}/${primaryId}`, `${provider}/${fallbackId}`] },
 						},
 						compaction: { enabled: false },
 					}),
@@ -158,7 +202,7 @@ describe("real CLI exhausted route recovery", () => {
 						"--no-skills",
 						"--no-rules",
 						"--model",
-						"@task",
+						`@${selectedRole}`,
 						"--config",
 						overlay,
 						...(scenario.cancel ? ["--mode", "rpc"] : ["-p", completionMarker]),
@@ -204,7 +248,14 @@ describe("real CLI exhausted route recovery", () => {
 					expect(requests.every(request => JSON.stringify(request.messages).includes(completionMarker))).toBe(
 						true,
 					);
-					if (requests.length > 1) expect(requests[1]?.messages).toEqual(requests[0]?.messages);
+					if (requests.length > 1) {
+						// Hosts regenerate provider-specific system instructions on a model switch.
+						const conversation = (messages: unknown) =>
+							(messages as Array<{ role: string }>).filter(
+								message => message.role !== "system" && message.role !== "developer",
+							);
+						expect(conversation(requests[1]?.messages)).toEqual(conversation(requests[0]?.messages));
+					}
 					if (!scenario.exhausted) expect(stdout).toContain(completionMarker);
 					console.log(
 						`${scenario.name}: ${requests.map(request => `loopback/${request.model}`).join(" -> ")}; context preserved; exit ${exitCode}`,

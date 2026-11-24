@@ -1,35 +1,45 @@
-# Improvement: prove exhausted model recovery and repair role coverage
+# Improvement: repair exhausted model fallback routing
 
 ## Intent
 
-“Models are supposed to be falling back”: preserve the selected model as a preference, advance its configured chain on route failures, and keep cancellation terminal.
+“Models are supposed to be falling back”: preserve model preferences, advance configured chains after exhausted routes, retain user context, and keep cancellation terminal.
 
-## Observations
+## Root evidence
 
-- The at-0hgvsm worker launched with `--model @task` and the pin-model overlay. Its print log recorded Grok HTTP 403 `personal-team-blocked:spending-limit` once.
-- Supported transcript export `omp:01a20e81-88da-7285-965d-0fb3ca77fc99` contains 38 usage-bearing turns on `openai-codex/gpt-6.1-sol`, from Unix timestamp 1795539725.243 to 1795540565.16. Thus fallback had succeeded; a quiet print log did not establish a stalled model route. No retry-engine change is justified by this incident.
-- Live `retry.fallbackChains.design` repeated only its primary. `judge` contained `@tiny` and `@smol`, both resolving to the same Grok model. Explicit chains supersede default inheritance. These were genuine configuration coverage defects, not classifier defects.
-- A separate installed CLI regression changed only the primary assignment from `task: loopback/primary` to `task: @memory`, `memory: loopback/primary`. The same configured task chain then failed HTTP 403 with exit 1 and empty stdout rather than recovering. Runtime chain construction parsed raw `@memory` as a concrete selector, obtained no primary, and returned no candidates. This confirms a real alias-backed fallback defect independently of the historical worker.
+- The original at-0hgvsm worker did fall back from Grok to Codex. Supported transcript `omp:01a20e81-88da-7285-965d-0fb3ca77fc99` records 38 successful Codex turns after launch with `@task`. Quiet print output was not evidence of a stalled route.
+- An independent installed CLI regression changed only `task: loopback/primary` into `task: @memory`, `memory: loopback/primary`. The same distinct fallback chain then terminated on HTTP 403 spending-limit, exit 1, empty stdout. Runtime chain construction parsed the raw alias as a concrete selector and returned no candidates.
+- Live design had only its primary; judge's `@tiny` and `@smol` entries both resolved to the same Grok. Their explicit chains prevented default inheritance.
 
-## Ownership and contract
+## Corrections and owners
 
-The existing shared classifier owns credit/budget classification; session recovery owns traversal, replay safety, and exhaustion. User YAML owns role-specific order. Preserve all role primaries, advisor separation, retry policy, and the pin overlay. Expand design with the existing default suffix and judge with the existing tiny chain. Do not append default chains globally or change cancellation semantics.
+The source fallback constructor expands role primaries and entries through existing `resolveConfiguredModelPatterns`. Shared `parseModelString` consumes layered effort selectors with outermost precedence, preserving literal `:max`/`:auto` lookup guards. No independent alias policy, classifier change, advisor override, or retry budget policy was added.
 
-The new native Bun test launches either source CLI or `OMP_TEST_BINARY` under isolated HOME with loopback HTTP providers. It records actual model requests, compares complete request messages across fallback, requires the completion token and exit status, checks finite exhaustion and abort rejection, and optionally validates distinct routes for every configured role through `OMP_FALLBACK_CONFIG`.
+The live YAML now has distinct design/judge chains using existing default/tiny order. Six alias-backed roles were concretized to their identical effective primaries: commit/memory/tiny/toolVerify/widget remain Grok low; plan remains Sonnet auto. This reversible configuration correction makes the existing installed engine usable without changing user model preferences. All other role-specific chains and advisor separation remain unchanged.
 
-## Evidence
+## Verification
 
-Before YAML repair, the installed CLI already recovered both HTTP 403 Grok credit and HTTP 422 budget failures via `loopback/primary -> loopback/fallback`, preserving request messages and returning exit 0. Both-denied routes terminated with exit 1. The coverage assertion failed with `error: design`, `Expected: > 1`, `Received: 1` (3 pass, 1 fail).
+Source alias/concrete CLI recovery and fallback selector suite: 33 passed, 108 assertions. Full model-resolver test file: 239 passed, 663 assertions. Coding-agent typecheck: 5,822 files clean. The fixture's scanner reports zero findings.
 
-After the atomic YAML edit, the installed proof reports `5 pass`, `0 fail`, `33 expect() calls` in 10.05 seconds: credit and budget failures recover with exit 0, actual RPC user cancellation requests only primary and exits 0, both exhausted models terminate with exit 1, and all configured roles have distinct fallback identities. The tested executable is `/Users/zbornheimer/.local/share/mise/installs/github-zachbornheimer-oh-my-pi/build-20261124171500-8829553-resumefix/omp`.
-Run the focused installed proof from this worktree:
+```sh
+OMP_FALLBACK_CONFIG="$HOME/.omp/agent/config.yml" \
+bun test packages/coding-agent/test/retry-fallback.test.ts \
+  packages/coding-agent/test/cli-credit-fallback.test.ts
+```
+
+Installed live-role proof (all actual concrete primary selectors; loopback provider transport):
 
 ```sh
 OMP_TEST_BINARY="$(mise where github:zachbornheimer/oh-my-pi)/omp" \
+OMP_LIVE_FALLBACK_CONFIG="$HOME/.omp/agent/config.yml" \
 OMP_FALLBACK_CONFIG="$HOME/.omp/agent/config.yml" \
-bun test packages/coding-agent/test/cli-credit-fallback.test.ts
+bun test packages/coding-agent/test/cli-credit-fallback.test.ts \
+  -t 'live role|concrete primary|configured roles'
 ```
 
-The shared fallback chain constructor now calls the existing `resolveConfiguredModelPatterns` owner for role primaries and entries, retaining nested alias expansion, outer effort precedence, and bounded cycle handling. No classifier, role-order, advisor separation, or retry policy is replaced. Focused selector and real CLI tests cover the changed path; the repaired source must be shipped through fork/mise before claiming installed alias recovery.
+The probe asserts actual model request sequence, exact user/history conversation preservation, completion marker, and process exit. Provider-specific system instructions may legitimately change on switch. This proves CLI routing and context recovery, not external provider credentials. Separate source cases prove actual RPC user cancellation requests only primary and exits 0, and all exhausted routes terminate after primary/fallback with exit 1.
 
-The existing configured-pattern expander deliberately layers effort suffixes; `parseModelString` now consumes every recognized layer with the outermost effort authoritative, retaining literal `:max`/`:auto` lookup guards. Source proof: 33 focused fallback/CLI tests pass (108 assertions); 15 shared model-string parser tests pass (29 assertions); coding-agent typecheck passes across 5,822 files. The CLI fixture passes the scanner with zero findings and uses a fixed executable argv launcher without a shell.
+## Deployment boundary
+
+Signed source fix `4cd1b330c6127461abc9eb0d1c8aeef36a6590d6`, carried topic `fix/exhausted-fallback-chains`, was published and registered through `fork land`. Workflow 45454644160 failed upstream's 72-hour quarantine; installed nothing. Seven pre-existing carried topics also contain ineligible upstream ancestry. Dropping those would discard existing customizations; weakening quarantine or manual installation is not authorized.
+
+**The root alias code fix is NOT INSTALLED.** The installed binary remains `build-20261124171500-8829553-resumefix/omp`; concrete live configuration is the deployed correction. Installed alias regression intentionally remains red until a compliant release is promoted. The authoritative objective remains incomplete for that deployment requirement.
