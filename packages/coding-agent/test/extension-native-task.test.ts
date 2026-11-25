@@ -305,6 +305,44 @@ describe("ExtensionContext.task native host dispatch", () => {
 		TEST_TIMEOUT_MS,
 	);
 
+	test(
+		"pauses an unrepairable native task failure as a pending obligation instead of continuing endlessly",
+		async () => {
+			const request = spec(
+				async () => {
+					throw new Error(CHECK_FAILURE);
+				},
+				async () => true,
+			);
+			const nativeSession = await createSession(pi => {
+				pi.on("session_stop", async (_event, ctx) => {
+					await ctx.task(request);
+				});
+			});
+			const model = createMockModel({ handler: () => ({ content: ["I could not fix it"] }) });
+			nativeSession.agent.streamFn = model.stream;
+			try {
+				const paused = Promise.withResolvers<void>();
+				const unsubscribe = nativeSession.subscribe(event => {
+					if (event.type === "notice" && event.message.includes("not a success")) paused.resolve();
+				});
+				await nativeSession.prompt("Run the parent");
+				await paused.promise;
+				unsubscribe();
+				await nativeSession.waitForIdle();
+				// Asked to repair twice, then paused: bounded model turns, never an endless continuation.
+				expect(model.calls.length).toBeLessThanOrEqual(3);
+				const owed = nativeSession.stopObligations;
+				expect(owed).toHaveLength(1);
+				expect(owed[0]?.status).toBe("paused");
+				expect(owed[0]?.detail).toContain(CHECK_FAILURE);
+			} finally {
+				await nativeSession.abort();
+			}
+		},
+		TEST_TIMEOUT_MS,
+	);
+
 	test("reports a missing native task tool instead of invoking a replacement or model", async () => {
 		const nativeSession = await createSession(() => {}, ["read"]);
 		const model = createMockModel({ handler: () => ({ content: ["Unexpected model invocation"] }) });

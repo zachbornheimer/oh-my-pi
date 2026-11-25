@@ -2337,6 +2337,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.memoryEnabled = config.memoryEnabled ?? true;
 		this.#modelRegistry = config.modelRegistry;
 		this.#stopActionToolContext = config.stopActionToolContext;
+		this.addHostStopHolds(() => this.#failedNativeTaskHolds());
 		this.#allowSessionModelFallback = config.allowSessionModelFallback === true;
 		this.#disableModelFallback = config.disableModelFallback === true;
 		this.#interactivePrompts = config.interactivePrompts !== false;
@@ -4120,6 +4121,28 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			if (registration.result.status === "blocked") status = "blocked";
 		}
 		return tasks.length > 0 ? { status, tasks } : undefined;
+	}
+
+	/**
+	 * Native tasks whose verification failed. Their progress is constant while they stay failed, so a writer that
+	 * cannot repair one is held twice and then paused (non-success) rather than looped; a passing recheck drops the hold.
+	 */
+	#failedNativeTaskHolds(): HostStopHold[] {
+		const holds: HostStopHold[] = [];
+		for (const { result } of this.#nativeTasks.values()) {
+			if (result.status === "running") {
+				// A re-check in flight keeps an earlier failure's count; it neither clears nor advances it.
+				holds.push({ id: result.taskId ?? result.key, progress: "verification-failed", detail: "", inFlight: true });
+				continue;
+			}
+			if (result.status !== "blocked") continue;
+			holds.push({
+				id: result.taskId ?? result.key,
+				progress: "verification-failed",
+				detail: `Native task verification failed: ${result.blocker ?? "authoritative completion unavailable"}`,
+			});
+		}
+		return holds;
 	}
 
 	async recheckNativeTaskHooks(): Promise<void> {
@@ -6534,7 +6557,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			yielded: true,
 			paused: false,
 		};
-		if (this.nativeTaskHold) {
+		// Only a running task keeps the run open; a failed one is a stop obligation that held the model or paused the run.
+		if (this.nativeTaskHold?.status === "running") {
 			this.#pauseLoop(this.#loopEnd, true);
 			return;
 		}
@@ -6685,6 +6709,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			);
 			return false;
 		}
+		if (this.nativeTaskHold?.status === "running") {
+			// The host is re-verifying a task: the run stays open for its result instead of taking another turn.
+			this.#nativeTaskStopPending = true;
+			this.#resetSessionStopContinuationState();
+			return false;
+		}
 		if (outcome.kind === "held") {
 			this.#sessionStopHookActive = true;
 			this.#queueHiddenNextTurnMessage(
@@ -6708,10 +6738,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			return false;
 		}
 		this.#nativeTaskStopPending = false;
-		const additionalContext =
-			hold?.status === "blocked"
-				? `Native task verification failed. This turn must continue; do not report completion. Resolve these blockers, then let the native task checks run again:\n${hold.tasks.map(task => `- ${task.taskId ?? task.key}: ${task.blocker ?? "authoritative completion unavailable"}`).join("\n")}`
-				: this.#sessionStopContinuationContext(result);
+		// A failed native task is a host-held obligation (settleStopPass), so only a running one or a hook's own block reaches here.
+		const additionalContext = this.#sessionStopContinuationContext(result);
 		if (!additionalContext) {
 			this.#resetSessionStopContinuationState();
 			return false;
