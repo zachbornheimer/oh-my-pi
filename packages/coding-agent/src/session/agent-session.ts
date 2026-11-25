@@ -4132,7 +4132,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		for (const { result } of this.#nativeTasks.values()) {
 			if (result.status === "running") {
 				// A re-check in flight keeps an earlier failure's count; it neither clears nor advances it.
-				holds.push({ id: result.taskId ?? result.key, progress: "verification-failed", detail: "", inFlight: true });
+				holds.push({
+					id: result.taskId ?? result.key,
+					progress: "verification-failed",
+					detail: "",
+					inFlight: true,
+				});
 				continue;
 			}
 			if (result.status !== "blocked") continue;
