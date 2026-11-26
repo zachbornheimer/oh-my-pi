@@ -20,15 +20,11 @@ import { hasTerminalMultiplexerSession } from "@oh-my-pi/pi-tui/terminal-multipl
 import type { HotReloadSubsystem } from "./hot-reload";
 import { readRemoteLatestOmp, resolveOmpRemoteTarget } from "./omp-remote-target";
 
-/** How often an idle session asks what `$which("omp")` would launch. */
-export const BINARY_HOT_RELOAD_POLL_MS = 2_000;
-
 export interface BinaryReloadFacts {
 	/** `realpath` of `process.execPath`. */
 	runningPath: string;
-	/** Executable `$which("omp")` would launch, when one can be named. */
+	/** Executable `$which("omp")` would launch, when one can be named. Absent means nothing launchable. */
 	launchPath: string | undefined;
-	launchExecutable: boolean;
 	/** True only inside herdr or tmux. A plain terminal never auto-restarts. */
 	inMultiplexer: boolean;
 	/** `hotReload.binary`. Default on; the multiplexer gate still applies. */
@@ -44,7 +40,7 @@ export type BinaryReloadDecision = "relaunch" | "stay";
  */
 export function decideBinaryReload(facts: BinaryReloadFacts): BinaryReloadDecision {
 	if (!facts.enabled || !facts.inMultiplexer) return "stay";
-	if (!facts.launchPath || !facts.launchExecutable) return "stay";
+	if (!facts.launchPath) return "stay";
 	if (facts.runningPath === facts.launchPath) return "stay";
 	return "relaunch";
 }
@@ -68,14 +64,19 @@ function commandName(filePath: string): string {
 	return base.toLowerCase().endsWith(".exe") ? base.slice(0, -4) : base;
 }
 
+/** True when a `realpath`'d PATH entry is the `mise` binary rather than the `omp` install it would launch. */
+function isMiseShim(resolvedPath: string): boolean {
+	return commandName(resolvedPath) === "mise";
+}
+
 /**
  * The executable a `$which` hit would launch, after `realpath` on both sides.
  *
  * A PATH entry whose realpath is still named `omp` launches that file. A mise
- * shim realpaths to the `mise` binary, not the install; `miseInstall` is what
- * `mise which omp` names. Without that install path the shim is not a launch
- * target — exec'ing the mise binary would not be omp, and comparing it to
- * `process.execPath` would differ on every poll.
+ * shim ({@link isMiseShim}) realpaths to the `mise` binary, not the install;
+ * `miseInstall` is what `mise which omp` names. Without that install path the
+ * shim is not a launch target — exec'ing the mise binary would not be omp, and
+ * comparing it to `process.execPath` would differ on every poll.
  */
 export function executableWhichWouldLaunch(
 	whichPath: string,
@@ -83,7 +84,7 @@ export function executableWhichWouldLaunch(
 	miseInstall?: string,
 ): string | undefined {
 	if (commandName(resolvedPath) === commandName(whichPath)) return resolvedPath;
-	if (commandName(resolvedPath) !== "mise" || !miseInstall) return undefined;
+	if (!isMiseShim(resolvedPath) || !miseInstall) return undefined;
 	return miseInstall;
 }
 
@@ -144,7 +145,6 @@ export function readMiseLatestOmp(
  * shim. That pin is not the current version: the newest of mise's `latest/omp`
  * and `build-latest/omp` wins. `$which("omp")` is only the fallback for an
  * install that is not mise. Undefined when neither names an executable.
- * names an executable.
  */
 export function resolveLiveOmpExecutable(): string | undefined {
 	const miseInstall = readMiseLatestOmp();
@@ -193,7 +193,6 @@ export async function readBinaryReloadFacts(
 	return {
 		runningPath: runningExecutablePath(),
 		launchPath,
-		launchExecutable: launchPath !== undefined,
 		inMultiplexer: inHerdrOrTmuxSession(env),
 		enabled,
 	};
