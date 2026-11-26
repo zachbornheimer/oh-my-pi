@@ -13,6 +13,7 @@ import {
 	$which,
 	isCompiledBinary,
 	isExecutable,
+	runningImageReplaced,
 	stripWindowsExtendedLengthPathPrefix,
 	WhichCachePolicy,
 } from "@oh-my-pi/pi-utils";
@@ -158,17 +159,6 @@ export function resolveLiveOmpExecutable(): string | undefined {
 	return launched;
 }
 
-/** True when the file at `process.execPath` is no longer the image this process runs (replaced or unlinked). Linux only; `/proc/self/exe` names the running image. */
-function runningImageReplaced(): boolean {
-	if (process.platform !== "linux") return false;
-	try {
-		const running = fs.statSync("/proc/self/exe");
-		const onDisk = fs.statSync(process.execPath, { throwIfNoEntry: false });
-		return onDisk?.ino !== running.ino || onDisk.dev !== running.dev;
-	} catch {
-		return false;
-	}
-}
 
 /** `realpath` of the running executable, or the path itself when it is already gone. */
 export function runningExecutablePath(execPath: string = process.execPath): string {
