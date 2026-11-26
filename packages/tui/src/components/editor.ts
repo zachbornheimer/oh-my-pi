@@ -59,6 +59,7 @@ import {
 	VimState,
 	visualRange,
 } from "../vim";
+import type { DraftState } from "../prompt/draft-stash";
 import { scrollbarThumbRange } from "./scroll-viewport";
 import {
 	borderlessComposerStyle,
@@ -685,23 +686,16 @@ interface HistoryStorage {
 	getRecent(limit: number): HistoryEntry[];
 }
 
-/** What a remembered draft needs besides its text: paste and atom payloads, and the host's own state. */
-interface DraftPayload {
-	pastes: Map<number, string>;
-	atoms: Map<string, string>;
-	pasteCounter: number;
-	restore?: () => void;
-}
 
 interface LocalHistoryEntry {
 	text: string;
-	draft?: DraftPayload;
+	draft?: DraftState;
 }
 
 /** The live draft while Vim's `k`/`j` browse prompt history, and where the browsing is. */
 interface VimHistoryStash {
 	text: string;
-	draft: DraftPayload;
+	draft: DraftState;
 	undo: EditorState[];
 	redo: EditorState[];
 	/** History index the steps last landed on. */
@@ -1338,13 +1332,15 @@ export class Editor implements Component, Focusable {
 
 	/** Retain the current draft for local recall only, never persistent history. */
 	rememberDraft(restore?: () => void): void {
-		const text = this.getText();
-		if (!text.trim()) return;
-		this.#pushHistory({ text, draft: this.#draftPayload(text, restore) });
+		const draft = this.captureDraft(restore);
+		if (!draft) return;
+		this.#pushHistory({ text: draft.text, draft });
 	}
 
-	/** The payloads `text` refers to, so the draft can be brought back whole. */
-	#draftPayload(text: string, restore: (() => void) | undefined): DraftPayload {
+	/** The composer's text with the paste and chip payloads it refers to; undefined when blank. */
+	captureDraft(restore?: () => void): DraftState | undefined {
+		const text = this.getText();
+		if (!text.trim()) return undefined;
 		const pastes = new Map<number, string>();
 		for (const match of text.matchAll(/\[Paste #(\d+)(?:, (?:\+\d+ lines|\d+ chars))?\]/g)) {
 			const id = Number(match[1]);
@@ -1352,6 +1348,7 @@ export class Editor implements Component, Focusable {
 			if (value !== undefined) pastes.set(id, value);
 		}
 		return {
+			text,
 			pastes,
 			atoms: new Map([...this.#atoms].filter(([label]) => text.includes(label))),
 			pasteCounter: this.#pasteCounter,
@@ -1359,9 +1356,20 @@ export class Editor implements Component, Focusable {
 		};
 	}
 
+	/** Replace the composer with `draft`, payloads included. Host state is restored first. */
+	applyDraft(draft: DraftState): void {
+		this.#pastes = new Map(draft.pastes);
+		this.#atoms = new Map(draft.atoms);
+		this.#atomsRevision++;
+		this.#pasteCounter = draft.pasteCounter;
+		this.restoreHistoryState(draft.restore);
+		this.#historyDraftActive = false;
+		this.setText(draft.text);
+	}
+
 	/**
 	 * A closure that puts host-owned draft state (attachments the host keeps beside the text) back as
-	 * it is now, for {@link rememberDraft} and Vim's history steps. The base editor keeps none.
+	 * it is now, for Vim's history steps. The base editor keeps none.
 	 */
 	captureHistoryState(): (() => void) | undefined {
 		return undefined;
@@ -1444,9 +1452,10 @@ export class Editor implements Component, Focusable {
 	}
 
 	/** Swap in a remembered draft's payloads (none: an empty set) before its text triggers onChange. */
-	#applyDraftPayload(draft: DraftPayload | undefined): void {
-		this.#pastes = new Map(draft?.pastes);
-		this.#atoms = new Map(draft?.atoms);
+	/** Swap in a remembered draft's payloads (none: an empty set) before its text triggers onChange. */
+	#applyDraftPayload(draft: DraftState | undefined): void {
+		this.#pastes = new Map(draft?.pastes ?? []);
+		this.#atoms = new Map(draft?.atoms ?? []);
 		this.#atomsRevision++;
 		this.#pasteCounter = draft?.pasteCounter ?? 0;
 		this.restoreHistoryState(draft?.restore);
@@ -3089,7 +3098,9 @@ export class Editor implements Component, Focusable {
 			if (!older) return;
 			stash = {
 				text,
-				draft: this.#draftPayload(text, this.captureHistoryState()),
+				draft:
+					this.captureDraft(this.captureHistoryState()) ??
+					{ text, pastes: new Map<number, string>(), atoms: new Map<string, string>(), pasteCounter: 0 },
 				undo: this.#undoStack.slice(),
 				redo: this.#redoStack.slice(),
 				at: -1,
@@ -3101,6 +3112,7 @@ export class Editor implements Component, Focusable {
 			this.#navigateHistory(older ? -1 : 1);
 			if (this.#historyIndex === index) break;
 		}
+		if (this.#historyIndex === from) return;
 		if (this.#historyIndex === from) return;
 		if (stash !== null && this.#historyIndex === -1) {
 			// Back to the live draft: its pastes, atoms, host attachments, and undo history.
