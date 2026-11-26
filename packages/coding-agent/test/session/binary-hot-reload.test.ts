@@ -30,6 +30,7 @@ const reloadFacts: BinaryReloadFacts = {
 	launchPath: replacementExecutable,
 	inMultiplexer: true,
 	enabled: true,
+	runningImageReplaced: false,
 };
 
 const home = "/Users/me";
@@ -69,6 +70,7 @@ describe("binary reload decision", () => {
 		["a plain terminal rather than herdr or tmux", { inMultiplexer: false }, "stay"],
 		["hot reload disabled", { enabled: false }, "stay"],
 		["a launch path that is not executable", { launchPath: undefined }, "stay"],
+		["a running image replaced in place under the same path", { runningPath: replacementExecutable, launchPath: replacementExecutable, runningImageReplaced: true }, "relaunch"],
 		["no launch path at all", { launchPath: undefined }, "stay"],
 	])("%s", (_name, overrides, expected) => {
 		expect(decideBinaryReload({ ...reloadFacts, ...overrides })).toBe(expected);

@@ -29,8 +29,9 @@ export interface BinaryReloadFacts {
 	inMultiplexer: boolean;
 	/** `hotReload.binary`. Default on; the multiplexer gate still applies. */
 	enabled: boolean;
+	/** True when the running image was replaced in place (same path, different inode): a path-only comparison would miss it. Linux only. */
+	runningImageReplaced: boolean;
 }
-
 export type BinaryReloadDecision = "relaunch" | "stay";
 
 /**
@@ -41,10 +42,10 @@ export type BinaryReloadDecision = "relaunch" | "stay";
 export function decideBinaryReload(facts: BinaryReloadFacts): BinaryReloadDecision {
 	if (!facts.enabled || !facts.inMultiplexer) return "stay";
 	if (!facts.launchPath) return "stay";
+	if (facts.runningImageReplaced) return "relaunch";
 	if (facts.runningPath === facts.launchPath) return "stay";
 	return "relaunch";
 }
-
 /** True when herdr or tmux owns this session. Other multiplexers do not auto-restart. */
 export function inHerdrOrTmuxSession(env: NodeJS.ProcessEnv = Bun.env): boolean {
 	return hasTerminalMultiplexerSession("herdr", env) || hasTerminalMultiplexerSession("tmux", env);
@@ -157,6 +158,18 @@ export function resolveLiveOmpExecutable(): string | undefined {
 	return launched;
 }
 
+/** True when the file at `process.execPath` is no longer the image this process runs (replaced or unlinked). Linux only; `/proc/self/exe` names the running image. */
+function runningImageReplaced(): boolean {
+	if (process.platform !== "linux") return false;
+	try {
+		const running = fs.statSync("/proc/self/exe");
+		const onDisk = fs.statSync(process.execPath, { throwIfNoEntry: false });
+		return onDisk?.ino !== running.ino || onDisk.dev !== running.dev;
+	} catch {
+		return false;
+	}
+}
+
 /** `realpath` of the running executable, or the path itself when it is already gone. */
 export function runningExecutablePath(execPath: string = process.execPath): string {
 	return realpathOr(stripWindowsExtendedLengthPathPrefix(execPath));
@@ -195,6 +208,7 @@ export async function readBinaryReloadFacts(
 		launchPath,
 		inMultiplexer: inHerdrOrTmuxSession(env),
 		enabled,
+		runningImageReplaced: remote ? false : runningImageReplaced(),
 	};
 }
 
