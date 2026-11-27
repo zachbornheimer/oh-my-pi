@@ -73,6 +73,33 @@ export interface AsyncResultDetails extends Omit<AsyncResultJob, "meta"> {
 	readonly meta?: Pick<OutputMeta, "artifactError">;
 }
 
+/** Facts shared by native job completions and capability wake/wait rows. */
+export interface BackgroundJobRowFields {
+	readonly type?: string;
+	readonly jobId: string;
+	readonly durationMs?: number;
+	readonly exitCode?: number;
+	readonly failed?: boolean;
+}
+
+export function buildBackgroundJobRow(fields: BackgroundJobRowFields, indent?: number): StatusRow {
+	const type = fields.type ?? "job";
+	const duration = typeof fields.durationMs === "number" ? formatDuration(fields.durationMs) : undefined;
+	const exit = typeof fields.exitCode === "number" ? `exit ${fields.exitCode}` : undefined;
+	const tone = fields.failed ? "error" : "success";
+	const label = fields.failed ? "Background job failed" : "Background job completed";
+	return {
+		parts: [
+			{ text: `${currentTheme().symbols.symbol(`status.${tone}`)} ${label}`, color: tone },
+			{ text: `[${type}]`, color: "dim" },
+			{ text: fields.jobId, color: "accent" },
+			exit ? { text: `(${exit})`, color: "dim" } : undefined,
+			duration ? { text: `(${duration})`, color: "dim" } : undefined,
+		],
+		indent,
+		native: { tone, message: [{ t: label }, ...statusFacts([type, fields.jobId, exit, duration])] },
+	};
+}
 /** Rows of an `async-result` message; `indent` pads them (default 1). */
 export function asyncResultRows(details: AsyncResultDetails | undefined, indent?: number): StatusRow[] {
 	const jobs: readonly AsyncResultJob[] = details?.jobs?.length
@@ -85,7 +112,6 @@ export function asyncResultRows(details: AsyncResultDetails | undefined, indent?
 					durationMs: details?.durationMs,
 				},
 			];
-	const success = currentTheme().symbols.symbol("status.success");
 	const rows: StatusRow[] = [];
 	const note = (text: string, tone: "warning" | "info"): StatusRow => ({
 		parts: [{ text, color: tone === "warning" ? "warning" : "dim" }],
@@ -96,22 +122,7 @@ export function asyncResultRows(details: AsyncResultDetails | undefined, indent?
 		},
 	});
 	for (const job of jobs) {
-		const jobId = job.jobId ?? "unknown";
-		const type = job.type ?? "job";
-		const duration = typeof job.durationMs === "number" ? formatDuration(job.durationMs) : undefined;
-		rows.push({
-			parts: [
-				{ text: `${success} Background job completed`, color: "success" },
-				{ text: `[${type}]`, color: "dim" },
-				{ text: jobId, color: "accent" },
-				duration ? { text: `(${duration})`, color: "dim" } : undefined,
-			],
-			indent,
-			native: {
-				tone: "success",
-				message: [{ t: "Background job completed" }, ...statusFacts([type, jobId, duration])],
-			},
-		});
+		rows.push(buildBackgroundJobRow({ type: job.type, jobId: job.jobId ?? "unknown", durationMs: job.durationMs }, indent));
 		if (job.meta?.artifactError) rows.push(note(formatArtifactErrorNotice(job.meta.artifactError), "warning"));
 		if (job.meta?.minimized) rows.push(note(`Minimized: ${formatMinimized(job.meta.minimized)}`, "info"));
 	}

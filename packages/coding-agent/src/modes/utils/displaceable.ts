@@ -4,6 +4,7 @@
  * path and the transcript replay collapse such runs to their last card the same way.
  */
 import { isRecord } from "@oh-my-pi/pi-utils";
+import { isWaitLikeToolName } from "../../tools/capability-jobs";
 import { isWaitingPollDetails } from "../../tools/details/wait";
 import type { PendingTool } from "../types";
 
@@ -17,7 +18,7 @@ export function displaceableBy(tool: PendingTool): DisplaceableToolName | undefi
 	const { result, partial, sealed } = call.facts;
 	const current = result();
 	if (sealed() || !current || current.isError === true) return undefined;
-	if (call.name === "wait" && isWaitingPollDetails(current.details)) return "wait";
+	if (isWaitLikeToolName(call.name) && isWaitingPollDetails(current.details)) return "wait";
 	if (call.name === "todo" && !partial() && isRecord(current.details) && Array.isArray(current.details.phases)) {
 		return "todo";
 	}

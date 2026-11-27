@@ -12,11 +12,7 @@ const SKIP_TEXT = "Skipped due to a queued background completion (job or supervi
 
 function renderTool(
 	name: "edit" | "wait",
-	result: {
-		content: Array<{ type: string; text: string }>;
-		details?: unknown;
-		isError?: boolean;
-	},
+	result: { content: Array<{ type: string; text: string }>; details?: unknown; isError?: boolean },
 	options: { expanded?: boolean } = {},
 ): string {
 	return toolText({

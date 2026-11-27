@@ -37,6 +37,7 @@ import type { BashExecutionMessage, PythonExecutionMessage } from "../../session
 import { isReplyWrite, replyDisplayMessage } from "../../session/transcript/reply-write";
 import { messageBlock, readTranscriptPresentation } from "../../session/transcript/transcript-presentation";
 import { type SpotlightDetails, spotlightDetails } from "../../tools/details/spotlight";
+import { isWaitLikeToolName } from "../../tools/capability-jobs";
 import { isWaitingPollDetails } from "../../tools/details/wait";
 import { presentShellInspector } from "../../ui/apps/shell-visualizer";
 import "../../ui/tools";
@@ -465,7 +466,7 @@ export class TranscriptPresenter {
 		const settleIfFinal = (result: ToolCallResult, partial: boolean): void => {
 			if (partial) return;
 			if (result.isError !== true) {
-				if (spec.name === "wait" && isWaitingPollDetails(result.details)) return;
+				if (isWaitLikeToolName(spec.name) && isWaitingPollDetails(result.details)) return;
 				if (spec.name === "todo" && hasTodoPhases(result.details)) return;
 			}
 			this.#settle(block);

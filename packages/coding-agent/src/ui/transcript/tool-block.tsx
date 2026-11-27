@@ -39,6 +39,7 @@ import {
 } from "@oh-my-pi/pi-wire";
 import { registerBlob } from "@oh-my-pi/pi-tui/native/blobs";
 import { isRecord } from "@oh-my-pi/pi-utils";
+import { isWaitLikeToolName } from "../../tools/capability-jobs";
 import { readMediaPath } from "../../session/transcript/tool-execution";
 import { type ShellInspectorSource, shellVizEventAction } from "../apps/shell-visualizer/model";
 import type { ToolTerm } from "../styles/tools/look";
@@ -188,6 +189,7 @@ export class ToolCall {
 			(options.name.startsWith(MCP_PREFIX)
 				? (mcpPresenter(this.label, {
 						markdown: options.mcpMarkdown,
+						name: options.name,
 					}) as ToolPresenter)
 				: defaultPresenter);
 		this.#now = options.now ?? Date.now;
@@ -776,7 +778,7 @@ export function ToolBlock(props: { readonly call: ToolCall }): JSXNode {
 			// A `wait` skipped for steering input waited for nothing: it leaves no card.
 			hidden:
 				!facts.activityVisible() ||
-				(call.name === "wait" && result !== undefined && !facts.partial() && isInterruptSkip(result)),
+				(isWaitLikeToolName(call.name) && result !== undefined && !facts.partial() && isInterruptSkip(result)),
 			presentation: facts.presentation(),
 			activity: facts.activity(),
 			running: facts.running(),

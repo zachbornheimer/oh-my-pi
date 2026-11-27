@@ -6,6 +6,8 @@
  * prompts, handoffs). Assistant replies and `!`/`$` runs have their own
  * presenters.
  */
+import { parseCapabilityWake } from "../../session/transcript/capability-wake";
+import { CapabilityWake } from "../../ui/transcript/messages/capability-wake";
 import type { GlowingKeyword } from "../../ui/composer/magic-keywords";
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 import type { ImageContent } from "@oh-my-pi/pi-ai";
@@ -209,6 +211,10 @@ function customFace(message: CustomOrHookMessage, env: MessageFaceEnv): MessageF
 	}
 	if (customType === "handoff") {
 		return { face: () => <HandoffSummaryBlock content={message.content} expanded={env.expanded} /> };
+	}
+	const wake = typeof message.content === "string" ? parseCapabilityWake(message.content) : undefined;
+	if (wake) {
+		return { face: () => <CapabilityWake facts={wake} visible={env.activityVisible} />, presented: message };
 	}
 	const renderer = env.renderer(customType);
 	const output = signal<unknown>(undefined);

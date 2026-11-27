@@ -54,7 +54,7 @@ export interface ModelPickerProps {
 	/** The `--models` scope (empty: every available chat model). */
 	readonly scopedModels: ReadonlyArray<ScopedModelItem>;
 	readonly callbacks: ModelPickerCallbacks;
-	readonly options?: ModelPickerOptions;
+	readonly options?: ModelPickerOptions & { readonly selectOnly?: boolean };
 	/** Terminal height; the sheet takes 40% of it (default 40 rows). */
 	readonly terminalRows?: () => number;
 }
@@ -71,6 +71,7 @@ const HEIGHT_FRACTION = 0.4;
 const STATUS_HINT = "Session-only switch — role models stay unchanged";
 const QUICK_ROLE_HINT = "Quick role switch — applies its model and thinking for this session";
 const TASK_HINT = "Task subagent switch — spawned task agents use this model (session-only)";
+const SELECT_ONLY_HINT = "Selection only — does not change the session model";
 
 /** The scope listing every model. */
 const ALL_SCOPE = "all";
@@ -94,15 +95,16 @@ function levelColor(theme: Theme, level: ConfiguredThinkingLevel): string {
 	return token === "thinkingMax" && !theme.has("thinkingMax") ? "thinkingXhigh" : token;
 }
 
-type Mode = "session" | "role" | "task";
+type Mode = "session" | "role" | "task" | "selection";
 
 export function ModelPicker(props: ModelPickerProps): JSXNode {
 	const { source, registry, callbacks } = props;
 	const options = props.options ?? {};
+	const selectOnly = options.selectOnly === true;
 	const quickRoleKey = `@`;
 	const cycleKey = keyCaps(["ctrl", "p"]);
-	const taskKey = callbacks.onPickTask ? options.taskModeKeys?.[0] : undefined;
-	const taskKeys = new Set<string>(callbacks.onPickTask ? (options.taskModeKeys ?? []) : []);
+	const taskKey = !selectOnly && callbacks.onPickTask ? options.taskModeKeys?.[0] : undefined;
+	const taskKeys = new Set<string>(!selectOnly && callbacks.onPickTask ? (options.taskModeKeys ?? []) : []);
 	const currentQuickRole = options.currentQuickRole ? `${quickRoleKey}${options.currentQuickRole}` : undefined;
 
 	const roleMode = signal(false);
@@ -135,13 +137,13 @@ export function ModelPicker(props: ModelPickerProps): JSXNode {
 
 	const browser = new ModelBrowserState(source, {
 		currentContextTokens: options.currentContextTokens,
-		markOverContext: true,
+		markOverContext: !selectOnly,
 		emptyText: () => (roleMode() ? `  No quick roles in the ${cycleKey} cycle` : undefined),
 	});
 	// The rail's logos name each row's provider: picker rows show the model id alone.
 	browser.setPickerProvider(false);
 
-	const mode = (): Mode => (taskMode() ? "task" : roleMode() ? "role" : "session");
+	const mode = (): Mode => (selectOnly ? "selection" : taskMode() ? "task" : roleMode() ? "role" : "session");
 
 	/** The highlighted model's slider; session mode only. */
 	const slider = (): ThinkingSlider | undefined => {
@@ -187,14 +189,14 @@ export function ModelPicker(props: ModelPickerProps): JSXNode {
 
 	/** The browser's rows for the query's mode: a leading `@` lists the quick roles (outside task mode). */
 	const syncItems = (query: string, refresh = false): void => {
-		const wantRoles = query.startsWith(quickRoleKey) && !taskMode.peek();
+		const wantRoles = !selectOnly && query.startsWith(quickRoleKey) && !taskMode.peek();
 		const changed = wantRoles !== roleMode.peek();
 		if (!changed && !refresh) return;
 		batch(() => {
 			roleMode.set(wantRoles);
 			if (wantRoles) scope.set(ALL_SCOPE);
 			browser.setShowProvider(!wantRoles);
-			browser.setMarkOverContext(!wantRoles && !taskMode.peek());
+			browser.setMarkOverContext(!selectOnly && !wantRoles && !taskMode.peek());
 			browser.setPreserveQueryOrder(wantRoles);
 			const current = wantRoles
 				? currentQuickRole
@@ -382,6 +384,9 @@ export function ModelPicker(props: ModelPickerProps): JSXNode {
 			case "task":
 				hint = `${nav} models · ${confirm} use for Task subagents · ${provider} · type to search · ${close}`;
 				break;
+case "selection":
+	hint = `${nav} models · ${confirm} select model · ${provider} · type to search · ${close}`;
+	break;
 			default: {
 				const steps = options.thinkingLevelFor ? " · ←/→ thinking" : "";
 				hint = `${nav} models · ${confirm} use for this session · ${provider}${steps} · type to search · @ quick roles · ${close}`;
@@ -399,13 +404,13 @@ export function ModelPicker(props: ModelPickerProps): JSXNode {
 		return {
 			look: "omp.model-picker",
 			browser,
-			heading: taskMode() ? "Switch Task Model" : "Switch Model",
+			heading: selectOnly ? "Select Model" : taskMode() ? "Switch Task Model" : "Switch Model",
 			...(taskMode() ? { tone: "error" } : {}),
 			status: error
 				? { text: error, tone: "error" }
 				: taskMode()
 					? { text: TASK_HINT, tone: "error" }
-					: { text: roleMode() ? QUICK_ROLE_HINT : STATUS_HINT, tone: "muted" },
+					: { text: selectOnly ? SELECT_ONLY_HINT : roleMode() ? QUICK_ROLE_HINT : STATUS_HINT, tone: "muted" },
 			...(shown
 				? {
 						thinking: shown.disabled
@@ -427,7 +432,7 @@ export function ModelPicker(props: ModelPickerProps): JSXNode {
 			density="snug"
 			layout="rows"
 			preview="none"
-			placeholder={() => (mode() === "task" ? "Search Task models…" : "Search, @ for roles…")}
+			placeholder={() => (selectOnly ? "Search models…" : mode() === "task" ? "Search Task models…" : "Search, @ for roles…")}
 			scopes={() => (mode() === "role" ? undefined : scopes())}
 			scope={() => (mode() === "role" ? undefined : scope())}
 			scopeStyle={() => (mode() === "role" ? undefined : "rail")}
@@ -443,10 +448,10 @@ export function ModelPicker(props: ModelPickerProps): JSXNode {
 			current={() => rows().current}
 			total={() => rows().total}
 			level={level}
-			title={() => (configError() ? "Switch model" : undefined)}
+			title={() => (selectOnly ? "Select model" : configError() ? "Switch model" : undefined)}
 			subtitle={() => {
 				const error = configError();
-				return error ? [{ s: "error", t: error }] : undefined;
+				return error ? [{ s: "error", t: error }] : selectOnly ? SELECT_ONLY_HINT : undefined;
 			}}
 			empty={() => (mode() === "role" ? `No quick roles in the ${cycleKey} cycle` : "No models available")}
 			actions={() =>

@@ -127,6 +127,13 @@ append stream; viewport rows are replaceable. A replay is one write: the clear
 (for `rebuild`/display resets) fused with the replayed ledger and the viewport.
 No block-at-a-time replay frames are observable.
 
+A prepared row paints exactly one physical row: cursor-moving C0 controls
+(backspace, line feed, vertical tab, form feed, carriage return) are
+quarantined to a space outside escape sequences before fitting, because a row
+that moves the hardware cursor would scroll the screen untracked, desynchronize
+the writer's screen model, and bake an unfinished frame into native scrollback.
+Ordinary renders never audit or rewrite terminal history.
+
 Without synchronized output (Terminal.app ignores DEC 2026) the terminal may
 present any prefix of a frame's write, so those frames never repaint through
 rows that only moved. Rows about to leave the screen first show their history

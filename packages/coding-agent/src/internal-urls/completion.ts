@@ -54,6 +54,14 @@ export function extractInternalUrlContext(textBeforeCursor: string): InternalUrl
 	return { scheme, query: parts[2] ?? "", token };
 }
 
+/** Caller binding shared by tool execution and prompt completion. */
+export interface InternalUrlCallerContext {
+	cwd?: string;
+	sessionFile?: string;
+	sessionId?: string;
+	seanceSourceArtifactsDir?: string;
+}
+
 /**
  * Suggestions for the internal-url token ending at the cursor, or `null` when
  * the text is not such a token or no candidate matches the typed query.

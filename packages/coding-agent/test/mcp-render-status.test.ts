@@ -34,9 +34,9 @@ function makeConnection(): MCPServerConnection {
 	};
 }
 
-function makeDefinition(): MCPToolDefinition {
+function makeDefinition(name = "search_events"): MCPToolDefinition {
 	return {
-		name: "search_events",
+		name,
 		description: "Search Sentry events",
 		inputSchema: {
 			type: "object",
@@ -45,7 +45,6 @@ function makeDefinition(): MCPToolDefinition {
 		},
 	};
 }
-
 function renderCompletedMCPTool(isError: boolean): string {
 	const tool = new MCPTool(makeConnection(), makeDefinition());
 	return toolText({
@@ -114,5 +113,21 @@ describe("MCP tool rendering", () => {
 		expect(rendered).toContain("local://7.log");
 		// The link appears exactly once, proving the inline notice was not echoed twice.
 		expect(rendered.split("local://7.log").length - 1).toBe(1);
+	});
+
+	it("draws a native shell result as command and output, not a result envelope", () => {
+		const rendered = toolText({
+			name: "bash",
+			args: { command: "echo card-fixture", i: "Smoke the card" },
+			result: {
+				content: [{ type: "text", text: "card-fixture\n" }],
+				details: { command: "echo card-fixture", exitCode: 0 },
+			},
+			width: 160,
+		});
+		expect(rendered).toContain("echo card-fixture");
+		expect(rendered).toContain("card-fixture");
+		expect(rendered).not.toContain("exit_code");
+		expect(rendered).not.toContain("capability**");
 	});
 });

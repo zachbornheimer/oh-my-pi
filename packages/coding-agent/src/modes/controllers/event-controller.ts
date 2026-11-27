@@ -1,3 +1,4 @@
+import { isWaitLikeToolName } from "../../tools/capability-jobs";
 import type { AgentMessage, AgentTool } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage, ImageContent } from "@oh-my-pi/pi-ai";
 import * as AIError from "@oh-my-pi/pi-ai/error";
@@ -1612,7 +1613,7 @@ export class EventController {
 		if (!previous) return;
 		this.#displaceablePollComponent = undefined;
 		if (
-			nextToolName === "wait" &&
+			nextToolName !== undefined && isWaitLikeToolName(nextToolName) &&
 			displaceableBy(previous) !== undefined &&
 			!this.ctx.shell.transcript.retired(previous.block)
 		) {
@@ -1700,6 +1701,10 @@ export class EventController {
 
 	async #handleNotice(event: Extract<AgentSessionEvent, { type: "notice" }>): Promise<void> {
 		const message = event.source ? `${event.source}: ${event.message}` : event.message;
+		if (event.topic !== undefined || (event.clears?.length ?? 0) > 0) {
+			this.ctx.showTopicNotice(event.level, message, event.topic, event.clears);
+			return;
+		}
 		if (event.level === "error") {
 			this.ctx.showError(message);
 		} else if (event.level === "warning") {
@@ -2387,7 +2392,7 @@ export class EventController {
 			if (component) {
 				this.#applyToolCompletion(component, event);
 				const displaceable = displaceableBy(component);
-				if (displaceable === "wait" && event.toolName === "wait") {
+				if (displaceable === "wait" && isWaitLikeToolName(event.toolName)) {
 					// Remember the waiting poll so the next `wait` call can displace it.
 					this.#displaceablePollComponent = component;
 				} else if (displaceable === "todo" && event.toolName === "todo") {

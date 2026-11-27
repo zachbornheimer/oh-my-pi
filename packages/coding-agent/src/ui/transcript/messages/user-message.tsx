@@ -18,6 +18,8 @@
 import { For, type JSXNode, type Reactive, read, Show } from "@oh-my-pi/pi-tui";
 import { formatBytes } from "@oh-my-pi/pi-utils";
 import type { TspSpan } from "@oh-my-pi/pi-wire";
+import { parseCapabilityWake } from "../../../session/transcript/capability-wake";
+import { CapabilityWake } from "./capability-wake";
 import { type GlowingKeyword, magicKeywordLetters } from "../../composer/magic-keywords";
 import { cardExpansion } from "../expansion";
 import { chipMarks, chipText, termChips } from "./chips";
@@ -135,6 +137,8 @@ export function SyntheticMessage(props: {
 	onToggle?: (expanded: boolean) => void;
 }): JSXNode {
 	const { expanded, toggle } = cardExpansion(props.expanded, props.onToggle);
+	const wake = parseCapabilityWake(props.text);
+	if (wake) return <CapabilityWake facts={wake} />;
 	const display = chipText(props.text, { imageLinks: props.imageLinks });
 	const term = {
 		synthetic: true,
@@ -158,6 +162,8 @@ export function SyntheticMessage(props: {
 /** A user prompt bubble. */
 export function UserMessage(props: { model: UserMessageModel }): JSXNode {
 	const { model } = props;
+	const wake = parseCapabilityWake(model.text);
+	if (wake) return <CapabilityWake facts={wake} />;
 	const synthetic = model.synthetic === true;
 	const display = chipText(model.text, {
 		imageLinks: model.imageLinks,

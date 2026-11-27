@@ -54,9 +54,12 @@ export interface SessionSelectorProps {
 	readonly currentSessionPath?: string;
 	readonly pinnedIds?: ReadonlySet<string>;
 	/** The folder named in the search placeholder (default: the project directory's name). */
-	readonly scopeLabel?: string;
+	readonly scopeLabel?: string | false;
 	/** Heading in place of `Resume Session (…)` (an import picker's). */
 	readonly title?: string;
+	readonly actionLabel?: string;
+	readonly initialQuery?: string;
+	readonly initialScope?: "folder" | "all";
 	/** Always show each session's folder (default: only across folders). */
 	readonly showCwd?: boolean;
 	readonly projectName?: string;
@@ -187,7 +190,8 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	/** The delete question's highlighted answer in the terminal (`Yes` first). */
 	const deleteAnswer = signal<"yes" | "no">("yes");
 	const rename = signal<{ session: SessionSelectorEntry; line: LineState } | undefined>(undefined);
-	const search = signal<LineState>({ text: "", cursor: 0 });
+	const initialQuery = props.initialQuery ?? "";
+	const search = signal<LineState>({ text: initialQuery, cursor: initialQuery.length });
 	const folderSessions = signal<readonly SessionSelectorEntry[]>(props.sessions);
 	/** Prompt-history matches of `query` (the search they answered). */
 	const history = signal<{ query: string; ids: string[] } | undefined>(undefined);
@@ -393,6 +397,8 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		});
 	};
 
+	if (initialQuery) scheduleHistory(initialQuery);
+	if (props.initialScope === "all") void toggleScope();
 	const onKey = (key: KeyEvent): boolean => {
 		if (key.kind === "release" || props.locked?.()) return true;
 		errorOpen.set(false);
@@ -529,7 +535,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		return out;
 	};
 	const actions = (): TspPickerAction[] => {
-		const out = [pickerAction("resume", "Resume", confirmKbd(), { primary: true })];
+		const out = [pickerAction("resume", props.actionLabel ?? "Resume", confirmKbd(), { primary: true })];
 		const [deleteKey] = getKeybindings().keysFor("app.session.delete");
 		if (props.onDelete && deleteKey) out.push(pickerAction("delete", "Delete", kbdOf(deleteKey)));
 		if (props.onRename) out.push(pickerAction("rename", "Rename", "f2"));
@@ -549,7 +555,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		out.push(pickerAction("close", "Close", interruptKbd(), { end: true }));
 		return out;
 	};
-	const folder = props.scopeLabel ?? props.projectName;
+	const folder = props.scopeLabel === false ? undefined : props.scopeLabel ?? props.projectName;
 	const placeholder = (): string =>
 		message()?.kind === "loading" || scope() === "all"
 			? "Search all sessions…"
@@ -623,7 +629,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			look: "omp.sessions",
 			title:
 				props.title ??
-				`Resume Session (${props.scopeLabel ?? (scope() === "all" ? "all projects" : "current folder")})`,
+				(props.scopeLabel === false ? "Resume Session" : `Resume Session (${props.scopeLabel ?? (scope() === "all" ? "all projects" : "current folder")})`),
 			field: search(),
 			sessions: visible().map(session => ({
 				id: session.path,

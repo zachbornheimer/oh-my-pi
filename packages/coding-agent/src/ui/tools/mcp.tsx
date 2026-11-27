@@ -9,6 +9,10 @@
  * (`src/ui/styles/tools/mcp.ts`).
  */
 
+import { CAPABILITY_TOOL_CALL_TOOL_NAME, capabilityToolCallDisplay, capabilityToolDisplayName, isCapabilityTool } from "../../discovery/capability-server";
+import { CAPABILITY_RUN_COMMAND_TOOL_NAME, CAPABILITY_SERVER_NAME, isCapabilityJobTool } from "../../tools/capability-jobs";
+import { capabilityJobResult } from "./capability-jobs";
+import { capabilityRunCommandPresenter } from "./run-command";
 import { argsSummaryChars, visibleArgKeys } from "./args";
 import type { ToolHead, ToolPresenter, ToolView } from "./contract";
 import { resultText } from "./default";
@@ -81,48 +85,78 @@ function parseJson(text: string): unknown {
 export type McpDetails = {
 	readonly serverName?: string;
 	readonly mcpToolName?: string;
+	readonly structuredContent?: unknown;
+	readonly isError?: boolean;
+	readonly blocked?: boolean;
+	readonly blockReason?: string;
 };
 
 /** Options of {@link mcpPresenter}. */
 export interface McpPresenterOptions {
 	/** Draw non-JSON text results as Markdown (`mcp.renderMarkdownResults`). */
 	readonly markdown?: boolean;
+	/** Minted registry name, used while a call has no result route details. */
+	readonly name?: string;
 }
 
+/** A hook rejection must stay visible even if its result has no route details. */
+export function mcpResultTitle(details?: McpDetails): string {
+	const route = details?.serverName && details.mcpToolName ? `${details.serverName}/${details.mcpToolName}` : undefined;
+	return route ? (details?.blocked ? `${route} — Auto-blocked` : route) : details?.blocked ? "Auto-blocked by hook" : "MCP";
+}
+
+function capabilityDisplay(server: string | undefined, tool: string | undefined, args: Record<string, unknown>) {
+	if (!server || !tool || !isCapabilityTool(server) || isCapabilityJobTool(server, tool)) return undefined;
+	const dispatched = tool === CAPABILITY_TOOL_CALL_TOOL_NAME ? capabilityToolCallDisplay(args) : undefined;
+	return { label: dispatched?.label ?? capabilityToolDisplayName(tool), args: dispatched?.args ?? args };
+}
 export function mcpPresenter(
 	label: string,
 	options: McpPresenterOptions = {},
 ): ToolPresenter<Record<string, unknown>, McpDetails> {
 	const markdown = options.markdown === true;
+	const prefix = `mcp__${CAPABILITY_SERVER_NAME}_`;
+	const capabilityName = options.name?.startsWith(prefix) ? options.name.slice(prefix.length) : undefined;
+	const route = label.startsWith(`${CAPABILITY_SERVER_NAME}/`) ? label.slice(CAPABILITY_SERVER_NAME.length + 1) : capabilityName;
 	return {
 		// The result's header (server/tool) replaces the call's once it lands; both draw frameless.
 		merge: true,
 		inline: true,
-		call(args) {
-			const record = argsRecord(args);
+		call(args, state) {
+			if (route === CAPABILITY_RUN_COMMAND_TOOL_NAME) return capabilityRunCommandPresenter.call?.(args, state);
+			const display = capabilityDisplay(route ? CAPABILITY_SERVER_NAME : undefined, route, args);
+			const title = display?.label ?? label;
+			const record = argsRecord(display?.args ?? args);
 			return {
-				head: mcpHead(label, record),
+				head: mcpHead(title, record),
 				body: record ? <ArgsSection args={record} /> : undefined,
 				term: {
 					look: "mcp",
 					call: true,
-					callTitle: label,
+					callTitle: title,
 					args: record,
 				} satisfies McpTerm,
 			};
 		},
-		result(result, _state, args): ToolView {
+		result(result, state, args): ToolView {
+			const details = result.details;
+			const failed = result.isError ?? details?.isError ?? false;
+			const server = details?.serverName ?? (route ? CAPABILITY_SERVER_NAME : undefined);
+			const tool = details?.mcpToolName ?? route;
+			if (!failed && server === CAPABILITY_SERVER_NAME && tool && isCapabilityJobTool(server, tool)) {
+				const job = capabilityJobResult(tool, result, args ?? {}, state);
+				if (job) return job;
+			}
+			const display = failed ? undefined : capabilityDisplay(server, tool, args ?? {});
+			if (display) return { head: mcpHead(display.label, argsRecord(display.args)), inline: true };
 			const record = argsRecord(args);
 			const text = resultText(result);
-			// A result names the server tool that answered; one without details is just "MCP".
-			const details = result.details;
-			const answered =
-				details?.serverName && details.mcpToolName ? `${details.serverName}/${details.mcpToolName}` : "MCP";
+			const answered = mcpResultTitle(details);
 			const base = {
 				head: mcpHead(answered, record),
 				preview: { lines: PREVIEW_LINES },
 			};
-			if (result.isError) {
+			if (failed) {
 				const message = text || "Unknown error";
 				return {
 					...base,
