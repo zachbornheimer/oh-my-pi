@@ -1,8 +1,8 @@
 import type { ToolTier } from "@oh-my-pi/pi-agent-core";
 import { extractUriScheme } from "../internal-urls/parse";
-import { type LineRange } from "./line-ranges";
-import { splitPathAndSel, isReadableUrlPath } from "./details/read";
-import { toPathList } from "../utils/render-utils";
+import { type LineRange } from "@oh-my-pi/pi-tui/tools/line-ranges";
+import { splitPathAndSel, isReadableUrlPath } from "@oh-my-pi/pi-tui/tools/read";
+import { toPathList } from "@oh-my-pi/pi-tui/render/render-utils";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as url from "node:url";
@@ -20,7 +20,7 @@ import {
 import { InternalUrlRouter } from "../internal-urls";
 import { type InternalUrlFilesystem, joinUrlPath, UrlFsError } from "../internal-urls/url-filesystem";
 import { ToolAbortError } from "./tool-errors";
-import { ToolError } from "./tool-errors";
+import { ToolError } from "@oh-my-pi/pi-tui/tools/tool-errors";
 
 const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
 
@@ -117,7 +117,7 @@ export function expandPath(filePath: string): string {
 	// `..\`, drive-letter `C:`) path shapes.
 	const deColoned = /^:(?=[/\\~]|\.\.?[/\\]|[A-Za-z]:)/.test(filePath) ? filePath.slice(1) : filePath;
 	const normalized = stripWindowsExtendedLengthPathPrefix(
-		stripFileUrl(normalizeUnicodeSpaces(normalizeAtPrefix(deColoned))),
+		stripFileUrl(normalizeAtPrefix(deColoned)),
 	);
 	return expandTilde(normalized);
 }
@@ -561,18 +561,6 @@ export function resolveSearchResultPath(base: string, rel: string): string {
 	return router.canHandle(base) ? joinUrlPath(base, rel) : path.resolve(base, rel);
 }
 
-/**
- * Absolute path of a native result for one resolved search target.
- * Directory results are walk-relative and join onto `basePath`. A file
- * target's display path is only its name, so the file is `basePath` itself.
- */
-export function resolveTargetResultPath(
-	target: { basePath: string; isDirectory: boolean },
-	displayPath: string,
-): string {
-	return target.isDirectory ? resolveSearchResultPath(target.basePath, displayPath) : target.basePath;
-}
-
 /** `target` relative to the host directory `base` with `/` separators; `target` itself when either is an internal URL. */
 export function relativeSearchResultPath(base: string, target: string): string {
 	const router = InternalUrlRouter.instance();
@@ -905,8 +893,6 @@ export interface ResolvedSearchTarget {
 	basePath: string;
 	glob?: string;
 	bareGlob?: boolean;
-	/** `basePath` is a directory. A file target's native display path is only its name. */
-	isDirectory: boolean;
 }
 
 export interface ResolvedMultiSearchPath {
@@ -1199,7 +1185,6 @@ async function resolveSearchPathItems(
 					basePath: item.absoluteBasePath,
 					glob: item.parsedPath.glob ? combineSearchGlobs(item.parsedPath.glob, suffixGlob) : suffixGlob,
 					bareGlob: isBareSearchGlob(item.raw, item.parsedPath),
-					isDirectory: item.type === "directory",
 				}))
 			: undefined;
 
@@ -1338,6 +1323,14 @@ export async function resolveReadPathAsync(filePath: string, cwd: string): Promi
 	for (const baseCandidate of baseCandidates) {
 		// Try macOS AM/PM variant (narrow no-break space before AM/PM)
 		const amPmVariant = tryMacOSScreenshotPath(baseCandidate);
+		// Try a Unicode-space fold (U+00A0/U+2000-U+200A/U+202F/U+205F/U+3000 -> U+0020).
+		// Only ever an existence-checked fallback: a real filename that contains one of
+		// these code points must win by its own bytes, never be silently folded away.
+		const foldedVariant = normalizeUnicodeSpaces(baseCandidate);
+		if (foldedVariant !== baseCandidate && (await fileExistsAsync(foldedVariant))) {
+			return foldedVariant;
+		}
+
 		if (amPmVariant !== baseCandidate && (await fileExistsAsync(amPmVariant))) {
 			return amPmVariant;
 		}
@@ -1378,6 +1371,14 @@ export function resolveReadPath(filePath: string, cwd: string): string {
 	for (const baseCandidate of baseCandidates) {
 		// Try macOS AM/PM variant (narrow no-break space before AM/PM)
 		const amPmVariant = tryMacOSScreenshotPath(baseCandidate);
+		// Try a Unicode-space fold (U+00A0/U+2000-U+200A/U+202F/U+205F/U+3000 -> U+0020).
+		// Only ever an existence-checked fallback: a real filename that contains one of
+		// these code points must win by its own bytes, never be silently folded away.
+		const foldedVariant = normalizeUnicodeSpaces(baseCandidate);
+		if (foldedVariant !== baseCandidate && fileExists(foldedVariant)) {
+			return foldedVariant;
+		}
+
 		if (amPmVariant !== baseCandidate && fileExists(amPmVariant)) {
 			return amPmVariant;
 		}
@@ -1479,6 +1480,56 @@ export interface ResolvedExternalSearchUrl {
 	immutable?: boolean;
 }
 
+/** Entries listed from the nearest existing directory when a searched path is missing. */
+const MISSING_PATH_LISTING_LIMIT = 12;
+
+/**
+ * What a model would otherwise spend a turn finding out about a path that does not exist: the unique workspace
+ * file whose trailing path matches it, else the same name differing only by case, else what the nearest existing
+ * directory holds. Undefined for URLs and unreadable directories, which have nothing useful to add.
+ */
+export async function missingPathRecovery(
+	missing: string,
+	cwd: string,
+	signal?: AbortSignal,
+): Promise<string | undefined> {
+	if (missing.includes("://")) return undefined;
+	const suffix = await findUniqueWorkspaceSuffix(missing, cwd, signal);
+	if (suffix) return `Did you mean \`${suffix.displayPath}\`?`;
+	let existing = path.resolve(cwd, missing);
+	const walked: string[] = [];
+	while (existing !== path.dirname(existing)) {
+		try {
+			if ((await fs.promises.stat(existing)).isDirectory()) break;
+		} catch {
+			// Keep walking up: this segment is missing too.
+		}
+		walked.unshift(path.basename(existing));
+		existing = path.dirname(existing);
+	}
+	let entries: fs.Dirent[];
+	try {
+		entries = await fs.promises.readdir(existing, { withFileTypes: true });
+	} catch {
+		return undefined;
+	}
+	const where = formatPathRelativeToCwd(existing, cwd) || ".";
+	const caseTwin = entries.find(entry => entry.name.toLowerCase() === walked[0]?.toLowerCase());
+	if (caseTwin) return `Did you mean \`${path.join(where, caseTwin.name)}\`? Names are case-sensitive.`;
+	const names = entries
+		.map(entry => (entry.isDirectory() ? `${entry.name}/` : entry.name))
+		.sort()
+		.slice(0, MISSING_PATH_LISTING_LIMIT);
+	const more = entries.length - names.length;
+	return `\`${where}\` exists and holds: ${names.join(", ")}${more > 0 ? ` (+${more} more)` : ""}`;
+}
+
+/** The "Path not found" message for a search path, with {@link missingPathRecovery} appended when it has any. */
+export async function missingPathMessage(missing: string, cwd: string, signal?: AbortSignal): Promise<string> {
+	const recovery = await missingPathRecovery(missing, cwd, signal);
+	return recovery ? `Path not found: ${missing}. ${recovery}` : `Path not found: ${missing}`;
+}
+
 export interface ToolScopeOptions {
 	rawPaths: string[];
 	cwd: string;
@@ -1536,6 +1587,22 @@ export function searchPathTier(args: unknown): ToolTier {
  *  4. derive a single search base path / glob, or a multi-target list,
  *  5. stat the resolved base path through `filesystem` so callers can branch on directory vs file scope.
  */
+const EMBEDDED_SHELL_FLAG_RE = /^(.*?)\s+(--[A-Za-z][\w-]*(?:=\S*)?)(?:\s.*)?$/s;
+
+/**
+ * A `path` like `/repo --include=x.ts` is a shell command line pasted into one
+ * argument, never a directory. Refuse it before any stat and name both halves.
+ */
+function rejectEmbeddedShellFlag(rawPath: string): void {
+	const match = EMBEDDED_SHELL_FLAG_RE.exec(rawPath);
+	if (!match) return;
+	const directory = match[1]!.trim();
+	const flag = match[2]!;
+	throw new ToolError(
+		`Path contains a shell flag: directory ${JSON.stringify(directory)} and flag ${JSON.stringify(flag)} were passed as one \`path\`. Pass only the directory as \`path\` and move the flag into the tool's own filter parameter (glob, pattern, or type).`,
+	);
+}
+
 export async function resolveToolSearchScope(opts: ToolScopeOptions): Promise<ToolScopeResolution> {
 	const { rawPaths: inputs, cwd, internalUrlAction } = opts;
 	const normalizedRawPaths = inputs.map(normalizePathLikeInput);
@@ -1546,6 +1613,7 @@ export async function resolveToolSearchScope(opts: ToolScopeOptions): Promise<To
 	if (rawPaths.some(rawPath => rawPath.length === 0)) {
 		throw new ToolError("Search scope entries must be non-empty paths or globs");
 	}
+	for (const rawPath of rawPaths) rejectEmbeddedShellFlag(rawPath);
 	// Strict external-URL schemes. `file://` is intentionally absent: it has
 	// local-path semantics (expandPath strips it downstream), so it flows through
 	// the ordinary filesystem pipeline instead of the external-URL resolver.
@@ -1653,7 +1721,7 @@ export async function resolveToolSearchScope(opts: ToolScopeOptions): Promise<To
 			);
 		}
 		const hint = opts.multipathStatHint && rawPaths.length > 1 ? opts.multipathStatHint : "";
-		throw new ToolError(`Path not found: ${scopePath}${hint}`);
+		throw new ToolError(`${await missingPathMessage(scopePath, cwd)}${hint}`);
 	}
 
 	return {
