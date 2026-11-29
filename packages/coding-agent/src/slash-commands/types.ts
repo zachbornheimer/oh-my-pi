@@ -45,13 +45,25 @@ export interface ParsedSlashCommand {
 }
 
 /**
- * Result returned by a slash-command handler: `undefined` (or a plain `return`) and
- * `{ consumed: true }` mean handled; `{ prompt }` passes `prompt` on as the new user input.
+ * Result returned by a slash-command handler.
+ *
+ * - `undefined` (and the implicit `void` return) — command was handled and
+ *   consumed; no further input. Handlers may simply omit a `return` rather than
+ *   building `{ consumed: true }`; `void` is accepted in the handler signatures
+ *   below so the contract typechecks under TypeScript 5.x (which does not
+ *   coerce `() => void` to `() => T | undefined`) as well as 6.x / tsgo.
+ * - `{ consumed: true }` — explicit equivalent of the above (ACP shape).
+ * - `{ prompt: string, forcedTool?: string }` — command handled, pass `prompt` through as the new
+ *   user input (e.g. `/force <tool> <prompt>` keeps `<prompt>` as the message).
  */
 export type SlashCommandResult =
 	| undefined
 	| { consumed: true; agentInvoked?: boolean; failed?: boolean }
-	| { prompt: string };
+	| {
+			prompt: string;
+			/** Canonical tool name a `/force` consumed for the turn `prompt` starts. */
+			forcedTool?: string;
+	  };
 
 /** Runtime for text/ACP-mode handlers; implementations MUST NOT depend on TUI-only state. */
 export interface SlashCommandRuntime {
@@ -132,7 +144,4 @@ export interface SlashCommandSpec extends BuiltinSlashCommand {
 }
 
 /** Result returned by `executeAcpBuiltinSlashCommand`. */
-export type AcpBuiltinSlashCommandResult =
-	| false
-	| { consumed: true; agentInvoked?: boolean; failed?: boolean }
-	| { prompt: string };
+export type AcpBuiltinSlashCommandResult = Exclude<SlashCommandResult, undefined> | false;
