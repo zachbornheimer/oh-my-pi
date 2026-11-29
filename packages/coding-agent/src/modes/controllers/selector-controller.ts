@@ -63,7 +63,7 @@ import type { SessionEntry, SessionTreeNode } from "../../session/session-entrie
 import { findSessionContinuation, readSessionInfo, type SessionInfo } from "../../session/session-listing";
 import { SessionManager } from "../../session/session-manager";
 import { loadPinnedSessionIds, setSessionPinned } from "../../session/session-pins";
-import { FileSessionStorage } from "../../session/session-storage";
+import { resolveSessionStorage } from "../../session/session-storage-env";
 import { listLogoutAccounts, logoutCredential } from "../../slash-commands/helpers/logout";
 import { connectedProviderName } from "../view-model/chrome/format";
 import type { LogoutAccount, LogoutAccountAction } from "../view-model/overlays/logout-account-selector";
@@ -2062,7 +2062,7 @@ export class SelectorController {
 					if (!(await this.#detachActiveSessionBeforeDeletion(session.path))) {
 						return false;
 					}
-					const storage = new FileSessionStorage();
+					const storage = await resolveSessionStorage();
 					try {
 						await storage.deleteSessionWithArtifacts(session.path);
 						return true;
@@ -2082,7 +2082,11 @@ export class SelectorController {
 						// row here pointing at the old path. Claim the
 						// lease up front and refuse while it is held by
 						// someone else.
-						const claim = new FileSessionStorage().claimSession(session.id, session.path);
+						const leaseStorage = await resolveSessionStorage();
+						// A shared store has no per-process lease; its writes are serialized by the store itself.
+						const claim = leaseStorage.claimSession
+							? leaseStorage.claimSession(session.id, session.path)
+							: () => {};
 						if (!claim) {
 							throw new Error("Failed to rename session: it is currently in use by another omp process");
 						}
@@ -2214,7 +2218,9 @@ export class SelectorController {
 		// The conversation may have gone on in a sibling file while another process held this one.
 		const continuation =
 			options?.continuation ??
-			(options?.followContinuation ? await findSessionContinuation(sessionPath) : undefined);
+			(options?.followContinuation
+				? await findSessionContinuation(sessionPath, await resolveSessionStorage())
+				: undefined);
 		const target = await this.#relocateStranded(continuation?.session.path ?? sessionPath);
 		await this.ctx.prepareSessionSwitch();
 		// AgentSession owns the transaction. It restores the complete source state
@@ -2292,11 +2298,12 @@ export class SelectorController {
 		if (sessionManager.getSessionFile() === sessionPath) return { sessionPath };
 		const cwd = sessionManager.getCwd();
 		const sessionDir = sessionManager.getSessionDir();
-		const info = await readSessionInfo(sessionPath);
+		const storage = await resolveSessionStorage();
+		const info = await readSessionInfo(sessionPath, storage);
 		if (!info || !(await SessionManager.isStrandedIn(info, cwd, sessionDir, this.ctx.settings)))
 			return { sessionPath };
 		try {
-			const relocated = await SessionManager.openRelocated(sessionPath, info.cwd, cwd, sessionDir);
+			const relocated = await SessionManager.openRelocated(sessionPath, info.cwd, cwd, sessionDir, storage);
 			const movedPath = relocated.getSessionFile() ?? sessionPath;
 			await relocated.close();
 			return { sessionPath: movedPath, movedFrom: info.cwd };
@@ -2316,7 +2323,7 @@ export class SelectorController {
 		}
 
 		// Check if session file exists (may not exist for brand new sessions)
-		const storage = new FileSessionStorage();
+		const storage = await resolveSessionStorage();
 		const fileExists = await storage.exists(sessionFile);
 		if (!fileExists) {
 			this.ctx.showError("Session has not been saved yet");
