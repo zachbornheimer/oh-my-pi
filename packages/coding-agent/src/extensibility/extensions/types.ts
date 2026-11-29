@@ -95,6 +95,7 @@ export type {
 } from "../../ui/styles/composer/shapes";
 import type { ModelRegistry, ProviderConfigInput } from "../../config/model-registry";
 import type { EditToolDetails } from "../../tools/details/edit";
+import type { NativeTaskResult, NativeTaskSpec } from "../../tools";
 import type { PythonResult } from "../../eval/py/executor";
 import type { BashResult } from "../../exec/bash-executor";
 import type { LiveTranscript } from "../../live/controller";
@@ -841,6 +842,8 @@ export interface ExtensionLiveSession {
 }
 
 export interface ExtensionContext {
+	/** Register checks and start or attach to a native background task; never waits for the worker. */
+	task(spec: NativeTaskSpec): Promise<NativeTaskResult>;
 	/** UI methods for user interaction */
 	ui: ExtensionUIContext;
 	/** Current run mode. Use `"tui"` to guard terminal-only UI such as custom components. */
