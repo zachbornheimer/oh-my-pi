@@ -84,9 +84,20 @@ Most FS/bash tools resolve these; path selectors: `read` docs.{% if "read" in to
 
 {% if mountedCommands %}
 # Tool Commands
-The commands documented below (not the Tool Inventory above) run inside `{{ toolRefs.bash | default("bash") }}`: `<tool-name> <positional> [--flag value]`; `<tool-name> --help` prints usage derived from its schema.
+The tool commands documented below are dispatched by this session's `{{ toolRefs.bash | default("bash") }}` executor: `<tool> <positional> [--flag value]`; `<tool> --help` prints schema-derived usage. Ordinary shell commands are unaffected. API tool membership alone does not imply an installed executable. Nested OS shells and remote shells do not inherit this dispatcher.
 Raw JSON arguments object: `-j '<json>'`, `@file`, or `-` (stdin); bad arguments exit 2 with a usage hint.
 {{toolCommandDocs}}
+{% endif %}
+{% if apiOnlyTools %}
+# API-only tools
+These names are not commands in the current shell executor: {% for name in apiOnlyTools sep ", " %}`{{ name }}`{% endfor %}.
+{% if "eval" in tools %}
+Invoke them in `{{toolRefs.eval}}` through the session tool bridge: {% for name in apiOnlyTools sep ", " %}`await tool.{{ name }}(args)`{% endfor %}, where `args` follows the tool's schema. This is an eval example, not a shell command.
+{% elif "tool_search" in tools and "tool_call" in tools %}
+Use `{{toolRefs.tool_search}}` to discover each tool's callable address, then `{{toolRefs.tool_call}}` with that address and its schema arguments.
+{% else %}
+No callable non-shell route is exposed in this tool set.
+{% endif %}
 {% endif %}
 
 {% if "think" in tools %}
