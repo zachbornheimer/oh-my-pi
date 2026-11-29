@@ -2722,6 +2722,12 @@ export interface Extension {
 	shortcuts: Map<KeyId, ExtensionShortcut>;
 	/** Set once the extension calls `registerProvider`; providers feed startup model resolution. */
 	registersProviders?: boolean;
+	/**
+	 * Drop the event-bus subscriptions this extension made through its own scoped view of the
+	 * session bus. Set by the loader; a hot reload or removal calls it so the retired instance
+	 * cannot keep handling events.
+	 */
+	disposeEventSubscriptions?: () => void;
 }
 
 /**
