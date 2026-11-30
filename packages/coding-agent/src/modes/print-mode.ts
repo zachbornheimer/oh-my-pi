@@ -281,6 +281,11 @@ async function runPrintModeCore(
 	// The runtime is rebuilt per dispatch: an earlier positional message (e.g.
 	// `/move`, `/wt`) may have changed the session cwd, and manager state may
 	// have moved since the last one.
+	// Tools the model actually called this run, read from each `turn_end`. A
+	// `/force` reports success when it queues the choice; only the turn's own
+	// tool results show whether the model honored it.
+	const invokedToolNames = new Set<string>();
+	let turnEndCount = 0;
 	const mcpManager = options.mcpManager;
 	// Tools the model actually called this run, read from each `turn_end`. A
 	// `/force` reports success when it queues the choice; only the turn's own
@@ -412,8 +417,12 @@ async function runPrintModeCore(
 		const { executeAcpBuiltinSlashCommand } = await import("../slash-commands/acp-builtins");
 		const refusalBeforeCommand = session.costCapRefusal;
 		const result = await executeAcpBuiltinSlashCommand(message, builtinRuntimeFor());
+		// The allow-list only matches registered commands, so `false` (not a
+		// command) and a `{ prompt }` residual cannot occur; stay defensive.
 		if (result === false) return false;
 		if ("prompt" in result) {
+			// A builtin that hands back a prompt still ran a real turn (and a `/force` may have
+			// queued a choice): verify it against the turn's tool results.
 			await promptForced(result.prompt, result.forcedTool);
 			return true;
 		}
@@ -581,6 +590,24 @@ async function runPrintModeCore(
 		admittedAgentTurn = true;
 		costCapRefusalBeforeTurn = session.costCapRefusal;
 		await logger.time("print:prompt", () => submitCliPrompt(cliPromptHost, text, { images, commandStart }));
+	};
+
+	/**
+	 * Prompt one turn and, when a tool was forced for it, fail the run unless the model called that
+	 * tool. A `/force` reports success when it queues the choice (or rewrites the prompt for a model
+	 * that cannot hard-force); only the turn's own tool results show whether it was honored, and a
+	 * gateway/provider may drop the named choice without erroring.
+	 */
+	const promptForced = async (text: string, forcedTool: string | undefined): Promise<void> => {
+		const turnsBefore = turnEndCount;
+		invokedToolNames.clear();
+		await promptTurn(text);
+		const ranTurn = turnEndCount !== turnsBefore;
+		if (forcedTool !== undefined && ranTurn && !invokedToolNames.has(forcedTool)) {
+			builtinFailed = true;
+			const called = invokedToolNames.size === 0 ? "no tools" : [...invokedToolNames].join(", ");
+			writeStderrLine(`Error: /force ${forcedTool}: the model did not call it this turn (called: ${called}).`);
+		}
 	};
 
 	// Inputs run in order. The merged stdin/@file message is never dispatched
