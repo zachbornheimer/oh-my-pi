@@ -8,6 +8,7 @@
 - Local text counts now use Google’s published tokenizers for supported Gemini 2.0–3.5 models, Gemma 3 270M/1B/4B/12B/27B, and Gemma 4 E4B.
 - Gemini 4 Argon, Hydrogen, Carbon and Neon (and their effort variants) now count tokens with the local `gemini4` tokenizer, reconstructed from billed usage. `-fast` variants keep the existing fallback.
 - Local text counts for Xiaomi MiMo V2.x, MiniMax M1–M3.x, Meta Muse Spark, Wonder, Ember and Glimmer, and Llama 4 now use the models' published tokenizers instead of the OpenAI fallback.
+- Added `sort` (`price`, `throughput` or `latency`) to the `OpenRouterRouting` type.
 
 ### Fixed
 
