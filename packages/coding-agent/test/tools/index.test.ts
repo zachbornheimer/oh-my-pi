@@ -60,8 +60,7 @@ describe("createTools", () => {
 			"read",
 			"edit",
 			"write",
-			"grep",
-			"glob",
+			"find",
 			"lsp",
 			"task",
 			"todo",
@@ -74,7 +73,7 @@ describe("createTools", () => {
 	});
 
 	it.each<[string, Partial<ToolSession>, Record<string, unknown>, string[], string[]]>([
-		["normalizes legacy names", {}, { "astGrep.enabled": false }, ["search", "glob", "grep"], ["grep", "glob"]],
+		["normalizes legacy names", {}, { "astGrep.enabled": false }, ["search", "glob", "grep"], ["find"]],
 		["lowercases a requested subset", {}, {}, ["Read", "Write"], ["read", "write"]],
 		["includes hidden tools when requested", {}, {}, ["yield"], ["yield"]],
 		[
@@ -104,50 +103,21 @@ describe("createTools", () => {
 		expect(await toolNames(overrides, settings, requested)).toEqual(expected);
 	});
 
-	it.each([true, false])("settles auto-find before publishing tools or hints (enabled=%s)", async enabled => {
-		const started = Promise.withResolvers<void>();
-		const decision = Promise.withResolvers<boolean>();
-		const resolveAutoFind = vi.fn(() => {
-			started.resolve();
-			return decision.promise;
-		});
-		const published: string[][] = [];
-		const session = createTestSession(
-			{
-				restrictToolNames: true,
-				setActiveToolNames: names => {
-					published.push([...names]);
-				},
-				isToolActive: name => published.at(-1)?.includes(name) ?? false,
-			},
-			{ "find.enabled": "auto" },
-		);
-		const pending = createTools(session, ["glob", "grep", "Find"], { resolveAutoFind });
-		try {
-			const first = await Promise.race([started.promise.then(() => "judge"), pending.then(() => "roster")]);
-			expect(first).toBe("judge");
-			expect(published).toEqual([]);
-		} finally {
-			decision.resolve(enabled);
-		}
-
-		const tools = await pending;
-		const names = enabled ? ["glob", "grep", "find"] : ["glob", "grep"];
-		expect(published).toEqual([names]);
-		expect(tools.map(tool => tool.name)).toEqual(names);
-		expect(tools.slice(0, 2).map(tool => tool.description.includes("`find`"))).toEqual([enabled, enabled]);
-		expect(resolveAutoFind).toHaveBeenCalledTimes(1);
-
-		// A live re-plan checks the current judge instead of keeping the startup decision.
+	it("publishes exact modes independently of semantic judge detection", async () => {
+		const session = createTestSession({ restrictToolNames: true }, { "find.enabled": "auto" });
+		const resolveAutoFind = vi.fn(async () => false);
+		const tools = await createTools(session, ["glob", "grep", "Find"], { resolveAutoFind });
+		expect(tools.map(tool => tool.name)).toEqual(["find"]);
+		expect(resolveAutoFind).not.toHaveBeenCalled();
 		const livePlan = await resolveBuiltinToolPlan(session, ["Find"]);
-		expect(livePlan.names).toEqual([]);
-		expect(livePlan.isAllowed("find")).toBe(false);
+		expect(livePlan.names).toEqual(["find"]);
+		expect(livePlan.isAllowed("find")).toBe(true);
 	});
 
 	it.each([
-		{ mode: "on", toolNames: ["glob", "find"], expectedNames: ["glob", "find"] },
-		{ mode: "off", toolNames: ["glob", "find"], expectedNames: ["glob"] },
-		{ mode: "auto", toolNames: ["glob"], expectedNames: ["glob"] },
+		{ mode: "on", toolNames: ["glob", "find"], expectedNames: ["find"] },
+		{ mode: "off", toolNames: ["glob", "find"], expectedNames: [] },
+		{ mode: "auto", toolNames: ["glob"], expectedNames: ["find"] },
 		{ mode: "auto", toolNames: undefined, expectedNames: [] },
 	])(
 		"does not probe auto-find for $mode with a restricted request of $toolNames",
