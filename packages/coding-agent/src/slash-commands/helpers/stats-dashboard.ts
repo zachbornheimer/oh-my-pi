@@ -1,6 +1,8 @@
 import * as stats from "@oh-my-pi/omp-stats";
 import { openTernPage } from "../../tools/browser/tern/user-page";
 import * as openUtils from "../../utils/open";
+import { journalJudgmentUsage, resolveJudge, sharedJudgmentCache } from "../../judgment";
+import type { SlashCommandRuntime } from "../types";
 
 export const DEFAULT_STATS_DASHBOARD_PORT = 3847;
 
@@ -108,4 +110,26 @@ export function stopStatsDashboard(): void {
 	activeStatsServer.stop();
 	activeStatsServer = undefined;
 	stats.closeDb();
+}
+
+/**
+ * Start (or reuse) the dashboard for one session: the Frustration page judges
+ * through the session's settings and registry, and its cost lands on the
+ * session's ledger.
+ */
+export function launchSessionStats(
+	args: StatsDashboardArgs,
+	owner: Pick<SlashCommandRuntime, "settings" | "session" | "sessionManager">,
+): Promise<StatsDashboardLaunchResult> {
+	const judge = resolveJudge({
+		settings: owner.settings,
+		registry: owner.session.modelRegistry,
+		sessionModel: owner.session.model,
+		sessionId: owner.session.sessionId,
+		purpose: "stats_frustration",
+		onUsage: journalJudgmentUsage(owner.sessionManager),
+		telemetry: owner.session.agent.telemetry,
+		cache: sharedJudgmentCache(),
+	});
+	return launchStatsDashboard(args, async () => judge);
 }
