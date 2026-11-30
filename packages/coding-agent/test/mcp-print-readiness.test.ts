@@ -107,6 +107,7 @@ function printSession(manager: MCPManager, refreshGate?: Promise<void>, onRefres
 		getLastAssistantMessage: () => undefined,
 		disableStopTimeTodoReminders: () => {},
 		waitForRunEnd: async () => {},
+		stopObligations: [] satisfies AgentSession["stopObligations"],
 		prepareForHeadlessAdvisorDrain: () => {},
 		waitForIdle: async () => {},
 		setTextOutputCommitted: () => {},
