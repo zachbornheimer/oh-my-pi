@@ -41,7 +41,7 @@ export async function logFailure<T>(op: string, fields: Record<string, unknown>,
 export function rememberToolFact(
 	state: MnemopiSessionState,
 	content: string,
-	fact: { tool: "retain" | "learn"; importance: number; context: string | undefined },
+	fact: { tool: "retain" | "autolearn_learn"; importance: number; context: string | undefined },
 	target: MnemopiBankTarget | undefined,
 ): string {
 	return state.rememberScoped(
