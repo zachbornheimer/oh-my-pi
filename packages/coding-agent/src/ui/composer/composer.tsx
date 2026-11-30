@@ -688,10 +688,26 @@ export class Composer {
 	 * {@link setCollapsedText}.
 	 */
 	setDraft(text: string, images: readonly DraftImage[] = []): void {
+		// Paste chips in the restored text carry no content of their own: the draft's
+		// atoms hold what they expand to, and `#resetDraft` drops them. Keep the pastes
+		// (only their labels survive in `text`) so a restored draft still expands them
+		// on submit instead of sending the placeholder label.
+		const pastes = this.#atoms.peek().filter(atom => atom.kind === "paste" && text.includes(atom.label));
 		this.#resetDraft();
 		this.pendingImages.push(...images);
 		this.pendingImageLinks.push(...images.map(() => undefined));
 		this.setCollapsedText(text);
+		this.#atoms.set([...this.#atoms.peek(), ...pastes]);
+		// The restored chips keep their numbers: a chip added next is numbered after them.
+		for (const kind of ["paste", "image", "video"] as const) {
+			this.#counts[kind] = Math.max(
+				this.#counts[kind],
+				...this.#atoms
+					.peek()
+					.filter(atom => atom.kind === kind)
+					.map(atom => atom.n),
+			);
+		}
 	}
 
 	/** `[Image #N…]`/`[Video #N…]` markers of pending images back into chips, then the app's collapser. */
@@ -1243,6 +1259,20 @@ export class Composer {
 		this.pendingImageLinks.splice(0, this.pendingImageLinks.length, ...(state?.links ?? []));
 		this.relinkImages();
 	}
+	/** The paste chips `text` still names, kept so a recalled draft expands them on submit. */
+	#restorePasteAtoms(text: string): void {
+		const pastes = this.#atoms.peek().filter(atom => atom.kind === "paste" && text.includes(atom.label));
+		this.#atoms.set([...this.#atoms.peek().filter(atom => atom.kind !== "paste"), ...pastes]);
+		for (const kind of ["paste", "image", "video"] as const) {
+			this.#counts[kind] = Math.max(
+				this.#counts[kind],
+				...this.#atoms
+					.peek()
+					.filter(atom => atom.kind === kind)
+					.map(atom => atom.n),
+			);
+		}
+	}
 
 	#resetDraft(): void {
 		this.#jump = undefined;
@@ -1292,6 +1322,7 @@ export class Composer {
 			// A plain entry (a prompt from the store) keeps what is attached, unless a recalled entry put it there.
 			if (draft || entry.state || this.#recalledState) this.#restoreState(entry.state);
 			this.#recalledState = !draft && entry.state !== undefined;
+			this.#restorePasteAtoms(text);
 			this.#change(0, this.#text().length, text, cursor, "history");
 		});
 		// Back on the draft: its undo history too.
