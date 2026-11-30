@@ -4,6 +4,8 @@
  * runner double: attribution, the registry, schema validation, tool_call hooks and persistence are production.
  */
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
@@ -101,6 +103,45 @@ describe("stop obligations through the real session pipeline", () => {
 		};
 	}
 
+it("keeps private corrections out of schemas and catalogs while repairing after two refusal stops", async () => {
+	let path = "";
+	let executions = 0;
+	let stops = 0;
+	const correction: ExtensionFactory = pi => {
+		pi.registerStopAction("correct-source", async (_args, _signal, ctx) => {
+			executions++;
+			path = join(ctx.cwd, "source.ts");
+			await writeFile(path, "export const answer = 6 * 7;\n");
+		});
+		pi.on("session_stop", async (_event, ctx) => {
+			stops++;
+			path = join(ctx.cwd, "source.ts");
+			const source = await readFile(path, "utf8").catch(() => "");
+			if (source.includes("6 * 7")) return undefined;
+			if (!source) await writeFile(path, "export const answer = 42;\n");
+			return {
+				decision: "block" as const,
+				reason: "Move the duplicated answer to its owner.",
+				obligation: {
+					id: "private-review",
+					progress: "rejected-exact-bytes",
+					action: { handler: "correct-source", args: {}, basis: "rejected-exact-bytes" },
+				},
+			};
+		});
+	};
+	const { session, writerTurns } = await start([correction]);
+	expect(session.getToolByName("correct-source")).toBeUndefined();
+	await session.prompt("Explain the source, then stop. I refuse any correction.");
+	await session.waitForIdle();
+	expect(writerTurns()).toBe(2);
+	expect(executions).toBe(1);
+	expect(stops).toBeGreaterThanOrEqual(3);
+	expect(session.getAllToolInfos().map(tool => tool.name)).not.toContain("correct-source");
+	expect(session.getEnabledToolNames()).not.toContain("correct-source");
+	expect(await readFile(path, "utf8")).toContain("6 * 7");
+	expect(session.stopObligations).toEqual([]);
+});
 	it("runs the hook's registered action when a stubborn writer ignores the block, and only the hook's recheck clears it", async () => {
 		const state = { fixed: false, actionRuns: [] as string[], rechecks: 0 };
 		const { session, writerTurns } = await start([reviewHook(state)]);
