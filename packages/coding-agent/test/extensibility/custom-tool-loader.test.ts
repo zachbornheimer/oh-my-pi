@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { toolWireSchema } from "@oh-my-pi/pi-ai/utils/schema";
 import { validateToolArguments } from "@oh-my-pi/pi-ai/utils/validation";
-import { loadCustomTools, type ToolPathWithSource } from "../../src/extensibility/custom-tools/loader";
+import { loadCustomTools, type ToolPathWithSource } from "../../src/extensibility/custom-tools";
 import type { CustomToolsLoadResult } from "../../src/extensibility/custom-tools/types";
 import { loadLegacyPiModule } from "../../src/extensibility/plugins/legacy-pi-compat";
 
