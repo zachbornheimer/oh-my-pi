@@ -124,10 +124,7 @@ import {
 import { getConfigDirPaths } from "./config";
 import { loadExtensionForReload } from "./extensibility/extensions/loader";
 import type { ExtensionAPI } from "./extensibility/extensions/types";
-import {
-	createMcpConfigHotReloadSubsystem,
-	createMcpServersHotReloadSubsystem,
-} from "./mcp/config-hot-reload";
+import { createMcpConfigHotReloadSubsystem, createMcpServersHotReloadSubsystem } from "./mcp/config-hot-reload";
 import { createExtensionsHotReloadSubsystem, ExtensionsReloader } from "./session/extensions-hot-reload";
 import { HotReloadCoordinator } from "./session/hot-reload";
 import { hotReloadSettings } from "./session/settings";
@@ -2303,16 +2300,14 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 
 	const sessionManager =
 		options.sessionManager ??
-		(await logger.time("sessionManager", async () =>
-		{
+		(await logger.time("sessionManager", async () => {
 			const storage = await resolveSessionStorage();
 			return SessionManager.create(
 				cwd,
 				await SessionManager.getDefaultSessionDirAsync(cwd, agentDir, storage),
 				storage,
 			);
-		}
-		));
+		}));
 	const configuredDirs = options.additionalDirectories
 		? options.additionalDirectories
 		: cfgWorkspaceAdditionalDirectories.get(settings);
@@ -2859,7 +2854,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			get findHintVisible() {
 				return session?.getFindHintVisible();
 			},
-			get seanceSourceArtifactsDir() { return sessionManager.getSeanceSourceArtifactsDir() ?? undefined; },
+			get seanceSourceArtifactsDir() {
+				return sessionManager.getSeanceSourceArtifactsDir() ?? undefined;
+			},
 			restrictToolNames,
 			get hasEditTool() {
 				if (options.hasEditTool !== undefined) return options.hasEditTool;
@@ -6058,9 +6055,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				roots: () => [
 					...getConfigDirPaths("tools", { user: false, cwd: sessionManager.getCwd() }),
 					path.join(agentDir, "tools"),
-					...(customToolGenerations.get(path.resolve(sessionManager.getCwd()))?.customTools?.loaded.tools ?? []).map(
-						loaded => loaded.resolvedPath,
-					),
+					...(
+						customToolGenerations.get(path.resolve(sessionManager.getCwd()))?.customTools?.loaded.tools ?? []
+					).map(loaded => loaded.resolvedPath),
 				],
 				enabled: () => hotReloadSettings(settings).tools,
 				reload: async () => {
@@ -6125,10 +6122,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			mcpManager.attachBinaryHotReloadCoordinator(name => changedServers.add(name));
 			hotReloadCoordinator.register(
 				createMcpConfigHotReloadSubsystem({
-					paths: () => [
-						...getConfigDirPaths("mcp.json", { user: false, cwd }),
-						path.join(agentDir, "mcp.json"),
-					],
+					paths: () => [...getConfigDirPaths("mcp.json", { user: false, cwd }), path.join(agentDir, "mcp.json")],
 					enabled: () => hotReloadSettings(settings).mcpConfig,
 					reload: async () => {
 						await mcpManager.reconcileConfigs();
@@ -6281,7 +6275,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			}
 		}
 		if (!restrictToolNames) {
-						const loadCustomToolGeneration = async (
+			const loadCustomToolGeneration = async (
 				scopeCwd: string,
 				scopeKey: string,
 				roots: EffectiveExtensionRoots,
@@ -6539,13 +6533,13 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 					// AgentSession.dispose() would otherwise set its guards.
 					session.beginDispose();
 					if (agentKind === "main") {
-			// Live skills/commands discovery settings: rediscover skills and file slash commands.
-			combine({
-				skills: cfgSkills,
-				commandsClaudeProject: cfgCommandsEnableClaudeProject,
-				commandsOpencodeProject: cfgCommandsEnableOpencodeProject,
-				disabledProviders: cfgDisabledProviders,
-			}).listen(session, () => session.refreshSkillsAndCommands());
+						// Live skills/commands discovery settings: rediscover skills and file slash commands.
+						combine({
+							skills: cfgSkills,
+							commandsClaudeProject: cfgCommandsEnableClaudeProject,
+							commandsOpencodeProject: cfgCommandsEnableOpencodeProject,
+							disabledProviders: cfgDisabledProviders,
+						}).listen(session, () => session.refreshSkillsAndCommands());
 						// Top-level teardown owns the global agent lifecycle: park timers,
 						// adopted subagent sessions, revivers. Tear it down while shared
 						// resources (kernels, MCP, LSP) are still live. Subagent disposal
