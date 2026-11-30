@@ -485,8 +485,9 @@ class FakeAgentSession {
 		return [];
 	}
 
-	setForcedToolChoice(toolName: string): void {
+	setForcedToolChoice(toolName: string): string {
 		this.forcedToolChoice = toolName;
+		return toolName;
 	}
 
 	async sendCustomMessage(_message: string, _options?: unknown): Promise<void> {}
