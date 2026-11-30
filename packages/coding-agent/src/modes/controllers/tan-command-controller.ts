@@ -22,6 +22,7 @@ import { VIBE_TOOL_NAMES } from "../../tools/vibe";
 import type { InteractiveModeContext } from "../types";
 
 import { cfgTaskEnableLsp } from "../../task/settings";
+import {resolveSessionStorage} from "../../session/session-storage-env";
 
 const TAN_LABEL_PREVIEW_LENGTH = 80;
 const TAN_NAME_SYSTEM_PROMPT = prompt.render(tanNamePrompt);
@@ -203,7 +204,7 @@ export class TanCommandController {
 
 		let jobId = "";
 		try {
-			const cloneManager = await SessionManager.forkFrom(parentFile, cwd, sessionDir, undefined, {
+			const cloneManager = await SessionManager.forkFrom(parentFile, cwd, sessionDir, await resolveSessionStorage(), {
 				copyArtifacts: false,
 				suppressBreadcrumb: true,
 				sessionFile: cloneFile,
