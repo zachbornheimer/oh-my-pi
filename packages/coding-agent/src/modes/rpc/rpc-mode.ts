@@ -60,6 +60,7 @@ import { requestTextPrediction, textPredictionBackend } from "../../predict/clie
 import { type AgentSession, type NavigateTreeResult, SessionBusyError } from "../../session/agent-session";
 import type { AgentSessionHandle } from "../../session/agent-session-handle";
 import { disposeLocalMcpHost } from "../../mcp/host/local";
+import { registerParkedSession } from "../../tools/broker-register";
 import type { MCPManager } from "../../mcp/manager";
 import { reconnectMcpManagerServer } from "../../mcp/oauth-reauth";
 import type { RestoredQueuedMessage } from "../../session/agent-session-types";
@@ -2046,6 +2047,8 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			dictationBridge.dispose();
 			await liveBridge.stop();
 			await session.dispose();
+			// Hand the broker this session's mailbox so a finished detached job can wake it later.
+			await registerParkedSession(Bun.env, session.sessionId);
 			// Releasing the session's leases starts private unit shutdown, but
 			// process.exit() cannot await the host's registered exit callback.
 			await disposeLocalMcpHost();
