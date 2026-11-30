@@ -158,7 +158,7 @@ async function interruptedSession(): Promise<{ session: AgentSession; options: R
 	main.appendMessage({ role: "user", content: "repair invariant", timestamp: Date.now() });
 	const mainFile = main.getSessionFile();
 	if (!mainFile) throw new Error("Interrupted native fixture requires a persisted parent session");
-const options = lifecycleOptions(main.getSessionId());
+	const options = lifecycleOptions(main.getSessionId());
 	await main.ensureOnDisk();
 	await main.close();
 	setSystemTime(new Date(start - 1_000));
@@ -196,7 +196,7 @@ const options = lifecycleOptions(main.getSessionId());
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 		},
 	});
-await child.close();
+	await child.close();
 	const active = await SessionManager.open(mainFile);
 	setSystemTime();
 	active.appendCustomEntry("session_activation");
