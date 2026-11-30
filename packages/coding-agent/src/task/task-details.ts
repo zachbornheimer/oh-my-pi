@@ -75,12 +75,18 @@ export const LABEL_MAX = 80;
 
 /** Single task item. Fields are optional defensively: args stream in token by token. */
 export interface TaskItem {
+	/** Existing atask objective, or proof and regression commands for a new one. */
+	ataskId?: string;
+	proof?: string;
+	regression?: string;
 	/** Stable agent name; becomes the registry/IRC id. Default = generated AdjectiveNoun. */
 	name?: string;
 	/** Agent type to run this item (e.g. "scout"). Defaults to the spawn policy's default agent. */
 	agent?: string;
-	/** One exact per-call model, gated by `task.perCallModel`. */
-	model?: string;
+	/** Historical source session selected by the bundled consult agent. */
+	sourceSession?: string;
+	/** Bundled seance: override for the source session's saved model. Any other agent: one exact per-call model, gated by `task.perCallModel`. */
+	model?: string | string[];
 	/** Inline instructions; exactly one of task or steps is required. */
 	task?: string;
 	/** Ordered stages sent instead of `task` (`task.steps`), each once the child delivered the previous (several share a prompt past four). */
@@ -106,12 +112,18 @@ export interface TaskItem {
  * transcripts using the flat form keep working under either setting.
  */
 export interface TaskParams {
+	/** Atask owns state and completion; omp owns native execution. */
+	ataskId?: string;
+	proof?: string;
+	regression?: string;
 	/** Stable agent name (flat form). */
 	name?: string;
 	/** Agent type to spawn (flat form); omitted values resolve from the session spawn policy. */
 	agent?: string;
+	/** Historical source session selected by the bundled consult agent. */
+	sourceSession?: string;
 	/** See {@link TaskItem.model}. */
-	model?: string;
+	model?: string | string[];
 	/** The work (flat form). */
 	task?: string;
 	/** Ordered stages (flat form); see {@link TaskItem.steps}. */
@@ -391,6 +403,7 @@ export interface SingleResult {
 
 /** Tool details for TUI rendering */
 export interface TaskToolDetails {
+	verification?: { backend: "atask" | "local"; status: "verified"; taskId?: string };
 	projectAgentsDir: string | null;
 	results: SingleResult[];
 	totalDurationMs: number;
