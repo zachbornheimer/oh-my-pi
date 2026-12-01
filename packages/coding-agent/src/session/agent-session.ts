@@ -38,7 +38,6 @@ import { requiresNativeTools, requiresToolFreeHistoryForToolOptOut } from "@oh-m
 import { modelsAreEqual, routedModelsAreEqual } from "@oh-my-pi/pi-catalog/models";
 import type { CatalogPolicyInputs } from "@oh-my-pi/pi-catalog/types";
 import { EditStore, type PowerAssertionOptions } from "@oh-my-pi/pi-natives";
-import { theme } from "@oh-my-pi/pi-tui/theme";
 import { $env, escapeXmlText, formatDuration, getAgentDbPath, isBunTestRuntime, isInteractiveHost, isRecord, Laps, logger, postmortem, prompt, Snowflake, stringProperty, toError, untilAborted, spillUrl, withFileLock, withTimeout } from "@oh-my-pi/pi-utils";
 import { writeArchive } from "@oh-my-pi/pi-utils/ar";
 import { frameDataBytesBudget, readerIncludesThinking } from "@oh-my-pi/snapcompact";

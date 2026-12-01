@@ -152,7 +152,7 @@ import { EvalTool } from "./tools/eval";
 import { GlobTool } from "./tools/glob";
 import { GrepTool } from "./tools/grep";
 import { ReadTool } from "./tools/read";
-import { BUILTIN_TOOLS, compileToolCommandGlobs, createTools, createToolCommandState, type DeferredDiagnosticsEntry, HIDDEN_TOOLS, isBuiltinTaskPlanned, resolveBuiltinToolPlan, SETTINGS_GATED_BUILTIN_TOOL_NAMES, type Tool, type ToolSession } from "./tools/registry";
+import { BUILTIN_TOOLS, createTools, createToolCommandState, type DeferredDiagnosticsEntry, HIDDEN_TOOLS, isBuiltinTaskPlanned, resolveBuiltinToolPlan, SETTINGS_GATED_BUILTIN_TOOL_NAMES, type Tool, type ToolSession } from "./tools/registry";
 import { SPECIAL_TOOL_NAMES, specialToolApplies } from "./tools/special-tools";
 import { supportsExternalThinking } from "./tools/think";
 import { isMountableAsToolCommand, listToolCommands, planToolCommandPromptDocs, renderToolCommandPromptDocs, resolveMountedToolCommandExecutable, toolCommandEntries, toolCommandHostAvailable } from "./tools/tool-commands";
@@ -200,13 +200,13 @@ import { cfgMcpIdleStopMinutes, cfgMcpShared } from "./mcp/settings";
 import { cfgTaskBatch, cfgTaskCrossInstance, cfgTaskDisabledAgents, cfgTaskEager, ovnfsCommand } from "./task/settings";
 import { cfgBrowserEnabled } from "./tools/browser/settings";
 import { cfgArchiveEnabled, cfgAsyncMaxJobs, cfgAsyncWidgets, cfgCommitEnabled, cfgComputerEnabled, cfgGenerateImageEnabled, cfgRatchetEnabled, cfgSecurityEnabled, cfgSessionToolGates, cfgSpeechgenEnabled, cfgToolsAbortOnFabricatedResult, cfgToolsIntentTracing, cfgToolsMaxTimeout, cfgToolsCommandAlwaysOn, cfgToolsCommandDocs, cfgToolsCommandInline, cfgToolsCommands } from "./tools/settings";
-import { recordHostLoad } from "./session/host-events";
 import type { ToolFactory } from "./tools/registry";
-import { UserWaitTracker } from "./extensibility/extensions/user-wait";
+import type { UserWaitTracker } from "./extensibility/extensions/user-wait";
 import { getConfigDirPaths } from "./config";
 import { isDeferredMCPTool } from "./mcp/deferred-server";
 import { registerLocalInferenceApi } from "./tiny/local-inference-api";
 import { shutdownTinyTitleClient } from "./tiny/title-client";
+import { compileToolCommandGlobs } from "./tools/tool-commands";
 
 /** Agent-level tool-call switches, snapshotted by the agent loop per prompt run. */
 const cfgToolCallSwitches = combine({
@@ -5734,12 +5734,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				}),
 			notify: (level, message, source = "tools", supersedes) =>
 				session.emitNotice(level, message, source, supersedes),
-			// `/session` lists these. mcpConfig, mcpServers and binary are not host loads it shows.
-			onReloaded: (id, manual) => {
-				if (id === "tools" || id === "skills" || id === "extensions") {
-					recordHostLoad(sessionManager, id, manual ? "reload-plugins" : "hot-reload");
-				}
-			},
 		});
 		session.setHotReloadCoordinator(hotReloadCoordinator);
 		disposeCallbacks.add(() => hotReloadCoordinator.stop());

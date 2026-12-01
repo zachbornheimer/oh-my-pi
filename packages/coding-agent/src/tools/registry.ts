@@ -173,6 +173,8 @@ export interface FileChangeReport {
 export interface ToolSession {
 	/** Current working directory */
 	cwd: string;
+	/** Source artifacts directory of a read-only seance fork; undefined for ordinary sessions. */
+	readonly seanceSourceArtifactsDir?: string;
 	/** Agent-owned database references, released independently from other sessions. */
 	[DSM_REFERENCES]?: DsmReferenceOwner;
 	/** Cost gate of the session tree, forwarded to subagents. */

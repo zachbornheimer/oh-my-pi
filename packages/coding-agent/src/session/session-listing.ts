@@ -1666,6 +1666,8 @@ export interface RecentSessionsQuery {
 	files?: readonly string[];
 	/** Only sessions whose activity, from creation to last write, overlaps this window. */
 	window?: TimeWindow;
+	/** Session storage to read; default: the environment's storage ({@link resolveSessionStorage}). */
+	storage?: SessionStorage;
 }
 
 /**
@@ -1675,14 +1677,14 @@ export interface RecentSessionsQuery {
  * {@link listAllSessions} scans everything.
  */
 export async function listRecentSessions(query: RecentSessionsQuery): Promise<SessionInfo[]> {
-	const storage = new FileSessionStorage();
+	const resolvedStorage = query.storage ?? (await resolveSessionStorage());
 	const files = query.files ? await statNewestFirst(query.files) : await listStatedSessionFiles(query);
 	const sessions: SessionInfo[] = [];
 	for (const { file, stat } of files) {
 		// Newest mtime first: every later file went quiet before the window opened.
 		const since = query.window?.since;
 		if (sessions.length >= query.limit || (since !== undefined && stat.mtimeMs < since)) break;
-		const info = await scanSessionFile(file, storage, true, stat);
+		const info = await scanSessionFile(file, resolvedStorage, true, stat);
 		if (info && !isEmptySession(info) && sessionInWindow(info, query.window)) sessions.push(info);
 	}
 	return sessions;
@@ -1739,6 +1741,8 @@ export interface RecentProjectsOptions {
 	sessionsRoot?: string;
 	/** Only sessions active within this window count: a project's `sessionCount` counts files written since `since`. */
 	window?: TimeWindow;
+	/** Session storage to read; default: the environment's storage ({@link resolveSessionStorage}). */
+	storage?: SessionStorage;
 }
 
 /**
@@ -1749,13 +1753,13 @@ export interface RecentProjectsOptions {
  */
 export async function listRecentProjects(
 	limit: number,
-	{ sessionsRoot = getSessionsDir(), window }: RecentProjectsOptions = {},
+	{ sessionsRoot = getSessionsDir(), window, storage }: RecentProjectsOptions = {},
 ): Promise<ProjectSummary[]> {
 	const resolvedStorage = storage ?? (await resolveSessionStorage());
 	// Insertion order follows the newest-first file order, so directories come
 	// out ordered by their newest session file.
 	const byDir = new Map<string, StatedSessionFile[]>();
-	for (const entry of await newestSessionFiles(sessionsRoot, "*/*.jsonl", storage)) {
+	for (const entry of await newestSessionFiles(sessionsRoot, "*/*.jsonl", resolvedStorage)) {
 		// Newest mtime first: every later file went quiet before the window opened.
 		if (window?.since !== undefined && entry.stat.mtimeMs < window.since) break;
 		const dir = path.dirname(entry.file);
@@ -1768,7 +1772,7 @@ export async function listRecentProjects(
 	for (const files of byDir.values()) {
 		if (projects.length >= limit) break;
 		for (const { file, stat } of files) {
-			const info = await scanSessionFile(file, storage, true, stat);
+			const info = await scanSessionFile(file, resolvedStorage, true, stat);
 			if (!info || isEmptySession(info) || !sessionInWindow(info, window)) continue;
 			if (info.cwd && !listed.has(info.cwd)) {
 				listed.add(info.cwd);
@@ -2056,8 +2060,11 @@ export async function resolveResumableSession(
 	storageOrOptions?: SessionStorage | ResolveResumableSessionOptions,
 	options: ResolveResumableSessionOptions = {},
 ): Promise<ResolvedSessionMatch | undefined> {
-	const storage = isSessionStorage(storageOrOptions) ? storageOrOptions : new FileSessionStorage();
-	const resolvedOptions = isSessionStorage(storageOrOptions) ? options : storageOrOptions;
+	const explicitStorage = storageOrOptions && isSessionStorage(storageOrOptions) ? storageOrOptions : undefined;
+	const storage = explicitStorage ?? (await resolveSessionStorage());
+	const resolvedOptions = explicitStorage
+		? options
+		: ((storageOrOptions as ResolveResumableSessionOptions | undefined) ?? {});
 	const localSessionDir = sessionDir ?? (await computeDefaultSessionDirAsync(cwd, storage));
 	const localSessions = await listSessions(localSessionDir, storage);
 	const localMatch = localSessions.find(session => sessionMatchesResumeArg(session, sessionArg));
