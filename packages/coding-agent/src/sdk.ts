@@ -1,3 +1,4 @@
+import * as path from "node:path";
 import { ChangeJournal } from "./commit/selective/journal";
 import { createCommitPrelude } from "./commit/selective/prelude-definition";
 import { cfgDisasmBackend } from "./disasm/active";
@@ -178,15 +179,6 @@ import type { HindsightSessionStateApi } from "./hindsight/state";
 import { LocalProtocolHandler, type LocalProtocolOptions, outRepliesActive } from "./internal-urls";
 import { onJudgeRejection } from "./judgment";
 import { isIrcEnabled } from "./irc/messaging";
-import {
-	createModelJobCaptionWriter,
-	createModelJobWidgetAuthor,
-	type JobCaptionWriter,
-	type JobWidgetAuthor,
-	JobWidgets,
-	type ModelJobWidgetAuthorOptions,
-	resolveToolCallIntent,
-} from "./job-widgets";
 import { holdSharedLsp } from "./lsp/client";
 import { holdSharedMcp } from "./mcp/host/access";
 import { LSP_STARTUP_EVENT_CHANNEL, type LspStartupEvent } from "./lsp/startup-events";
@@ -217,7 +209,6 @@ import type { MnemopiSessionStateApi } from "./mnemopi/state";
 import autolearnCaptureRefused from "./prompts/system/autolearn-capture-refused.md" with { type: "text" };
 import mcpToolCommandGuidanceTemplate from "./prompts/system/mcp-tool-command-guidance.md" with { type: "text" };
 import lateDiagnosticTemplate from "./prompts/tools/lsp-late-diagnostic.md" with { type: "text" };
-import { createRatchetPrelude } from "./ratchet/prelude-definition";
 import { AgentLifecycleManager } from "./registry/agent-lifecycle";
 import {
 	type AgentKind,

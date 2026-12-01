@@ -5,15 +5,6 @@
  * MCP servers, each reached through the MCP host.
  */
 
-export type {
-	MCPAudioContent,
-	MCPContent,
-	MCPImageContent,
-	MCPResourceContent,
-	MCPResourceLinkContent,
-	MCPTextContent,
-	MCPToolDetails,
-} from "@oh-my-pi/pi-tui/tools/mcp";
 // Client
 export * from "./binary-watch";
 export * from "./client";
