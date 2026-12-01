@@ -15,6 +15,7 @@ export * from "./json-rpc";
 // Loader (for SDK integration)
 export * from "./loader";
 // Manager
+export * from "./binary-watch";
 export * from "./manager";
 // OAuth Discovery
 export * from "./oauth-discovery";
