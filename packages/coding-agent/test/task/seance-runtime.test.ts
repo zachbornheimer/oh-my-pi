@@ -419,6 +419,7 @@ describe("seance startup contracts", () => {
 			});
 			const revive = await createReviver(ref);
 			if (!revive) throw new Error("Expected a cold seance reviver");
+			if ("refused" in revive) throw new Error(`Refused: ${revive.refused}`);
 			revived = localSession(await revive(ref));
 			expect(revived.sessionManager.getAdditionalDirectories()).toEqual([]);
 
