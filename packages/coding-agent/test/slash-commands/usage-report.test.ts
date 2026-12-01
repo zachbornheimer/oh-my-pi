@@ -131,3 +131,30 @@ describe("buildUsageReportText", () => {
 		expect(await render(0.8)).toMatch(/resets in 3d \u00b7 empty in 1d/);
 	});
 });
+it("names paid-route spend beside the session spend", async () => {
+	const text = await buildUsageReportText({
+		session: {
+			model: undefined,
+			fetchUsageReports: async () => [
+				{
+					provider: "test-provider",
+					fetchedAt: Date.now(),
+					limits: [
+						{
+							id: "daily",
+							label: "Daily",
+							scope: { provider: "test-provider" },
+							amount: { used: 1, usedFraction: 0.1, unit: "requests" },
+						},
+					],
+				},
+			],
+			getSessionStats: () => ({
+				paidRoutes: { calls: 2, cost: 0.15, byProvider: { openrouter: { calls: 2, cost: 0.15 } } },
+			}),
+		},
+		settings: Settings.isolated({}),
+	} as never);
+	expect(text).toContain("Session spend");
+	expect(text).toContain("Paid routes: 2 calls, $0.1500 (openrouter 2 / $0.1500)");
+});

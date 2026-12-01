@@ -28,6 +28,7 @@ import {
 	type UsageResetSummary,
 } from "../../../session/usage-display";
 import type { AiuTotals } from "../../../session/aiu-billing";
+import type { PaidRouteSpend } from "../../../session/paid-route-spend";
 import { listKeyId } from "../../../config/keybindings/matchers";
 import { DEFAULT_USAGE_RESERVE_PCT } from "@oh-my-pi/pi-ai/auth-storage";
 
@@ -464,6 +465,8 @@ export type UsageView = "overview" | "detail";
 export interface UsageDashboardData {
 	readonly reports: UsageReport[];
 	readonly sessionAiu?: AiuTotals;
+	/** This session's calls on pay-per-token routes; absent when it made none. */
+	readonly paidRoutes?: PaidRouteSpend;
 	readonly unavailableAccounts?: readonly UnavailableUsageAccount[];
 }
 
