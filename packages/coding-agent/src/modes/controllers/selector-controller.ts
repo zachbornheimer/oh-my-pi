@@ -913,7 +913,7 @@ export class SelectorController {
 		const closeOpenMenu = (kind: MenuKind) => {
 			const open = this.#openMenus.get(kind);
 			if (!open) return;
-			open.handle?.hide();
+			open.handle?.close();
 			this.#releaseMenu(kind, open);
 		};
 		if (selectOnly) {
