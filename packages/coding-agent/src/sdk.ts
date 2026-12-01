@@ -2288,7 +2288,11 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 	const sessionManager =
 		options.sessionManager ??
 		(await logger.time("sessionManager", async () =>
-			SessionManager.create(cwd, await SessionManager.getDefaultSessionDirAsync(cwd, agentDir)),
+			SessionManager.create(
+				cwd,
+				await SessionManager.getDefaultSessionDirAsync(cwd, agentDir),
+				await resolveSessionStorage(),
+			),
 		));
 	const configuredDirs = options.additionalDirectories
 		? options.additionalDirectories
@@ -3165,6 +3169,13 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			if (event.type === "connecting" && event.serverNames.length === 0) return;
 			eventBus.emit(MCP_CONNECTION_STATUS_EVENT_CHANNEL, event);
 		};
+		// Harness stamps the capability server with this root's session identity
+		// (design §6): the server adopts it via CAPABILITY_SESSION_ID so its wait
+		// reads the records this session writes. Children reuse the root's stamped
+		// manager, so only roots stamp.
+		const capabilitySessionEnv = (): Record<string, string> => ({
+			CAPABILITY_SESSION_ID: sessionManager.getSessionId(),
+		});
 		const mcpDiscoverOptions = {
 			onStatus: onMCPStatus,
 			startupTimeoutMs: cfgMcpStartupTimeoutMs.get(settings),

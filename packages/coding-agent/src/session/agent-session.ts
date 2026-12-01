@@ -482,6 +482,7 @@ import {
 	VIBE_MODE_CONTEXT_MESSAGE_TYPE,
 } from "./messages";
 import { ModelControls, type ModelControlsHost } from "./model-controls";
+import {
 	PrewalkCoordinator,
 	type PrewalkCoordinatorHost,
 	type PrewalkRestartResult,
@@ -526,6 +527,7 @@ import { type ObservedPromptCacheEntry, promptCacheStatus } from "./prompt-cache
 import { PromptFollowUps } from "./prompt-follow-ups";
 import type { PromptCacheStatus } from "../modes/view-model/status-line/host";
 import { isUserRequestEntry, transcriptEntryMessage, userTurnDraft } from "./transcript/transcript-entry";
+import {
 	formatSubagentDumpText,
 	type SessionDumpArchive,
 	type SessionDumpLiveState,
@@ -673,6 +675,7 @@ import {
 } from "./settings";
 
 import type { UsageLimitState } from "./usage-limit";
+import {
 	brokerSessionParked,
 	brokerJobOwner,
 	waitBrokerJob,

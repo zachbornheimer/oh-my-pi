@@ -13,7 +13,6 @@
 import { roleDefaultModels } from "@oh-my-pi/pi-catalog/compat/behavior";
 import { type GeneratedProvider, getBundledModels } from "@oh-my-pi/pi-catalog/models";
 import { type Api, type Model, modelKind } from "@oh-my-pi/pi-catalog/types";
-import { isLightTheme } from "@oh-my-pi/pi-tui/theme/theme";
 import {
 	expandTilde,
 	getAgentDbPath,
@@ -30,6 +29,9 @@ import {
 } from "@oh-my-pi/pi-utils";
 import { pollFile } from "@oh-my-pi/pi-natives/file-poll";
 import { withFileLock } from "@oh-my-pi/pi-utils/file-lock";
+import { stringifyYamlConfig } from "@oh-my-pi/pi-utils/yaml-config";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
 import { JSONC, YAML } from "bun";
 import { configOverlayPaths, readConfigOverlay } from "./config-overlays";
 import { invalidate as invalidateCapabilityFsCache } from "../capability/fs";

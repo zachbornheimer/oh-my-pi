@@ -7226,7 +7226,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		}
 
 		const sessionFile = this.sessionManager.isSessionOnDisk() ? this.sessionManager.getSessionFile() : undefined;
-const remote = resolveOmpRemoteTarget();
+		const remote = resolveOmpRemoteTarget();
 		const liveExecutable = restartLiveExecutable();
 		// Remote restarts stay on the remote host; local reloads exec the newest mise install, not this process.
 		const cmd = remote

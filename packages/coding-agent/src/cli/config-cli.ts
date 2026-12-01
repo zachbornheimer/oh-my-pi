@@ -34,6 +34,12 @@ export interface ConfigCommandArgs {
 		scope?: ConfigScope;
 		/** Extra `config.yml` overlays layered for `get`/`list`; `set`/`reset` always write global config. */
 		config?: string[];
+		/** `validate` checks these `--config` overlays too. */
+		configFiles?: string[];
+		/** `validate` loads these `-e/--extension` paths as a launch would. */
+		extensionPaths?: string[];
+		/** `validate` mirrors `--no-extensions`: only `extensionPaths` load. */
+		noExtensions?: boolean;
 	};
 }
 // =============================================================================
@@ -121,6 +127,15 @@ function getTypeDisplay(def: CliSettingDef): string {
 export async function runConfigCommand(cmd: ConfigCommandArgs): Promise<void> {
 	if (cmd.flags.scope !== undefined && cmd.action !== "list") {
 		console.error(chalk.red("--scope applies to `config list` only"));
+		process.exit(1);
+	}
+	if (cmd.action === "validate") {
+		await handleValidate(cmd.flags);
+		return;
+	}
+	const { configFiles, extensionPaths, noExtensions } = cmd.flags;
+	if (configFiles?.length || extensionPaths?.length || noExtensions) {
+		console.error(chalk.red("--config, --extension and --no-extensions apply to `config validate` only"));
 		process.exit(1);
 	}
 	const readsEffective = cmd.action === "get" || cmd.action === "list";

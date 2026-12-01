@@ -1727,7 +1727,8 @@ export class ExtensionUiController {
 
 	showExtensionError(extensionPath: string, error: string): void {
 		const text = currentTheme().fg("error", `Extension "${extensionPath}" error: ${error}`);
-		this.ctx.present(() => AnsiText({ text, padX: 1 }));
+		// One block per extension: a reload that touches it retracts the line (see `extensionErrorTopic`).
+		this.ctx.presentTopic(extensionErrorTopic(extensionPath), AnsiText({ text, padX: 1 }));
 	}
 	async #handleInteractiveCompact(instructionsOrOptions: string | CompactOptions | undefined): Promise<void> {
 		await this.ctx.executeCompaction(instructionsOrOptions, false);

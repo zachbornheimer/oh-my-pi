@@ -2088,7 +2088,7 @@ export class SelectorController {
 					if (!(await this.#detachActiveSessionBeforeDeletion(session.path))) {
 						return false;
 					}
-					const storage = new FileSessionStorage();
+					const storage = this.ctx.sessionManager.getStorage();
 					try {
 						await storage.deleteSessionWithArtifacts(session.path);
 						return true;
@@ -2108,7 +2108,7 @@ export class SelectorController {
 						// row here pointing at the old path. Claim the
 						// lease up front and refuse while it is held by
 						// someone else.
-						const claim = new FileSessionStorage().claimSession(session.id, session.path);
+						const claim = this.ctx.sessionManager.getStorage().claimSession?.(session.id, session.path);
 						if (!claim) {
 							throw new Error("Failed to rename session: it is currently in use by another omp process");
 						}
@@ -2164,7 +2164,17 @@ export class SelectorController {
 						onSelect: session => {
 							if (locked.peek()) return;
 							locked.set(true);
-							void (async () => {
+void (async () => {
+								if (onSelect) {
+									// Selection-only callers may open a follow-up picker; remove this overlay first.
+									done();
+									try {
+										await onSelect(session as SessionInfo);
+									} catch (error) {
+										this.ctx.showError(error instanceof Error ? error.message : String(error));
+									}
+									return;
+								}
 								let keepOpen = false;
 								try {
 									keepOpen = !(await onSelectSession(session as SessionInfo));

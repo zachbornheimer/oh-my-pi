@@ -10,7 +10,8 @@
  */
 
 import { type IrcDeliveryReceipt, type IrcMessage } from "./irc-types";
-import { logger, Snowflake } from "@oh-my-pi/pi-utils";
+import { getProjectDir, logger, Snowflake } from "@oh-my-pi/pi-utils";
+import { channelIdentity, messageArrivalEvent, recordChannelCompletion } from "../channels/records";
 import { type AgentLifecycleApi, AgentLifecycleManager } from "../registry/agent-lifecycle";
 import { AgentRegistry, type AgentRegistryApi, MAIN_AGENT_ID } from "../registry/agent-registry";
 import type { CustomMessage } from "../session/messages";

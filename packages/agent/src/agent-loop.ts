@@ -4233,7 +4233,12 @@ async function executeToolCalls(
 			});
 			emitToolResult(record, createToolSignalAbortedResult(signal), true);
 		}
-		if (detachedAny) return { toolResults: emittedToolResults };
+		if (detachedAny) {
+			return {
+				toolResults: emittedToolResults,
+				unresolvedToolCallIds: records.filter(record => record.tool === undefined).map(record => record.toolCall.id),
+			};
+		}
 	}
 
 	for (const record of records) {

@@ -832,7 +832,7 @@ export interface InteractiveModeContext {
 		clears?: readonly string[],
 	): void;
 	/** Mount `content` as the one block of `topic`, retracting the previous one. */
-	presentTopic(topic: string, content: Component): void;
+	presentTopic(topic: string, content: JSXNode): void;
 	/** Retract the blocks of `topics` that have not yet been committed to scrollback. */
 	retractTopics(topics: readonly string[]): void;
 	showNewVersionNotification(newVersion: string): void;
