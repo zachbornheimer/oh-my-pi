@@ -67,6 +67,7 @@
 ### Fixed
 
 - `read` directory listings include sockets, FIFOs and device files, and show size, type and age for recently modified entries ([#16014](https://github.com/can1357/oh-my-pi/issues/16014))
+- A command killed before its deadline now says how long it ran (`stopped after 15s, before its 120s deadline`) instead of reporting the deadline as elapsed
 - Resuming a session that continued in another file reliably opens the newer copy
 - `/extensions` selection is no longer slow ([#21289](https://github.com/can1357/oh-my-pi/issues/21289), [#21101](https://github.com/can1357/oh-my-pi/issues/21101))
 - In VS Code's integrated terminal, the terminal title no longer animates, so closing another terminal works on the first click ([#21270](https://github.com/can1357/oh-my-pi/pull/21270) by [@yusufgngor](https://github.com/yusufgngor))
