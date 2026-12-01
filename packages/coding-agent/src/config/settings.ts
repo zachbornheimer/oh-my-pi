@@ -13,7 +13,20 @@
 import { roleDefaultModels } from "@oh-my-pi/pi-catalog/compat/behavior";
 import { type GeneratedProvider, getBundledModels } from "@oh-my-pi/pi-catalog/models";
 import { type Api, type Model, modelKind } from "@oh-my-pi/pi-catalog/types";
-import { expandTilde, getAgentDbPath, getAgentDir, getLastChangelogVersionPath, getProjectAgentDir, getProjectDir, isEnoent, isRecord, logger, MAIN_CONFIG_FILENAMES, pathIsWithinLexical, procmgr } from "@oh-my-pi/pi-utils";
+import {
+	expandTilde,
+	getAgentDbPath,
+	getAgentDir,
+	getLastChangelogVersionPath,
+	getProjectAgentDir,
+	getProjectDir,
+	isEnoent,
+	isRecord,
+	logger,
+	MAIN_CONFIG_FILENAMES,
+	pathIsWithinLexical,
+	procmgr,
+} from "@oh-my-pi/pi-utils";
 import { pollFile } from "@oh-my-pi/pi-natives/file-poll";
 import { withFileLock } from "@oh-my-pi/pi-utils/file-lock";
 import { JSONC, YAML } from "bun";
@@ -28,7 +41,17 @@ import { AgentStorage, type AgentStorageApi } from "../session/agent-storage";
 import { type CompactionMethod, DEFAULT_COMPACTION_METHOD_ORDER } from "../session/compaction-methods";
 import { writeFileAtomically } from "../utils/atomic-file";
 import { isRegisteredSearchEngine } from "../web/search/provider";
-import { all as allSettings, type AnySetting, bindEffects, inheritWarnings, lookup as lookupSetting, resetRegistryForTest, settingValuesEqual, type ValueCacheEntry, type WarnState } from "./registry";
+import {
+	all as allSettings,
+	type AnySetting,
+	bindEffects,
+	inheritWarnings,
+	lookup as lookupSetting,
+	resetRegistryForTest,
+	settingValuesEqual,
+	type ValueCacheEntry,
+	type WarnState,
+} from "./registry";
 // Registers every setting before any instance is read (definitions live next to their domains).
 import "./all-settings";
 import { cfgShellPath } from "../exec/settings";

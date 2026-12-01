@@ -513,7 +513,7 @@ export async function resolveEffectiveSubagentPolicy(
 	const spawnPolicy = resolveSpawnPolicy(request.session.getSessionSpawns());
 	const agentName = request.agent?.trim() || spawnPolicy.defaultAgent;
 	const planMode = request.session.getPlanModeState?.()?.enabled === true;
-if (agentName !== SEANCE_AGENT_NAME) assertPlanControlsAllowed(request, planMode);
+	if (agentName !== SEANCE_AGENT_NAME) assertPlanControlsAllowed(request, planMode);
 	const denial = spawnDenial(request.session, agentName, request.blockedAgent);
 	if (denial) throw new StructuredSubagentError("preflight", denial);
 

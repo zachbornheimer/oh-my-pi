@@ -333,7 +333,12 @@ export interface ToolSession {
 		Partial<
 			Pick<
 				SessionManager,
-				"getSessionId" | "getLeafId" | "appendModelUsage" | "getArtifactsDir" | "branchNavigationRevision" | "getStorage"
+				| "getSessionId"
+				| "getLeafId"
+				| "appendModelUsage"
+				| "getArtifactsDir"
+				| "branchNavigationRevision"
+				| "getStorage"
 			>
 		>;
 	/**

@@ -202,7 +202,7 @@ export function createPersistedSubagentReviverFactory(
 		// probe below, so gate on the stamped contract instead — otherwise a
 		// restart + peer message revives the agent outside isolation, in the
 		// parent cwd, contradicting the delivery notice.
-if (peek.init.isolated) return { refused: "it ran isolated, and isolated runs are not resumable by design" };
+		if (peek.init.isolated) return { refused: "it ran isolated, and isolated runs are not resumable by design" };
 		if (!(await directoryExists(restoredSeance?.cwd ?? peek.cwd))) return undefined;
 		// taskDepth drives real capability gating (task-spawn allowance, memory
 		// startup, …); derive it from the persisted parent chain rather than

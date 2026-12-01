@@ -43,7 +43,7 @@ import type {
 	AgentHubOpenOptions,
 	InteractiveModeContext,
 	ResumeSessionOptions,
-SelectOnlyModelSelectorOptions,
+	SelectOnlyModelSelectorOptions,
 	SessionPickHandler,
 	SubmittedUserInput,
 } from "../../modes/types";

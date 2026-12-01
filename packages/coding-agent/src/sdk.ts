@@ -3,8 +3,32 @@ import { ChangeJournal } from "./commit/selective/journal";
 import { createCommitPrelude } from "./commit/selective/prelude-definition";
 import { cfgDisasmBackend } from "./disasm/active";
 import { createDsmPrelude, releaseDsmReferences } from "./disasm/prelude-definition";
-import { Agent, type AgentEvent, type AgentMessage, type AgentOptions, type AgentTelemetryConfig, type AgentTool, AppendOnlyContextManager, filterProviderReplayMessages, resolveTelemetry, type StreamFn, type ThinkingLevel } from "@oh-my-pi/pi-agent-core";
-import type { Context, CredentialDisabledEvent, Effort, Message, Model, ModelUsageHealth, ProviderSessionState, ServiceTier, ServiceTierByFamily, SimpleStreamOptions, TextContent } from "@oh-my-pi/pi-ai";
+import {
+	Agent,
+	type AgentEvent,
+	type AgentMessage,
+	type AgentOptions,
+	type AgentTelemetryConfig,
+	type AgentTool,
+	AppendOnlyContextManager,
+	filterProviderReplayMessages,
+	resolveTelemetry,
+	type StreamFn,
+	type ThinkingLevel,
+} from "@oh-my-pi/pi-agent-core";
+import type {
+	Context,
+	CredentialDisabledEvent,
+	Effort,
+	Message,
+	Model,
+	ModelUsageHealth,
+	ProviderSessionState,
+	ServiceTier,
+	ServiceTierByFamily,
+	SimpleStreamOptions,
+	TextContent,
+} from "@oh-my-pi/pi-ai";
 import { resolveApiKeyOnce, withRequestServiceTier } from "@oh-my-pi/pi-ai/auth-retry";
 import type { Dialect } from "@oh-my-pi/pi-ai/dialect";
 import { isJudgmentApi } from "@oh-my-pi/pi-ai/judgment";
@@ -25,20 +49,53 @@ import { INTENT_FIELD } from "@oh-my-pi/pi-wire";
 import { DEFAULT_FRAME_DATA_BYTES_BUDGET, frameDataBytesBudget } from "@oh-my-pi/snapcompact";
 import { discoverAdvisorConfigs } from "./advisor/config";
 import { cfgAdvisorEnabled } from "./advisor/settings";
-import { discoverWatchdogFiles, formatActiveRepoWatchdogPrompt, formatAdvisorContextPrompt, formatAdvisorMemoryPrompt } from "./advisor/watchdog";
+import {
+	discoverWatchdogFiles,
+	formatActiveRepoWatchdogPrompt,
+	formatAdvisorContextPrompt,
+	formatAdvisorMemoryPrompt,
+} from "./advisor/watchdog";
 import { AsyncJobManager, type AsyncJobManagerApi } from "./async";
 import { AutoLearnController, buildAutoLearnInstructions } from "./autolearn/controller";
 import { createAutoresearchExtension } from "./autoresearch";
 import { loadCapability, reset as resetCapabilities } from "./capability";
-import { MAIN_AGENT_RULE_NAME, type Rule, ruleCapability, setActiveRules, SUB_AGENT_RULE_NAME } from "./capability/rule";
+import {
+	MAIN_AGENT_RULE_NAME,
+	type Rule,
+	ruleCapability,
+	setActiveRules,
+	SUB_AGENT_RULE_NAME,
+} from "./capability/rule";
 import { bucketRules } from "./capability/rule-buckets";
 import type { EffectiveExtensionRoots } from "./capability/types";
-import { channelIdentity, ensureCapabilitySessionRecord, jobCompletionEvent, recordChannelCompletion } from "./channels/records";
+import {
+	channelIdentity,
+	ensureCapabilitySessionRecord,
+	jobCompletionEvent,
+	recordChannelCompletion,
+} from "./channels/records";
 import { type OAuthAccountPools, SessionAccountPoolScope } from "./config/account-pools";
 import { shouldEnableAppendOnlyContext } from "./config/append-only-context-mode";
 import { shouldInlineToolDescriptors } from "./config/inline-tool-descriptors-mode";
 import { type HydrateStartupModelCaches, isAuthenticated, kNoAuth, ModelRegistry } from "./config/model-registry";
-import { disabledProviderIds, formatModelStringWithRouting, getModelMatchPreferences, getStartupModelRoleSelector, modelSelectorProviderHint, parseModelPattern, pickDefaultAvailableModel, providerModelHint, resolveAllowedModels, resolveCliModel, resolveConfiguredModelPatterns, type ResolvedModelRoleValue, resolveModelRoleValue, resolveSessionModelSelector, sessionModelDiscoveryProviders, tryResolveStartupModelRole } from "./config/model-resolver";
+import {
+	disabledProviderIds,
+	formatModelStringWithRouting,
+	getModelMatchPreferences,
+	getStartupModelRoleSelector,
+	modelSelectorProviderHint,
+	parseModelPattern,
+	pickDefaultAvailableModel,
+	providerModelHint,
+	resolveAllowedModels,
+	resolveCliModel,
+	resolveConfiguredModelPatterns,
+	type ResolvedModelRoleValue,
+	resolveModelRoleValue,
+	resolveSessionModelSelector,
+	sessionModelDiscoveryProviders,
+	tryResolveStartupModelRole,
+} from "./config/model-resolver";
 import { formatModelSelectorValue, parseModelString } from "./config/model-selector";
 import { loadPromptTemplates as loadPromptTemplatesInternal, type PromptTemplate } from "./config/prompt-templates";
 import { bindEffects, combine } from "./config/registry";
@@ -59,16 +116,63 @@ import { type EvalPreludeDefinition, getEnabledEvalPreludes } from "./eval/prelu
 import { disposeAllKernelSessions, disposeKernelSessionsByOwner } from "./eval/py/executor";
 import { defaultEvalSessionId } from "./eval/session-id";
 import type { EditMode } from "./tools/details/edit";
-import { type CustomCommandsLoadResult, loadCustomCommands as loadCustomCommandsInternal, type LoadedCustomCommand } from "./extensibility/custom-commands";
+import {
+	type CustomCommandsLoadResult,
+	loadCustomCommands as loadCustomCommandsInternal,
+	type LoadedCustomCommand,
+} from "./extensibility/custom-commands";
 import { createAnnotationsAPI } from "./extensibility/custom-commands/bundled/annotate/api";
 import { discoverCustomToolPaths, loadCustomTools, type ToolPathWithSource } from "./extensibility/custom-tools";
-import type { CustomTool, CustomToolContext, CustomToolSessionEvent, CustomToolsLoadResult, CustomToolsRefresh, LoadedCustomTool } from "./extensibility/custom-tools/types";
-import { bindPreparedExtensions, discoverAndLoadExtensions, discoverExtensionPaths, EXTENSION_HANDLER_TIMEOUT_MS, type Extension, type ExtensionAPI, type ExtensionAgentIdentity, type ExtensionContext, type ExtensionFactory, ExtensionRunner, extensionToolSourceInfo, ExtensionToolWrapper, type ExtensionUIContext, loadExtensionForReload, loadExtensionFromFactory, loadExtensions, type LoadExtensionsResult, type PreparedExtension, type RegisteredTool, type ToolDefinition, wrapRegisteredTools } from "./extensibility/extensions";
+import type {
+	CustomTool,
+	CustomToolContext,
+	CustomToolSessionEvent,
+	CustomToolsLoadResult,
+	CustomToolsRefresh,
+	LoadedCustomTool,
+} from "./extensibility/custom-tools/types";
+import {
+	bindPreparedExtensions,
+	discoverAndLoadExtensions,
+	discoverExtensionPaths,
+	EXTENSION_HANDLER_TIMEOUT_MS,
+	type Extension,
+	type ExtensionAPI,
+	type ExtensionAgentIdentity,
+	type ExtensionContext,
+	type ExtensionFactory,
+	ExtensionRunner,
+	extensionToolSourceInfo,
+	ExtensionToolWrapper,
+	type ExtensionUIContext,
+	loadExtensionForReload,
+	loadExtensionFromFactory,
+	loadExtensions,
+	type LoadExtensionsResult,
+	type PreparedExtension,
+	type RegisteredTool,
+	type ToolDefinition,
+	wrapRegisteredTools,
+} from "./extensibility/extensions";
 import { formatExtensionLoadNotifications } from "./extensibility/extensions/load-errors";
-import { discoverSessionExtensionPaths, type ExtensionDiscoveryOptions, loadSessionExtensions } from "./extensibility/extensions/session-discovery";
+import {
+	discoverSessionExtensionPaths,
+	type ExtensionDiscoveryOptions,
+	loadSessionExtensions,
+} from "./extensibility/extensions/session-discovery";
 import { recordStartupVerdicts } from "./extensibility/extensions/startup-deferral";
-import { createSkillDescriptionCompressor, openSessionSkillDescriptionStore, SkillDescriptionCatalog } from "./extensibility/skill-descriptions";
-import { loadSkills as loadSkillsInternal, type LoadSkillsOptions, setActiveSkills, type Skill, type SkillWarning } from "./extensibility/skills";
+import {
+	createSkillDescriptionCompressor,
+	openSessionSkillDescriptionStore,
+	SkillDescriptionCatalog,
+} from "./extensibility/skill-descriptions";
+import {
+	loadSkills as loadSkillsInternal,
+	type LoadSkillsOptions,
+	setActiveSkills,
+	type Skill,
+	type SkillWarning,
+} from "./extensibility/skills";
 import { type FileSlashCommand, loadSlashCommands as loadSlashCommandsInternal } from "./extensibility/slash-commands";
 import { resolvePath } from "./extensibility/utils";
 import type { HindsightSessionStateApi } from "./hindsight/state";
@@ -78,7 +182,21 @@ import { isIrcEnabled } from "./irc/messaging";
 import { holdSharedLsp } from "./lsp/client";
 import { holdSharedMcp } from "./mcp/host/access";
 import { LSP_STARTUP_EVENT_CHANNEL, type LspStartupEvent } from "./lsp/startup-events";
-import { createMcpConfigHotReloadSubsystem, createMcpServersHotReloadSubsystem, deduplicateMCPToolsByName, discoverAndLoadMCPTools, getMCPToolOriginKey, type MCPLoadResult, MCPManager, type MCPManagerApi, type MCPToolScope, type MCPToolsLoadResult, reconnectMCPServers, resolveMCPTransformContext, shouldFilterBrowserMCPForPrelude } from "./mcp";
+import {
+	createMcpConfigHotReloadSubsystem,
+	createMcpServersHotReloadSubsystem,
+	deduplicateMCPToolsByName,
+	discoverAndLoadMCPTools,
+	getMCPToolOriginKey,
+	type MCPLoadResult,
+	MCPManager,
+	type MCPManagerApi,
+	type MCPToolScope,
+	type MCPToolsLoadResult,
+	reconnectMCPServers,
+	resolveMCPTransformContext,
+	shouldFilterBrowserMCPForPrelude,
+} from "./mcp";
 import { parseMCPToolName } from "./tools/details/mcp";
 import { isEvalNamespaceTool, MCPEvalNamespaceCatalog } from "./mcp/eval-namespaces";
 import { mapPromptArguments } from "./mcp/prompt-args";
@@ -92,23 +210,70 @@ import autolearnCaptureRefused from "./prompts/system/autolearn-capture-refused.
 import mcpToolCommandGuidanceTemplate from "./prompts/system/mcp-tool-command-guidance.md" with { type: "text" };
 import lateDiagnosticTemplate from "./prompts/tools/lsp-late-diagnostic.md" with { type: "text" };
 import { AgentLifecycleManager } from "./registry/agent-lifecycle";
-import { type AgentKind, type AgentRef, AgentRegistry, type AgentRegistryApi, MAIN_AGENT_ID } from "./registry/agent-registry";
-import { buildSecretObfuscator, deobfuscateSessionContext, deobfuscateToolArguments, obfuscateMessages, obfuscateProviderContext, type SecretObfuscator } from "./secrets";
-import { AgentSession, type InitialRetryFallbackState, MCP_DISCOVERY_TURN_WAIT_MS, type PlanYolo, type Prewalk } from "./session/agent-session";
+import {
+	type AgentKind,
+	type AgentRef,
+	AgentRegistry,
+	type AgentRegistryApi,
+	MAIN_AGENT_ID,
+} from "./registry/agent-registry";
+import {
+	buildSecretObfuscator,
+	deobfuscateSessionContext,
+	deobfuscateToolArguments,
+	obfuscateMessages,
+	obfuscateProviderContext,
+	type SecretObfuscator,
+} from "./secrets";
+import {
+	AgentSession,
+	type InitialRetryFallbackState,
+	MCP_DISCOVERY_TURN_WAIT_MS,
+	type PlanYolo,
+	type Prewalk,
+} from "./session/agent-session";
 import { anthropicSlowModeHasNoSiblingHeadroom } from "./session/anthropic-slow-mode";
 import type { AgentSessionDisposeOptions } from "./session/agent-session-types";
 import { isLegacyImageDescription } from "./session/queued-messages";
 import type { AdvisorToolFactory } from "./session/session-advisors";
-import { createAuthStorageSettingsSync, discoverSessionAuthStorage as discoverAuthStorage } from "./session/auth-broker-config";
+import {
+	createAuthStorageSettingsSync,
+	discoverSessionAuthStorage as discoverAuthStorage,
+} from "./session/auth-broker-config";
 import type { AuthStorage } from "./session/auth-storage";
 import { CostCapError, type CostGateApi, guardStreamFn } from "./session/cost-gate";
-import { CREDENTIAL_DISABLED_NOTICE_SOURCE, formatCredentialDisabledNotice } from "./session/credential-disabled-notice";
-import { createSessionDateCwdReminderJournal, type DateCwdReminderJournal, DateCwdReminderInjector } from "./session/date-cwd-reminder";
+import {
+	CREDENTIAL_DISABLED_NOTICE_SOURCE,
+	formatCredentialDisabledNotice,
+} from "./session/credential-disabled-notice";
+import {
+	createSessionDateCwdReminderJournal,
+	type DateCwdReminderJournal,
+	DateCwdReminderInjector,
+} from "./session/date-cwd-reminder";
 import { createInterruptedToolResults, createInterruptedTurnAbortMessage } from "./session/exit-diagnostics";
 import { recoverInlineSloppyEdit } from "./session/inline-edit-recovery";
-import { convertToLlm, type CustomMessage, LSP_LATE_DIAGNOSTIC_MESSAGE_TYPE, replaceLlmImagesWithText, USER_INTERRUPT_LABEL, wrapSteeringForModel } from "./session/messages";
-import { capArchiveFrameBytes, clampProviderContextImageBytes, clampProviderContextImages, dropUnreadableContextImages } from "./session/provider-image-budget";
-import { expandDefaultRetryFallbackChains, findRetryFallbackCandidates, installRetryFallbackRole, resolveRetryFallbackChainKey, type RetryFallbackResolutionContext } from "./session/retry-fallback-chains";
+import {
+	convertToLlm,
+	type CustomMessage,
+	LSP_LATE_DIAGNOSTIC_MESSAGE_TYPE,
+	replaceLlmImagesWithText,
+	USER_INTERRUPT_LABEL,
+	wrapSteeringForModel,
+} from "./session/messages";
+import {
+	capArchiveFrameBytes,
+	clampProviderContextImageBytes,
+	clampProviderContextImages,
+	dropUnreadableContextImages,
+} from "./session/provider-image-budget";
+import {
+	expandDefaultRetryFallbackChains,
+	findRetryFallbackCandidates,
+	installRetryFallbackRole,
+	resolveRetryFallbackChainKey,
+	type RetryFallbackResolutionContext,
+} from "./session/retry-fallback-chains";
 import { describeUsageFallback } from "./session/retry-fallback-reason";
 import { kUsageLimitRequestProvider } from "./session/turn-recovery";
 import { getReadableCompactionEntry, getRestorableSessionModels } from "./session/session-context";
@@ -119,9 +284,27 @@ import { cfgOffline } from "./config/auxiliary-model-policy";
 import { SHAPE_RULE } from "./spotlight/shape";
 import { buildCallContext } from "./spotlight/context";
 import { type CalledToolShaper, shapeCalledTool } from "./spotlight";
-import { accessDeniedNotice, NO_CREDENTIAL_NOTICE, SPOTLIGHT_INTENT_DESCRIPTION, SPOTLIGHT_INTENT_GUIDANCE, SPOTLIGHT_NOTICE_SOURCE, startSpotlightExperiment } from "./spotlight/session";
-import { collectMountedMCPToolRoutes, projectMountedMCPToolCommandGuidance, type SettingsGatedToolDelta, type SystemPromptRebuilder, standbyTools } from "./session/session-tools";
-import { CacheWarmer, type CacheWarmingMode, capCacheWarmingMode, resolveBridgeCompactionThreshold } from "./session/cache-warmer";
+import {
+	accessDeniedNotice,
+	NO_CREDENTIAL_NOTICE,
+	SPOTLIGHT_INTENT_DESCRIPTION,
+	SPOTLIGHT_INTENT_GUIDANCE,
+	SPOTLIGHT_NOTICE_SOURCE,
+	startSpotlightExperiment,
+} from "./spotlight/session";
+import {
+	collectMountedMCPToolRoutes,
+	projectMountedMCPToolCommandGuidance,
+	type SettingsGatedToolDelta,
+	type SystemPromptRebuilder,
+	standbyTools,
+} from "./session/session-tools";
+import {
+	CacheWarmer,
+	type CacheWarmingMode,
+	capCacheWarmingMode,
+	resolveBridgeCompactionThreshold,
+} from "./session/cache-warmer";
 import { SessionModelRestoreError } from "./session/model-restore-error";
 import { resolvePrewalkTarget } from "./session/prewalk-target";
 import { createSettingsAwareStreamFn } from "./session/settings-stream-fn";
@@ -129,7 +312,15 @@ import { SnapcompactInlineTransformer } from "./session/snapcompact-inline";
 import { createSnapcompactSavingsRecorder } from "./session/snapcompact-savings-journal";
 import { createSpeculativeToolExecutionConfig } from "./speculation/host";
 import { closeAllConnections } from "./ssh/connection-manager";
-import { buildSystemPrompt as buildSystemPromptInternal, type BuildSystemPromptResult, cfgSystemPromptInputs, composeAppendPrompt, loadProjectContextFiles as loadContextFilesInternal, projectSystemPromptToolMetadata, withoutAgentsMd } from "./system-prompt";
+import {
+	buildSystemPrompt as buildSystemPromptInternal,
+	type BuildSystemPromptResult,
+	cfgSystemPromptInputs,
+	composeAppendPrompt,
+	loadProjectContextFiles as loadContextFilesInternal,
+	projectSystemPromptToolMetadata,
+	withoutAgentsMd,
+} from "./system-prompt";
 import { refreshAgentDiscovery } from "./task";
 import { modelGrantAdvertisementNeedsCatalog } from "./task/model-approval";
 import { AgentOutputManager } from "./task/output-manager";
@@ -139,7 +330,16 @@ import { isScoutSpawnable } from "./task/spawn-policy";
 import type { AgentDefinition } from "./task/types";
 import { isMainThread } from "./thread/identity";
 import type { StructuredSubagentSchemaMode } from "./task/task-details";
-import { AUTO_THINKING, concreteThinkingLevel, newSessionThinkingLevel, parseConfiguredThinkingLevel, parseThinkingLevel, resolveConfiguredThinkingLevel, shouldDisableReasoning, toReasoningEffort } from "./thinking/levels";
+import {
+	AUTO_THINKING,
+	concreteThinkingLevel,
+	newSessionThinkingLevel,
+	parseConfiguredThinkingLevel,
+	parseThinkingLevel,
+	resolveConfiguredThinkingLevel,
+	shouldDisableReasoning,
+	toReasoningEffort,
+} from "./thinking/levels";
 import { type ConfiguredThinkingLevel } from "./utils/render-utils";
 import { EditTool } from "./edit";
 import { discoverStartupLspServers, type LspStartupServerInfo, warmupLspServers } from "./lsp/servers";
@@ -152,13 +352,40 @@ import { EvalTool } from "./tools/eval";
 import { GlobTool } from "./tools/glob";
 import { GrepTool } from "./tools/grep";
 import { ReadTool } from "./tools/read";
-import { BUILTIN_TOOLS, createTools, createToolCommandState, type DeferredDiagnosticsEntry, HIDDEN_TOOLS, isBuiltinTaskPlanned, resolveBuiltinToolPlan, SETTINGS_GATED_BUILTIN_TOOL_NAMES, type Tool, type ToolSession } from "./tools/registry";
+import {
+	BUILTIN_TOOLS,
+	createTools,
+	createToolCommandState,
+	type DeferredDiagnosticsEntry,
+	HIDDEN_TOOLS,
+	isBuiltinTaskPlanned,
+	resolveBuiltinToolPlan,
+	SETTINGS_GATED_BUILTIN_TOOL_NAMES,
+	type Tool,
+	type ToolSession,
+} from "./tools/registry";
 import { SPECIAL_TOOL_NAMES, specialToolApplies } from "./tools/special-tools";
 import { supportsExternalThinking } from "./tools/think";
-import { isMountableAsToolCommand, listToolCommands, planToolCommandPromptDocs, renderToolCommandPromptDocs, resolveMountedToolCommandExecutable, toolCommandEntries, toolCommandHostAvailable } from "./tools/tool-commands";
+import {
+	isMountableAsToolCommand,
+	listToolCommands,
+	planToolCommandPromptDocs,
+	renderToolCommandPromptDocs,
+	resolveMountedToolCommandExecutable,
+	toolCommandEntries,
+	toolCommandHostAvailable,
+} from "./tools/tool-commands";
 import { ToolConversationState } from "./tools/tool-state";
 import { WriteTool } from "./tools/write";
-import { createModelJobCaptionWriter, createModelJobWidgetAuthor, type JobCaptionWriter, type JobWidgetAuthor, JobWidgets, type ModelJobWidgetAuthorOptions, resolveToolCallIntent } from "./job-widgets";
+import {
+	createModelJobCaptionWriter,
+	createModelJobWidgetAuthor,
+	type JobCaptionWriter,
+	type JobWidgetAuthor,
+	JobWidgets,
+	type ModelJobWidgetAuthorOptions,
+	resolveToolCallIntent,
+} from "./job-widgets";
 import { createBrowserPrelude } from "./tools/browser/host-prelude";
 import { isMCPToolName, normalizeToolNames, presentationOrder } from "./tools/builtin-names";
 import { createRatchetPrelude } from "./ratchet/prelude-definition";
@@ -182,24 +409,103 @@ import { VibeSessionRegistry } from "./vibe/runtime";
 import { buildWorkspaceTree, type WorkspaceTree } from "./workspace-tree";
 import { createExtensionsHotReloadSubsystem, ExtensionsReloader } from "./session/extensions-hot-reload";
 import { cfgHotReload, HotReloadCoordinator } from "./session/hot-reload";
-import { type CustomToolsRefreshSummary, createSkillsHotReloadSubsystem, createToolsHotReloadSubsystem } from "./session/tools-hot-reload";
+import {
+	type CustomToolsRefreshSummary,
+	createSkillsHotReloadSubsystem,
+	createToolsHotReloadSubsystem,
+} from "./session/tools-hot-reload";
 import { cfgAutolearnEnabled } from "./autolearn/settings";
 import { cfgDisabledProviders, cfgEnabledModels, cfgEnabledProviders, cfgModelRoles } from "./config/model-settings";
 import { cfgEditRecoverInlineEdits } from "./edit/settings";
 import { cfgTtsr } from "./export/ttsr-settings";
-import { cfgCommandsEnableClaudeProject, cfgCommandsEnableClaudeUser, cfgCommandsEnableOpencodeProject, cfgCommandsEnableOpencodeUser, cfgDisabledExtensions, cfgExtensions, cfgSkills, type SkillsSettings } from "./extensibility/settings";
+import {
+	cfgCommandsEnableClaudeProject,
+	cfgCommandsEnableClaudeUser,
+	cfgCommandsEnableOpencodeProject,
+	cfgCommandsEnableOpencodeUser,
+	cfgDisabledExtensions,
+	cfgExtensions,
+	cfgSkills,
+	type SkillsSettings,
+} from "./extensibility/settings";
 import { cfgGoalEnabled } from "./goals/settings";
 import { cfgLspEnabled, cfgLspLazy, cfgLspShared } from "./lsp/settings";
-import { cfgMcpEnableProjectConfig, cfgMcpEvalNamespaces, cfgMcpNotificationDebounceMs, cfgMcpNotifications, cfgMcpStartupTimeoutMs } from "./mcp/settings";
-import { cfgInterruptInstant, cfgInterruptMode, cfgFollowUpMode, cfgSteeringMode, cfgImagesBlockImages, cfgStartupQuiet, cfgTuiAutoGraph, cfgTuiReactions, cfgTuiRenderMermaid, cfgTuiRenderSvg, cfgTuiRenderEmbeds } from "./modes/settings";
+import {
+	cfgMcpEnableProjectConfig,
+	cfgMcpEvalNamespaces,
+	cfgMcpNotificationDebounceMs,
+	cfgMcpNotifications,
+	cfgMcpStartupTimeoutMs,
+} from "./mcp/settings";
+import {
+	cfgInterruptInstant,
+	cfgInterruptMode,
+	cfgFollowUpMode,
+	cfgSteeringMode,
+	cfgImagesBlockImages,
+	cfgStartupQuiet,
+	cfgTuiAutoGraph,
+	cfgTuiReactions,
+	cfgTuiRenderMermaid,
+	cfgTuiRenderSvg,
+	cfgTuiRenderEmbeds,
+} from "./modes/settings";
 import { cfgSecretsEnabled } from "./secrets/settings";
-import { cfgToolsFormat, cfgSnapcompactShape, cfgSnapcompactSystemPrompt, cfgSnapcompactToolResults, cfgWorkspaceAdditionalDirectories } from "./session/context-settings";
-import { cfgDefaultThinkingLevel, cfgEncourageEdits, cfgExternalThinking, cfgIncludeModelInPrompt, cfgIncludeWorkspaceTree, cfgInlineToolDescriptors, cfgPersonality, cfgProviderAppendOnlyContext, cfgProvidersCacheWarming, cfgProvidersCacheWarmingCompactPercent, cfgProvidersCacheWarmingCompactTokens, cfgProvidersCacheWarmingStrategy, cfgProvidersKimiApiFormat, cfgRetryFallbackChains, cfgRetryModelFallback, cfgRetryUsageAwareFallback, cfgRetryUsageReservePct, cfgRetryUsageReservePolicy, cfgSampling, cfgSkillful, cfgThinkingBudgets, cfgTiers, systemPromptTemplatePatterns } from "./session/settings";
+import {
+	cfgToolsFormat,
+	cfgSnapcompactShape,
+	cfgSnapcompactSystemPrompt,
+	cfgSnapcompactToolResults,
+	cfgWorkspaceAdditionalDirectories,
+} from "./session/context-settings";
+import {
+	cfgDefaultThinkingLevel,
+	cfgEncourageEdits,
+	cfgExternalThinking,
+	cfgIncludeModelInPrompt,
+	cfgIncludeWorkspaceTree,
+	cfgInlineToolDescriptors,
+	cfgPersonality,
+	cfgProviderAppendOnlyContext,
+	cfgProvidersCacheWarming,
+	cfgProvidersCacheWarmingCompactPercent,
+	cfgProvidersCacheWarmingCompactTokens,
+	cfgProvidersCacheWarmingStrategy,
+	cfgProvidersKimiApiFormat,
+	cfgRetryFallbackChains,
+	cfgRetryModelFallback,
+	cfgRetryUsageAwareFallback,
+	cfgRetryUsageReservePct,
+	cfgRetryUsageReservePolicy,
+	cfgSampling,
+	cfgSkillful,
+	cfgThinkingBudgets,
+	cfgTiers,
+	systemPromptTemplatePatterns,
+} from "./session/settings";
 import { cfgGitChildRepoDiscovery } from "./modes/settings";
 import { cfgMcpIdleStopMinutes, cfgMcpShared } from "./mcp/settings";
 import { cfgTaskBatch, cfgTaskCrossInstance, cfgTaskDisabledAgents, cfgTaskEager, ovnfsCommand } from "./task/settings";
 import { cfgBrowserEnabled } from "./tools/browser/settings";
-import { cfgArchiveEnabled, cfgAsyncMaxJobs, cfgAsyncWidgets, cfgCommitEnabled, cfgComputerEnabled, cfgGenerateImageEnabled, cfgRatchetEnabled, cfgSecurityEnabled, cfgSessionToolGates, cfgSpeechgenEnabled, cfgToolsAbortOnFabricatedResult, cfgToolsIntentTracing, cfgToolsMaxTimeout, cfgToolsCommandAlwaysOn, cfgToolsCommandDocs, cfgToolsCommandInline, cfgToolsCommands } from "./tools/settings";
+import {
+	cfgArchiveEnabled,
+	cfgAsyncMaxJobs,
+	cfgAsyncWidgets,
+	cfgCommitEnabled,
+	cfgComputerEnabled,
+	cfgGenerateImageEnabled,
+	cfgRatchetEnabled,
+	cfgSecurityEnabled,
+	cfgSessionToolGates,
+	cfgSpeechgenEnabled,
+	cfgToolsAbortOnFabricatedResult,
+	cfgToolsIntentTracing,
+	cfgToolsMaxTimeout,
+	cfgToolsCommandAlwaysOn,
+	cfgToolsCommandDocs,
+	cfgToolsCommandInline,
+	cfgToolsCommands,
+} from "./tools/settings";
 import type { ToolFactory } from "./tools/registry";
 import type { UserWaitTracker } from "./extensibility/extensions/user-wait";
 import { getConfigDirPaths } from "./config";
