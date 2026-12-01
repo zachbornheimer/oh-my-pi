@@ -721,12 +721,45 @@ export async function listAllSessions(
 }
 
 /**
+ * Drop every cached session scan (the shared filesystem cache and each
+ * storage's own). Scans are a pure cache keyed by path, mtime and size, so the
+ * next listing rebuilds what it needs; a hibernating process calls this to
+ * return the scanned `SessionInfo` records to the allocator.
+ */
+export function clearSessionListingCache(): void {
+	fileSessionScanCache.clear();
+}
+
+/**
  * True when another client started `session` (header `origin`, e.g. Chrome's side panel). Its sessions are that
  * client's to resume: the terminal's picker, `--continue`, recent sessions and ACP listings skip them, while an
  * explicit `--resume <id|path>` still opens one.
  */
 export function isForeignSession(session: SessionInfo): boolean {
 	return session.origin !== undefined;
+}
+
+/**
+ * The sessions whose indexed title passes `fits`, scanned without reading any other session. `undefined` when
+ * the storage keeps no title index, so the caller lists the whole store instead.
+ */
+export async function listSessionsByIndexedTitle(
+	fits: (title: string) => boolean,
+	sessionDir: string | undefined,
+	storage: SessionStorage,
+): Promise<SessionInfo[] | undefined> {
+	const titleOf = storage.getSessionTitleSync?.bind(storage);
+	if (!titleOf) return undefined;
+	try {
+		const files = storage.listFilesSync(sessionDir ?? getSessionsDir(), sessionDir ? "*.jsonl" : "*/*.jsonl");
+		const titled = files.filter(file => {
+			const title = titleOf(file);
+			return title !== undefined && fits(title);
+		});
+		return await collectSessionsFromFiles(titled, storage, true);
+	} catch {
+		return [];
+	}
 }
 
 /**
