@@ -266,6 +266,26 @@ describe("AuthStorage model usage health", () => {
 		expect(health.accounts[0]?.state).toBe("depleted");
 	});
 
+	it("reads the upstream provider's pool for a gateway-routed model id", async () => {
+		const storage = await createStorage([oauthRow(1), oauthRow(2)], {
+			"account-1": report("account-1", [limit("short", 0.95)]),
+			"account-2": report("account-2", [limit("short", 1)]),
+		});
+		const direct = await storage.health.model("anthropic", { modelId: "claude", reserveFraction: 0.1 });
+		const routed = await storage.health.model("gw", { modelId: "anthropic/claude", reserveFraction: 0.1 });
+		expect(direct.state).toBe("reserve");
+		expect(routed.state).toBe("reserve");
+		expect(routed.accounts.map(account => account.state)).toEqual(direct.accounts.map(account => account.state));
+	});
+
+	it("leaves a model id whose head is not a pooled provider unknown", async () => {
+		const storage = await createStorage([oauthRow(1)], { "account-1": report("account-1", [limit("short", 1)]) });
+		expect((await storage.health.model("gw", { modelId: "vercel-ai-gateway/openai/gpt-5.2", reserveFraction: 0.1 })).state).toBe(
+			"unknown",
+		);
+		expect((await storage.health.model("gw", { modelId: "claude", reserveFraction: 0.1 })).state).toBe("unknown");
+	});
+
 	it("keeps the model healthy while any OAuth sibling has headroom", async () => {
 		const storage = await createStorage([oauthRow(1), oauthRow(2)], {
 			"account-1": report("account-1", [limit("short", 1)]),
