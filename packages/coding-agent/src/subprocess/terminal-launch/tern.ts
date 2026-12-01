@@ -1,4 +1,4 @@
-import { hasTerminalMultiplexerSession } from "@oh-my-pi/pi-tui/terminal-multiplexer";
+import { hasMultiplexerSession } from "@oh-my-pi/pi-tui/driver/mux/detect";
 import { launchError, parseJson, runStep } from "./shared";
 import type {
 	SupportedMultiplexerCapabilities,
@@ -37,7 +37,7 @@ const launchTern: TerminalLaunchBackend<"tern", typeof capabilities> = async (
 	request,
 	{ environment: env, runCli },
 ) => {
-	if (!hasTerminalMultiplexerSession("tern", env)) {
+	if (!hasMultiplexerSession("tern", env)) {
 		throw launchError(request, "capability", "Tern launch requires an active Tern pane.");
 	}
 	// Tern exports its own executable path into every pane; PATH may not carry it.
