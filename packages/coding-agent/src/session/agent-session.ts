@@ -10671,10 +10671,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					instructionsOrOptions && typeof instructionsOrOptions === "object" ? instructionsOrOptions : undefined;
 				await this.compact(instructions, options);
 			},
-			shake: ((modeOrOptions?: ShakeMode | ShakeOptions, options?: ShakeOptions) => {
-				const normalized = normalizeExtensionShakeCall(modeOrOptions, options);
-				return this.shake(normalized.mode, normalized.options);
-			}) as ExtensionCommandContext["shake"],
 			switchSession: async sessionPath => {
 				const success = await this.switchSession(sessionPath);
 				return { cancelled: !success };
