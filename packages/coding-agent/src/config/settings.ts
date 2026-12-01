@@ -1920,6 +1920,30 @@ export class Settings {
 		return [...this.#configFiles];
 	}
 
+	/** The global settings file this instance reads; `null` for an in-memory instance. */
+	getGlobalConfigPath(): string | null {
+		return this.#configPath;
+	}
+
+	/** Files the project layer was merged from (project settings providers). */
+	getProjectSourcePaths(): readonly string[] {
+		return [...this.#projectSourcePaths];
+	}
+
+	/**
+	 * Each `--config` / `PI_CONFIG_FILES` overlay with the settings it contributes on its own (migrated
+	 * like the merged overlay layer), so a host can attribute a problem to one file.
+	 *
+	 * @throws Error when an overlay is missing, unreadable or not a YAML mapping (the load error).
+	 */
+	async readConfigOverlayFiles(): Promise<{ file: string; settings: RawSettings }[]> {
+		const layers: { file: string; settings: RawSettings }[] = [];
+		for (const file of this.#configFiles) {
+			layers.push({ file, settings: this.#migrateRawSettings(await readConfigOverlay(file), false) });
+		}
+		return layers;
+	}
+
 	/**
 	 * Monotonic revision for consumers caching derived effective settings.
 	 * Changes after every merged-layer or cwd-scope rebuild, including overlays
