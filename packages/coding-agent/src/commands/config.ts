@@ -36,9 +36,15 @@ export default class Config extends Command {
 			options: ["global", "project"],
 		}),
 		config: Flags.string({
-			description: "Load an extra config.yml-style overlay for get/list (repeatable)",
+			description: "Load an extra config.yml-style overlay for get/list, or check it with validate (repeatable)",
 			multiple: true,
 		}),
+		extension: Flags.string({
+			description: "With validate: also load this extension (repeatable)",
+			char: "e",
+			multiple: true,
+		}),
+		"no-extensions": Flags.boolean({ description: "With validate: skip extension discovery, as at launch" }),
 	};
 
 	async run(): Promise<void> {
@@ -54,6 +60,8 @@ export default class Config extends Command {
 				json: flags.json,
 				scope: flags.scope as ConfigScope | undefined,
 				config: flags.config,
+				extensionPaths: flags.extension,
+				noExtensions: flags["no-extensions"],
 			},
 		};
 
