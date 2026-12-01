@@ -164,7 +164,7 @@ import { WorkPoolRegistry } from "../task/workpool";
 import { type BashResult, drainAbortedShells, releaseShellSessions } from "../exec/bash-executor";
 import type { TtsrManager } from "../export/ttsr";
 import type { LoadedCustomCommand } from "../extensibility/custom-commands";
-import type { CustomTool } from "../extensibility/custom-tools/types";
+import type { CustomTool, CustomToolsRefreshOptions } from "../extensibility/custom-tools/types";
 import type { MCPLoadResult } from "../mcp";
 import type {
 	ExtensionCommandContext,
@@ -550,6 +550,18 @@ import {
 import { SessionMemory, type SessionMemoryHost } from "./session-memory";
 import { buildSessionMetadata } from "./session-metadata";
 import { SessionProviderBoundary, type SessionProviderBoundaryHost } from "./session-provider-boundary";
+import {
+	describeExtensionsRefresh,
+	type ExtensionsRefresher,
+	type ExtensionsRefreshOptions,
+	type ExtensionsRefreshSummary,
+} from "./extensions-hot-reload";
+import type { HotReloadCoordinator, HotReloadSubsystem } from "./hot-reload";
+import {
+	type CustomToolsRefresher,
+	type CustomToolsRefreshSummary,
+	describeCustomToolsRefresh,
+} from "./tools-hot-reload";
 import { SessionStatsTracker, type SessionStatsTrackerHost } from "./session-stats";
 import { type AiuTotals, sessionAiu } from "./aiu-billing";
 import { sumSubagentTreeCost } from "../modes/agent-hub-runtime";
@@ -1159,6 +1171,16 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#slashCommands: FileSlashCommand[];
 	/** Tail of the serialized {@link refreshSkillsAndCommands} chain. */
 	#skillsAndCommandsRefresh: Promise<void> = Promise.resolve();
+	/** Installed by the host that owns custom tool loading; absent for subagents and bare SDK sessions. */
+	#customToolsRefresher: CustomToolsRefresher | undefined;
+	/** Tail of the serialized {@link refreshCustomTools} chain. */
+	#customToolsRefresh: Promise<unknown> = Promise.resolve();
+	/** Installed by the host that owns extension loading; absent for subagents and bare SDK sessions. */
+	#extensionsRefresher: ExtensionsRefresher | undefined;
+	/** Tail of the serialized {@link refreshExtensions} chain. */
+	#extensionsRefresh: Promise<unknown> = Promise.resolve();
+	/** Session-scoped hot-reload coordinator for pluggable subsystems. */
+	#hotReloadCoordinator: HotReloadCoordinator | undefined;
 	/**
 	 * Raw text the caller originally submitted for a queued plain `role: "user"`
 	 * message — before slash/custom-command rewriting, prompt-template expansion,
@@ -4293,8 +4315,21 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * for out-of-band conditions the user should see but the model shouldn't
 	 * react to (e.g. background queue flush failures).
 	 */
-	emitNotice(level: "info" | "warning" | "error", message: string, source?: string): void {
-		this.#emit({ type: "notice", level, message, source });
+	emitNotice(
+		level: "info" | "warning" | "error",
+		message: string,
+		source?: string,
+		supersedes?: { topic?: string; clears?: readonly string[] },
+	): void {
+		const { topic, clears } = supersedes ?? {};
+		this.#emit({
+			type: "notice",
+			level,
+			message,
+			source,
+			...(topic !== undefined ? { topic } : {}),
+			...(clears !== undefined && clears.length > 0 ? { clears: [...clears] } : {}),
+		});
 	}
 
 	#recordToolExecutionStart(event: Extract<AgentEvent, { type: "tool_execution_start" }>): void {
@@ -8191,6 +8226,77 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return refresh;
 	}
 
+	/** Installs the function {@link refreshCustomTools} runs; called once by the host that loaded this session's custom tools. */
+	setCustomToolsRefresher(refresher: CustomToolsRefresher): void {
+		this.#customToolsRefresher = refresher;
+	}
+
+	/**
+	 * Re-reads the custom tool sources and applies the difference to the live session. The result is
+	 * announced as a notice; nothing is announced when nothing changed. Overlapping calls run in order.
+	 * Resolves `undefined` when this session does not load custom tools (subagents, restricted tool sets).
+	 */
+	refreshCustomTools(options?: CustomToolsRefreshOptions): Promise<CustomToolsRefreshSummary | undefined> {
+		const refresh = this.#customToolsRefresh
+			.catch(() => {})
+			.then(async () => {
+				if (!this.#customToolsRefresher || this.#isDisposed) return undefined;
+				const summary = await this.#customToolsRefresher(options);
+				const notice = describeCustomToolsRefresh(summary);
+				if (notice) this.emitNotice(notice.level, notice.message, "tools", { topic: notice.topic });
+				return summary;
+			});
+		this.#customToolsRefresh = refresh;
+		return refresh;
+	}
+
+	/** Installs the function {@link refreshExtensions} runs; called once by the host that loaded this session's extensions. */
+	setExtensionsRefresher(refresher: ExtensionsRefresher): void {
+		this.#extensionsRefresher = refresher;
+	}
+
+	/** Installs the {@link HotReloadCoordinator} that owns live subsystem hot-reloading for this session. */
+	setHotReloadCoordinator(coordinator: HotReloadCoordinator): void {
+		this.#hotReloadCoordinator = coordinator;
+	}
+
+	/**
+	 * Registers a custom {@link HotReloadSubsystem} on this session's hot-reload coordinator
+	 * and returns an unregister callback. Returns a no-op callback when this session does not
+	 * run a hot-reload coordinator.
+	 */
+	registerHotReloadSubsystem<TSummary = void>(subsystem: HotReloadSubsystem<TSummary>): () => void {
+		if (!this.#hotReloadCoordinator || this.#isDisposed) return () => {};
+		const unregister = this.#hotReloadCoordinator.register(subsystem);
+		void this.#hotReloadCoordinator.sync();
+		return unregister;
+	}
+
+	/**
+	 * Re-reads the extension sources and applies the difference to the live session: edited extensions
+	 * are swapped in, new ones added, removed ones unloaded. Each extension is atomic. The result is
+	 * announced as a notice. Rejects: no, an unexpected failure is announced and resolves `undefined`.
+	 * Overlapping calls run in order. Resolves `undefined` when this session does not load extensions.
+	 */
+	refreshExtensions(options?: ExtensionsRefreshOptions): Promise<ExtensionsRefreshSummary | undefined> {
+		const refresh = this.#extensionsRefresh
+			.catch(() => {})
+			.then(async () => {
+				if (!this.#extensionsRefresher || this.#isDisposed) return undefined;
+				try {
+					const summary = await this.#extensionsRefresher(options);
+					const notice = describeExtensionsRefresh(summary);
+					if (notice) this.emitNotice(notice.level, notice.message, "extensions", notice);
+					return summary;
+				} catch (error) {
+					const reason = error instanceof Error ? error.message : String(error);
+					this.emitNotice("error", `extensions reload failed: ${reason}`, "extensions");
+					return undefined;
+				}
+			});
+		this.#extensionsRefresh = refresh;
+		return refresh;
+	}
 	/** Selects enabled tools, ignoring names absent from the registry. */
 	setActiveToolsByName(toolNames: string[]): Promise<void> {
 		return this.#tools.setActiveToolsByName(toolNames);
