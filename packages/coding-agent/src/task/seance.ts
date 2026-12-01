@@ -15,7 +15,7 @@ import type { PersistedSessionInit } from "../session/session-manager";
 import { loadSessionFile } from "../session/session-loader";
 import { resolveSessionStorage } from "../session/session-storage-env";
 import type { ModelRegistry } from "../config/model-registry";
-import type { TaskItem, TaskParams } from "@oh-my-pi/pi-tui/tools/task";
+import type { TaskItem, TaskParams } from "./task-details";
 import type { ToolSession } from "../tools";
 import { resolveToCwd } from "../tools/path-utils";
 import { getBundledAgent } from "./agents";
