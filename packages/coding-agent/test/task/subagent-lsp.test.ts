@@ -1,4 +1,18 @@
-import { afterEach, describe, expect, it, vi } from "bun:test";
+import * as ataskModule from "@oh-my-pi/pi-coding-agent/task/atask";
+import * as ataskRestoreModule from "@oh-my-pi/pi-coding-agent/task/atask-restore";
+const ROUTING_TASK_ID = "at-carry-routing-fixture";
+beforeEach(() => {
+	vi.spyOn(ataskRestoreModule, "recordAtaskTaskRestore").mockResolvedValue(undefined);
+	vi.spyOn(ataskModule, "runAtaskTask").mockImplementation(async (options, body) =>
+		body(
+			options.task,
+			options.cwd,
+			options.taskId ?? ROUTING_TASK_ID,
+			options.signal ?? new AbortController().signal,
+		),
+	);
+});
+import { beforeEach, afterEach, describe, expect, it, vi } from "bun:test";
 import type { AssistantMessage } from "@oh-my-pi/pi-ai";
 import type { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -26,7 +40,7 @@ import {
 	yieldEnd,
 } from "../helpers/Ucodingagen10";
 
-const TEST_TASK: TaskParams = { agent: "task", name: "CheckLsp", task: "Inspect LSP tools." };
+const TEST_TASK: TaskParams = { ataskId: ROUTING_TASK_ID, agent: "task", name: "CheckLsp", task: "Inspect LSP tools." };
 
 function createYieldingSession(): AgentSession {
 	const { emit, subscribe } = sessionEvents();
