@@ -26,6 +26,7 @@ export interface InternalUrlCallerContext {
 	cwd?: string;
 	sessionFile?: string;
 	sessionId?: string;
+	seanceSourceArtifactsDir?: string;
 }
 
 /** Decode a completion `value` for fuzzy matching (the inserted value may be
@@ -53,6 +54,7 @@ export function extractInternalUrlContext(textBeforeCursor: string): InternalUrl
 	if (!InternalUrlRouter.instance().completionSchemes().includes(scheme)) return null;
 	return { scheme, query: parts[2] ?? "", token };
 }
+
 
 /**
  * Suggestions for the internal-url token ending at the cursor, or `null` when

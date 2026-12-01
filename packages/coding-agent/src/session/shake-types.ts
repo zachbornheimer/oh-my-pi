@@ -6,6 +6,7 @@
  */
 
 import type { ShakeConfig } from "@oh-my-pi/pi-agent-core/compaction";
+
 /** Mode selector for `AgentSession.shake`. */
 export type ShakeMode = "elide" | "images" | "thinking";
 

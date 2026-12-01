@@ -224,6 +224,105 @@ describe("single-instance menus", () => {
 		overlays.closeAll();
 	});
 
+	it("replaces an ordinary picker with selection-only and ignores stale picker input", () => {
+		const { ui, shown } = overlayUi();
+		const model = createMockModel({ provider: "openai", id: "selection-target" }).model;
+		const hostModel = createMockModel({ provider: "anthropic", id: "host-model" }).model;
+		const ctx = pickerContext(ui, [model], hostModel, Settings.isolated());
+		cfgTaskAgentModelOverrides.override(ctx.settings, { task: "kept/task-model" });
+		const taskDefaults = structuredClone(cfgTaskAgentModelOverrides.get(ctx.settings));
+		const selected = vi.fn();
+		const controller = new SelectorController(ctx);
+
+		controller.showModelSelector({ temporaryOnly: true });
+		const ordinaryPicker = shown[0]!;
+		controller.showModelSelector({
+			selectOnly: {
+				currentSelector: `${model.provider}/${model.id}`,
+				onSelect: selected,
+			},
+		});
+		const selectionPicker = shown[1]!;
+		expect(ui.overlayStack).toHaveLength(1);
+		expect(ui.overlayStack.at(-1)?.component).toBe(selectionPicker);
+
+		ordinaryPicker.handleInput?.("\r");
+		expect(ctx.session.setModelTemporary).not.toHaveBeenCalled();
+		selectionPicker.handleInput?.("\r");
+
+		expect(selected).toHaveBeenCalledWith(`${model.provider}/${model.id}`);
+		expect(ctx.session.setModelTemporary).not.toHaveBeenCalled();
+		expect(ctx.session.applyRoleModel).not.toHaveBeenCalled();
+		expect(cfgTaskAgentModelOverrides.get(ctx.settings)).toEqual(taskDefaults);
+
+		controller.showModelSelector({
+			selectOnly: { currentSelector: `${model.provider}/${model.id}`, onSelect: selected },
+		});
+		shown[2]?.handleInput?.("\x1b");
+		expect(selected).toHaveBeenCalledTimes(1);
+	});
+
+	it("replaces selection-only with an ordinary session model picker", () => {
+		const { ui, shown } = overlayUi();
+		const model = createMockModel({ provider: "openai", id: "session-target" }).model;
+		const hostModel = createMockModel({ provider: "anthropic", id: "host-model" }).model;
+		const ctx = pickerContext(ui, [model], hostModel);
+		const selected = vi.fn();
+		const controller = new SelectorController(ctx);
+
+		controller.showModelSelector({
+			selectOnly: {
+				currentSelector: `${model.provider}/${model.id}`,
+				onSelect: selected,
+			},
+		});
+		const selectionPicker = shown[0]!;
+		controller.showModelSelector({ temporaryOnly: true });
+		expect(shown).toHaveLength(2);
+		expect(ui.overlayStack).toHaveLength(1);
+
+		selectionPicker.handleInput?.("\r");
+		expect(selected).not.toHaveBeenCalled();
+		expect(ctx.session.setModelTemporary).not.toHaveBeenCalled();
+		shown[1]?.handleInput?.("\r");
+
+		expect(selected).not.toHaveBeenCalled();
+		expect(ctx.session.setModelTemporary).toHaveBeenCalledWith(model, undefined);
+	});
+
+	it("uses only the newest callbacks for repeated selection-only picker requests", () => {
+		const { ui, shown } = overlayUi();
+		const model = createMockModel({ provider: "openai", id: "selection-target" }).model;
+		const selector = `${model.provider}/${model.id}`;
+		const controller = new SelectorController(pickerContext(ui, [model]));
+		const oldSelect = vi.fn();
+		const latestSelect = vi.fn();
+
+		controller.showModelSelector({ selectOnly: { currentSelector: selector, onSelect: oldSelect } });
+		const oldPicker = shown[0]!;
+		controller.showModelSelector({ selectOnly: { currentSelector: selector, onSelect: latestSelect } });
+		expect(ui.overlayStack).toHaveLength(1);
+
+		oldPicker.handleInput?.("\r");
+		expect(oldSelect).not.toHaveBeenCalled();
+		expect(latestSelect).not.toHaveBeenCalled();
+		shown[1]?.handleInput?.("\r");
+		expect(oldSelect).not.toHaveBeenCalled();
+		expect(latestSelect).toHaveBeenCalledWith(selector);
+
+		controller.showModelSelector({
+			selectOnly: { currentSelector: selector, onSelect: vi.fn() },
+		});
+		const stalePicker = shown[2]!;
+		controller.showModelSelector({
+			selectOnly: { currentSelector: selector, onSelect: vi.fn() },
+		});
+		stalePicker.handleInput?.("\x1b");
+		expect(ui.overlayStack).toHaveLength(1);
+		shown[3]?.handleInput?.("\x1b");
+		expect(ui.overlayStack).toHaveLength(0);
+	});
+
 	it("raises an open model picker another overlay covers instead of focusing it hidden", () => {
 		spyOn(modelPickerModule, "ModelPicker").mockImplementation(() => screen());
 		const { ctx, overlays } = shellContext({ session: pickerSession, viewSession: pickerSession });
@@ -334,5 +433,50 @@ describe("single-instance menus", () => {
 		expect(overlays.open()).toBe(false);
 		controller.showUsageDashboard(reports);
 		expect(dashboards).toHaveBeenCalledTimes(2);
+	});
+
+	it("selects a seance source without resuming", async () => {
+		const session: SessionInfo = {
+			path: "/repo/.omp/sessions/source.jsonl",
+			id: "source",
+			cwd: "/repo",
+			created: new Date(1),
+			modified: new Date(2),
+			messageCount: 1,
+			size: 16,
+			firstMessage: "Inspect the old session",
+			allMessagesText: "Inspect the old session",
+		};
+		const listed = [session];
+		spyOn(SessionManager, "listForPicker").mockResolvedValue({ sessions: listed, complete: Promise.resolve(listed) });
+		spyOn(sessionPins, "loadPinnedSessionIds").mockResolvedValue(new Set());
+		const { ui, shown, overlayStack } = overlayUi();
+		const ctx = createInteractiveModeContext({
+			ui: { ...ui, terminal: { rows: 24 } },
+			session: { switchSession: vi.fn(async () => true) },
+			sessionManager: {
+				getCwd: () => "/repo",
+				getSessionDir: () => "/repo/.omp/sessions",
+				getSessionFile: () => undefined,
+			},
+		});
+		const controller = new SelectorController(ctx);
+		const resume = spyOn(controller, "handleResumeSession").mockResolvedValue(true);
+		const overlayCountAtSelection: number[] = [];
+		const selected = vi.fn(async (_session: SessionInfo) => {
+			overlayCountAtSelection.push(overlayStack.length);
+		});
+
+		await controller.showSessionSelector(undefined, selected);
+
+		const selector = shown[0] as SessionSelectorComponent<SessionInfo>;
+		selector.handleInput("\r");
+		await Promise.resolve();
+		await Promise.resolve();
+
+		expect(selected).toHaveBeenCalledWith(session);
+		expect(overlayCountAtSelection).toEqual([0]);
+		expect(resume).not.toHaveBeenCalled();
+		expect(ctx.session.switchSession).not.toHaveBeenCalled();
 	});
 });

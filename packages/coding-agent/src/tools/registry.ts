@@ -81,7 +81,12 @@ import { supportsExternalThinking, ThinkTool } from "./think";
 import { TodoTool } from "./todo";
 import { WriteTool } from "./write";
 import { WaitTool } from "./wait";
-import { isMountableAsToolCommand, resolveToolCommand, type ToolCommandState } from "./tool-commands";
+import {
+	compileToolCommandGlobs,
+	isMountableAsToolCommand,
+	resolveToolCommand,
+	type ToolCommandState,
+} from "./tool-commands";
 import { YieldTool } from "./yield";
 import { specialToolApplies } from "./special-tools";
 import {
@@ -99,6 +104,7 @@ import {
 	cfgLaunchEnabled,
 	cfgSecurityEnabled,
 	cfgTodoEnabled,
+	cfgToolsCommandAlwaysOn,
 	cfgToolsCommands,
 	cfgWebSearchEnabled,
 } from "./settings";
@@ -943,11 +949,13 @@ export async function createTools(
 		!restrictToolNames && cfgToolsCommands.get(session.settings) && tools.some(tool => tool.name === "bash");
 	let presentedSpecialTool = false;
 	if (toolCommandsEnabled) {
+		const toolCommandAlwaysOn = compileToolCommandGlobs(cfgToolsCommandAlwaysOn.get(session.settings));
 		const mountBuiltinTools = requestedTools === undefined;
 		const mountedNames = new Set<string>();
 		const kept: Tool[] = [];
 		for (const tool of tools) {
-			const mountable = mountBuiltinTools && isMountableAsToolCommand(tool) && tool.name in BUILTIN_TOOLS;
+			const mountable =
+				mountBuiltinTools && isMountableAsToolCommand(tool, toolCommandAlwaysOn) && tool.name in BUILTIN_TOOLS;
 			if (mountable) mountedNames.add(tool.name);
 			else kept.push(tool);
 		}

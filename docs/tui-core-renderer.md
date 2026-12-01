@@ -108,6 +108,12 @@ For every frame the backend:
 3. Allocates the room among the live blocks (section 2.1).
 4. Composites layers over the viewport and hands the plan to the driver.
 
+A prepared row paints exactly one physical row: cursor-moving C0 controls
+(backspace, line feed, vertical tab, form feed, carriage return) are
+quarantined to a space outside escape sequences before fitting, because a row
+that moves the hardware cursor would scroll the screen untracked, desynchronize
+the writer's screen model, and bake an unfinished frame into native scrollback.
+
 When the driver acknowledges a batch the backend commits its blocks and asks
 for another frame: whatever became eligible while the batch waited retires
 then.

@@ -4210,6 +4210,32 @@ async function executeToolCalls(
 		}
 	}
 
+	if (signal && externallyAborted) {
+		// A tool that finished executing as the abort landed is mid-commit: its
+		// real result must survive (#4752), and the runTool tail only needs the
+		// remaining microtasks to emit it. Yield one macrotask before deciding
+		// which calls are actually still pending.
+		await new Promise<void>(resolve => setImmediate(resolve));
+		let detachedAny = false;
+		for (const record of records) {
+			if (record.toolResultMessage) continue;
+			// Pair every still-pending call with an aborted result so the turn can
+			// end with the tool_use/tool_result pairing the provider requires;
+			// `resultEmitted` keeps the detached runTool tail from emitting a
+			// second result or clobbering this one when the tool finally settles.
+			record.detached = true;
+			record.skipped = true;
+			detachedAny = true;
+			recordSkippedTool(telemetry, {
+				toolCallId: record.toolCall.id,
+				toolName: record.toolCall.name,
+				status: "aborted",
+			});
+			emitToolResult(record, createToolSignalAbortedResult(signal), true);
+		}
+		if (detachedAny) return { toolResults: emittedToolResults };
+	}
+
 	for (const record of records) {
 		if (!record.toolResultMessage) {
 			record.skipped = true;
