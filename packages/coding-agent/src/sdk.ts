@@ -1414,12 +1414,7 @@ const TOOL_DEFINITION_MARKER = Symbol("__isToolDefinition");
 /** Matches the truncation applied to per-server instructions inside `rebuildSystemPrompt`. */
 const MAX_MCP_INSTRUCTIONS_LENGTH = 4000;
 /** Built-ins `createTools` force-includes into explicit tool lists; the active set mirrors them. */
-const SESSION_MANAGED_BUILTIN_TOOL_NAMES = [
-	"autolearn_manage_skill",
-	"autolearn_learn",
-	"context_notes",
-	"new_context",
-];
+const SESSION_MANAGED_BUILTIN_TOOL_NAMES = ["manage_skill", "learn", "context_notes", "new_context"];
 
 let sshCleanupRegistered = false;
 
@@ -4658,11 +4653,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				? undefined
 				: buildAutoLearnInstructions({
 						manageSkill: hasSession
-							? session.hasBuiltInTool("autolearn_manage_skill")
-							: builtInRegistryToolNames.has("autolearn_manage_skill"),
-						learn: hasSession
-							? session.hasBuiltInTool("autolearn_learn")
-							: builtInRegistryToolNames.has("autolearn_learn"),
+							? session.hasBuiltInTool("manage_skill")
+							: builtInRegistryToolNames.has("manage_skill"),
+						learn: hasSession ? session.hasBuiltInTool("learn") : builtInRegistryToolNames.has("learn"),
 					});
 			const appendParts: string[] = [];
 			if (memoryInstructions) appendParts.push(memoryInstructions);
@@ -4859,7 +4852,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// tool in the registry, but an explicit `toolNames` list would otherwise
 		// drop it from the ACTIVE set — leaving the agent able to checkpoint but
 		// unable to rewind (or vice versa). Mirror the pairing here. Unlike the
-		// autolearn_manage_skill/autolearn_learn mirror above, this is a safety pairing — it applies
+		// autolearn_manage_skill/learn mirror above, this is a safety pairing — it applies
 		// to restricted sessions too.
 		if (explicitlyRequestedToolNames) {
 			if (builtInToolNames.includes("checkpoint") && !explicitlyRequestedToolNames.includes("rewind")) {
@@ -6648,7 +6641,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			sourceAgent: agent,
 			primaryPromptCacheKey: model => session.getPromptCacheKeyForModel(model),
 			captureTools: () =>
-				(["autolearn_manage_skill", "autolearn_learn"] as const)
+				(["manage_skill", "learn"] as const)
 					.map(name => session.getToolByName(name))
 					.filter((tool): tool is AgentTool => tool !== undefined),
 			onPayload,

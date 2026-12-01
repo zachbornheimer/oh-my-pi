@@ -2544,7 +2544,7 @@ export class SessionTools {
 	/** Replaces memory-backend tools while preserving unrelated selections. */
 	replaceMemoryTools(tools: AgentTool[]): Promise<void> {
 		return this.runToolRegistryMutation(async () => {
-			const memoryToolNames = new Set<string>([...MEMORY_BACKEND_TOOL_NAMES, "learn", "autolearn_learn"]);
+			const memoryToolNames = new Set<string>(MEMORY_BACKEND_TOOL_NAMES);
 			const removed = new Set<string>([...memoryToolNames].filter(name => this.#builtInToolNames.has(name)));
 			const nextActive = this.getEnabledToolNames().filter(name => !removed.has(name));
 			for (const name of removed) {
