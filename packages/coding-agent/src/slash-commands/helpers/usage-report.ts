@@ -1,7 +1,9 @@
-import type { UsageLimit, UsageReport } from "@oh-my-pi/pi-ai";
+import { formatUsagePace, type UsageLimit, type UsageReport, usagePace } from "@oh-my-pi/pi-ai";
+import { DEFAULT_USAGE_RESERVE_PCT } from "@oh-my-pi/pi-ai/auth-storage";
 import { sanitizeText } from "@oh-my-pi/pi-utils";
 import type { OAuthAccountIdentity } from "../../session/auth-storage";
 import { type AiuTotals, formatAiuCredits } from "../../session/aiu-billing";
+import { cfgRetryUsageReservePct } from "../../session/settings";
 import { collapseSharedUsageReports, summarizeUsageResetCredits } from "../../session/usage-display";
 import type { SlashCommandRuntime } from "../types";
 import { formatCodexUsageReportLabel, reportMatchesActiveAccount } from "./active-oauth-account";
@@ -60,6 +62,7 @@ function renderUsageReports(
 	nowMs: number,
 	resolveActiveAccount?: (provider: string) => OAuthAccountIdentity | undefined,
 	usageModelSelectors: readonly string[] = [],
+	reserveFraction: number = DEFAULT_USAGE_RESERVE_PCT / 100,
 ): string {
 	const displayReports = collapseSharedUsageReports(reports);
 	const latestFetchedAt = Math.max(...displayReports.map(report => report.fetchedAt ?? 0));
@@ -149,8 +152,9 @@ function renderUsageReports(
 				);
 				lines.push(`  ${renderAsciiBar(limit.amount.usedFraction)}`);
 				if (limit.window?.resetsAt && limit.window.resetsAt > nowMs) {
+					const pace = usagePace(limit, nowMs, reserveFraction);
 					lines.push(
-						`  ${limit.window.resetLabel ?? "resets"} in ${formatCoarseDuration(limit.window.resetsAt - nowMs)}`,
+						`  ${limit.window.resetLabel ?? "resets"} in ${formatCoarseDuration(limit.window.resetsAt - nowMs)}${pace ? ` · ${formatUsagePace(pace)}` : ""}`,
 					);
 				}
 				if (limit.notes && limit.notes.length > 0)
@@ -187,6 +191,7 @@ export async function buildUsageReportText(runtime: SlashCommandRuntime): Promis
 				Date.now(),
 				providerId => (providerId === currentProvider ? activeAccount : undefined),
 				usageModelSelectors,
+				cfgRetryUsageReservePct.get(runtime.settings) / 100,
 			);
 			return sessionAiuLines.length > 0 ? `${report}\n\nSession spend\n${sessionAiuLines.join("\n")}` : report;
 		}

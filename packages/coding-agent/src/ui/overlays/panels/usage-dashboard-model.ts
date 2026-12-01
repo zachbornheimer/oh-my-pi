@@ -6,7 +6,15 @@
  * both read {@link UsageDashboardModel}.
  */
 import * as os from "node:os";
-import { resolveUsedFraction, type UsageLimit, type UsageReport } from "@oh-my-pi/pi-ai";
+import {
+	formatPaceDuration,
+	formatUsagePace,
+	resolveUsedFraction,
+	type UsageLimit,
+	type UsagePace,
+	type UsageReport,
+	usagePace,
+} from "@oh-my-pi/pi-ai";
 import { signal, untrack } from "@oh-my-pi/pi-tui";
 import { replaceTabs } from "@oh-my-pi/pi-tui/text/width";
 import { formatDuration, sanitizeText } from "@oh-my-pi/pi-utils";
@@ -21,6 +29,7 @@ import {
 } from "../../../session/usage-display";
 import type { AiuTotals } from "../../../session/aiu-billing";
 import { listKeyId } from "../../../config/keybindings/matchers";
+import { DEFAULT_USAGE_RESERVE_PCT } from "@oh-my-pi/pi-ai/auth-storage";
 
 export type { UnavailableUsageAccount };
 
@@ -45,6 +54,10 @@ export interface QuotaRow {
 	readonly status: LimitStatus;
 	/** Countdown of the fullest account's reset, when in the future. */
 	readonly resetMs?: number;
+	/** Pace of the fullest account's window against its reset clock, when measurable. */
+	readonly pace?: UsagePace;
+	/** `on pace` or `empty in 2d 4h` for {@link pace}. */
+	readonly paceLabel?: string;
 	/** One-sided amount (`$12.34 used`, `100 credits left`) of a bucket without a fraction. */
 	readonly amount?: string;
 }
@@ -73,6 +86,9 @@ export interface ProviderCard {
 	readonly resetCredits?: ResetCredits;
 	readonly daybreakAccounts?: readonly string[];
 }
+
+/** The reserve `retry.usageReservePct` defaults to, as a fraction. */
+const DEFAULT_RESERVE_FRACTION = DEFAULT_USAGE_RESERVE_PCT / 100;
 
 /** Quota rows a card shows before "+N more". */
 export const CARD_MAX_WINDOWS = 4;
@@ -168,12 +184,14 @@ function resetCreditsOf(reports: readonly UsageReport[], nowMs: number): ResetCr
 /**
  * One card per provider: limits grouped into buckets (mean fraction across
  * accounts, the fullest account's reset), declared order with the fullest
- * buckets leading; cards ordered fullest first, then by name.
+ * buckets leading; cards ordered fullest first, then by name. Each row also
+ * carries the pace of its fullest account against `reserveFraction`.
  */
 export function buildProviderCards(
 	reports: readonly UsageReport[],
 	nowMs: number,
 	unavailable: readonly UnavailableUsageAccount[] = [],
+	reserveFraction: number = DEFAULT_RESERVE_FRACTION,
 ): ProviderCard[] {
 	const byProvider = new Map<string, UsageReport[]>();
 	for (const report of collapseSharedUsageReports([...reports])) {
@@ -204,12 +222,15 @@ export function buildProviderCards(
 				if ((resolveUsedFraction(limit) ?? -1) > (resolveUsedFraction(fullest) ?? -1)) fullest = limit;
 			}
 			const resetsAt = fullest.window?.resetsAt;
+			const pace = usagePace(fullest, nowMs, reserveFraction);
 			return {
 				label,
 				tag: fullest.window ? windowTag(fullest.window) : undefined,
 				fraction,
 				status: aggregateStatus(limits),
 				resetMs: resetsAt !== undefined && resetsAt > nowMs ? resetsAt - nowMs : undefined,
+				pace,
+				paceLabel: pace && formatUsagePace(pace),
 				amount: fraction === undefined ? absoluteAmount(limits) : undefined,
 			};
 		});
@@ -223,6 +244,8 @@ export function buildProviderCards(
 			fraction: row.fraction,
 			status: row.status,
 			resetMs: row.resetMs,
+			pace: row.pace,
+			paceLabel: row.paceLabel,
 			amount: row.amount,
 		}));
 		const resetCredits = resetCreditsOf(providerReports, nowMs);
@@ -427,6 +450,15 @@ export function resetLabel(nowMs: number, resetMs: number): { text: string; titl
 
 // ─── Dashboard state ─────────────────────────────────────────────────────────
 
+/** Tooltip of a pace label: the cycle-average burn behind it and the runway it implies. */
+export function paceTitle(pace: UsagePace): string {
+	const burn = `${(pace.burnPerDay * 100).toFixed(1)}% of the allowance per day`;
+	const runway = Number.isFinite(pace.runwayHours)
+		? `; empty in ${formatPaceDuration(pace.runwayHours)} at that rate, resets in ${formatPaceDuration(pace.resetsInHours)}`
+		: "";
+	return `Burning ${burn}${runway}`;
+}
+
 export type UsageView = "overview" | "detail";
 
 export interface UsageDashboardData {
@@ -451,6 +483,8 @@ export interface UsageDashboardOptions extends UsageDashboardData {
 	readonly terminalRows: () => number;
 	/** Wall clock (ms). */
 	readonly now?: () => number;
+	/** Reserve share (0..1) the pace labels count against; `retry.usageReservePct` / 100. */
+	readonly reserveFraction?: number;
 }
 
 export class UsageDashboardModel {
@@ -480,12 +514,21 @@ export class UsageDashboardModel {
 	constructor(readonly options: UsageDashboardOptions) {
 		this.data = { reports: options.reports, unavailableAccounts: options.unavailableAccounts };
 		this.nowMs = this.now();
-		this.cards = buildProviderCards(this.data.reports, this.nowMs, this.data.unavailableAccounts);
+		this.cards = this.#buildCards(this.data);
 		this.loaded = this.#load();
 	}
 
 	now(): number {
 		return this.options.now?.() ?? Date.now();
+	}
+
+	#buildCards(data: UsageDashboardData): ProviderCard[] {
+		return buildProviderCards(
+			data.reports,
+			this.nowMs,
+			data.unavailableAccounts,
+			this.options.reserveFraction ?? DEFAULT_RESERVE_FRACTION,
+		);
 	}
 
 	touch(): void {
@@ -550,7 +593,7 @@ export class UsageDashboardModel {
 			if (data) {
 				this.data = data;
 				this.nowMs = this.now();
-				this.cards = buildProviderCards(data.reports, this.nowMs, data.unavailableAccounts);
+				this.cards = this.#buildCards(data);
 				this.#detail = null;
 			}
 		} catch (error) {

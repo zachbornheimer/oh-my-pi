@@ -2263,37 +2263,9 @@ export class TurnRecovery {
 				// Skip a candidate whose window cannot hold the live context so we
 				// never switch onto an oversized request (issue #8065).
 				if (!this.#host.contextFitsModel(candidateModel)) continue;
-				try {
-					const candidateHealth = await this.#host.modelRegistry.authStorage.health.model(
-						candidateModel.provider,
-						{
-							modelId: candidateModel.id,
-							sessionId: this.#host.sessionId(),
-							baseUrl: candidateModel.baseUrl,
-							reserveFraction: cfgRetryUsageReservePct.get(this.#host.settings) / 100,
-							signal,
-						},
-					);
-					if (stale()) return undefined;
-					if (candidateHealth.state === "depleted" || candidateHealth.state === "reserve") continue;
-					if (candidateHealth.state === "healthy") {
-						const selected = candidateHealth.accounts.find(account => account.selected);
-						if (
-							selected &&
-							selected.state !== "healthy" &&
-							candidateHealth.accounts.some(account => account.state === "healthy")
-						) {
-							this.#host.modelRegistry.authStorage.sessions.release(
-								candidateModel.provider,
-								this.#host.sessionId(),
-							);
-						}
-					}
-				} catch {
-					if (stale()) return undefined;
-					// Unknown usage fails open for an otherwise valid fallback.
-				}
+				const usageAdmitted = await this.#candidateHasUsageRoom(candidateModel, signal);
 				if (stale()) return undefined;
+				if (!usageAdmitted) continue;
 				let apiKey: string | undefined;
 				try {
 					apiKey = await this.#host.modelRegistry.getApiKey(candidateModel, this.#host.sessionId(), { signal });
@@ -2307,6 +2279,38 @@ export class TurnRecovery {
 			}
 		}
 		return undefined;
+	}
+
+	/**
+	 * Whether a fallback candidate's provider still has quota outside the reserve. The one judge both
+	 * fallback walks consult, so a depleted or reserved entry is skipped, forward only, by the same rule
+	 * `/usage` displays. A healthy provider whose selected account is not healthy releases the session's
+	 * account so a healthy sibling serves it. Unknown usage fails open.
+	 */
+	async #candidateHasUsageRoom(candidate: Model, signal?: AbortSignal): Promise<boolean> {
+		try {
+			const health = await this.#host.modelRegistry.authStorage.health.model(candidate.provider, {
+				modelId: candidate.id,
+				sessionId: this.#host.sessionId(),
+				baseUrl: candidate.baseUrl,
+				reserveFraction: cfgRetryUsageReservePct.get(this.#host.settings) / 100,
+				signal,
+			});
+			if (health.state === "depleted" || health.state === "reserve") return false;
+			if (health.state === "healthy") {
+				const selected = health.accounts.find(account => account.selected);
+				if (
+					selected &&
+					selected.state !== "healthy" &&
+					health.accounts.some(account => account.state === "healthy")
+				) {
+					this.#host.modelRegistry.authStorage.sessions.release(candidate.provider, this.#host.sessionId());
+				}
+			}
+		} catch {
+			// Unknown usage fails open for an otherwise valid fallback.
+		}
+		return true;
 	}
 
 	async #confirmUsageFallback(
@@ -2568,11 +2572,15 @@ export class TurnRecovery {
 					if (!(error instanceof AIError.MissingApiKeyError)) throw error;
 				}
 				if (!apiKey) continue;
+				// Last read before the swap: the key is prepared, so nothing awaits between this and setModel.
+				if (cfgRetryUsageAwareFallback.get(this.#host.settings) && !(await this.#candidateHasUsageRoom(candidate)))
+					continue;
 				const previousEditMode = this.#host.resolveActiveEditMode();
 				const previousSystemPrompt = [...this.#host.agent.state.systemPrompt];
 				const previousTools = [...this.#host.agent.state.tools];
 				const applied = await this.applyRetryFallbackCandidate(role, selector, currentSelector, {
 					...options,
+					apiKey,
 					cause: failedTurnFallbackCause(failedMessage),
 				});
 				// Redemption replays the refused request's frozen `system` and `tools`. If the

@@ -45,6 +45,7 @@ import {
 	pressureTone,
 	type QuotaRow,
 	requestsText,
+	paceTitle,
 	resetLabel,
 	shortDate,
 	type UsageDashboardModel,
@@ -293,6 +294,13 @@ function QuotaWindow(props: { readonly model: UsageDashboardModel; readonly row:
 					/>,
 					<text role="omp.usage.pct" spans={leftSpans(row.fraction, row.status)} />,
 					reset && <text role="omp.usage.reset" spans={dim(reset.text)} title={reset.title} />,
+					row.pace && row.paceLabel && (
+						<text
+							role="omp.usage.pace"
+							spans={[{ s: row.pace.emptyBeforeReset ? "warning" : "dim", t: row.paceLabel }]}
+							title={paceTitle(row.pace)}
+						/>
+					),
 				]
 			)}
 		</row>

@@ -117,6 +117,8 @@ function cardLines(
 			);
 			const reset = row.resetMs === undefined ? "" : formatDuration(row.resetMs);
 			text = `${bar}${pct}${geometry.resetWidth > 0 ? ` ${theme.fg("dim", reset.padStart(geometry.resetWidth))}` : ""}`;
+			if (row.pace && row.paceLabel)
+				text += ` ${theme.fg(row.pace.emptyBeforeReset ? "warning" : "dim", row.paceLabel)}`;
 		}
 		const hang = " ".repeat(visibleWidth(prefix));
 		for (const line of hangingWrap(prefix, hang, text, content)) lines.push(`  ${line}`);

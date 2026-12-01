@@ -634,6 +634,106 @@ describe("AgentSession retry fallback", () => {
 		},
 	);
 
+	it("skips a fallback entry inside its usage reserve and takes the next healthy one", async () => {
+		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const reservedFallback = getBundledModel("openai", "gpt-4o-mini");
+		const healthyFallback = getBundledModel("google", "gemini-2.5-flash");
+		if (!primaryModel || !reservedFallback || !healthyFallback) throw new Error("Expected bundled test models");
+		const requestedModels: string[] = [];
+		const mock = createMockModel();
+		const agent = new Agent({
+			getApiKey: model => `${model.provider}-test-key`,
+			initialState: { model: primaryModel, systemPrompt: ["Test"], tools: [], messages: [] },
+			streamFn: (model, context, options) => {
+				requestedModels.push(`${model.provider}/${model.id}`);
+				if (model.provider === primaryModel.provider)
+					mock.push({ throw: "overloaded_error: provider returned error 503" });
+				else mock.push({ content: [`ok:${model.provider}/${model.id}`] });
+				return mock.stream(model, context, options);
+			},
+		});
+		const settings = Settings.isolated({
+			"compaction.enabled": false,
+			"retry.baseDelayMs": 5,
+			"retry.usageAwareFallback": true,
+			"retry.usageReservePct": 10,
+			"retry.fallbackChains": {
+				default: [
+					`${reservedFallback.provider}/${reservedFallback.id}`,
+					`${healthyFallback.provider}/${healthyFallback.id}`,
+				],
+			},
+		});
+		settings.setModelRole("default", `${primaryModel.provider}/${primaryModel.id}`);
+		const probed: string[] = [];
+		vi.spyOn(modelRegistry.authStorage.health, "model").mockImplementation(async provider => {
+			probed.push(provider);
+			if (provider === reservedFallback.provider)
+				return {
+					state: "reserve",
+					accounts: [
+						{
+							credentialId: 1,
+							credentialType: "oauth",
+							selected: true,
+							state: "reserve",
+							remainingFraction: 0.04,
+						},
+					],
+				};
+			return { state: "healthy", accounts: [] };
+		});
+		session = new AgentSession({
+			agent,
+			sessionManager: SessionManager.inMemory(),
+			settings,
+			modelRegistry,
+		});
+		const appliedTargets: string[] = [];
+		session.subscribe(event => {
+			if (event.type === "retry_fallback_applied") appliedTargets.push(event.to);
+		});
+
+		await session.prompt("Recover from the overload without spending a reserved quota");
+		await session.waitForIdle();
+
+		expect(appliedTargets).toEqual([`${healthyFallback.provider}/${healthyFallback.id}`]);
+		expect(requestedModels).toEqual([
+			`${primaryModel.provider}/${primaryModel.id}`,
+			`${healthyFallback.provider}/${healthyFallback.id}`,
+		]);
+		expect(session.model?.provider).toBe(healthyFallback.provider);
+	});
+
+	it("still takes a reserved fallback entry when usage-aware fallback is off", async () => {
+		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		const reservedFallback = getBundledModel("openai", "gpt-4o-mini");
+		if (!primaryModel || !reservedFallback) throw new Error("Expected bundled test models");
+		const requestedModels: string[] = [];
+		const health = vi
+			.spyOn(modelRegistry.authStorage.health, "model")
+			.mockResolvedValue({ state: "reserve", accounts: [] });
+		const agent = createFallbackAgent(primaryModel, requestedModels, { retryAfterMs: 5 });
+		const settings = Settings.isolated({
+			"compaction.enabled": false,
+			"retry.baseDelayMs": 5,
+			"retry.fallbackChains": { default: [`${reservedFallback.provider}/${reservedFallback.id}`] },
+		});
+		settings.setModelRole("default", `${primaryModel.provider}/${primaryModel.id}`);
+		session = new AgentSession({
+			agent,
+			sessionManager: SessionManager.inMemory(),
+			settings,
+			modelRegistry,
+		});
+
+		await session.prompt("Use the configured chain as written");
+		await session.waitForIdle();
+
+		expect(requestedModels).toContain(`${reservedFallback.provider}/${reservedFallback.id}`);
+		expect(health).not.toHaveBeenCalled();
+	});
+
 	it("walks the fallback chain when the primary provider has no credential, then restores it once one returns", async () => {
 		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
 		const fallbackModel = getBundledModel("openai", "gpt-4o");

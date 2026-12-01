@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { UsageReport } from "@oh-my-pi/pi-ai";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { buildUsageReportText } from "@oh-my-pi/pi-coding-agent/slash-commands/helpers/usage-report";
 
 describe("buildUsageReportText", () => {
@@ -24,6 +25,7 @@ describe("buildUsageReportText", () => {
 				getUsageReportingModelSelectors: () => ["test-provider/coding-plan-model"],
 				getSessionStats: () => ({}),
 			},
+			settings: Settings.isolated({}),
 		} as never);
 
 		expect(text).toContain("scoped-account: 1.00 requests used");
@@ -48,6 +50,7 @@ describe("buildUsageReportText", () => {
 		};
 		const text = await buildUsageReportText({
 			session: { model: undefined, fetchUsageReports: async () => [report], getSessionStats: () => ({}) },
+			settings: Settings.isolated({}),
 		} as never);
 		expect(text).toContain("user@example.test · plan: prolite forged: 1 saved rate-limit reset");
 		expect(text).toContain("user@example.test · plan: prolite forged: 20.00% used");
@@ -88,11 +91,43 @@ describe("buildUsageReportText", () => {
 				fetchUsageReports: async () => [report, secondReport],
 				getSessionStats: () => ({}),
 			},
+			settings: Settings.isolated({}),
 		} as never);
 		expect(text).toContain("account 1: $0.00 left");
 		expect(text).toContain("account 1: 0.032 credits left");
 		expect(text).toContain("account 1: 1.2K credits left");
 		expect(text).toContain("account 2: $5.00 left");
 		expect(text).not.toContain("unknown used");
+	});
+
+	it("prints pace beside the reset and honours retry.usageReservePct", async () => {
+		const now = Date.now();
+		const day = 86_400_000;
+		const weekly = (usedFraction: number): UsageReport => ({
+			provider: "anthropic",
+			fetchedAt: now,
+			metadata: { email: "a@test" },
+			limits: [
+				{
+					id: "anthropic:7d",
+					label: "Weekly",
+					scope: { provider: "anthropic", windowId: "7d" },
+					window: { id: "7d", label: "7d", durationMs: 7 * day, resetsAt: now + 3 * day },
+					amount: { usedFraction, unit: "percent" },
+				},
+			],
+		});
+		const render = (usedFraction: number) =>
+			buildUsageReportText({
+				session: {
+					model: undefined,
+					fetchUsageReports: async () => [weekly(usedFraction)],
+					getSessionStats: () => ({}),
+				},
+				settings: Settings.isolated({}),
+			} as never);
+
+		expect(await render(0.5)).toMatch(/resets in 3d \u00b7 on pace/);
+		expect(await render(0.8)).toMatch(/resets in 3d \u00b7 empty in 1d/);
 	});
 });
