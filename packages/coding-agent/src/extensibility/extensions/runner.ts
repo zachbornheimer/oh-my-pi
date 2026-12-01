@@ -685,7 +685,7 @@ export class ExtensionRunner {
 	#hasBackgroundWorkFn: () => boolean = () => true;
 	#getContextUsageFn: () => ContextUsage | undefined = () => undefined;
 	#compactFn: (instructionsOrOptions?: string | CompactOptions) => Promise<void> = async () => {};
-	#shakeFn: ExtensionContextActions["shake"] = async () => {
+	#shakeFn: NonNullable<ExtensionContextActions["shake"]> = async () => {
 		throw new Error("Session shake is not initialized");
 	};
 	#getSystemPromptFn: () => string[] = () => [];
@@ -1096,7 +1096,7 @@ export class ExtensionRunner {
 		this.#keybindings = contextActions.keybindings;
 		this.#getContextUsageFn = contextActions.getContextUsage;
 		this.#compactFn = contextActions.compact;
-		this.#shakeFn = contextActions.shake;
+		if (contextActions.shake) this.#shakeFn = contextActions.shake;
 		this.#getSystemPromptFn = contextActions.getSystemPrompt;
 		this.#runEphemeralTurnFn = contextActions.runEphemeralTurn;
 		this.#startLiveFn = contextActions.startLive;

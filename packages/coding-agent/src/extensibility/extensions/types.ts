@@ -2697,7 +2697,8 @@ export interface ExtensionContextActions {
 	keybindings?: KeybindingsManager;
 	getContextUsage: () => ContextUsage | undefined;
 	compact: (instructionsOrOptions?: string | CompactOptions) => Promise<void>;
-	shake: (modeOrOptions?: ShakeMode | ShakeOptions, options?: ShakeOptions) => Promise<ShakeResult>;
+	/** Optional: a host that cannot rewrite artifacts omits it; the runner's default refuses. */
+	shake?: (modeOrOptions?: ShakeMode | ShakeOptions, options?: ShakeOptions) => Promise<ShakeResult>;
 	getSystemPrompt: () => string[];
 	runEphemeralTurn?: (options: EphemeralTurnOptions) => Promise<EphemeralTurnResult>;
 	startLive?: (options: ExtensionLiveStartOptions) => Promise<ExtensionLiveSession>;
