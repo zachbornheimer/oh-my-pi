@@ -12,6 +12,7 @@ import type { ConfiguredThinkingLevel } from "../utils/render-utils";
 import type { CompactionMethod } from "./compaction-methods";
 import type { WorkPoolYieldItem } from "../task/workpool-yield";
 import type { RetryFallbackRole } from "./retry-fallback-chains";
+import type { HostEventKind, HostEventTrigger } from "./host-events";
 import type { RuntimeIdentity } from "./runtime-identity";
 
 export const CURRENT_SESSION_VERSION = 3;
@@ -334,6 +335,13 @@ export interface LabelEntry extends SessionEntryBase {
 	label: string | undefined;
 }
 
+/** Append-only entry recording that part of the host was (re)loaded for this session. */
+export interface HostEventEntry extends SessionEntryBase {
+	type: "host_event";
+	kind: HostEventKind;
+	trigger: HostEventTrigger;
+}
+
 /** Append-only audit entry recording a session title change. */
 export interface TitleChangeEntry extends SessionEntryBase {
 	type: typeof TITLE_CHANGE_ENTRY_TYPE;
@@ -346,6 +354,7 @@ export interface TitleChangeEntry extends SessionEntryBase {
 declare module "@oh-my-pi/pi-agent-core/compaction/entries" {
 	interface CustomCompactionSessionEntries {
 		titleChange: TitleChangeEntry;
+		hostEvent: HostEventEntry;
 		credentialPin: CredentialPinEntry;
 		modelUsage: ModelUsageEntry;
 	}
@@ -469,6 +478,7 @@ export type SessionEntry =
 	| CustomMessageEntry
 	| LabelEntry
 	| TitleChangeEntry
+	| HostEventEntry
 	| TtsrInjectionEntry
 	| SessionInitEntry
 	| ModeChangeEntry

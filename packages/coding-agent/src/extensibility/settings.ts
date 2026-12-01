@@ -102,6 +102,18 @@ export type SkillsSettings = Partial<SettingValueOf<typeof cfgSkills>>;
 
 // Commands
 
+export const cfgCommandsEnableClaudeUser = register({
+	id: "commands.enableClaudeUser",
+	type: "boolean",
+	default: false,
+	ui: {
+		tab: "tasks",
+		group: "Commands & Skills",
+		label: "Claude User Commands",
+		description: "Load commands from ~/.claude/commands/",
+	},
+});
+
 export const cfgCommandsEnableClaudeProject = register({
 	id: "commands.enableClaudeProject",
 	type: "boolean",
@@ -111,6 +123,18 @@ export const cfgCommandsEnableClaudeProject = register({
 		group: "Commands & Skills",
 		label: "Claude Project Commands",
 		description: "Load commands from .claude/commands/",
+	},
+});
+
+export const cfgCommandsEnableOpencodeUser = register({
+	id: "commands.enableOpencodeUser",
+	type: "boolean",
+	default: false,
+	ui: {
+		tab: "tasks",
+		group: "Commands & Skills",
+		label: "OpenCode User Commands",
+		description: "Load commands from ~/.config/opencode/commands/",
 	},
 });
 

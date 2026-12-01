@@ -142,6 +142,7 @@ import { PluginSelector } from "../../ui/overlays/plugins/selector";
 import { createPluginSettingsPage } from "../../ui/overlays/plugins/settings";
 import { SettingsWindow, type StatusLinePreview } from "../../ui/overlays/settings/settings";
 import type { OverlayHandle, OverlayOptions } from "../../ui/shell/overlays";
+import type { SessionPickHandler } from "../types";
 import { StatusBarPreview } from "../../ui/status/composer-facts";
 import type { StatusLineSettings } from "../view-model/status-line/types";
 import {
@@ -910,7 +911,7 @@ export class SelectorController {
 		const closeOpenMenu = (kind: MenuKind) => {
 			const open = this.#openMenus.get(kind);
 			if (!open) return;
-			open.handle?.hide();
+				open.handle?.close();
 			this.#releaseMenu(kind, open);
 		};
 		if (selectOnly) {

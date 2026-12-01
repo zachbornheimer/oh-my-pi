@@ -354,7 +354,6 @@ import { GrepTool } from "./tools/grep";
 import { ReadTool } from "./tools/read";
 import {
 	BUILTIN_TOOLS,
-	compileToolCommandGlobs,
 	createTools,
 	createToolCommandState,
 	type DeferredDiagnosticsEntry,
@@ -370,6 +369,7 @@ import { SPECIAL_TOOL_NAMES, specialToolApplies } from "./tools/special-tools";
 import { supportsExternalThinking } from "./tools/think";
 import {
 	isMountableAsToolCommand,
+	compileToolCommandGlobs,
 	listToolCommands,
 	planToolCommandPromptDocs,
 	renderToolCommandPromptDocs,
@@ -508,6 +508,12 @@ import {
 	cfgToolsCommandInline,
 	cfgToolsCommands,
 } from "./tools/settings";
+import { isDeferredMCPTool } from "./mcp/deferred-server";
+import { registerLocalInferenceApi } from "./tiny/local-inference-api";
+import { cfgGitChildRepoDiscovery } from "./modes/settings";
+import type { UserWaitTracker } from "./extensibility/extensions/user-wait";
+import { getConfigDirPaths } from "./config";
+import { shutdownTinyTitleClient } from "./tiny/title-client";
 import { recordHostLoad } from "./session/host-events";
 
 /** Agent-level tool-call switches, snapshotted by the agent loop per prompt run. */
@@ -6030,11 +6036,12 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			notify: (level, message, source = "tools", supersedes) =>
 				session.emitNotice(level, message, source, supersedes),
 			// `/session` lists these. mcpConfig, mcpServers and binary are not host loads it shows.
-			onReloaded: (id, manual) => {
-				if (id === "tools" || id === "skills" || id === "extensions") {
-					recordHostLoad(sessionManager, id, manual ? "reload-plugins" : "hot-reload");
-				}
-			},
+				// `/session` lists these. mcpConfig, mcpServers and binary are not host loads it shows.
+				onReloaded: (id, manual) => {
+					if (id === "tools" || id === "skills" || id === "extensions") {
+						recordHostLoad(sessionManager, id, manual ? "reload-plugins" : "hot-reload");
+					}
+				},
 		});
 		session.setHotReloadCoordinator(hotReloadCoordinator);
 		disposeCallbacks.add(() => hotReloadCoordinator.stop());
