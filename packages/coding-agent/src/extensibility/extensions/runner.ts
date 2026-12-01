@@ -2384,6 +2384,10 @@ export class ExtensionRunner {
 			mode: this.#mode,
 			getContextUsage: () => this.#getContextUsageFn(),
 			compact: instructionsOrOptions => this.#compactFn(instructionsOrOptions),
+			shake: ((modeOrOptions?: ShakeMode | ShakeOptions, options?: ShakeOptions) => {
+				const normalized = normalizeExtensionShakeCall(modeOrOptions, options);
+				return this.#shakeFn(normalized.mode, normalized.options);
+			}) as ExtensionContext["shake"],
 			getAsyncJobSnapshot: () => this.#asyncJobs?.getSnapshot() ?? null,
 			cancelAsyncJob: id => this.#asyncJobs?.cancel(id) ?? false,
 			hasUI: this.hasUI(),
@@ -2588,6 +2592,7 @@ export class ExtensionRunner {
 									SESSION_BEFORE_EVENTS[event.type] === true
 									? budget
 									: undefined,
+								task => (maintenanceTasks ??= []).push(task),
 							);
 							result = await this.#toolRegistrationScope.run(registrationScope, () =>
 								this.#extensionScope.run(ext, () => handler(event, handlerContext)),
@@ -3144,6 +3149,7 @@ export class ExtensionRunner {
 				if (result?.handled) return result;
 				if (typeof result?.text === "string") currentText = result.text;
 				if (Array.isArray(result?.images)) currentImages = result.images;
+				if (result?.forcedTool !== undefined) forcedTool = result.forcedTool;
 			}
 		}
 		const transformed: InputEventResult = {};

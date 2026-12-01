@@ -10629,6 +10629,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			},
 			hasPendingMessages: () => this.queuedMessageCount > 0,
 			hasBackgroundWork: () => this.wakeSources !== undefined,
+			shake: ((modeOrOptions?: ShakeMode | ShakeOptions, options?: ShakeOptions) => {
+				const normalized = normalizeExtensionShakeCall(modeOrOptions, options);
+				return this.shake(normalized.mode, normalized.options);
+			}) as ExtensionCommandContext["shake"],
 			shutdown: () => {
 				// Await the idempotent dispose() before exiting so the browser
 				// reaper and other bounded teardown complete — a fire-and-forget

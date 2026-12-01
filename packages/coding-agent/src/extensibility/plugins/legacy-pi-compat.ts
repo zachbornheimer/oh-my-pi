@@ -2674,7 +2674,7 @@ async function collectExtensionModules(
  */
 export async function collectExtensionSourcePaths(entryPath: string): Promise<string[]> {
 	const entryRealPath = await realpathOrSelf(path.resolve(entryPath));
-	const graph = await collectExtensionModules(entryRealPath);
+	const graph = await collectExtensionModules(entryRealPath, new ExtensionGraphSources());
 	return [...graph.modules.keys()];
 }
 

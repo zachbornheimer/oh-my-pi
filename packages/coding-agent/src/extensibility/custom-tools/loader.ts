@@ -139,12 +139,8 @@ async function loadTool(
 	}
 
 	try {
-		// `reload: false`: a tool module and its helpers are evaluated once per
-		// process and shared, as with a native import; each session still calls
-		// the factory with its own API.
-		const module = (await logger.time("module", () =>
-			withHostGuard(() => loadLegacyPiModule(resolvedPath, { reload: false })),
-		)) as {
+		// Each session calls the factory with its own API regardless of `reload`.
+		const module = (await withHostGuard(() => loadLegacyPiModule(resolvedPath, { reload }))) as {
 			default?: unknown;
 		};
 		const factory = customToolFactoryOf(module);

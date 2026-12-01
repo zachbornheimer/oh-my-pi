@@ -1,5 +1,5 @@
 /** Outcomes of parked tool calls whose detached daemon the broker has finished running. */
-import { TERMINAL_STATES } from "@oh-my-pi/pi-tui/apps/ps-data";
+import { TERMINAL_STATES } from "../cli/ps-model";
 import { canonicalProjectDir, daemonClient } from "../daemon/client";
 import { projectScope } from "../daemon/protocol";
 import type { ParkedJobOutcome, ParkedToolCall } from "../session/exit-diagnostics";
