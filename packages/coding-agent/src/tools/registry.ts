@@ -331,7 +331,12 @@ export interface ToolSession {
 		Partial<
 			Pick<
 				SessionManager,
-				"getSessionId" | "getLeafId" | "appendModelUsage" | "getArtifactsDir" | "branchNavigationRevision"
+				| "getSessionId"
+				| "getLeafId"
+				| "appendModelUsage"
+				| "getArtifactsDir"
+				| "branchNavigationRevision"
+				| "getStorage"
 			>
 		>;
 	/**
@@ -613,8 +618,8 @@ export const BUILTIN_TOOLS: Record<BuiltinToolName, ToolFactory> = {
 	retain: MemoryRetainTool.createIf,
 	recall: MemoryRecallTool.createIf,
 	reflect: MemoryReflectTool.createIf,
-	learn: LearnTool.createIf,
-	manage_skill: ManageSkillTool.createIf,
+	autolearn_learn: LearnTool.createIf,
+	autolearn_manage_skill: ManageSkillTool.createIf,
 };
 
 export const HIDDEN_TOOLS: Record<HiddenToolName, ToolFactory> = {
@@ -632,7 +637,7 @@ export type ToolName = BuiltinToolName;
  */
 export const SETTINGS_GATED_BUILTIN_TOOL_NAMES: readonly BuiltinToolName[] = (
 	Object.keys(BUILTIN_TOOLS) as BuiltinToolName[]
-).filter(name => name === "learn" || !(MEMORY_BACKEND_TOOL_NAMES as readonly string[]).includes(name));
+).filter(name => name === "autolearn_learn" || !(MEMORY_BACKEND_TOOL_NAMES as readonly string[]).includes(name));
 
 /** Built-in tool selection {@link createTools} constructs for a session under its current settings. */
 export interface BuiltinToolPlan {
