@@ -20,69 +20,9 @@ import * as path from "node:path";
 import { scheduler } from "node:timers/promises";
 import { isPromise } from "node:util/types";
 
-import {
-	type AfterToolCallContext,
-	type AfterToolCallResult,
-	type Agent,
-	AgentBusyError,
-	type AgentEvent,
-	type AgentMessage,
-	type AgentPreModelCallStop,
-	type AgentState,
-	type AgentTool,
-	type AgentToolCall,
-	type AgentToolContext,
-	type AgentToolResult,
-	type AgentTurnEndContext,
-	AppendOnlyContextManager,
-	type AsideMessage,
-	type BeforeToolCallContext,
-	type BeforeToolCallResult,
-	type QueuedMessagePreparation,
-	type QueuedMessageQueue,
-	resolveTelemetry,
-	type StreamFn,
-	TERMINAL_TOOL_RESULT_ABORT_REASON,
-	type ThinkingLevel,
-	type ToolChoiceDirective,
-	wireToolsFingerprint,
-} from "@oh-my-pi/pi-agent-core";
-import {
-	calculatePromptTokens,
-	collectEntriesForBranchSummary,
-	type CompactionPreparation,
-	type CompactionResult,
-	generateBranchSummary,
-	getMessageFromEntry,
-	type ShakeConfig,
-} from "@oh-my-pi/pi-agent-core/compaction";
-import type {
-	AnthropicFallbackCreditHandle,
-	AssistantMessage,
-	CodexCompactionContext,
-	Context,
-	ImageContent,
-	Judge,
-	Message,
-	MessageAttribution,
-	Model,
-	OAuthAccountIdentity,
-	ProviderResponseMetadata,
-	ProviderSessionState,
-	ResetCreditAccountStatus,
-	ResetCreditRedeemOutcome,
-	ResetCreditTarget,
-	ServiceTier,
-	ServiceTierByFamily,
-	ServiceTierFamily,
-	SimpleStreamOptions,
-	TextContent,
-	ToolCall,
-	ToolChoice,
-	ToolResultMessage,
-	UsageReport,
-	UserMessage,
-} from "@oh-my-pi/pi-ai";
+import { type AfterToolCallContext, type AfterToolCallResult, type Agent, AgentBusyError, type AgentEvent, type AgentMessage, type AgentPreModelCallStop, type AgentState, type AgentTool, type AgentToolCall, type AgentToolContext, type AgentToolResult, type AgentTurnEndContext, AppendOnlyContextManager, type AsideMessage, type BeforeToolCallContext, type BeforeToolCallResult, type QueuedMessagePreparation, type QueuedMessageQueue, resolveTelemetry, type StreamFn, TERMINAL_TOOL_RESULT_ABORT_REASON, type ThinkingLevel, type ToolChoiceDirective, wireToolsFingerprint } from "@oh-my-pi/pi-agent-core";
+import { calculatePromptTokens, collectEntriesForBranchSummary, type CompactionPreparation, type CompactionResult, generateBranchSummary, getMessageFromEntry, type ShakeConfig } from "@oh-my-pi/pi-agent-core/compaction";
+import type { AnthropicFallbackCreditHandle, AssistantMessage, CodexCompactionContext, Context, ImageContent, Judge, Message, MessageAttribution, Model, OAuthAccountIdentity, ProviderResponseMetadata, ProviderSessionState, ResetCreditAccountStatus, ResetCreditRedeemOutcome, ResetCreditTarget, ServiceTier, ServiceTierByFamily, ServiceTierFamily, SimpleStreamOptions, TextContent, ToolCall, ToolChoice, ToolResultMessage, UsageReport, UserMessage } from "@oh-my-pi/pi-ai";
 import { type Effort, SERVICE_TIER_UNAVAILABLE_FEATURE, serviceTierFamily, streamSimple } from "@oh-my-pi/pi-ai";
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import { clearAnthropicFastModeFallback } from "@oh-my-pi/pi-ai/providers/anthropic-state";
@@ -99,26 +39,7 @@ import { modelsAreEqual, routedModelsAreEqual } from "@oh-my-pi/pi-catalog/model
 import type { CatalogPolicyInputs } from "@oh-my-pi/pi-catalog/types";
 import { EditStore, type PowerAssertionOptions } from "@oh-my-pi/pi-natives";
 import { theme } from "@oh-my-pi/pi-tui/theme";
-import {
-	$env,
-	escapeXmlText,
-	formatDuration,
-	getAgentDbPath,
-	isBunTestRuntime,
-	isInteractiveHost,
-	isRecord,
-	Laps,
-	logger,
-	postmortem,
-	prompt,
-	Snowflake,
-	stringProperty,
-	toError,
-	untilAborted,
-	spillUrl,
-	withFileLock,
-	withTimeout,
-} from "@oh-my-pi/pi-utils";
+import { $env, escapeXmlText, formatDuration, getAgentDbPath, isBunTestRuntime, isInteractiveHost, isRecord, Laps, logger, postmortem, prompt, Snowflake, stringProperty, toError, untilAborted, spillUrl, withFileLock, withTimeout } from "@oh-my-pi/pi-utils";
 import { writeArchive } from "@oh-my-pi/pi-utils/ar";
 import { frameDataBytesBudget, readerIncludesThinking } from "@oh-my-pi/snapcompact";
 import type { AdvisorConfig } from "../advisor/advisor-config-types";
@@ -126,13 +47,7 @@ import type { ModelRoleLookup } from "../modes/view-model/overlays/model-browser
 import { ASYNC_NOTIFY_MESSAGE_TYPE } from "./transcript/messages";
 import { formatUsageResetWindow } from "./usage-display";
 import { loadAdvisorTranscriptCosts } from "../advisor/transcript-costs";
-import {
-	ASYNC_JOB_MANAGER_SHUTDOWN_REASON,
-	type AsyncJob,
-	AsyncJobManager,
-	type AsyncJobManagerApi,
-	type NotifyBatch,
-} from "../async";
+import { ASYNC_JOB_MANAGER_SHUTDOWN_REASON, type AsyncJob, AsyncJobManager, type AsyncJobManagerApi, type NotifyBatch } from "../async";
 import { planParallel } from "../auto-parallel/planner";
 import { classifyAutoPrewalk } from "../auto-prewalk/classifier";
 import { reset as resetCapabilities } from "../capability";
@@ -141,20 +56,11 @@ import type { SessionAccountPoolScope } from "../config/account-pools";
 import { shouldEnableAppendOnlyContext } from "../config/append-only-context-mode";
 import { cfgOffline } from "../config/auxiliary-model-policy";
 import type { ModelRegistry } from "../config/model-registry";
-import {
-	disabledProviderIds,
-	formatModelStringWithRouting,
-	getModelMatchPreferences,
-	resolveCliModel,
-	type ResolvedModelRoleValue,
-	resolveSessionModelSelector,
-	sessionModelDiscoveryProviders,
-	withUpstreamPinOf,
-} from "../config/model-resolver";
+import { disabledProviderIds, formatModelStringWithRouting, getModelMatchPreferences, resolveCliModel, type ResolvedModelRoleValue, resolveSessionModelSelector, sessionModelDiscoveryProviders, withUpstreamPinOf } from "../config/model-resolver";
 import { expandPromptTemplate, type PromptTemplate } from "../config/prompt-templates";
 import { type FastServiceTier, isServiceTierForFamily, serviceTierSettingToTier } from "../config/service-tier";
 import { combine, type SettingsScope } from "../config/registry";
-import { buildServiceTierByFamily, isServiceTierForFamily, serviceTierSettingToTier } from "../config/service-tier";
+import { buildServiceTierByFamily } from "../config/service-tier";
 import { type Settings, withActiveSettings } from "../config/settings";
 import { RawSseDebugBuffer } from "../debug/raw-sse-buffer";
 import { releaseCompletionHandles } from "../eval/completion-bridge";
@@ -168,19 +74,7 @@ import type { LoadedCustomCommand } from "../extensibility/custom-commands";
 import type { CustomCommandContext } from "../extensibility/custom-commands/types";
 import type { CustomTool, CustomToolsRefreshOptions } from "../extensibility/custom-tools/types";
 import type { MCPLoadResult } from "../mcp";
-import type {
-	ExtensionCommandContext,
-	ExtensionRunner,
-	ExtensionUIContext,
-	PreparedExtension,
-	SessionBeforeBranchResult,
-	SessionBeforeSwitchResult,
-	SessionBeforeTreeResult,
-	SessionStopEventResult,
-	TodoBackendChange,
-	ToolInfo,
-	TreePreparation,
-} from "../extensibility/extensions";
+import type { ExtensionCommandContext, ExtensionRunner, ExtensionUIContext, PreparedExtension, SessionBeforeBranchResult, SessionBeforeSwitchResult, SessionBeforeTreeResult, SessionStopEventResult, TodoBackendChange, ToolInfo, TreePreparation } from "../extensibility/extensions";
 import { emitSessionShutdownEvent, TOP_LEVEL_AGENT, UNAVAILABLE_ANNOTATIONS } from "../extensibility/extensions";
 import { extensionEventFromSessionEvent } from "../extensibility/extensions/lifecycle-mirror";
 import { ManagedTimers } from "../extensibility/extensions/managed-timers";
@@ -188,26 +82,13 @@ import { createExtensionModelQuery } from "../extensibility/extensions/model-api
 import type { CompactOptions, ContextUsage } from "../extensibility/extensions/types";
 import { SkillDescriptionCatalog } from "../extensibility/skill-descriptions";
 import type { MCPEvalNamespaceCatalog } from "../mcp/eval-namespaces";
-import {
-	type BuiltSkillPromptMessage,
-	loadSkillPrompt,
-	renderSkillPromptMessage,
-	type Skill,
-	type SkillPromptInput,
-	type SkillRediscoveryHost,
-	type SkillWarning,
-} from "../extensibility/skills";
+import { type BuiltSkillPromptMessage, loadSkillPrompt, renderSkillPromptMessage, type Skill, type SkillPromptInput, type SkillRediscoveryHost, type SkillWarning } from "../extensibility/skills";
 import { expandSlashCommand, type FileSlashCommand, loadSlashCommands } from "../extensibility/slash-commands";
 import { normalizeToolEventInput, resolveToolEventInput } from "../extensibility/tool-event-input";
 import { GoalRuntime } from "../goals/runtime";
 import type { GoalModeState, GoalTokenUsage } from "../goals/state";
 import type { HindsightSessionState } from "../hindsight/state";
-import {
-	InternalUrlRouter,
-	type LocalProtocolOptions,
-	resolveLocalRoot,
-	sessionLocalProtocolOptions,
-} from "../internal-urls";
+import { InternalUrlRouter, type LocalProtocolOptions, resolveLocalRoot, sessionLocalProtocolOptions } from "../internal-urls";
 import { type ChainJudge, hasNativeJudge, journalJudgmentUsage, resolveJudge, sharedJudgmentCache } from "../judgment";
 import type { IrcMessage } from "../irc/irc-types";
 import type { JobWidgetEntry } from "../tools/details/job-widget";
@@ -241,12 +122,7 @@ import titleCardPrompt from "../prompts/system/title-card.md" with { type: "text
 import titleForkPrompt from "../prompts/system/title-fork.md" with { type: "text" };
 import vibeModeActivePrompt from "../prompts/system/vibe-mode-active.md" with { type: "text" };
 import { type AgentRef, AgentRegistry, type AgentRegistryApi } from "../registry/agent-registry";
-import {
-	deobfuscateAssistantContent,
-	deobfuscateSessionContext,
-	deobfuscateToolArguments,
-	obfuscateProviderContext,
-} from "../secrets/message-transform";
+import { deobfuscateAssistantContent, deobfuscateSessionContext, deobfuscateToolArguments, obfuscateProviderContext } from "../secrets/message-transform";
 import type { SecretObfuscator } from "../secrets/obfuscator";
 import { hasLiveOwnedService } from "../launch/services";
 import { USER_AWAIT_ID } from "../registry/agent-awaits";
@@ -254,43 +130,18 @@ import { cfgSecretsEnabled } from "../secrets/settings";
 import { releaseSharpshooterSession } from "../sharpshooter/backend";
 import { flushSharpshooterExtraction } from "../sharpshooter/extract";
 import { toolReadsSkillUris } from "../system-prompt";
-import {
-	AUTO_THINKING,
-	parseConfiguredThinkingLevel,
-	shouldDisableReasoning,
-	toReasoningEffort,
-} from "../thinking/levels";
+import { AUTO_THINKING, parseConfiguredThinkingLevel, shouldDisableReasoning, toReasoningEffort } from "../thinking/levels";
 import { type ConfiguredThinkingLevel } from "../utils/render-utils";
 import { isAttachmentOnlyTitleInput, isLowSignalTitleInput } from "../tiny/text";
 import type { ImageAttachmentEntry, ToolSession } from "../tools";
 import { resolveApproval } from "../tools/approval";
 import { type AskToolDetails } from "../tools/details/ask";
 import { recoverAskHtml } from "../tools/ask";
-import {
-	armIdleCloseForOwner,
-	cancelIdleCloseForOwner,
-	freezeTabsForOwner,
-	releaseIdleTabsForOwner,
-	releaseTabsForOwner,
-} from "../tools/browser/tab-supervisor";
+import { armIdleCloseForOwner, cancelIdleCloseForOwner, freezeTabsForOwner, releaseIdleTabsForOwner, releaseTabsForOwner } from "../tools/browser/tab-supervisor";
 import type { CheckpointState, CompletedRewindState } from "../tools/checkpoint";
-import {
-	beginComputerTurnForOwner,
-	endComputerTurnForOwner,
-	releaseComputerSessionsForOwner,
-	resumeComputerTurnForOwner,
-	resumeComputerUseForOwner,
-	revokeComputerControlForOwner,
-} from "../tools/computer/owner-state";
+import { beginComputerTurnForOwner, endComputerTurnForOwner, releaseComputerSessionsForOwner, resumeComputerTurnForOwner, resumeComputerUseForOwner, revokeComputerControlForOwner } from "../tools/computer/owner-state";
 import { isAutoQaEnabled } from "../tools/report-tool-issue";
-import {
-	buildResolveReminderMessage,
-	buildResolveUnsatisfiedNotice,
-	isPreviewResolutionToolCall,
-	isProposeToolCall,
-	type PlanProposalHandler,
-	proposeDispatchDetails,
-} from "../tools/resolve";
+import { buildResolveReminderMessage, buildResolveUnsatisfiedNotice, isPreviewResolutionToolCall, isProposeToolCall, type PlanProposalHandler, proposeDispatchDetails } from "../tools/resolve";
 import { toolCommandDispatches } from "../tools/tool-commands";
 import { PROPOSE_COMMAND_NAME, REJECT_COMMAND_NAME } from "../tools/details/resolve";
 import { supportsExternalThinking } from "../tools/think";
@@ -313,255 +164,64 @@ import { resolveFileDisplayMode } from "../utils/file-display-mode";
 import { extractFileMentions, generateFileMentionMessages } from "../utils/file-mentions";
 import { normalizeModelContextImages } from "../utils/image-loading";
 import { resumeCommand } from "../utils/resume-command";
-import {
-	formatCardTitle,
-	keepTitleCard,
-	parseCardReply,
-	parseCardTitleReply,
-	splitCardTitle,
-} from "../utils/title-card";
+import { formatCardTitle, keepTitleCard, parseCardReply, parseCardTitleReply, splitCardTitle } from "../utils/title-card";
 import { generateSessionTitle, nerdGlyphsActive } from "../utils/title-generator";
 import { TokenRateMeter } from "../utils/token-rate";
 import { buildNamedToolChoice, isToolChoiceActive } from "../utils/tool-choice";
 import type { VibeModeState } from "../vibe/state";
 import type { AgentSessionEvent, AgentSessionEventListener, WakeSources } from "./agent-session-events";
-import {
-	type AgentModelChange,
-	type AgentModelSelectionState,
-	type AgentViewSession,
-	isLocalAgentSession,
-} from "./agent-session-handle";
-import {
-	asyncJobSnapshot,
-	asyncJobTree,
-	cancelOwnedAsyncJob,
-	inspectAsyncJob,
-	requestJobTreeCaptions,
-	runningJobWidgets,
-} from "./async-job-views";
-import type {
-	AgentSessionConfig,
-	AgentSessionDisposeOptions,
-	AsyncJobInspection,
-	AsyncJobSnapshot,
-	AsyncJobTree,
-	CommandMetadataChangedListener,
-	ContextUsageBreakdown,
-	DequeuedMessage,
-	DroppedPrompt,
-	EphemeralTurnOptions,
-	EphemeralTurnResult,
-	FollowUpOptions,
-	FreshSessionResult,
-	ModelCycleResult,
-	Prewalk,
-	PromptOptions,
-	ResetSessionContextResult,
-	ResolvedRoleModel,
-	RestoredQueuedMessage,
-	RoleModelCycle,
-	RoleModelCycleResult,
-	SendUserMessageOptions,
-	SessionOAuthAccountList,
-	SessionStats,
-	SteerOptions,
-	UsageFallbackConfirmer,
-} from "./agent-session-types";
+import { type AgentModelChange, type AgentModelSelectionState, type AgentViewSession, isLocalAgentSession } from "./agent-session-handle";
+import { asyncJobSnapshot, asyncJobTree, cancelOwnedAsyncJob, inspectAsyncJob, requestJobTreeCaptions, runningJobWidgets } from "./async-job-views";
+import type { AgentSessionConfig, AgentSessionDisposeOptions, AsyncJobInspection, AsyncJobSnapshot, AsyncJobTree, CommandMetadataChangedListener, ContextUsageBreakdown, DequeuedMessage, DroppedPrompt, EphemeralTurnOptions, EphemeralTurnResult, FollowUpOptions, FreshSessionResult, ModelCycleResult, Prewalk, PromptOptions, ResetSessionContextResult, ResolvedRoleModel, RestoredQueuedMessage, RoleModelCycle, RoleModelCycleResult, SendUserMessageOptions, SessionOAuthAccountList, SessionStats, SteerOptions, UsageFallbackConfirmer } from "./agent-session-types";
 import { writeArtifact } from "./artifacts";
 import { type PowerAssertionHandle, startPowerAssertion } from "./power-assertion-backend";
 import { renderAttachmentSourceNotice } from "./attachment-source-notice";
 import { formatArtifactErrorNotice, type OutputMeta, stripOutputNotice } from "../tools/output-meta-format";
 import { truncateMiddle } from "../tools/streaming-output";
-import {
-	ASYNC_INLINE_RESULT_MAX_CHARS,
-	ASYNC_PREVIEW_MAX_CHARS,
-	ASYNC_PREVIEW_TAIL_CHARS,
-	ASYNC_RESULT_MESSAGE_TYPE,
-	type AsyncResultEntry,
-	buildAsyncResultBatchMessage,
-	buildTanResultMessages,
-} from "./async-job-delivery";
+import { ASYNC_INLINE_RESULT_MAX_CHARS, ASYNC_PREVIEW_MAX_CHARS, ASYNC_PREVIEW_TAIL_CHARS, ASYNC_RESULT_MESSAGE_TYPE, type AsyncResultEntry, buildAsyncResultBatchMessage, buildTanResultMessages } from "./async-job-delivery";
 import { type AsyncNotifyEntry, type AsyncNotifySource, buildAsyncNotifyBatchMessage } from "./async-notify";
-import { renderAttachmentSourceNotice } from "./attachment-source-notice";
 import { type BashExecuteOptions, BashRunner, type BashRunnerHost } from "./bash-runner";
-import {
-	checkpointStartedAtFromEntry,
-	completedRewindFromEntry,
-	isSuccessfulCheckpointEntry,
-	semanticToolResult,
-} from "./checkpoint-entries";
-import {
-	type ClaudeResetAction,
-	type ClaudeResetPlan,
-	claudeResetStatusesFromReports,
-	planClaudeResetRedemptions,
-} from "./claude-auto-reset";
+import { checkpointStartedAtFromEntry, completedRewindFromEntry, isSuccessfulCheckpointEntry, semanticToolResult } from "./checkpoint-entries";
+import { type ClaudeResetAction, type ClaudeResetPlan, claudeResetStatusesFromReports, planClaudeResetRedemptions } from "./claude-auto-reset";
 import type { ClientBridge } from "./client-bridge";
-import {
-	ATTEMPT_COOLDOWN_MS,
-	type CodexAutoRedeemCoordinator,
-	type CodexResetAction,
-	type CodexResetPlan,
-	type CodexResetTrigger,
-	defaultCodexAutoRedeemCoordinator,
-	isTerminalRedeemOutcome,
-	overlayLiveResetCredits,
-	planCodexResetRedemptions,
-	REDEEM_RETRY_DEFER_MS,
-	resetAccountLockKey,
-	resetPlanSettings,
-	type ResetRecoveryResult,
-	resetWindowMode,
-	resetWindowsEnabled,
-	SWEEP_MIN_INTERVAL_MS,
-} from "./codex-auto-reset";
+import { ATTEMPT_COOLDOWN_MS, type CodexAutoRedeemCoordinator, type CodexResetAction, type CodexResetPlan, type CodexResetTrigger, defaultCodexAutoRedeemCoordinator, isTerminalRedeemOutcome, overlayLiveResetCredits, planCodexResetRedemptions, REDEEM_RETRY_DEFER_MS, resetAccountLockKey, resetPlanSettings, type ResetRecoveryResult, resetWindowMode, resetWindowsEnabled, SWEEP_MIN_INTERVAL_MS } from "./codex-auto-reset";
 import { COST_GATE_NOTICE_SOURCE, type CostCapRefusal, CostGate, type CostGateApi } from "./cost-gate";
 import { recordCredentialPin, seedCredentialPins } from "./credential-pin";
 import { isDateCwdReminderControl } from "./date-cwd-reminder";
 import { EvalRunner, type EvalRunnerHost, type PythonExecuteOptions } from "./eval-runner";
-import {
-	collectParkedToolCalls,
-	collectPendingToolCalls,
-	createInterruptedToolResults,
-	createInterruptedTurnAbortMessage,
-	fillParkedToolResults,
-	hasRestorableTurn,
-	INTERRUPTED_TURN_ERROR,
-	type ParkedJobOutcome,
-	type ParkedToolCall,
-	restoreTerminatedBashJobs,
-	SESSION_EXIT_CUSTOM_TYPE,
-	type SessionExitData,
-	summarizeToolArguments,
-	TOOL_EXECUTION_START_CUSTOM_TYPE,
-	type ToolExecutionStartData,
-} from "./exit-diagnostics";
+import { collectParkedToolCalls, collectPendingToolCalls, createInterruptedToolResults, createInterruptedTurnAbortMessage, fillParkedToolResults, hasRestorableTurn, INTERRUPTED_TURN_ERROR, type ParkedJobOutcome, type ParkedToolCall, restoreTerminatedBashJobs, SESSION_EXIT_CUSTOM_TYPE, type SessionExitData, summarizeToolArguments, TOOL_EXECUTION_START_CUSTOM_TYPE, type ToolExecutionStartData } from "./exit-diagnostics";
 import { IdleMaintenance, type IdleMaintenanceOptions } from "./idle-maintenance";
 import { IrcBridge, type IrcBridgeHost } from "./irc-bridge";
-import {
-	buildLaunchCompletionBatchMessage,
-	isLaunchCompletionOwner,
-	LAUNCH_COMPLETION_MESSAGE_TYPE,
-	type LaunchCompletionEntry,
-} from "./launch-completion";
-import {
-	assistantTurnDelivered,
-	type BashExecutionMessage,
-	buildReplanTitleContext,
-	buildTitleDriftTurns,
-	CHECKPOINT_ACTIVE_REMINDER_TYPE,
-	convertToLlm,
-	type CustomMessage,
-	type CustomMessagePayload,
-	dedupeEphemeralReply,
-	demoteInterruptedThinking,
-	didSessionMessagesChange,
-	type FileMentionMessage,
-	type HookMessage,
-	INTERRUPTED_THINKING_MESSAGE_TYPE,
-	type InterruptedThinkingDetails,
-	isEmptyErrorTurn,
-	isInterruptReason,
-	isUserAuthoredMessage,
-	isUserInterruptAbort,
-	isUserInvokedSkillPrompt,
-	logProviderTurnError,
-	markDuringLiveCall,
-	normalizeCustomMessagePayload,
-	operatorTitleText,
-	type PythonExecutionMessage,
-	PLAN_MODE_CONTEXT_MESSAGE_TYPE,
-	REWIND_REPORT_MESSAGE_TYPE,
-	sanitizeAssistantForReparentedHistory,
-	SILENT_ABORT_MARKER,
-	SKILL_PROMPT_MESSAGE_TYPE,
-	titleContextWordCount,
-	USER_INTERRUPT_LABEL,
-	VIBE_MODE_CONTEXT_MESSAGE_TYPE,
-} from "./messages";
+import { buildLaunchCompletionBatchMessage, isLaunchCompletionOwner, LAUNCH_COMPLETION_MESSAGE_TYPE, type LaunchCompletionEntry } from "./launch-completion";
+import { assistantTurnDelivered, type BashExecutionMessage, buildReplanTitleContext, buildTitleDriftTurns, CHECKPOINT_ACTIVE_REMINDER_TYPE, convertToLlm, type CustomMessage, type CustomMessagePayload, dedupeEphemeralReply, demoteInterruptedThinking, didSessionMessagesChange, type FileMentionMessage, type HookMessage, INTERRUPTED_THINKING_MESSAGE_TYPE, type InterruptedThinkingDetails, isEmptyErrorTurn, isInterruptReason, isUserAuthoredMessage, isUserInterruptAbort, isUserInvokedSkillPrompt, logProviderTurnError, markDuringLiveCall, normalizeCustomMessagePayload, operatorTitleText, type PythonExecutionMessage, PLAN_MODE_CONTEXT_MESSAGE_TYPE, REWIND_REPORT_MESSAGE_TYPE, sanitizeAssistantForReparentedHistory, SILENT_ABORT_MARKER, SKILL_PROMPT_MESSAGE_TYPE, titleContextWordCount, USER_INTERRUPT_LABEL, VIBE_MODE_CONTEXT_MESSAGE_TYPE } from "./messages";
 import { ModelControls, type ModelControlsHost } from "./model-controls";
-import { ModelMentionRegistry, type ResolvedModelMention, referencedModelAgents } from "./model-mentions";
-import { type PowerAssertionHandle, startPowerAssertion } from "./power-assertion-backend";
-import {
-	isPrewalkPlanNudge,
-	PrewalkCoordinator,
-	type PrewalkCoordinatorHost,
-	type PrewalkRestartResult,
-} from "./prewalk";
+import { isPrewalkPlanNudge, PrewalkCoordinator, type PrewalkCoordinatorHost, type PrewalkRestartResult } from "./prewalk";
 import { PROVIDER_REFUSAL_CUSTOM_TYPE, providerRefusalData } from "./provider-refusal";
 import { promptHookContextText, toolNamesFromPromptHookContext } from "./prompt-tool-activation";
-import {
-	isAdvisorCard,
-	isDisplayableQueuedMessage,
-	isHiddenUserCompanion,
-	isUserAuthoredQueuedMessage,
-	isUserQueuedMessage,
-	queueChipText,
-	toRestoredQueuedMessage,
-} from "./queued-messages";
+import { isAdvisorCard, isDisplayableQueuedMessage, isHiddenUserCompanion, isUserAuthoredQueuedMessage, isUserQueuedMessage, queueChipText, toRestoredQueuedMessage } from "./queued-messages";
 import { checkCodexBalance, readResetMarker, resetLockPath, withResetFence } from "./reset-fence";
 import type { ServingModel } from "./retry-fallback-chains";
-import {
-	type AdvisorCatchupOptions,
-	type AdvisorStats,
-	type AdvisorStatusOverviewEntry,
-	SessionAdvisors,
-	type SessionAdvisorsHost,
-} from "./session-advisors";
+import { type AdvisorCatchupOptions, type AdvisorStats, type AdvisorStatusOverviewEntry, SessionAdvisors, type SessionAdvisorsHost } from "./session-advisors";
 import { anonymizeSessionTranscripts } from "./session-anonymizer";
 import type { SessionContext, TranscriptSessionContextOptions } from "./session-context";
 import { buildSessionContext, getRestorableSessionModels, isTranscriptEntry } from "./session-context";
-import {
-	type CacheBridgeEstimate,
-	type CacheBridgeOutcome,
-	type CacheRefreshOutcome,
-	type CacheWarmer,
-	type CacheWarmingMode,
-	type CacheWarmingStatus,
-	observedPromptCacheTier,
-	type PromptCacheChange,
-	type PromptCacheEntry,
-	promptTokensOf,
-	resolvePromptCacheTier,
-} from "./cache-warmer";
+import { type CacheBridgeEstimate, type CacheBridgeOutcome, type CacheRefreshOutcome, type CacheWarmer, type CacheWarmingMode, type CacheWarmingStatus, observedPromptCacheTier, type PromptCacheChange, type PromptCacheEntry, promptTokensOf, resolvePromptCacheTier } from "./cache-warmer";
 import { type ObservedPromptCacheEntry, promptCacheStatus } from "./prompt-cache-status";
 import { PromptFollowUps } from "./prompt-follow-ups";
 import type { PromptCacheStatus } from "../modes/view-model/status-line/host";
 import { isUserRequestEntry, transcriptEntryMessage, userTurnDraft } from "./transcript/transcript-entry";
-import { anonymizeSessionTranscripts } from "./session-anonymizer";
-import {
-	formatSessionDumpText,
-	formatSubagentDumpText,
-	type SessionDumpArchive,
-	type SessionDumpLiveState,
-} from "./session-dump-format";
+import { formatSessionDumpText, formatSubagentDumpText, type SessionDumpArchive, type SessionDumpLiveState } from "./session-dump-format";
 import { collectSubSessions, type SubSession } from "./sub-sessions";
 import { completionRecord, journalCompletion } from "./model-usage-journal";
 import type { BranchSummaryEntry, NewSessionOptions, SessionEntry } from "./session-entries";
 import { SessionHandoff, type SessionHandoffHost } from "./session-handoff";
-import {
-	COMPACTION_CHECK_NONE,
-	createCodexCompactionContext as createMaintenanceCodexCompactionContext,
-	SessionMaintenance,
-	type SessionMaintenanceHost,
-} from "./session-maintenance";
+import { COMPACTION_CHECK_NONE, createCodexCompactionContext as createMaintenanceCodexCompactionContext, SessionMaintenance, type SessionMaintenanceHost } from "./session-maintenance";
 import { classifyTitleDrift } from "./title-drift-classifier";
-import {
-	cleanupEmptyMoveSession,
-	copySessionArtifacts,
-	extractSessionInit,
-	type PersistedSessionInit,
-	type SessionManager,
-} from "./session-manager";
+import { cleanupEmptyMoveSession, copySessionArtifacts, extractSessionInit, type PersistedSessionInit, type SessionManager } from "./session-manager";
 import { SessionMemory, type SessionMemoryHost } from "./session-memory";
 import { buildSessionMetadata } from "./session-metadata";
 import { SessionProviderBoundary, type SessionProviderBoundaryHost } from "./session-provider-boundary";
-import {
-	describeExtensionsRefresh,
-	type ExtensionsRefresher,
-	type ExtensionsRefreshOptions,
-	type ExtensionsRefreshSummary,
-} from "./extensions-hot-reload";
+import { describeExtensionsRefresh, type ExtensionsRefresher, type ExtensionsRefreshOptions, type ExtensionsRefreshSummary } from "./extensions-hot-reload";
 import type { HotReloadCoordinator, HotReloadSubsystem } from "./hot-reload";
 import { SessionStatsTracker, type SessionStatsTrackerHost } from "./session-stats";
 import { type AiuTotals, sessionAiu } from "./aiu-billing";
@@ -573,11 +233,7 @@ import { promptDigestOfEntry, SessionTools, type SessionToolsHost } from "./sess
 import { resolveWebsocketPreference } from "./settings-stream-fn";
 import { normalizeExtensionShakeCall, type ShakeMode, type ShakeOptions, type ShakeResult } from "./shake-types";
 import { ToolChoiceQueue } from "./tool-choice-queue";
-import {
-	type CustomToolsRefresher,
-	type CustomToolsRefreshSummary,
-	describeCustomToolsRefresh,
-} from "./tools-hot-reload";
+import { type CustomToolsRefresher, type CustomToolsRefreshSummary, describeCustomToolsRefresh } from "./tools-hot-reload";
 import { planTurnPersistence, sameMessageContent, sessionMessagePersistenceKey } from "./turn-persistence";
 import { TurnRecovery, type TurnRecoveryHost } from "./turn-recovery";
 import { YieldQueue } from "./yield-queue";
@@ -612,77 +268,18 @@ import { cfgExtensions, type SkillsSettings } from "../extensibility/settings";
 import { cfgInterruptInstant, cfgInterruptMode } from "../modes/settings";
 import { cfgFollowUpMode } from "../modes/settings";
 import { cfgSteeringMode } from "../modes/settings";
-import {
-	cfgImagesAutoResize,
-	cfgMagicKeyword,
-	cfgMagicKeywordsEnabled,
-	cfgThemeDark,
-	cfgThemeLight,
-} from "../modes/settings";
+import { cfgImagesAutoResize, cfgMagicKeyword, cfgMagicKeywordsEnabled, cfgThemeDark, cfgThemeLight } from "../modes/settings";
 import { cfgTaskBatch, cfgTaskDisabledAgents, perCallModelEnabled } from "../task/settings";
 import { cfgBrowserEnabled, cfgBrowserFreezeOnTurnEnd, cfgBrowserIdleCloseSec } from "../tools/browser/settings";
-import {
-	cfgArchiveEnabled,
-	cfgCommitEnabled,
-	cfgComputerEnabled,
-	cfgDevAutoqa,
-	cfgDevAutoqaConsent,
-	cfgRatchetEnabled,
-	cfgTodoEnabled,
-	cfgToolsApproval,
-} from "../tools/settings";
-import {
-	cfgTitleGenerator,
-	cfgTitleIcons,
-	cfgTitleRefreshAfterPrompts,
-	cfgTitleRefreshOnReplan,
-	type TitleIcons,
-} from "../utils/title-settings";
+import { cfgArchiveEnabled, cfgCommitEnabled, cfgComputerEnabled, cfgDevAutoqa, cfgDevAutoqaConsent, cfgRatchetEnabled, cfgTodoEnabled, cfgToolsApproval } from "../tools/settings";
+import { cfgTitleGenerator, cfgTitleIcons, cfgTitleRefreshAfterPrompts, cfgTitleRefreshOnReplan, type TitleIcons } from "../utils/title-settings";
 import { type AnthropicSlowModeLane, anthropicSlowModeLanes, formatUsageLimitLabel } from "./anthropic-slow-mode";
-import {
-	cfgBranchSummaryReserveTokens,
-	cfgCompactionModelThresholds,
-	cfgCompactionModelThresholdsEnabled,
-	cfgExtendedContext,
-	cfgWorkspaceAdditionalDirectories,
-} from "./context-settings";
-import {
-	cfgClaudeResets,
-	cfgCodexResets,
-	cfgDefaultThinkingLevel,
-	cfgExternalThinking,
-	cfgPowerSleepPrevention,
-	cfgPrewalkAutoTarget,
-	cfgPrewalkEnabled,
-	cfgPrewalkFrom,
-	cfgPrewalkInto,
-	cfgProviderAppendOnlyContext,
-	cfgProvidersCacheWarming,
-	cfgProvidersCacheRetention,
-	cfgRetryModelFallback,
-	cfgRetryUsageAwareFallback,
-	cfgSampling,
-	cfgSkillful,
-	cfgTierAdvisor,
-	cfgTierAnthropic,
-	cfgTierDevin,
-	cfgTierGoogle,
-	cfgTierOpenai,
-	cfgTiers,
-	cfgProvidersAnthropicSlowMode,
-	resetWindowModes,
-	resetWindowSettings,
-} from "./settings";
+import { cfgBranchSummaryReserveTokens, cfgCompactionModelThresholds, cfgCompactionModelThresholdsEnabled, cfgExtendedContext, cfgWorkspaceAdditionalDirectories } from "./context-settings";
+import { cfgClaudeResets, cfgCodexResets, cfgDefaultThinkingLevel, cfgExternalThinking, cfgPowerSleepPrevention, cfgPrewalkAutoTarget, cfgPrewalkEnabled, cfgPrewalkFrom, cfgPrewalkInto, cfgProviderAppendOnlyContext, cfgProvidersCacheWarming, cfgProvidersCacheRetention, cfgRetryModelFallback, cfgRetryUsageAwareFallback, cfgSampling, cfgSkillful, cfgTierAdvisor, cfgTierAnthropic, cfgTierDevin, cfgTierGoogle, cfgTierOpenai, cfgTiers, cfgProvidersAnthropicSlowMode, resetWindowModes, resetWindowSettings } from "./settings";
 
 import type { UsageLimitState } from "./usage-limit";
 import type { PerCallModelAdvertisement } from "../task/model-approval";
-import {
-	brokerSessionParked,
-	brokerJobOwner,
-	waitBrokerJob,
-	claimBrokerOutcome,
-	releaseParkedBrokerWait,
-} from "../tools/job-owner";
+import { brokerSessionParked, brokerJobOwner, waitBrokerJob, claimBrokerOutcome, releaseParkedBrokerWait } from "../tools/job-owner";
 
 /** Advisor settings whose edit toggles or rebuilds a running advisor. */
 const cfgAdvisorRuntimeInputs = combine({

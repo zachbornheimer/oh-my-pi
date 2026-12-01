@@ -16,14 +16,7 @@ import { CustomToolAdapter } from "../extensibility/custom-tools/wrapper";
 import type { ExtensionRunner, SourceInfo, ToolInfo } from "../extensibility/extensions";
 import { isEvalBridgeToolCallable } from "../eval/tool-bridge-policy";
 import { ExtensionToolWrapper } from "../extensibility/extensions/wrapper";
-import {
-	getActiveSkills,
-	type LoadSkillsResult,
-	loadSkills,
-	type Skill,
-	type SkillWarning,
-	setActiveSkills,
-} from "../extensibility/skills";
+import { getActiveSkills, type LoadSkillsResult, loadSkills, type Skill, type SkillWarning, setActiveSkills } from "../extensibility/skills";
 import { isEvalNamespaceTool } from "../mcp/eval-namespaces";
 import { deduplicateMCPToolsByName, resolveMCPToolAlias } from "../mcp/tool-bridge";
 import { resolveMemoryBackend } from "../memory-backend/resolve";
@@ -39,37 +32,16 @@ import toolRosterNoticePrompt from "../prompts/system/tool-roster-notice.md" wit
 import evalPreludeGuidePrompt from "../prompts/tools/eval-prelude-first-call.md" with { type: "text" };
 import { type BuildSystemPromptResult, toolReadsSkillUris } from "../system-prompt";
 import { isMCPToolName, normalizeToolNames, presentationOrder } from "../tools/builtin-names";
-import {
-	approvalRestrictions,
-	denyError,
-	resolveApproval,
-	resolveApprovalFromContext,
-	restrictedFolderReason,
-} from "../tools/approval";
+import { approvalRestrictions, denyError, resolveApproval, resolveApprovalFromContext, restrictedFolderReason } from "../tools/approval";
 import { getApprovalGrants } from "../tools/approval-cache";
 import { wrapToolWithMetaNotice } from "../tools/output-meta";
 import { isFilesystemSourcePath } from "../tools/path-utils";
 import { supportsExternalThinking } from "../tools/think";
 import { ToolAbortError, ToolError } from "../tools/tool-errors";
-import {
-	compileToolCommandGlobs,
-	isMountableAsToolCommand,
-	listToolCommands,
-	planToolCommandPromptDocs,
-	type ToolCommandState,
-	toolCommandDocsFor,
-	toolCommandEntries,
-	toolCommandHostAvailable,
-} from "../tools/tool-commands";
+import { compileToolCommandGlobs, isMountableAsToolCommand, listToolCommands, planToolCommandPromptDocs, type ToolCommandState, toolCommandDocsFor, toolCommandEntries, toolCommandHostAvailable } from "../tools/tool-commands";
 import type { EditModeSetting } from "../edit/settings";
 import { resolveEditMode } from "../utils/edit-mode";
-import {
-	extractPermissionLocations,
-	getPermissionIntent,
-	PERMISSION_OPTIONS,
-	PERMISSION_OPTIONS_BY_ID,
-	PERMISSION_REQUIRED_TOOLS,
-} from "./acp-permission-gate";
+import { extractPermissionLocations, getPermissionIntent, PERMISSION_OPTIONS, PERMISSION_OPTIONS_BY_ID, PERMISSION_REQUIRED_TOOLS } from "./acp-permission-gate";
 import type { ClientBridge, ClientBridgePermissionOutcome } from "./client-bridge";
 import { matchModelPattern } from "../utils/model-patterns";
 import { resolveToolWireName } from "../utils/tool-wire-name";
@@ -79,14 +51,7 @@ import type { SessionEntry } from "./session-entries";
 import type { SessionManager } from "./session-manager";
 import { cfgDisabledExtensions, cfgSkills, type SkillsSettings } from "../extensibility/settings";
 import { cfgStartupQuiet } from "../modes/settings";
-import {
-	cfgToolsApproval,
-	cfgToolsApprovalMode,
-	cfgToolsCommandAlwaysOn,
-	cfgToolsCommandDocs,
-	cfgToolsCommandInline,
-	cfgToolsCommandNotices,
-} from "../tools/settings";
+import { cfgToolsApproval, cfgToolsApprovalMode, cfgToolsCommandAlwaysOn, cfgToolsCommandDocs, cfgToolsCommandInline, cfgToolsCommandNotices } from "../tools/settings";
 import type { LocalProtocolOptions } from "../internal-urls";
 import { SPECIAL_TOOL_NAMES, specialToolApplies } from "../tools/special-tools";
 
