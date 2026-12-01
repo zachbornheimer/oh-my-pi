@@ -69,7 +69,7 @@ describe("createAgentSession auto-learn tool activation", () => {
 		expect(names).toContain("read");
 		// Built by createTools' force-include AND activated by the SDK's explicit-list
 		// re-inclusion, so guidance/controller point at a callable tool.
-		expect(names).toContain("autolearn_manage_skill");
+		expect(names).toContain("manage_skill");
 	});
 
 	it("initializes the selected memory backend before an auto-learn session can run", async () => {
@@ -96,7 +96,7 @@ describe("createAgentSession auto-learn tool activation", () => {
 	it("omits autolearn_manage_skill from a restricted session when auto-learn is off", async () => {
 		const names = await activeToolNames(Settings.isolated({}));
 		expect(names).toContain("read");
-		expect(names).not.toContain("autolearn_manage_skill");
+		expect(names).not.toContain("manage_skill");
 	});
 
 	it("activates checkpoint and rewind when only rewind is in an explicit toolNames list", async () => {

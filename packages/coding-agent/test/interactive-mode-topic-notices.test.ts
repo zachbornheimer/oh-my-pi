@@ -10,23 +10,27 @@ import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config
 import { InteractiveMode } from "@oh-my-pi/pi-coding-agent/modes/interactive-mode";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { printRows } from "@oh-my-pi/pi-coding-agent/ui/print-rows";
+import { AnsiText } from "../src/ui/transcript/ansi-text";
 import { extensionErrorTopic } from "@oh-my-pi/pi-coding-agent/session/notice-topics";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { Text } from "@oh-my-pi/pi-tui";
-import { initTheme } from "@oh-my-pi/pi-tui/theme";
+import { jsx } from "@oh-my-pi/pi-tui";
+import { initTheme } from "@oh-my-pi/pi-coding-agent/ui/theme/service";
 import { TempDir } from "@oh-my-pi/pi-utils";
 
 const WIDTH = 100;
 
 function rendered(mode: InteractiveMode): string {
-	return mode.chatContainer.children.map(child => child.render(WIDTH).join("\n")).join("\n");
+	return mode.shell.transcript
+		.blocks()
+		.map(block => Bun.stripANSI(printRows(() => block.node, WIDTH).join("\n")))
+		.join("\n");
 }
 
 describe("InteractiveMode topic notices", () => {
 	let authStorage: AuthStorage;
 	let mode: InteractiveMode;
 	let session: AgentSession;
-	let requestRender: ReturnType<typeof vi.fn>;
 	let tempDir: TempDir;
 
 	beforeAll(async () => {
@@ -45,13 +49,10 @@ describe("InteractiveMode topic notices", () => {
 			modelRegistry,
 		});
 		mode = new InteractiveMode(session, "test");
-		requestRender = vi.fn();
-		mode.ui.requestRender = requestRender;
-		vi.spyOn(mode.statusLine, "watchBranch").mockImplementation(() => {});
 	});
 
 	beforeEach(() => {
-		mode.chatContainer.clear();
+		mode.shell.transcript.clear();
 	});
 
 	afterAll(async () => {
@@ -74,14 +75,17 @@ describe("InteractiveMode topic notices", () => {
 	it("retracts an extension's error line once a reload touches that extension", () => {
 		const broken = "/agent/extensions/auto-goal/index.ts";
 		const other = "/agent/extensions/other.ts";
-		mode.presentTopic(extensionErrorTopic(broken), new Text(`Extension "${broken}" error: boom`, 1, 0));
-		expect(mode.chatContainer.children).toHaveLength(1);
+		mode.presentTopic(
+			extensionErrorTopic(broken),
+			jsx(AnsiText, { text: `Extension "${broken}" error: boom`, padX: 1 }),
+		);
+		expect(mode.shell.transcript.blocks()).toHaveLength(1);
 		mode.retractTopics([extensionErrorTopic(other)]);
-		expect(mode.chatContainer.children).toHaveLength(1);
+		expect(mode.shell.transcript.blocks()).toHaveLength(1);
 
 		mode.showTopicNotice("info", "extensions reloaded: +0 ~1 -0", "extensions", [extensionErrorTopic(broken)]);
 
-		expect(mode.chatContainer.children).toHaveLength(1);
+		expect(mode.shell.transcript.blocks()).toHaveLength(1);
 		expect(rendered(mode)).toContain("extensions reloaded");
 		expect(rendered(mode)).not.toContain("boom");
 	});
@@ -97,21 +101,22 @@ describe("InteractiveMode topic notices", () => {
 	it("clears a topic block already retired into native scrollback by replaying the transcript", () => {
 		session.sessionManager.appendMessage({ role: "user", content: "keep this turn", timestamp: Date.now() });
 		const broken = "/agent/extensions/auto-goal/index.ts";
-		mode.presentTopic(extensionErrorTopic(broken), new Text(`Extension "${broken}" error: boom`, 1, 0));
-		// Retire the block into the committed ledger, where nothing can delete it in place.
-		expect(mode.chatContainer.peekFinalizedBatch(WIDTH, 0)).toBeDefined();
-		const stale = mode.chatContainer.children.at(-1)!;
-		expect(mode.chatContainer.canRemoveBlock(stale)).toBe(false);
-		requestRender.mockClear();
+		mode.presentTopic(
+			extensionErrorTopic(broken),
+			jsx(AnsiText, { text: `Extension "${broken}" error: boom`, padX: 1 }),
+		);
+		const stale = mode.shell.transcript.blocks().at(-1)!;
+		// Retire the block into native scrollback, where nothing can delete it in place.
+		expect(mode.shell.transcript.retired(stale)).toBe(false);
+		vi.spyOn(mode.shell.transcript, "retired").mockReturnValue(true);
 
 		mode.showTopicNotice("info", "extensions reloaded: +0 ~1 -0", "extensions", [extensionErrorTopic(broken)]);
 
-		expect(mode.chatContainer.children).not.toContain(stale);
+		expect(mode.shell.transcript.blocks()).not.toContain(stale);
 		const text = rendered(mode);
 		expect(text).not.toContain("boom");
 		expect(text).toContain("extensions reloaded");
 		// The scrollback-clearing replay rebuilds from session messages, so the turn survives.
 		expect(text).toContain("keep this turn");
-		expect(requestRender).toHaveBeenCalledWith(true, { clearScrollback: true });
 	});
 });

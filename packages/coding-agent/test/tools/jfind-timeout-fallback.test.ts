@@ -4,13 +4,15 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { cfgFindTimeoutMs } from "@oh-my-pi/pi-coding-agent/tools/settings";
 import { ChainJudge } from "@oh-my-pi/pi-coding-agent/judgment";
-import { FIND_TIMEOUT_MS, FindTool } from "@oh-my-pi/pi-coding-agent/tools/jfind";
+import { FindTool } from "@oh-my-pi/pi-coding-agent/tools/jfind";
 import { __piNativesBuildVersion, type GrepOptions, type GrepResult } from "@oh-my-pi/pi-natives";
 import { removeWithRetries } from "@oh-my-pi/pi-utils";
 import nativePackage from "../../../natives/package.json";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 
+const FIND_TIMEOUT_MS = cfgFindTimeoutMs.get(Settings.isolated({ "find.enabled": "on" }));
 const addonVersion = __piNativesBuildVersion() ?? "unknown";
 const integrationLabel = `real grep integration (addon ${addonVersion}, package ${nativePackage.version})`;
 

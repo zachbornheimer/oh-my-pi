@@ -29,23 +29,23 @@ function makeSession(settingsOverrides: Record<string, unknown> = {}, extra: Par
 describe("autolearn tool gating", () => {
 	it("offers neither tool by default (autolearn disabled)", async () => {
 		const names = (await createTools(makeSession())).map(t => t.name);
-		expect(names).not.toContain("autolearn_learn");
-		expect(names).not.toContain("autolearn_manage_skill");
+		expect(names).not.toContain("learn");
+		expect(names).not.toContain("manage_skill");
 	});
 
 	it("offers autolearn_manage_skill but not learn when enabled with no memory backend", async () => {
 		const names = (await createTools(makeSession({ "autolearn.enabled": true, "memory.backend": "off" }))).map(
 			t => t.name,
 		);
-		expect(names).toContain("autolearn_manage_skill");
-		expect(names).not.toContain("autolearn_learn");
+		expect(names).toContain("manage_skill");
+		expect(names).not.toContain("learn");
 	});
 
 	it("offers both tools, marked essential, when enabled with a live backend", async () => {
 		for (const backend of ["mnemopi", "archive"] as const) {
 			const tools = await createTools(makeSession({ "autolearn.enabled": true, "memory.backend": backend }));
-			const learn = tools.find(t => t.name === "autolearn_learn");
-			const manage = tools.find(t => t.name === "autolearn_manage_skill");
+			const learn = tools.find(t => t.name === "learn");
+			const manage = tools.find(t => t.name === "manage_skill");
 			expect(learn).toBeDefined();
 			expect(manage).toBeDefined();
 			// loadMode "essential" is what keeps them active under tools.discoveryMode "all".
@@ -65,14 +65,14 @@ describe("autolearn tool gating", () => {
 		const withBackend = (
 			await createTools(makeSession({ "autolearn.enabled": true, "memory.backend": "mnemopi" }), ["read"])
 		).map(t => t.name);
-		expect(withBackend).toContain("autolearn_manage_skill");
-		expect(withBackend).toContain("autolearn_learn");
+		expect(withBackend).toContain("manage_skill");
+		expect(withBackend).toContain("learn");
 
 		const noBackend = (
 			await createTools(makeSession({ "autolearn.enabled": true, "memory.backend": "off" }), ["read"])
 		).map(t => t.name);
-		expect(noBackend).toContain("autolearn_manage_skill");
-		expect(noBackend).not.toContain("autolearn_learn");
+		expect(noBackend).toContain("manage_skill");
+		expect(noBackend).not.toContain("learn");
 	});
 
 	it("excludes the tools from a subagent when not in the explicit list", async () => {
@@ -83,41 +83,41 @@ describe("autolearn tool gating", () => {
 				"read",
 			])
 		).map(t => t.name);
-		expect(sub).not.toContain("autolearn_manage_skill");
-		expect(sub).not.toContain("autolearn_learn");
+		expect(sub).not.toContain("manage_skill");
+		expect(sub).not.toContain("learn");
 
 		// Nor via discovery (no explicit list) at depth.
 		const subDiscovered = (
 			await createTools(makeSession({ "autolearn.enabled": true, "memory.backend": "mnemopi" }, { taskDepth: 1 }))
 		).map(t => t.name);
-		expect(subDiscovered).not.toContain("autolearn_manage_skill");
-		expect(subDiscovered).not.toContain("autolearn_learn");
+		expect(subDiscovered).not.toContain("manage_skill");
+		expect(subDiscovered).not.toContain("learn");
 	});
 
 	it("allows the tools in a subagent when explicitly requested in toolNames", async () => {
 		// Frontmatter tools: list overrides the taskDepth gate.
 		const sub = (
 			await createTools(makeSession({ "autolearn.enabled": true, "memory.backend": "mnemopi" }, { taskDepth: 1 }), [
-				"autolearn_manage_skill",
-				"autolearn_learn",
+				"manage_skill",
+				"learn",
 			])
 		).map(t => t.name);
-		expect(sub).toContain("autolearn_manage_skill");
-		expect(sub).toContain("autolearn_learn");
+		expect(sub).toContain("manage_skill");
+		expect(sub).toContain("learn");
 	});
 
 	it("offers learn with the file-based local backend", async () => {
 		const names = (await createTools(makeSession({ "autolearn.enabled": true, "memory.backend": "local" }))).map(
 			t => t.name,
 		);
-		expect(names).toContain("autolearn_learn");
-		expect(names).toContain("autolearn_manage_skill");
+		expect(names).toContain("learn");
+		expect(names).toContain("manage_skill");
 
 		// Force-included into an explicit restricted toolNames list too.
 		const restricted = (
 			await createTools(makeSession({ "autolearn.enabled": true, "memory.backend": "local" }), ["read"])
 		).map(t => t.name);
-		expect(restricted).toContain("autolearn_learn");
+		expect(restricted).toContain("learn");
 	});
 });
 
