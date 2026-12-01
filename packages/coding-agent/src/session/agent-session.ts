@@ -55,7 +55,6 @@ import {
 	collectEntriesForBranchSummary,
 	generateBranchSummary,
 	getMessageFromEntry,
-	type ShakeConfig,
 	promptBudgetTokens,
 } from "@oh-my-pi/pi-agent-core/compaction";
 import type {
