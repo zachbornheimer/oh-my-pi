@@ -482,11 +482,7 @@ import {
 	VIBE_MODE_CONTEXT_MESSAGE_TYPE,
 } from "./messages";
 import { ModelControls, type ModelControlsHost } from "./model-controls";
-import {
-	PrewalkCoordinator,
-	type PrewalkCoordinatorHost,
-	type PrewalkRestartResult,
-} from "./prewalk";
+import { PrewalkCoordinator, type PrewalkCoordinatorHost, type PrewalkRestartResult } from "./prewalk";
 import { PROVIDER_REFUSAL_CUSTOM_TYPE, providerRefusalData } from "./provider-refusal";
 import { promptHookContextText, toolNamesFromPromptHookContext } from "./prompt-tool-activation";
 import {
@@ -527,11 +523,7 @@ import { type ObservedPromptCacheEntry, promptCacheStatus } from "./prompt-cache
 import { PromptFollowUps } from "./prompt-follow-ups";
 import type { PromptCacheStatus } from "../modes/view-model/status-line/host";
 import { isUserRequestEntry, transcriptEntryMessage, userTurnDraft } from "./transcript/transcript-entry";
-import {
-	formatSubagentDumpText,
-	type SessionDumpArchive,
-	type SessionDumpLiveState,
-} from "./session-dump-format";
+import { formatSubagentDumpText, type SessionDumpArchive, type SessionDumpLiveState } from "./session-dump-format";
 import { collectSubSessions, type SubSession } from "./sub-sessions";
 import { completionRecord, journalCompletion } from "./model-usage-journal";
 import type { BranchSummaryEntry, NewSessionOptions, SessionEntry } from "./session-entries";

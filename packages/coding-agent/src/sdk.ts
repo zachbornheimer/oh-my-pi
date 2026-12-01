@@ -437,6 +437,8 @@ import {
 	cfgMcpEvalNamespaces,
 	cfgMcpNotificationDebounceMs,
 	cfgMcpNotifications,
+	cfgMcpIdleStopMinutes,
+	cfgMcpShared,
 	cfgMcpStartupTimeoutMs,
 } from "./mcp/settings";
 import {
@@ -485,23 +487,6 @@ import {
 	cfgTiers,
 	systemPromptTemplatePatterns,
 } from "./session/settings";
-import { cfgLspEnabled, cfgLspLazy, cfgLspShared } from "./lsp/settings";
-import {
-	cfgMcpEnableProjectConfig,
-	cfgMcpEvalNamespaces,
-	cfgMcpNotificationDebounceMs,
-	cfgMcpNotifications,
-	cfgMcpIdleStopMinutes,
-	cfgMcpShared,
-	cfgMcpStartupTimeoutMs,
-} from "./mcp/settings";
-import { cfgSecretsEnabled } from "./secrets/settings";
-import {
-	cfgSnapcompactShape,
-	cfgSnapcompactSystemPrompt,
-	cfgSnapcompactToolResults,
-	cfgWorkspaceAdditionalDirectories,
-} from "./session/context-settings";
 import { cfgTaskBatch, cfgTaskCrossInstance, cfgTaskDisabledAgents, cfgTaskEager, ovnfsCommand } from "./task/settings";
 import { cfgBrowserEnabled } from "./tools/browser/settings";
 import {

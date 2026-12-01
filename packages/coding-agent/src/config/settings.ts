@@ -1939,7 +1939,7 @@ export class Settings {
 	async readConfigOverlayFiles(): Promise<{ file: string; settings: RawSettings }[]> {
 		const layers: { file: string; settings: RawSettings }[] = [];
 		for (const file of this.#configFiles) {
-			layers.push({ file, settings: await this.#loadOverlayYaml(file, false) });
+			layers.push({ file, settings: this.#migrateRawSettings(await readConfigOverlay(file), false) });
 		}
 		return layers;
 	}

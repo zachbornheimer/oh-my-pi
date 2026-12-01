@@ -118,9 +118,6 @@ interface StorageWithScanCache extends SessionStorage {
 	[kScanCache]?: SessionScanCache;
 }
 
-/** Per-storage caches, weakly held so clearing never keeps a discarded storage alive. */
-const storageScanCaches = new Set<WeakRef<SessionScanCache>>();
-
 function getSessionScanCache(storage: SessionStorage): SessionScanCache {
 	if (storage instanceof FileSessionStorage) return fileSessionScanCache;
 	const holder = storage as StorageWithScanCache;
@@ -1678,7 +1675,9 @@ export interface RecentSessionsQuery {
  */
 export async function listRecentSessions(query: RecentSessionsQuery, storage?: SessionStorage): Promise<SessionInfo[]> {
 	const resolvedStorage = storage ?? (await resolveSessionStorage());
-	const files = query.files ? await statNewestFirst(query.files) : await listStatedSessionFiles(query, resolvedStorage);
+	const files = query.files
+		? await statNewestFirst(query.files)
+		: await listStatedSessionFiles(query, resolvedStorage);
 	const sessions: SessionInfo[] = [];
 	for (const { file, stat } of files) {
 		// Newest mtime first: every later file went quiet before the window opened.

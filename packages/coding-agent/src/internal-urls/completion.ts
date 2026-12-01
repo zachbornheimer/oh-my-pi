@@ -55,7 +55,6 @@ export function extractInternalUrlContext(textBeforeCursor: string): InternalUrl
 	return { scheme, query: parts[2] ?? "", token };
 }
 
-
 /**
  * Suggestions for the internal-url token ending at the cursor, or `null` when
  * the text is not such a token or no candidate matches the typed query.

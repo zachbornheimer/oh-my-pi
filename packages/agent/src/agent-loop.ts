@@ -4236,7 +4236,9 @@ async function executeToolCalls(
 		if (detachedAny) {
 			return {
 				toolResults: emittedToolResults,
-				unresolvedToolCallIds: records.filter(record => record.tool === undefined).map(record => record.toolCall.id),
+				unresolvedToolCallIds: records
+					.filter(record => record.tool === undefined)
+					.map(record => record.toolCall.id),
 			};
 		}
 	}

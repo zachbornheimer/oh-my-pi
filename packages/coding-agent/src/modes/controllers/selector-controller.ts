@@ -2165,7 +2165,7 @@ export class SelectorController {
 						onSelect: session => {
 							if (locked.peek()) return;
 							locked.set(true);
-void (async () => {
+							void (async () => {
 								if (onSelect) {
 									// Selection-only callers may open a follow-up picker; remove this overlay first.
 									done();
