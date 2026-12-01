@@ -182,10 +182,24 @@ export function testSetSessionShutdownHandlerTimeoutMs(timeoutMs: number): void 
 	sessionShutdownHandlerTimeoutMs = timeoutMs;
 }
 
+/**
+ * Cap for `session_stop` handlers: a stop hook may run a model judge for minutes. The personal stop hook budgets
+ * 6 s gates + 300 s judge + 3 s observers + 1 s return margin = 310 s; keep equal to `STOP_HANDLER_LIMIT_MS` in
+ * `~/.omp/agent/extensions/hooks/stop_budget.ts`.
+ */
+export const SESSION_STOP_HANDLER_TIMEOUT_MS = 310_000;
+let sessionStopHandlerTimeoutMs = SESSION_STOP_HANDLER_TIMEOUT_MS;
+
+export function testSetSessionStopHandlerTimeoutMs(timeoutMs: number): void {
+	sessionStopHandlerTimeoutMs = timeoutMs;
+}
+
 /** Per-event handler budget. Defaults to the generic cap; `session_shutdown`
  *  uses its own short cap so teardown stays prompt. */
 function handlerTimeoutForEvent(eventType: string): number {
-	return eventType === "session_shutdown" ? sessionShutdownHandlerTimeoutMs : extensionHandlerTimeoutMs;
+	if (eventType === "session_shutdown") return sessionShutdownHandlerTimeoutMs;
+	if (eventType === "session_stop") return sessionStopHandlerTimeoutMs;
+	return extensionHandlerTimeoutMs;
 }
 
 const EXTENSION_HANDLER_TIMEOUT = Symbol("extensionHandlerTimeout");
