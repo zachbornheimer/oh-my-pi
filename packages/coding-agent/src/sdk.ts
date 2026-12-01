@@ -201,6 +201,12 @@ import { cfgTaskBatch, cfgTaskCrossInstance, cfgTaskDisabledAgents, cfgTaskEager
 import { cfgBrowserEnabled } from "./tools/browser/settings";
 import { cfgArchiveEnabled, cfgAsyncMaxJobs, cfgAsyncWidgets, cfgCommitEnabled, cfgComputerEnabled, cfgGenerateImageEnabled, cfgRatchetEnabled, cfgSecurityEnabled, cfgSessionToolGates, cfgSpeechgenEnabled, cfgToolsAbortOnFabricatedResult, cfgToolsIntentTracing, cfgToolsMaxTimeout, cfgToolsCommandAlwaysOn, cfgToolsCommandDocs, cfgToolsCommandInline, cfgToolsCommands } from "./tools/settings";
 import { recordHostLoad } from "./session/host-events";
+import type { ToolFactory } from "./tools/registry";
+import { UserWaitTracker } from "./extensibility/extensions/user-wait";
+import { getConfigDirPaths } from "./config";
+import { isDeferredMCPTool } from "./mcp/deferred-server";
+import { registerLocalInferenceApi } from "./tiny/local-inference-api";
+import { shutdownTinyTitleClient } from "./tiny/title-client";
 
 /** Agent-level tool-call switches, snapshotted by the agent loop per prompt run. */
 const cfgToolCallSwitches = combine({

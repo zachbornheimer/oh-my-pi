@@ -12,6 +12,7 @@ import { type AnySetting, lookup } from "../config/registry";
 import { Settings, settings } from "../config/settings";
 import { initXdg } from "./commands/init-xdg";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import { formatConfigValidationReport, validateConfig } from "./config-validate";
 
 // =============================================================================
 // Types

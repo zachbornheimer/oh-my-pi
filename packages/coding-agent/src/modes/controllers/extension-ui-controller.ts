@@ -76,6 +76,7 @@ import {
 import { boundPromptTitle, type HookEditorOptions } from "../view-model/overlays/hook-editor";
 import type { HookSelectorSlider } from "../view-model/overlays/hook-selector";
 import { extensionOverlay } from "./extension-ui-blocks";
+import { normalizeExtensionShakeCall } from "../../session/shake-types";
 
 /**
  * Footer hint for a guest-rendered ask selector. The guest's selector handles

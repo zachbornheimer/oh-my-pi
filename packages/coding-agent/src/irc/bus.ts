@@ -16,6 +16,8 @@ import { AgentRegistry, type AgentRegistryApi, MAIN_AGENT_ID } from "../registry
 import type { CustomMessage } from "../session/messages";
 import { agentMesh } from "./mesh";
 import { parsePeerAddress } from "./mesh-protocol";
+import { channelIdentity, messageArrivalEvent, recordChannelCompletion } from "../channels/records";
+import { getProjectDir } from "@oh-my-pi/pi-utils";
 
 interface IrcWaiter {
 	filter: IrcWaitFilter;

@@ -54,6 +54,10 @@ import { cfgStartupQuiet } from "../modes/settings";
 import { cfgToolsApproval, cfgToolsApprovalMode, cfgToolsCommandAlwaysOn, cfgToolsCommandDocs, cfgToolsCommandInline, cfgToolsCommandNotices } from "../tools/settings";
 import type { LocalProtocolOptions } from "../internal-urls";
 import { SPECIAL_TOOL_NAMES, specialToolApplies } from "../tools/special-tools";
+import type { AgentDefinition } from "../task/types";
+import { activeToolNamesForTurn } from "./prompt-tool-activation";
+import { cfgExternalThinking, cfgIncludeModelInPrompt, cfgInlineToolDescriptors, cfgSkillful, systemPromptTemplatePatterns } from "./settings";
+import { isDeferredMCPTool } from "../mcp/deferred-server";
 
 /**
  * Registered tools a mode may activate mid-session that `active` leaves out, for {@link Agent.setStandbyTools}:

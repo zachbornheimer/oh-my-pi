@@ -20,14 +20,7 @@ import { callTool } from "./client";
 import { isDeferredMCPServer } from "./deferred-server";
 import { formatMCPToolFailure, MCPTransportError } from "./errors";
 import { insufficientScopeOf } from "./oauth-discovery";
-import type {
-	MCPAuthChallenge,
-	MCPRequestOptions,
-	MCPServerConnection,
-	MCPToolCallParams,
-	MCPToolCallResult,
-	MCPToolDefinition,
-} from "./types";
+import type { MCPAuthChallenge, MCPRequestOptions, MCPServerConnection, MCPToolCallParams, MCPToolCallResult, MCPToolDefinition } from "./types";
 import type { MCPContent } from "../tools/details/mcp";
 
 /** Options of an {@link MCPReconnect}. */
@@ -582,6 +575,8 @@ async function reconnectWithAbort(
 // Name minting lives in ./tool-name (a settings-free leaf): session/settings
 // imports it for the loop-guard exempt key without closing an init cycle.
 import { capMCPToolNameLength, createLegacyMCPToolName, createMCPToolName, sanitizeMCPToolNamePart } from "./tool-name";
+import { CAPABILITY_TOOL_CALL_TOOL_NAME, capabilityToolCallDisplay, capabilityToolDisplayName, isCapabilityTool, isCapabilityWaitTool, isInterruptibleCapabilityWaitCall } from "../discovery/capability-server";
+import { isCapabilityJobTool } from "@oh-my-pi/pi-tui/tools/capability-jobs";
 export { createLegacyMCPToolName, createMCPToolName, mcpToolNameParts } from "./tool-name";
 
 /**

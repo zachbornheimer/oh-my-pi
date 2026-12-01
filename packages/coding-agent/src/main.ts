@@ -12,32 +12,14 @@ import { getModelPricingStatus, modelsAreEqual, routedModelsAreEqual } from "@oh
 import type { ModelKind } from "@oh-my-pi/pi-catalog/types";
 import { ensureSqliteLockShim, errorMessage, isEnoent, isEnotdir } from "@oh-my-pi/pi-utils";
 import { bindAgentMesh } from "./irc/mesh";
-import {
-	APP_NAME,
-	directoryIsMissing,
-	getAgentDir,
-	getLogPath,
-	getProjectDir,
-	normalizePathForComparison,
-	setProjectDir,
-	VERSION,
-} from "@oh-my-pi/pi-utils/dirs";
+import { APP_NAME, directoryIsMissing, getAgentDir, getLogPath, getProjectDir, normalizePathForComparison, setProjectDir, VERSION } from "@oh-my-pi/pi-utils/dirs";
 import { $env, isBunTestRuntime, isCompiledBinary, setInteractiveHost } from "@oh-my-pi/pi-utils/env";
 import * as logger from "@oh-my-pi/pi-utils/logger";
 import * as postmortem from "@oh-my-pi/pi-utils/postmortem";
 import { fuzzyFilter } from "./utils/fuzzy";
 import chalk from "@oh-my-pi/pi-utils/chalk";
 import { reset as resetCapabilities } from "./capability";
-import {
-	type Args,
-	reportInvalidFlagValues,
-	reportUnrecognizedFlags,
-	validateGoalLaunch,
-	validateGoalStartup,
-	validateRestoreLaunch,
-	validateRestorePrompt,
-	validateToolNames,
-} from "./cli/args";
+import { type Args, reportInvalidFlagValues, reportUnrecognizedFlags, validateGoalLaunch, validateGoalStartup, validateRestoreLaunch, validateRestorePrompt, validateToolNames } from "./cli/args";
 import { applyExtensionFlags, type ExtensionFlagSink } from "./cli/extension-flags";
 import type * as FileProcessor from "./cli/file-processor";
 import { buildInitialMessage } from "./cli/initial-message";
@@ -55,44 +37,19 @@ import { type HydrateStartupModelCaches, ModelRegistry } from "./config/model-re
 import { applyModelPresetOverrides, applyPresetLaunchThinkingLevel } from "./config/model-presets";
 import { formatModelSelectorValue } from "./config/model-selector";
 import { type ConfiguredThinkingLevel, sanitizeDisplayWarnings } from "./utils/render-utils";
-import {
-	disabledProviderIds,
-	expandRoleAlias,
-	formatModelStringWithRouting,
-	getModelMatchPreferences,
-	modelSelectorProviderHint,
-	resolveCliModel,
-	resolveConfiguredModelPatterns,
-	resolveModelRoleValue,
-	resolveModelScope,
-	type ScopedModel,
-	scopeAllowList,
-	tryResolveExplicitProviderCliModel,
-} from "./config/model-resolver";
+import { disabledProviderIds, expandRoleAlias, formatModelStringWithRouting, getModelMatchPreferences, modelSelectorProviderHint, resolveCliModel, resolveConfiguredModelPatterns, resolveModelRoleValue, resolveModelScope, type ScopedModel, scopeAllowList, tryResolveExplicitProviderCliModel } from "./config/model-resolver";
 import { ModelsConfigFile } from "./config/models-config";
 import { serviceTierSettingToTier } from "./config/service-tier";
 import { all, combine, type ProtocolHost } from "./config/registry";
 import { Settings, settings } from "./config/settings";
 import { initializeWithSettings } from "./discovery";
-import {
-	clearPluginRootsAndCaches,
-	injectPluginDirRoots,
-	preloadPluginRoots,
-	resolveActiveProjectRegistryPath,
-} from "./discovery/helpers";
+import { clearPluginRootsAndCaches, injectPluginDirRoots, preloadPluginRoots, resolveActiveProjectRegistryPath } from "./discovery/helpers";
 import { injectOmpExtensionCliRoots } from "./discovery/omp-extension-roots";
 import { aggregateExtensionFlags } from "./extensibility/extensions/flags";
 import { formatExtensionLoadNotifications } from "./extensibility/extensions/load-errors";
-import {
-	loadSessionExtensions,
-	loadTrustedSessionExtensions,
-	resolveTrustedExtensionPaths,
-} from "./extensibility/extensions/session-discovery";
+import { loadSessionExtensions, loadTrustedSessionExtensions, resolveTrustedExtensionPaths } from "./extensibility/extensions/session-discovery";
 import type { ExtensionUIContext } from "./extensibility/extensions/types";
-import {
-	scheduleMarketplaceAutoUpdate,
-	type MarketplaceAutoUpdateOptions,
-} from "./extensibility/plugins/marketplace-auto-update";
+import { scheduleMarketplaceAutoUpdate, type MarketplaceAutoUpdateOptions } from "./extensibility/plugins/marketplace-auto-update";
 import type { MCPManager } from "./mcp";
 import type { InteractiveMode } from "./modes/interactive-mode";
 import { offerForeignConfigMigration, pendingForeignConfigMigration } from "./modes/foreign-config-migration";
@@ -104,48 +61,26 @@ import type { NoticeEvent } from "./modes/rpc/wire/rpc-wire.generated";
 import { CURRENT_SETUP_VERSION } from "./config/setup-version";
 import type * as SetupWizardModule from "./modes/setup";
 import { invokeSkillCommandFromText, isKnownSkillCommand } from "./modes/skill-command";
-import {
-	applyStartupComposerPreferences,
-	type ComposerLease,
-	stopPendingStartupComposer,
-	takeStartupComposerLease,
-} from "./modes/startup-frame";
+import { applyStartupComposerPreferences, type ComposerLease, stopPendingStartupComposer, takeStartupComposerLease } from "./modes/startup-frame";
 import type { SubmittedUserInput } from "./modes/types";
 import { createWarpEventBridgeExtension } from "./modes/warp-events";
 import { AgentLifecycleManager, type PersistedSubagentReviverFactory } from "./registry/agent-lifecycle";
 import type { CreateAgentSessionOptions, CreateAgentSessionResult, createAgentSession } from "./sdk";
 import type { AgentSession } from "./session/agent-session";
-import {
-	createAuthStorageSettingsSync,
-	describeAuthBrokerStartupError,
-	discoverSessionAuthStorage as discoverAuthStorage,
-} from "./session/auth-broker-config";
+import { createAuthStorageSettingsSync, describeAuthBrokerStartupError, discoverSessionAuthStorage as discoverAuthStorage } from "./session/auth-broker-config";
 import type { AuthStorage } from "./session/auth-storage";
 import { describePendingToolCalls } from "./session/exit-diagnostics";
 import { SessionModelRestoreError } from "./session/model-restore-error";
 import { resolvePrewalkTarget } from "./session/prewalk-target";
 import type * as ForeignSessionImport from "./session/foreign-session-import";
 import type { ForeignSessionInfo, ForeignSessionSource, ForeignSessionStore } from "./session/foreign-session-store";
-import {
-	findSessionContinuation,
-	type PickerListing,
-	readSessionInfo,
-	resolveResumeTarget,
-	resolveResumableSession,
-	type SessionContinuation,
-	type SessionInfo,
-} from "./session/session-listing";
+import { findSessionContinuation, type PickerListing, readSessionInfo, resolveResumeTarget, resolveResumableSession, type SessionContinuation, type SessionInfo } from "./session/session-listing";
 import { resolveResumeTargetByTitle } from "./session/session-title-match";
 import { ForkSourceNotFoundError, SessionManager, SessionMoveRefusedError } from "./session/session-manager";
 import { resolveSessionStorage } from "./session/session-storage-env";
 import { forkIfMovedAway } from "./session/session-transfer";
 import { shouldShowStartupSplash } from "./startup-splash";
-import {
-	discoverSystemPromptOverride,
-	discoverTitleSystemPromptFile,
-	loadSystemPromptTemplateFile,
-	resolvePromptInput,
-} from "./system-prompt";
+import { discoverSystemPromptOverride, discoverTitleSystemPromptFile, loadSystemPromptTemplateFile, resolvePromptInput } from "./system-prompt";
 import type { RestoreOutcome } from "./task/restore";
 import { createTelemetryExportConfig, initTelemetryExport, isTelemetryExportEnabled } from "./telemetry-export";
 import { cfgTelemetryOtlpExportEnabled } from "./telemetry-settings";
@@ -166,50 +101,16 @@ import { syncRelayInstallsOnStartup } from "./tools/browser/relay/installs";
 import { claimTerminal } from "./tools/browser/terminal-owner";
 import { cfgBashReapBackground } from "./exec/settings";
 import { cfgAsyncPrintWake, cfgLaunchPersist, cfgToolsApprovalMode } from "./tools/settings";
-import {
-	cfgAutocompleteMaxVisible,
-	cfgAutoResume,
-	cfgColorBlindMode,
-	cfgComposerShape,
-	cfgImagesAutoResize,
-	cfgMarketplaceAutoUpdate,
-	cfgSetupVersion,
-	cfgStartupChangelogMode,
-	cfgStartupCheckUpdate,
-	cfgStartupModelScopeNotice,
-	cfgStartupQuiet,
-	cfgStartupSetupWizard,
-	cfgStartupShowSplash,
-	cfgSymbolPreset,
-	cfgThemeDark,
-	cfgThemeLight,
-	cfgTuiImeSafeCursor,
-	cfgTuiResizeScrollback,
-	cfgTuiScreen,
-	cfgTuiSpinnerInterval,
-	cfgTuiVimMode,
-	cfgTuiMaxFps,
-	cfgTuiMotion,
-	cfgUpdateAuto,
-	cfgUpdateChannel,
-} from "./modes/settings";
-import {
-	cfgDefaultThinkingLevel,
-	cfgExternalThinking,
-	cfgHideThinkingBlock,
-	cfgOmitThinking,
-	cfgPrewalkEnabled,
-	cfgPrewalkInto,
-	cfgSessionMaxCost,
-	cfgSessionWarnCost,
-	cfgSessionWorktreeScope,
-} from "./session/settings";
+import { cfgAutocompleteMaxVisible, cfgAutoResume, cfgColorBlindMode, cfgComposerShape, cfgImagesAutoResize, cfgMarketplaceAutoUpdate, cfgSetupVersion, cfgStartupChangelogMode, cfgStartupCheckUpdate, cfgStartupModelScopeNotice, cfgStartupQuiet, cfgStartupSetupWizard, cfgStartupShowSplash, cfgSymbolPreset, cfgThemeDark, cfgThemeLight, cfgTuiImeSafeCursor, cfgTuiResizeScrollback, cfgTuiScreen, cfgTuiSpinnerInterval, cfgTuiVimMode, cfgTuiMaxFps, cfgTuiMotion, cfgUpdateAuto, cfgUpdateChannel } from "./modes/settings";
+import { cfgDefaultThinkingLevel, cfgExternalThinking, cfgHideThinkingBlock, cfgOmitThinking, cfgPrewalkEnabled, cfgPrewalkInto, cfgSessionMaxCost, cfgSessionWarnCost, cfgSessionWorktreeScope } from "./session/settings";
 import { cfgDisabledProviders, cfgEnabledModels, cfgModelProviderOrder, cfgModelRoles } from "./config/model-settings";
 import { cfgTaskAgentIdleTtlMs, cfgTaskMaxRecursionDepth } from "./task/settings";
 import { canSpawnAtDepth } from "./task/types";
 import { cfgSkillsIncludeSkills } from "./extensibility/settings";
 import { cfgWorkspaceAdditionalDirectories } from "./session/context-settings";
 import { ensureTheme, getTerminalAppearance, initTheme, stopThemeWatcher } from "./ui/theme/service";
+import type { SessionStorage } from "./session/session-storage";
+import { IndexedSessionStorage } from "./session/indexed-session-storage";
 
 type RunAcpMode = (createSession: AcpSessionFactory) => Promise<never>;
 type RunPrintMode = (session: AgentSession, options: PrintModeOptions) => Promise<number>;

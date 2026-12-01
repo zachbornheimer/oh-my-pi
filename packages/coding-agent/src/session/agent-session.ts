@@ -280,6 +280,8 @@ import { cfgClaudeResets, cfgCodexResets, cfgDefaultThinkingLevel, cfgExternalTh
 import type { UsageLimitState } from "./usage-limit";
 import type { PerCallModelAdvertisement } from "../task/model-approval";
 import { brokerSessionParked, brokerJobOwner, waitBrokerJob, claimBrokerOutcome, releaseParkedBrokerWait } from "../tools/job-owner";
+import { WorkPoolRegistry } from "../task/workpool";
+import { NATIVE_TODO_BACKEND, cfgTodoBackend } from "../tools/settings";
 
 /** Advisor settings whose edit toggles or rebuilds a running advisor. */
 const cfgAdvisorRuntimeInputs = combine({
