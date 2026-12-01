@@ -42,6 +42,7 @@ import type {
 	AgentHubOpenOptions,
 	InteractiveModeContext,
 	ResumeSessionOptions,
+	SelectOnlyModelSelectorOptions,
 	SubmittedUserInput,
 } from "../../modes/types";
 import type { SessionOAuthAccountList } from "../../session/agent-session-types";
@@ -903,8 +904,8 @@ export class SelectorController {
 	 * bottom-anchored overlay over the transcript. The current model is
 	 * highlighted and preselected; a leading `@` searches ctrl+p quick roles.
 	 */
-	#showModelPicker(options?: { selectOnly?: SelectOnlyModelSelectorOptions }): void {
-		const selectOnly = options?.selectOnly;
+	#showModelPicker(pickerArgs?: { selectOnly?: SelectOnlyModelSelectorOptions }): void {
+		const selectOnly = pickerArgs?.selectOnly;
 		const menuKind = selectOnly ? "model-picker-select" : "model-picker";
 		const closeOpenMenu = (kind: MenuKind) => {
 			const open = this.#openMenus.get(kind);

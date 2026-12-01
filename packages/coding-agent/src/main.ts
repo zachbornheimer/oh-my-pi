@@ -137,6 +137,8 @@ import {
 } from "./session/session-listing";
 import { resolveResumeTargetByTitle } from "./session/session-title-match";
 import { ForkSourceNotFoundError, SessionManager, SessionMoveRefusedError } from "./session/session-manager";
+import { IndexedSessionStorage } from "./session/indexed-session-storage";
+import type { SessionStorage } from "./session/session-storage";
 import { resolveSessionStorage } from "./session/session-storage-env";
 import { forkIfMovedAway } from "./session/session-transfer";
 import { shouldShowStartupSplash } from "./startup-splash";
