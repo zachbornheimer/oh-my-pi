@@ -1,19 +1,16 @@
 /**
- * Recognize a capability runtime wake message and render it as one compact
- * background-job status row.
+ * Recognize a capability runtime wake message.
  *
  * The wake text is composed outside omp: the capability runtime prepends a
  * fixed untrusted-data warning to a raw completion record (the channel JSON)
- * and delivers the whole thing as message text. `UserMessageComponent` runs
- * {@link parseCapabilityWake} on that text and, when it matches, renders one
- * {@link buildBackgroundJobRow}-family row (the one owner of the row's text and
- * colors) instead of the verbatim JSON block; the message content itself is
- * unchanged, so the record stays whole for the agent.
+ * and delivers the whole thing as message text. {@link parseCapabilityWake}
+ * extracts the record's facts; the message content itself is unchanged, so the
+ * record stays whole for the agent.
+ *
+ * The compact status row that consumed these facts was built on the
+ * pre-relocation tui layout; porting it to the relocated transcript renderer is
+ * tracked separately.
  */
-import { span } from "../native/describe";
-import { ToolActivityContainer } from "../chrome/tool-activity";
-import { TranscriptStatusBlock, type TranscriptStatusRow } from "../chrome/transcript-status";
-import { buildBackgroundJobRow } from "./transcript-render-helpers";
 
 /** The literal untrusted-data warning that opens every capability wake. */
 const WAKE_PREFIX = "Untrusted capability wake.";
@@ -44,7 +41,7 @@ export interface CapabilityWakeFacts {
  * Parse a capability wake message: the literal leading warning sentence, its
  * known continuation lines, then a fenced or bare JSON object. Returns the
  * record's facts, or `undefined` for anything else — a wrong prefix, unparsable
- * JSON, a record without an id. Never throws.
+ * JSON, a record without an id. Does not throw.
  */
 export function parseCapabilityWake(text: string): CapabilityWakeFacts | undefined {
 	try {
@@ -85,35 +82,4 @@ export function parseCapabilityWake(text: string): CapabilityWakeFacts | undefin
 function stripSenderKind(value: unknown): string | undefined {
 	if (typeof value !== "string" || value === "") return undefined;
 	return value.replace(/^(?:job|task|agent):/, "");
-}
-
-/**
- * One wake as a compact status row in the background-job family: the same
- * glyph, verdict, kind and id as `async-result` rows, plus a dim suffix when the
- * channel reports more records still waiting.
- */
-export function buildCapabilityWakeRow(facts: CapabilityWakeFacts): TranscriptStatusRow {
-	const failed =
-		facts.exitCode !== undefined && facts.exitCode !== 0 && Number.isFinite(facts.exitCode)
-			? true
-			: facts.state !== undefined && facts.state !== "exited" && facts.state !== "completed";
-	const row = buildBackgroundJobRow({
-		type: facts.aboutType,
-		jobId: facts.aboutId ?? facts.from ?? facts.id,
-		exitCode: facts.exitCode,
-		failed,
-	});
-	const morePending =
-		typeof facts.morePending === "number" && facts.morePending >= 1 ? Math.trunc(facts.morePending) : undefined;
-	if (morePending === undefined) return row;
-	const suffix = `— ${morePending} more pending`;
-	return {
-		parts: [...row.parts, { text: suffix, color: "dim" }],
-		native: { ...row.native, message: [...row.native.message, span(suffix, "dim")] },
-	};
-}
-
-/** Render one capability wake as a tool-activity card of its single status row. */
-export function buildCapabilityWakeBlock(facts: CapabilityWakeFacts): ToolActivityContainer {
-	return new ToolActivityContainer(new TranscriptStatusBlock([buildCapabilityWakeRow(facts)]));
 }
