@@ -3,7 +3,7 @@
 import type { Agent, AgentTool } from "@oh-my-pi/pi-agent-core";
 import { logger } from "@oh-my-pi/pi-utils";
 import type { ModelRegistry } from "../config/model-registry";
-import { all as allSettings, combine, type Derived } from "../config/registry";
+import { all as allSettings, combine, type Derived, settingValuesEqual } from "../config/registry";
 import type { Settings } from "../config/settings";
 import type { HindsightSessionState } from "../hindsight/state";
 import { resolveMemoryBackend } from "../memory-backend/resolve";
@@ -110,7 +110,7 @@ export class SessionMemory {
 		if (!previous || this.#host.isDisposed()) return;
 		const next = memorySettingsValue().get(this.#host.settings);
 		const changed: string[] = [];
-		for (const id in next) if (!Bun.deepEquals(next[id], previous[id])) changed.push(id);
+		for (const id in next) if (!settingValuesEqual(next[id], previous[id])) changed.push(id);
 		if (changed.length === 0) return;
 		this.#observedSettings = next;
 		const handling = this.#applySettingsChange(changed);
