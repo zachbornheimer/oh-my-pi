@@ -115,8 +115,12 @@ export function requireRemainingKernelTimeoutMs(
 	return remainingMs;
 }
 
-export function formatSessionKernelTimeoutAnnotation(timeoutMs: number | undefined, kernelKilled: boolean): string {
-	const timedOut = formatTimeoutNotice(timeoutMs);
+export function formatSessionKernelTimeoutAnnotation(
+	timeoutMs: number | undefined,
+	kernelKilled: boolean,
+	elapsedMs?: number,
+): string {
+	const timedOut = formatTimeoutNotice(timeoutMs, elapsedMs);
 	return kernelKilled ? `${timedOut}; kernel killed, state gone` : `${timedOut}; kernel interrupted, state kept`;
 }
 

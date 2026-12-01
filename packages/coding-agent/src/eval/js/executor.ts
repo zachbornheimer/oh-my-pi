@@ -66,11 +66,11 @@ function isTimeoutReason(reason: unknown): boolean {
 
 const JS_PACKAGE_INSTALL_TIMEOUT_MS = 10 * 60_000;
 
-function formatJsTimeoutAnnotation(timeoutMs: number | undefined): string {
+function formatJsTimeoutAnnotation(timeoutMs: number | undefined, elapsedMs?: number): string {
 	// Timeout cancellation force-kills the worker (the only way to interrupt
 	// synchronous user code), which discards the persistent VM state. Say so,
 	// or the model will keep referencing variables that no longer exist.
-	return `${formatTimeoutNotice(timeoutMs)}; JS worker killed, state gone`;
+	return `${formatTimeoutNotice(timeoutMs, elapsedMs)}; JS worker killed, state gone`;
 }
 
 function formatPackageInstallTimeoutAnnotation(installDeadlineReached: boolean): string {
@@ -107,6 +107,7 @@ export async function executeJs(code: string, options: JsExecutorOptions): Promi
 	const filename = options.filename ?? `js-cell-${crypto.randomUUID()}.js`;
 	const cwd = options.cwd ?? options.session.cwd;
 
+	const startedAt = performance.now();
 	try {
 		const installOptions = {
 			cwd,
@@ -197,7 +198,7 @@ export async function executeJs(code: string, options: JsExecutorOptions): Promi
 				: isTimeoutReason(packageSignal?.reason);
 			if (timedOut) {
 				const annotation = runtimeEntered
-					? formatJsTimeoutAnnotation(runtimeTimeoutMs ?? options.idleTimeoutMs)
+					? formatJsTimeoutAnnotation(runtimeTimeoutMs ?? options.idleTimeoutMs, performance.now() - startedAt)
 					: packageWorkComplete
 						? "timed out before JS ran; JS state kept"
 						: formatPackageInstallTimeoutAnnotation(packageTimeoutSignal?.aborted === true);

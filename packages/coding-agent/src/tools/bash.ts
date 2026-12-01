@@ -1366,7 +1366,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		}
 		if (result.timedOut === true) {
 			const out = normalizeResultOutput(result);
-			const notice = `[${formatTimeoutNotice(timeoutSec === undefined ? undefined : timeoutSec * 1000)}]`;
+			const notice = `[${formatTimeoutNotice(timeoutSec === undefined ? undefined : timeoutSec * 1000, result.elapsedMs)}]`;
 			throw new ToolError(`${out ? `${out}\n\n${notice}` : notice}${captureNotice}`);
 		}
 		if (result.exitCode === undefined) {
@@ -1469,7 +1469,10 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 
 		if (isTimeout) {
 			details.timedOut = true;
-			const message = formatTimeoutNotice(timeoutSec === undefined ? undefined : timeoutSec * 1000);
+			const message = formatTimeoutNotice(
+				timeoutSec === undefined ? undefined : timeoutSec * 1000,
+				options.wallTimeMs ?? result.elapsedMs,
+			);
 			// executeBash has already emitted this leading sink notice. PTY output has not, and output shaped from the
 			// artifact never carries it, so provide the LLM-facing annotation exactly once in the text sent.
 			const lead = outputLines[0];

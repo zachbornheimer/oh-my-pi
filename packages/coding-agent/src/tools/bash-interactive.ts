@@ -19,6 +19,8 @@ export interface BashInteractiveResult extends OutputSummary {
 	exitCode: number | undefined;
 	cancelled: boolean;
 	timedOut: boolean;
+	/** How long the run lived; absent when the caller did not measure it. */
+	elapsedMs?: number;
 	/** Terminal graphics extracted from raw PTY output before transcript sanitization. */
 	images?: ImageContent[];
 }

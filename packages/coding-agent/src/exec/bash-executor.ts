@@ -169,6 +169,8 @@ export interface BashResult extends OutputSummary {
 	cancelled: boolean;
 	/** True when the command was killed by its timeout deadline (not a user abort). */
 	timedOut?: boolean;
+	/** How long the run lived, measured by the same clock as the reported wall time. */
+	elapsedMs?: number;
 	/** The command ended through `exit` or `set -e`: the termination path, not a claim about what was left; a trailing `exit` sets it too. */
 	exited?: boolean;
 	/** The final trace snapshot of an embedded-shell run started with `onTrace`. */
@@ -721,6 +723,7 @@ async function executeUserShellPty(run: {
 	// waits out its reply timeout (#10214). Answer its queries from the output.
 	// ConPTY answers its own session-start cursor handshake (crates/natives/src/pty.rs),
 	// so that one query stays unanswered on Windows.
+	const startedAt = performance.now();
 	const responder = new TerminalQueryResponder({ hostCursorHandshake: process.platform === "win32" });
 	const result = await session.startArgv(
 		{
@@ -765,7 +768,8 @@ async function executeUserShellPty(run: {
 			exitCode: undefined,
 			cancelled: true,
 			timedOut: true,
-			...(await run.dump(formatTimeoutNotice(run.timeoutMs))),
+			...(await run.dump(formatTimeoutNotice(run.timeoutMs, performance.now() - startedAt))),
+			elapsedMs: performance.now() - startedAt,
 		};
 	}
 	if (result.cancelled) {
@@ -773,11 +777,13 @@ async function executeUserShellPty(run: {
 			exitCode: undefined,
 			cancelled: true,
 			...(await run.dump("cancelled")),
+			elapsedMs: performance.now() - startedAt,
 		};
 	}
 	return {
 		exitCode: result.exitCode,
 		cancelled: false,
+		elapsedMs: performance.now() - startedAt,
 		...(await run.dump()),
 	};
 }
@@ -978,6 +984,7 @@ export async function executeBash(command: string, options?: BashExecutorOptions
 
 	let timeoutTimer: NodeJS.Timeout | undefined;
 	const timeoutDeferred = Promise.withResolvers<"timeout">();
+	const startedAt = performance.now();
 	const requestedTimeoutMs = options?.timeout;
 	const deadlineTimeoutMs = requestedTimeoutMs === 0 ? undefined : Math.max(1_000, requestedTimeoutMs ?? 300_000);
 	const nativeTimeoutMs = requestedTimeoutMs !== undefined && requestedTimeoutMs > 0 ? requestedTimeoutMs : undefined;
@@ -1069,13 +1076,14 @@ export async function executeBash(command: string, options?: BashExecutorOptions
 				// this JS timer is only a backstop. If it still wins, the native
 				// run never returned — any output is stuck in the undrained pipe,
 				// so this is not a confirmed empty run (#10308).
-				notice = formatTimeoutNotice(deadlineTimeoutMs);
+				notice = formatTimeoutNotice(deadlineTimeoutMs, performance.now() - startedAt);
 				if (nativeOwnsTimeout) notice += "; shell unresponsive, output may be incomplete";
 			}
 			return {
 				exitCode: undefined,
 				cancelled: true,
 				...(winner.kind === "timeout" ? { timedOut: true } : {}),
+				elapsedMs: performance.now() - startedAt,
 				...settleTrace(),
 				...(await dump(notice)),
 			};
@@ -1087,11 +1095,13 @@ export async function executeBash(command: string, options?: BashExecutorOptions
 
 		// Handle timeout
 		if (winner.result.timedOut) {
-			const annotation = formatTimeoutNotice(options?.timeout || undefined);
+			const annotation = formatTimeoutNotice(options?.timeout || undefined, performance.now() - startedAt);
+			const elapsedMs = performance.now() - startedAt;
 			return {
 				exitCode: undefined,
 				cancelled: true,
 				timedOut: true,
+				elapsedMs,
 				...settleTrace(),
 				...(await settleFork()),
 				...(await dump(annotation)),
@@ -1100,9 +1110,11 @@ export async function executeBash(command: string, options?: BashExecutorOptions
 
 		// Handle cancellation
 		if (winner.result.cancelled) {
+			const elapsedMs = performance.now() - startedAt;
 			return {
 				exitCode: undefined,
 				cancelled: true,
+				elapsedMs,
 				...settleTrace(),
 				...(await settleFork()),
 				...(await dump("cancelled")),
@@ -1147,6 +1159,7 @@ export async function executeBash(command: string, options?: BashExecutorOptions
 		return {
 			exitCode: winner.result.exitCode,
 			cancelled: false,
+			elapsedMs: performance.now() - startedAt,
 			workingDir: winner.result.workingDir,
 			...(winner.result.movedCwd ? { movedCwd: true } : {}),
 			...(winner.result.errexit ? { errexit: true } : {}),

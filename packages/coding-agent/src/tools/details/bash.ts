@@ -96,9 +96,24 @@ export function formatWallTimeNotice(wallTimeMs: number): string {
  * Body of the timeout notice bash and eval put on a run their deadline ended (`timeoutMs` undefined:
  * no deadline known); callers bracket it, as `OutputSink.dump` does.
  */
-export function formatTimeoutNotice(timeoutMs?: number): string {
+/** Whole seconds a model-facing notice names; at least 1, so a sub-second kill never reads as 0. */
+function noticeSeconds(ms: number): number {
+	return Math.max(1, Math.round(ms / 1000));
+}
+
+/**
+ * Body of the timeout notice bash and eval put on a run their deadline ended (`timeoutMs` undefined:
+ * no deadline known); callers bracket it, as `OutputSink.dump` does. `elapsedMs` is how long the run
+ * actually lived. When the kill beat the deadline by a second or more, the notice names both, so a
+ * reader can tell a deadline that elapsed from a command that was stopped early.
+ */
+export function formatTimeoutNotice(timeoutMs?: number, elapsedMs?: number): string {
 	if (timeoutMs === undefined) return "timed out";
-	return `timed out after ${Math.max(1, Math.round(timeoutMs / 1000))}s`;
+	const deadline = noticeSeconds(timeoutMs);
+	if (elapsedMs !== undefined && noticeSeconds(elapsedMs) < deadline) {
+		return `stopped after ${noticeSeconds(elapsedMs)}s, before its ${deadline}s deadline`;
+	}
+	return `timed out after ${deadline}s`;
 }
 
 /** Formats the notice bash and eval add when the requested `timeout` was clamped. */

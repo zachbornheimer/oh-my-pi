@@ -691,8 +691,26 @@ describe("executeBash", () => {
 		expect(result.output).toContain("flushed-during-timeout");
 		expect(result.output).toContain("[timed out after 1s]");
 		expect(result.output).not.toContain("shell unresponsive"); // native-confirmed timeout
+		expect(result.elapsedMs).toBeGreaterThan(0);
 		expect(nativeSignal?.aborted).toBe(false);
 		expect(abortSpy).not.toHaveBeenCalled();
+	});
+
+	it("names how long a command ran when a native timeout beat its deadline", async () => {
+		// The native shell reports the timeout; the JS clock says the deadline has not elapsed.
+		// The notice must not claim the configured timeout, or a hang reads as a deadline.
+		vi.spyOn(piNatives.Shell.prototype, "run").mockImplementation((_options, onChunk) => {
+			onChunk?.(null, "partial\n");
+			return Promise.resolve(nativeResult({ cancelled: false, timedOut: true }));
+		});
+
+		const result = await run("sleep 120", { timeout: 120_000, sessionKey: "early-native-timeout" });
+
+		expect(result.timedOut).toBe(true);
+		expect(result.elapsedMs).toBeLessThan(5_000);
+		expect(result.output).toContain("[stopped after 1s, before its 120s deadline]");
+		expect(result.output).not.toContain("timed out after 120s");
+		expect(result.output).not.toContain("shell unresponsive");
 	});
 
 	itUnix(

@@ -572,6 +572,7 @@ export async function executePython(code: string, options?: PythonExecutorOption
 		deadlineMs,
 	};
 
+	const startedAt = performance.now();
 	try {
 		requireRemainingTimeoutMs(deadlineMs);
 		if (executionOptions.signal?.aborted) {
@@ -597,7 +598,9 @@ export async function executePython(code: string, options?: PythonExecutorOption
 		const request = { signal: executionOptions.signal, deadlineMs };
 		if (isCancellationError(err, PythonExecutionCancelledError, request)) {
 			const timedOut = isTimedOutCancellation(err, PythonExecutionCancelledError, request.signal, deadlineMs);
-			return createCancelledKernelResult(timedOut ? `[${formatTimeoutAnnotation(executionOptions.timeoutMs)}]` : "");
+			return createCancelledKernelResult(
+				timedOut ? `[${formatTimeoutAnnotation(executionOptions.timeoutMs, performance.now() - startedAt)}]` : "",
+			);
 		}
 		throw err;
 	}

@@ -526,8 +526,12 @@ export interface ExecuteWithKernelBaseParams<
 	errorLogLabel: string;
 	cancelledErrorClass: CancelledErrorClass;
 	buildKernelEnvPatch: (options: TOptions) => TEnv;
-	formatKernelTimeoutAnnotation: (executionTimeoutMs: number | undefined, kernelKilled: boolean) => string;
-	formatTimeoutAnnotation: (executionTimeoutMs: number | undefined) => string | undefined;
+	formatKernelTimeoutAnnotation: (
+		executionTimeoutMs: number | undefined,
+		kernelKilled: boolean,
+		elapsedMs?: number,
+	) => string;
+	formatTimeoutAnnotation: (executionTimeoutMs: number | undefined, elapsedMs?: number) => string | undefined;
 }
 
 export async function executeWithKernelBase<
@@ -617,6 +621,7 @@ export async function executeWithKernelBase<
 	const restartNotice = options?.claimKernelRestartNotice?.()
 		? formatKernelRestartNotice(`${errorLogLabel} kernel`)
 		: undefined;
+	const startedAt = performance.now();
 	try {
 		if (restartNotice) sink.push(`${restartNotice}\n`);
 		if (remainingMs !== undefined && remainingMs <= 0) {
@@ -636,8 +641,12 @@ export async function executeWithKernelBase<
 		if (result.cancelled || abortShield.abortRequested) {
 			const timedOut = result.timedOut || abortShield.timedOut;
 			const annotation = timedOut
-				? formatKernelTimeoutAnnotation(executionTimeoutMs ?? options?.idleTimeoutMs, result.kernelKilled ?? false)
-				: result.kernelKilled && !abortShield.abortRequested
+				? formatKernelTimeoutAnnotation(
+						executionTimeoutMs ?? options?.idleTimeoutMs,
+						result.kernelKilled ?? false,
+						performance.now() - startedAt,
+					)
+				: result.kernelKilled
 					? "kernel died mid-cell; completion uncertain, not replayed"
 					: undefined;
 			return kernelResultFromDump(await sink.dump(annotation), displayOutputs, {
@@ -668,7 +677,9 @@ export async function executeWithKernelBase<
 			const timedOut =
 				abortShield.timedOut || isTimedOutCancellation(err, cancelledErrorClass, abortShield.signal, deadlineMs);
 			const dumped = await sink.dump(
-				timedOut ? formatTimeoutAnnotation(executionTimeoutMs ?? options?.idleTimeoutMs) : undefined,
+				timedOut
+					? formatTimeoutAnnotation(executionTimeoutMs ?? options?.idleTimeoutMs, performance.now() - startedAt)
+					: undefined,
 			);
 			return kernelResultFromDump(dumped, displayOutputs, {
 				exitCode: undefined,
