@@ -110,6 +110,8 @@ type SessionScanCache = LRUCache<string, SessionScanCacheEntry>;
 const fileSessionScanCache: SessionScanCache = new LRUCache({ max: SESSION_SCAN_CACHE_MAX });
 /** Other storages (in-memory test doubles) each carry their own cache to avoid cross-instance path collisions. */
 const kScanCache = Symbol("session-listing.scanCache");
+/** Weak handles to every per-storage cache, so {@link clearSessionListingCache} can drop them without keeping storages alive. */
+const storageScanCaches = new Set<WeakRef<SessionScanCache>>();
 
 interface StorageWithScanCache extends SessionStorage {
 	[kScanCache]?: SessionScanCache;
@@ -118,8 +120,27 @@ interface StorageWithScanCache extends SessionStorage {
 function getSessionScanCache(storage: SessionStorage): SessionScanCache {
 	if (storage instanceof FileSessionStorage) return fileSessionScanCache;
 	const holder = storage as StorageWithScanCache;
-	if (!holder[kScanCache]) holder[kScanCache] = new LRUCache({ max: SESSION_SCAN_CACHE_MAX });
+	if (!holder[kScanCache]) {
+		const cache: SessionScanCache = new LRUCache({ max: SESSION_SCAN_CACHE_MAX });
+		holder[kScanCache] = cache;
+		storageScanCaches.add(new WeakRef(cache));
+	}
 	return holder[kScanCache];
+}
+
+/**
+ * Drop every cached session scan (the shared filesystem cache and each
+ * storage's own). Scans are a pure cache keyed by path, mtime and size, so the
+ * next listing rebuilds what it needs; a hibernating process calls this to
+ * return the scanned `SessionInfo` records to the allocator.
+ */
+export function clearSessionListingCache(): void {
+	fileSessionScanCache.clear();
+	for (const ref of storageScanCaches) {
+		const cache = ref.deref();
+		if (cache) cache.clear();
+		else storageScanCaches.delete(ref);
+	}
 }
 
 function sanitizeSessionName(value: string | undefined): string | undefined {

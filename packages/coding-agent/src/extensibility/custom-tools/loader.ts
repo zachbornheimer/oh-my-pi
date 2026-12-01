@@ -22,7 +22,7 @@ import { loadLegacyPiModule } from "../plugins/legacy-pi-compat";
 import { getCodingAgentApi } from "../host-api";
 import * as typebox from "../legacy-typebox";
 import { createNoOpUIContext, resolvePath, withHostGuard } from "../utils";
-import type { CustomToolAPI, CustomToolFactory, LoadedCustomTool, ToolLoadError } from "./types";
+import type { CustomToolAPI, CustomToolFactory, LoadedCustomTool, ToolLoadError, ToolPathWithSource } from "./types";
 
 interface LoadToolResult {
 	tools: LoadedCustomTool[];
@@ -131,14 +131,6 @@ async function loadTool(
 		const message = err instanceof Error ? err.message : String(err);
 		return { tools: [], errors: [{ path: toolPath, error: `Failed to load tool: ${message}`, source }] };
 	}
-}
-
-/** Tool path with optional source metadata, suitable for forwarding from a
- * parent session to a subagent so the subagent can re-bind tools to its own
- * `CustomToolAPI` without redoing the filesystem scan. */
-export interface ToolPathWithSource {
-	path: string;
-	source?: { provider: string; providerName: string; level: "user" | "project" };
 }
 
 /**
