@@ -1,3 +1,4 @@
+import { registerLifecycleHelper } from "../subprocess/lifecycle-process";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -1718,6 +1719,14 @@ export async function getOrCreateClient(
 			...projectLoad.signal,
 		};
 		projectLoadExtenders.set(client, projectLoad.extend);
+
+		if (!sharedProc) {
+			const releaseLifecycle = registerLifecycleHelper(proc.pid, {
+				alive: () => proc.exitCode === null,
+				busy: () => client.status !== "ready" || client.pendingRequests.size > 0 || client.activeProgressTokens.size > 0,
+			});
+			void proc.exited.finally(releaseLifecycle);
+		}
 
 		// Register crash recovery - remove client on process exit
 		proc.exited.then(() => {

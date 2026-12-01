@@ -1,3 +1,4 @@
+import { registerLifecycleHelper } from "../../subprocess/lifecycle-process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1141,12 +1142,30 @@ function spawnJsProcess(sessionId?: string): JsEvalWorkerHandle {
 	});
 	// Exit covers every teardown path: close, terminate, and crashes.
 	void spawned.proc.exited.finally(() => board.dispose());
+	const pending = new Set<string>();
+	let initializing = true;
+	let alive = true;
+	const releaseLifecycle = registerLifecycleHelper(pid, {
+		alive: () => alive,
+		busy: () => initializing || pending.size > 0 || Array.from(sessions.values()).some(session =>
+			session.sessionId === sessionId && (session.pending.size > 0 || session.pendingSnapshots.size > 0 || session.pendingShadowRuns.size > 0)),
+	});
+	void spawned.proc.exited.finally(() => { alive = false; releaseLifecycle(); });
 	const base = createWorkerHandle<WorkerInbound, WorkerOutbound>(spawned, message =>
 		safeSendIpc(spawned.proc, message, "js-eval"),
 	);
+	base.onMessage(message => {
+		if (message.type === "ready") initializing = false;
+		if (message.type === "result") pending.delete(message.runId);
+		if (message.type === "shadow-snapshot" || message.type === "shadow-run") pending.delete(message.id);
+	});
 	return {
 		mode: "process",
-		send: message => base.send(message),
+		send: message => {
+			if (message.type === "run" || message.type === "tool") pending.add(message.runId);
+			if (message.type === "shadow-snapshot" || message.type === "run-if-snapshot-matches") pending.add(message.id);
+			base.send(message);
+		},
 		onMessage: handler => base.onMessage(handler),
 		onError: handler => base.onError(handler),
 		async close() {

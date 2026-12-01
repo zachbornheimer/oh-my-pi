@@ -1,3 +1,4 @@
+import { registerLifecycleHelper } from "../subprocess/lifecycle-process";
 import type { EvalStatusEvent, EvalView } from "../tools/details/eval";
 import { isRecord, logger, readLines, Snowflake } from "@oh-my-pi/pi-utils";
 import type { Subprocess } from "bun";
@@ -261,6 +262,11 @@ export abstract class BaseKernel<TExecuteOptions extends KernelExecuteOptions = 
 		this.#proc = proc;
 		this.#stdin = proc.stdin;
 		this.#exitedPromise = proc.exited;
+		const releaseLifecycle = registerLifecycleHelper(proc.pid, {
+			alive: () => this.isAlive(),
+			busy: () => this.#pending.size > 0 || this.#pendingControls.size > 0,
+		});
+		void proc.exited.finally(releaseLifecycle);
 		this.#exitObserved = this.#exitedPromise
 			.then(code => {
 				this.#markDead();
