@@ -99,8 +99,8 @@ describe("tool path arrays", () => {
 	it("grep and ast_grep refuse a scope that names the filesystem root", async () => {
 		const { root } = path.parse(tempDir);
 		for (const [name, args] of [
-			["grep", { pattern: "shared-needle", path: `${root}usr/..` }],
-			["grep", { pattern: "shared-needle", path: `apps/; ${root}usr/..` }],
+			["find", { pattern: "shared-needle", path: `${root}usr/..` }],
+			["find", { pattern: "shared-needle", path: `apps/; ${root}usr/..` }],
 			["ast_grep", { pat: "legacyWrap($A, $B)", path: path.relative(tempDir, root) }],
 		] as const) {
 			await expect(run(name, args)).rejects.toThrow("Refusing to search the filesystem root");
@@ -109,7 +109,7 @@ describe("tool path arrays", () => {
 
 	it("search finds a named NUL-containing file and sanitizes matches and context", async () => {
 		await Bun.write(path.join(tempDir, "nul-named.md"), "before\0\x07\nneedle\0\x1b[31m red\x1b[0m\nafter\0\n");
-		const { text, details } = await run("grep", { pattern: "needle", path: "nul-named.md" }, tempDir, {
+		const { text, details } = await run("find", { pattern: "needle", path: "nul-named.md" }, tempDir, {
 			settings: Settings.isolated({ "grep.contextBefore": 1, "grep.contextAfter": 1 }),
 		});
 		expect(details.matchCount).toBe(1);
@@ -125,13 +125,13 @@ describe("tool path arrays", () => {
 		await Bun.write(path.join(tempDir, "nul-directory", "image.png"), "\x89PNG\0\0 no hit");
 		await Bun.write(path.join(tempDir, "nul-named-peer.md"), "needle named\0\n");
 
-		const alone = await run("grep", { pattern: "needle", path: "nul-directory/" });
+		const alone = await run("find", { pattern: "needle", path: "nul-directory/" });
 		expect(alone.details.binaryMatches).toEqual(["nul-directory/f.md"]);
 		expect(alone.text).toBe(
 			"No matches in text files\nBinary files also match (name one as `path` to search it as text): nul-directory/f.md",
 		);
 
-		const mixed = await run("grep", { pattern: "needle", path: "nul-directory/;nul-named-peer.md" });
+		const mixed = await run("find", { pattern: "needle", path: "nul-directory/;nul-named-peer.md" });
 		expect(mixed.details.matchCount).toBe(1);
 		expect(mixed.details.binaryMatches).toEqual(["nul-directory/f.md"]);
 		expect(mixed.text).toContain("needle named");
@@ -147,7 +147,7 @@ describe("tool path arrays", () => {
 		{ path: "apps/grep.txt packages/grep.txt", dirs: TWO, scopePath: "apps/grep.txt, packages/grep.txt" },
 		{ path: '"packages/"', dirs: ["packages"], scopePath: "packages" },
 	])("grep scopes `$path` to its entries", async ({ path: scope, dirs, scopePath }) => {
-		const { text, details } = await run("grep", { pattern: "shared-needle", path: scope });
+		const { text, details } = await run("find", { pattern: "shared-needle", path: scope });
 		for (const dir of dirs) expect(text).toMatch(sectionOf(dir, "grep.txt"));
 		for (const dir of TARGETS as readonly string[]) if (!dirs.includes(dir)) expect(text).not.toContain(dir);
 		expect(details.fileCount).toBe(dirs.length);
@@ -155,7 +155,7 @@ describe("tool path arrays", () => {
 	});
 
 	it("grep formats absolute in-cwd paths relative to cwd", async () => {
-		const { text, details } = await run("grep", { pattern: "shared-needle", path: path.join(tempDir, "apps") });
+		const { text, details } = await run("find", { pattern: "shared-needle", path: path.join(tempDir, "apps") });
 		expect(text).toMatch(sectionOf("apps", "grep.txt"));
 		expect(text).not.toContain(tempDir);
 		expect(details.fileCount).toBe(1);
@@ -163,7 +163,7 @@ describe("tool path arrays", () => {
 	});
 
 	it("grep keeps comma-delimited surviving entries when peers are missing", async () => {
-		const { text, details } = await run("grep", { pattern: "shared-needle", path: "missing.txt, packages/grep.txt" });
+		const { text, details } = await run("find", { pattern: "shared-needle", path: "missing.txt, packages/grep.txt" });
 		expect(text).toMatch(/^\[packages\/grep\.txt#[0-9A-F]{4}\]/m);
 		expect(text).toContain("Skipped missing paths: missing.txt");
 		expect(text).not.toContain("apps");
@@ -172,21 +172,21 @@ describe("tool path arrays", () => {
 	});
 
 	it("grep recurses into directories matched by a path glob", async () => {
-		const braced = (await run("grep", { pattern: "shared-needle", path: `${tempDir}/{apps,phases}` })).text;
+		const braced = (await run("find", { pattern: "shared-needle", path: `${tempDir}/{apps,phases}` })).text;
 		expect(braced).toContain("shared-needle apps");
 		expect(braced).toContain("shared-needle phases");
 		expect(braced).not.toContain("shared-needle packages");
 		expect(braced).not.toContain("shared-needle other");
 
-		const wildcard = (await run("grep", { pattern: "shared-needle", path: "ph?ses" })).text;
+		const wildcard = (await run("find", { pattern: "shared-needle", path: "ph?ses" })).text;
 		expect(wildcard).toContain("shared-needle phases");
 		expect(wildcard).not.toContain("shared-needle apps");
 	});
 
 	it("records hashline snapshots for matched files", async () => {
 		const session = createTestSession(tempDir);
-		const [tool] = await createTools(session, ["grep"]);
-		const result = await tool!.execute("grep", { pattern: "shared-needle", path: "apps/" });
+		const [tool] = await createTools(session, ["find"]);
+		const result = await tool!.execute("find", { pattern: "shared-needle", path: "apps/" });
 		const text = result.content.map(part => (part.type === "text" ? part.text : "")).join("\n");
 		const tag = /^# apps\/\n## grep\.txt#([0-9A-F]{4})/m.exec(text)?.[1];
 		if (!tag) throw new Error("Missing search snapshot tag");
@@ -196,14 +196,14 @@ describe("tool path arrays", () => {
 	});
 
 	it("grep accepts a single string path with spaces through tool validation", async () => {
-		const [tool] = await createTools(createTestSession(tempDir), ["grep"]);
+		const [tool] = await createTools(createTestSession(tempDir), ["find"]);
 		const args = validateToolArguments(tool!, {
 			type: "toolCall",
 			id: "search-single-string-path",
-			name: "grep",
+			name: "find",
 			arguments: { pattern: "space-needle", path: "folder with spaces/" },
 		});
-		const { text, details } = await run("grep", args);
+		const { text, details } = await run("find", args);
 		expect(text).toContain("note.txt");
 		expect(details.fileCount).toBe(1);
 		expect(details.scopePath).toBe("folder with spaces");
@@ -213,7 +213,7 @@ describe("tool path arrays", () => {
 		// `[id]` is glob char-class syntax but here a literal directory name, which takes precedence.
 		const dir = await freshDir({ "apps/[id]/page.tsx": "bracket-needle\n" });
 		for (const scope of ["apps/[id]/page.tsx", "apps/[id]"]) {
-			expect((await run("grep", { pattern: "bracket-needle", path: scope }, dir)).text).toContain("bracket-needle");
+			expect((await run("find", { pattern: "bracket-needle", path: scope }, dir)).text).toContain("bracket-needle");
 		}
 	});
 
@@ -224,7 +224,7 @@ describe("tool path arrays", () => {
 			"nested/alpha.txt": "exact-needle nested alpha\n",
 			"nested/beta.txt": "exact-needle nested beta\n",
 		});
-		const { text, details } = await run("grep", { pattern: "exact-needle", path: "alpha.txt; beta.txt" }, dir);
+		const { text, details } = await run("find", { pattern: "exact-needle", path: "alpha.txt; beta.txt" }, dir);
 		expect(text).toMatch(/^# alpha\.txt#[0-9A-F]{4}/m);
 		expect(text).toMatch(/^# beta\.txt#[0-9A-F]{4}/m);
 		expect(text).toContain("exact-needle alpha");
@@ -256,14 +256,14 @@ describe("tool path arrays", () => {
 			[path.join(dir, "*.go"), ["depth-needle root"], ["awsapi-root"]],
 		];
 		for (const [scope, has, lacks] of cases) {
-			const { text } = await run("grep", { pattern: "depth-needle", path: scope }, dir);
+			const { text } = await run("find", { pattern: "depth-needle", path: scope }, dir);
 			for (const part of has) expect(text).toContain(part);
 			for (const part of lacks) expect(text).not.toContain(part);
 		}
 	});
 
 	it("grep renders only file headings that have child lines", async () => {
-		const lines = (await run("grep", { pattern: "shared-needle", path: "apps/; packages/; phases/" })).text.split(
+		const lines = (await run("find", { pattern: "shared-needle", path: "apps/; packages/; phases/" })).text.split(
 			"\n",
 		);
 		for (let index = 0; index < lines.length; index += 1) {
@@ -278,7 +278,7 @@ describe("tool path arrays", () => {
 
 	it("grep explains match and context gutters", async () => {
 		const dir = await freshDir({ "context.txt": "#if FLAG\nneedle\n#endif\n" });
-		const { text } = await run("grep", { pattern: "needle", path: "context.txt" }, dir, {
+		const { text } = await run("find", { pattern: "needle", path: "context.txt" }, dir, {
 			settings: Settings.isolated({ "grep.contextBefore": 1, "grep.contextAfter": 1 }),
 		});
 		expect(text).toMatch(/ 1:#if FLAG/);
@@ -482,7 +482,7 @@ describe("tool path arrays", () => {
 			scopePath: "folder with spaces",
 		},
 	])("glob scopes `$path` to its entries", async ({ path: scope, dirs, files = [], scopePath }) => {
-		const { text, details } = await run("glob", { path: scope });
+		const { text, details } = await run("find", { path: scope });
 		const listed = dirs.flatMap(dir => files.map(file => `${dir}/${file}`));
 		expect(details.files).toEqual(expect.arrayContaining(listed));
 		expect(details.fileCount).toBe(listed.length);
@@ -496,7 +496,7 @@ describe("tool path arrays", () => {
 	});
 
 	it("glob keeps comma-delimited surviving entries when peers are missing", async () => {
-		const { text, details } = await run("glob", { path: "missing.txt, packages/grep.txt" });
+		const { text, details } = await run("find", { path: "missing.txt, packages/grep.txt" });
 		expect(text).toMatch(/^# packages\/\ngrep\.txt$/m);
 		expect(text).toContain("Skipped missing paths: missing.txt");
 		expect(text).not.toContain("apps");
@@ -509,7 +509,7 @@ describe("tool path arrays", () => {
 		const outsideDir = await fs.mkdtemp(path.join(path.dirname(tempDir), "find-outside-"));
 		tempDirs.push(outsideDir);
 		await Bun.write(path.join(outsideDir, "outside.txt"), "outside\n");
-		const { text, details } = await run("glob", { path: outsideDir });
+		const { text, details } = await run("find", { path: outsideDir });
 		const shown = outsideDir.replace(/\\/g, "/");
 		expect(text).toContain(`# ${shown}/\noutside.txt`);
 		expect(text).not.toContain("../");
