@@ -4,10 +4,11 @@
  * `<provider>/<credential id>` target, and map a redeem outcome code to a
  * human message.
  */
-import { sanitizeText } from "@oh-my-pi/pi-utils";
+import { errorMessage, sanitizeText } from "@oh-my-pi/pi-utils";
 import type { ResetCreditAccountStatus, ResetCreditRedeemOutcome, ResetCreditTarget } from "../../session/auth-storage";
 import type { ResetUsageAccount } from "../../modes/view-model/overlays/reset-usage-selector";
 import { summarizeUsageResetCredits } from "../../session/usage-display";
+import type { AgentSession } from "../../session/agent-session";
 
 const CODEX_PROVIDER_ID = "openai-codex";
 const CLAUDE_PROVIDER_ID = "anthropic";
@@ -207,4 +208,27 @@ export function describeRedeemOutcome(outcome: ResetCreditRedeemOutcome, label: 
 		default:
 			return `${label}${provider}: reset was not confirmed (${outcome.code})${reason}.`;
 	}
+}
+
+/** `/usage reset [target]`: list saved rate-limit resets, or spend the one `arg` names. */
+export async function usageResetReply(arg: string, session: AgentSession): Promise<string> {
+	let accounts: ResetUsageAccount[];
+	try {
+		accounts = toResetUsageAccounts(await session.listResetCredits());
+	} catch (error) {
+		return `Could not load saved resets: ${oneLine(errorMessage(error))}`;
+	}
+	if (accounts.length === 0) return "No provider accounts found. Use /login to add one.";
+	if (!arg.trim()) {
+		return [
+			"Saved rate-limit resets:",
+			...accounts.map(formatResetUsageAccountLine),
+			"",
+			"Spend one with `/usage reset <provider>/<credential id>` or `/usage reset <provider>/active`.",
+		].join("\n");
+	}
+	const resolved = resolveResetUsageTarget(accounts, arg, "/usage reset");
+	if ("error" in resolved) return resolved.error;
+	const outcome = await session.redeemResetCredit(resolved.account.target);
+	return oneLine(describeRedeemOutcome(outcome, resolved.account.label));
 }
