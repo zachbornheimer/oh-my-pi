@@ -2,7 +2,6 @@
  * Manage configuration settings.
  */
 
-import { initTheme } from "@oh-my-pi/pi-tui/theme";
 import { Args, Command, Flags } from "@oh-my-pi/pi-utils/cli";
 import { configHelp as commandHelp } from "../cli/command-help";
 import { type ConfigAction, type ConfigCommandArgs, type ConfigScope, runConfigCommand } from "../cli/config-cli";

@@ -1,4 +1,3 @@
-const EMPTY_STRING_RECORD: Record<string, string> = {};
 import * as path from "node:path";
 import { isRecord } from "@oh-my-pi/pi-utils";
 import { combine, effect, register, type ScopeLike, type Setting, type SettingValueOf } from "../config/registry";

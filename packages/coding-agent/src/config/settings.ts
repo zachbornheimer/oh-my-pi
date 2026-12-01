@@ -13,7 +13,6 @@
 import { roleDefaultModels } from "@oh-my-pi/pi-catalog/compat/behavior";
 import { type GeneratedProvider, getBundledModels } from "@oh-my-pi/pi-catalog/models";
 import { type Api, type Model, modelKind } from "@oh-my-pi/pi-catalog/types";
-import { isLightTheme } from "@oh-my-pi/pi-tui/theme/theme";
 import {
 	expandTilde,
 	getAgentDbPath,
@@ -1934,7 +1933,7 @@ export class Settings {
 	async readConfigOverlayFiles(): Promise<{ file: string; settings: RawSettings }[]> {
 		const layers: { file: string; settings: RawSettings }[] = [];
 		for (const file of this.#configFiles) {
-			layers.push({ file, settings: await this.#loadOverlayYaml(file, false) });
+			layers.push({ file, settings: this.#migrateRawSettings(await readConfigOverlay(file), false) });
 		}
 		return layers;
 	}

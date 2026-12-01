@@ -237,27 +237,13 @@ export class CustomToolLoader {
 	}
 
 	async load(pathsWithSources: ToolPathWithSource[]): Promise<void> {
-		for (const { path: toolPath, source } of pathsWithSources) {
-			const { tools: loadedTools, errors } = await logger.time(
-				`customTool:${logger.timingPath(toolPath, this.#sharedApi.cwd)}`,
-				loadTool,
-				toolPath,
-				this.#sharedApi.cwd,
-				this.#sharedApi,
-				source,
-			);
-			this.errors.push(...errors);
-
-			for (const loadedTool of loadedTools) {
-				// Check for name conflicts
-				if (this.#seenNames.has(loadedTool.tool.name)) {
-					this.errors.push({
-						path: toolPath,
-						error: `Tool name "${loadedTool.tool.name}" conflicts with existing tool`,
-						source,
-					});
-					continue;
-				}
+		const takenNames = new Set<string>(this.#builtInToolNames);
+		for (const entry of pathsWithSources) {
+			const imported = await this.#importModule(entry, false, takenNames);
+			this.errors.push(...imported.errors);
+			this.tools.push(...imported.tools);
+		}
+	}
 
 	/**
 	 * Re-read the tool sources against what is loaded. A module is re-imported (bypassing the
