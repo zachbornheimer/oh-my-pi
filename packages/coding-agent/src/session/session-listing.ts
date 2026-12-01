@@ -16,6 +16,7 @@ import { visitEntriesFromFile } from "./session-loader";
 import { computeDefaultSessionDirAsync } from "./session-paths";
 import { FileSessionStorage, type SessionStorage, type SessionStorageStat } from "./session-storage";
 import { listSessionTitles, lookupSessionTitle, recordSessionTitle, recordSessionTitles } from "./session-index";
+import { resolveSessionStorage } from "./session-storage-env";
 import { overlapsWindow, type TimeWindow } from "./time-window";
 
 /**

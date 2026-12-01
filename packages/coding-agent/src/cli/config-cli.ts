@@ -5,7 +5,6 @@
  * The settings registry (`config/registry.ts`) is the source of truth for available settings.
  */
 
-import { theme } from "@oh-my-pi/pi-tui/theme";
 import { APP_NAME, getAgentDir, isRecord } from "@oh-my-pi/pi-utils";
 import chalk from "@oh-my-pi/pi-utils/chalk";
 import { orderedSettings } from "../config/all-settings";
