@@ -13,7 +13,10 @@ import { releaseSharpshooterSession } from "../sharpshooter/backend";
 
 import { cfgMemoryBackend } from "../memory-backend/settings";
 
-/** Id prefixes of the memory backends' own settings; their live edits reconfigure the active backend. */
+/**
+ * Id prefixes owned by a memory backend: a live edit of one reconfigures the backend that owns it, so a backend
+ * whose settings can change at runtime joins this list with its own prefix.
+ */
 const MEMORY_BACKEND_SETTING_PREFIXES: readonly string[] = ["archive.", "hindsight.", "mnemopi.", "sharpshooter."];
 
 let memorySettings: Derived<Record<string, unknown>> | undefined;
