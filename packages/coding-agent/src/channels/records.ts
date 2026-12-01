@@ -19,8 +19,8 @@
  * `{ id: "c-<12hex>", kind: "completion", channel: "completions", to, from: "omp",
  *    subject, body, created_at: <epoch ms>, expires_at?, about?: { type, id, exit_code?, state? } }`
  */
-import type { UnitSnapshot } from "@oh-my-pi/pi-tui/tools/daemon";
-import type { IrcMessage } from "@oh-my-pi/pi-tui/tools/irc";
+import type { UnitSnapshot } from "../daemon/daemon-types";
+import type { IrcMessage } from "../irc/irc-types";
 import { getProjectDir, isBunTestRuntime, logger } from "@oh-my-pi/pi-utils";
 import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";

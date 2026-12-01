@@ -139,8 +139,8 @@ describe("legacy aliased-scope roots resolve the upstream 1.1.0 bridges", () => 
 	it("loads the helpers the old pi-tui carried from where they live now", async () => {
 		const entry = await writeFixtureExtension(
 			[
-				'import { concreteThinkingLevel, toReasoningEffort } from "@oh-my-pi/pi-tui/thinking";',
-				'import { fuzzyMatch } from "@oh-my-pi/pi-tui/fuzzy";',
+				'import { concreteThinkingLevel, toReasoningEffort } from "@oh-my-pi/pi-coding-agent/thinking/levels";',
+				'import { fuzzyMatch } from "@oh-my-pi/pi-coding-agent/utils/fuzzy";',
 				"export { concreteThinkingLevel, toReasoningEffort, fuzzyMatch };",
 			].join("\n"),
 		);

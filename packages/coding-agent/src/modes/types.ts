@@ -43,7 +43,7 @@ import type { ToolActivityMode } from "./settings";
 import type { ForeignSessionSource } from "../session/foreign-session-store";
 import type { HistoryStorage } from "../session/history-storage";
 import type { SessionContext } from "../session/session-context";
-import type { SessionContinuation } from "../session/session-listing";
+import type { SessionContinuation, SessionInfo } from "../session/session-listing";
 import type { SessionManager } from "../session/session-manager";
 import type { ShakeMode } from "../session/shake-types";
 import type { CacheInvalidation } from "../session/transcript/cache-invalidation-marker";
@@ -367,6 +367,8 @@ export interface InteractiveModeInitOptions {
 export type InteractiveSelectorDialogOptions = ExtensionUIDialogOptions &
 	Pick<HookSelectorProps, "disabledIndices" | "inline">;
 
+export type SessionPickHandler = (session: SessionInfo) => void | Promise<void>;
+
 /** How {@link InteractiveModeContext.handleResumeSession} picks the file it opens. */
 export interface ResumeSessionOptions {
 	/**
@@ -430,6 +432,13 @@ export interface ShowStatusOptions {
 	 * overwritten by another source's status.
 	 */
 	collapse?: boolean;
+}
+
+export interface SelectOnlyModelSelectorOptions {
+	/** Use the selected `provider/id` for the caller's operation without mutating session defaults. */
+	onSelect: (selector: string) => void | Promise<void>;
+	/** `provider/id` initially highlighted in the picker. */
+	currentSelector?: string;
 }
 
 export interface AgentHubOpenOptions {
@@ -812,6 +821,20 @@ export interface InteractiveModeContext {
 	showWarning(message: string, options?: { hideWithToolActivity?: boolean }): void;
 	/** The provider's `active-notice` line when the viewed session moves onto a new model of that provider. */
 	showActiveModelNotice(): void;
+	/**
+	 * Show a notice that stays current: the previous block of `topic` is retracted first, and every
+	 * topic in `clears` is retracted too. A block already committed to scrollback cannot be retracted.
+	 */
+	showTopicNotice(
+		level: "info" | "warning" | "error",
+		message: string,
+		topic: string | undefined,
+		clears?: readonly string[],
+	): void;
+	/** Mount `content` as the one block of `topic`, retracting the previous one. */
+	presentTopic(topic: string, content: JSXNode): void;
+	/** Retract the blocks of `topics` that have not yet been committed to scrollback. */
+	retractTopics(topics: readonly string[]): void;
 	showNewVersionNotification(newVersion: string): void;
 	clearEditor(): void;
 	updatePendingMessagesDisplay(): void;
@@ -1026,7 +1049,7 @@ export interface InteractiveModeContext {
 	showAgentsDashboard(): void;
 	/** Open the fullscreen git UI, optionally pinned to a revision (`/git <rev>`). */
 	showGitUi(revision?: string): void;
-	showModelSelector(options?: { temporaryOnly?: boolean }): void;
+	showModelSelector(options?: { temporaryOnly?: boolean; selectOnly?: SelectOnlyModelSelectorOptions }): void;
 	/** Session-only switch to an already-resolved model (`/switch <selector>`); compacts first when over context. */
 	switchSessionModel(model: Model, thinkingLevel?: ConfiguredThinkingLevel): Promise<void>;
 	showPluginSelector(mode?: "install" | "uninstall"): Promise<void>;
@@ -1035,7 +1058,7 @@ export interface InteractiveModeContext {
 	showTreeSelector(): Promise<void>;
 	/** Open the `/effort` picker over the levels the current model accepts. */
 	showThinkingSelector(): void;
-	showSessionSelector(source?: ForeignSessionSource): void;
+	showSessionSelector(source?: ForeignSessionSource, onSelect?: SessionPickHandler): void;
 	/** Settle side requests before replacing the session or deleting its artifacts. */
 	prepareSessionSwitch(): Promise<void>;
 	handleResumeSession(sessionPath: string, options?: ResumeSessionOptions): Promise<void>;

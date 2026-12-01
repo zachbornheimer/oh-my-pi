@@ -28,7 +28,7 @@ import {
 import { IrcBus } from "@oh-my-pi/pi-coding-agent/irc/bus";
 import { recordServiceCompletion } from "@oh-my-pi/pi-coding-agent/launch/services";
 import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
-import type { UnitSnapshot } from "@oh-my-pi/pi-tui/tools/daemon";
+import type { UnitSnapshot } from "@oh-my-pi/pi-coding-agent/daemon/daemon-types";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";

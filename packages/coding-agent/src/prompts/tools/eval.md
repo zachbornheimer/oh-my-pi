@@ -15,12 +15,12 @@ Top-level `await` works; `asyncio.run(…)` fails.
 {{/if}}
 {{#if js}}JS: Bun (Bun.file, Bun.write, Bun.$); top-level `await`/`return` work.{{/if}}
 On error, retry only the failed step; earlier steps may have taken effect.
+Cell deadline: nonzero `timeout` values clamp to {{timeoutMin}}–{{timeoutMax}} seconds{{#if configuredMaxTimeout}}, with configured `tools.maxTimeout: {{configuredMaxTimeout}}` (effective ceiling {{timeoutCeiling}}s){{/if}}; `0` disables the deadline. A changed supplied deadline is disclosed before execution.
 Printing an image{{#if py}} or figure{{/if}} attaches it.
 
 <prelude>
 {{#ifAll py js}}
-Python helpers take kwargs; JS helpers take the same parameters (camelCase) as positional args or ONE trailing options object.
-`await` marks async helpers; the rest are sync.
+Python helpers take kwargs; JS helpers take positional args or ONE trailing options object.
 ```
 print(value, ...)  log(message)  phase(title)  env(key?, value?)
 read(path, offset?, limit?)  write(path, content)  output(*ids, format?, query?, offset?, limit?); JS: await read(…)  await write(…)  await output(…)
@@ -56,7 +56,7 @@ await sh(command, { timeout? })  await sh`cmd ${arg}` — embedded bash engine, 
 ```
 {{/if}}
 {{/ifAll}}
-{{#if toolNames}}Session tool names: {{#each toolNames}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}.{{/if}}
+{{#if toolNames}}Session tool names: {{#each toolNames}}`{{this}}`{{#unless @last}}, {{/unless}}{{/each}}.{{/if}}
 </prelude>
 
 {{#if inlineTopics}}
@@ -79,6 +79,7 @@ No `read` needed before first use; the guide follows the first call's result (fu
 {{/each}}
 {{/if}}
 </namespaces>
+
 {{#each inlinePreludes}}
 
 <{{name}}>
@@ -92,7 +93,4 @@ Global `{{name}}`, documented here in full (no `read` needed):
 NEVER repeat successful setup. Kernel-loss notice means reload setup.
 </critical>
 
-{{#if autoBackgroundEnabled}}
-Long cells may auto-background and deliver later; the kernel stays busy.
-`timeout: 0` disables the cell deadline, not the foreground wait.
-{{/if}}
+{{#if autoBackgroundEnabled}}Long cells may auto-background and deliver later; the kernel stays busy. `timeout: 0` disables the cell deadline, not the foreground wait.{{/if}}

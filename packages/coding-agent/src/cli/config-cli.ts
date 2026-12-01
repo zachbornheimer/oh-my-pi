@@ -12,12 +12,13 @@ import { type AnySetting, lookup } from "../config/registry";
 import { Settings, settings } from "../config/settings";
 import { initXdg } from "./commands/init-xdg";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import { formatConfigValidationReport, validateConfig } from "./config-validate";
 
 // =============================================================================
 // Types
 // =============================================================================
 
-export type ConfigAction = "list" | "get" | "set" | "reset" | "path" | "init-xdg";
+export type ConfigAction = "list" | "get" | "set" | "reset" | "path" | "init-xdg" | "validate";
 
 /** Layer `list --scope` reads as written: the agent dir's `config.yml`, or the project's settings files. */
 export type ConfigScope = "global" | "project";
@@ -30,8 +31,12 @@ export interface ConfigCommandArgs {
 		json?: boolean;
 		/** `list` shows only the keys this layer sets, with the values as written. */
 		scope?: ConfigScope;
-		/** Extra `config.yml` overlays layered for `get`/`list`; `set`/`reset` always write global config. */
+		/** Extra `config.yml` overlays layered for `get`/`list` and checked by `validate`; `set`/`reset` always write global config. */
 		config?: string[];
+		/** `validate` loads these `-e/--extension` paths as a launch would. */
+		extensionPaths?: string[];
+		/** `validate` mirrors `--no-extensions`: only `extensionPaths` load. */
+		noExtensions?: boolean;
 	};
 }
 // =============================================================================
@@ -121,6 +126,15 @@ export async function runConfigCommand(cmd: ConfigCommandArgs): Promise<void> {
 		console.error(chalk.red("--scope applies to `config list` only"));
 		process.exit(1);
 	}
+	if (cmd.action === "validate") {
+		await handleValidate(cmd.flags);
+		return;
+	}
+	const { extensionPaths, noExtensions } = cmd.flags;
+	if (extensionPaths?.length || noExtensions) {
+		console.error(chalk.red("--extension and --no-extensions apply to `config validate` only"));
+		process.exit(1);
+	}
 	const readsEffective = cmd.action === "get" || cmd.action === "list";
 	await Settings.init(readsEffective ? { configFiles: cmd.flags.config } : undefined);
 
@@ -145,6 +159,18 @@ export async function runConfigCommand(cmd: ConfigCommandArgs): Promise<void> {
 			await initXdg();
 			break;
 	}
+}
+
+/** Preflight: prints the report, and exits non-zero when it holds an error. */
+async function handleValidate(flags: ConfigCommandArgs["flags"]): Promise<void> {
+	const report = await validateConfig({
+		cwd: process.cwd(),
+		configFiles: flags.config,
+		extensionPaths: flags.extensionPaths,
+		noExtensions: flags.noExtensions,
+	});
+	await writeStdout(flags.json ? `${JSON.stringify(report, null, 2)}\n` : formatConfigValidationReport(report));
+	if (!report.ok) process.exit(1);
 }
 
 async function writeStdout(text: string): Promise<void> {

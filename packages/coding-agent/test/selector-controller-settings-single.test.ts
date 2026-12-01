@@ -1,10 +1,16 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn, vi } from "bun:test";
+import type { Model } from "@oh-my-pi/pi-ai";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { ExtensionRuntime, loadExtensionFromFactory } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
 import type { Extension, TodoBackendDefinition } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import { SelectorController } from "@oh-my-pi/pi-coding-agent/modes/controllers/selector-controller";
 import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
+import * as sessionPins from "@oh-my-pi/pi-coding-agent/session/session-pins";
+import type { SessionInfo } from "@oh-my-pi/pi-coding-agent/session/session-listing";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import * as activityClient from "@oh-my-pi/pi-coding-agent/stats/activity-client";
+import { cfgTaskAgentModelOverrides } from "@oh-my-pi/pi-coding-agent/task/settings";
 import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 import { type JSXNode, type KeyEvent, signal, type TextEdit, type UiNode } from "@oh-my-pi/pi-tui";
 import { jsx } from "@oh-my-pi/pi-tui/jsx-runtime";
@@ -13,6 +19,7 @@ import type { SubmenuOption } from "../src/config/settings-defs";
 import * as usageDashboardModule from "../src/ui/overlays/panels/usage-dashboard";
 import * as agentsHubModule from "../src/ui/overlays/pickers/agents-hub";
 import * as modelPickerModule from "../src/ui/overlays/pickers/model-picker";
+import * as sessionSelectorModule from "../src/ui/overlays/pickers/session-selector";
 import * as settingsModule from "../src/ui/overlays/settings/settings";
 import type { TspPrefsSection } from "@oh-my-pi/pi-wire";
 import { cfgTerminalShowProgress } from "../src/modes/settings";
@@ -224,6 +231,112 @@ describe("single-instance menus", () => {
 		overlays.closeAll();
 	});
 
+	/** A shell whose model picker is mocked; each `ModelPicker` call's props are recorded. */
+	function modelPickerContext(models: Model[], current: Model) {
+		const pickers: modelPickerModule.ModelPickerProps[] = [];
+		spyOn(modelPickerModule, "ModelPicker").mockImplementation(props => {
+			pickers.push(props);
+			return screen();
+		});
+		const session = {
+			...pickerSession,
+			model: current,
+			setModelTemporary: vi.fn(async () => {}),
+			applyRoleModel: vi.fn(async () => {}),
+			modelRegistry: { ...pickerSession.modelRegistry, getAvailable: () => models, getAll: () => models },
+		};
+		const shell = shellContext({
+			session,
+			viewSession: session,
+			statusLine: { previewSettings: vi.fn(), refresh: vi.fn() },
+			updateEditorBorderColor: vi.fn(),
+			showStatus: vi.fn(),
+			showError: vi.fn(),
+		});
+		return { ...shell, pickers, session };
+	}
+
+	const pick = { overContext: false } as const;
+
+	it("replaces an ordinary picker with selection-only and ignores stale picker input", async () => {
+		const model = createMockModel({ provider: "openai", id: "selection-target" }).model;
+		const hostModel = createMockModel({ provider: "anthropic", id: "host-model" }).model;
+		const { ctx, overlays, pickers, session } = modelPickerContext([model], hostModel);
+		cfgTaskAgentModelOverrides.override(ctx.settings, { task: "kept/task-model" });
+		const taskDefaults = structuredClone(cfgTaskAgentModelOverrides.get(ctx.settings));
+		const selector = `${model.provider}/${model.id}`;
+		const selected = vi.fn();
+		const controller = new SelectorController(ctx);
+
+		controller.showModelSelector({ temporaryOnly: true });
+		controller.showModelSelector({ selectOnly: { currentSelector: selector, onSelect: selected } });
+		expect(pickers).toHaveLength(2);
+		expect(overlays.nodes()).toHaveLength(1);
+
+		await pickers[0]!.callbacks.onPick(model, selector, pick);
+		expect(session.setModelTemporary).not.toHaveBeenCalled();
+		await pickers[1]!.callbacks.onPick(model, selector, pick);
+
+		expect(selected).toHaveBeenCalledWith(selector);
+		expect(session.setModelTemporary).not.toHaveBeenCalled();
+		expect(session.applyRoleModel).not.toHaveBeenCalled();
+		expect(cfgTaskAgentModelOverrides.get(ctx.settings)).toEqual(taskDefaults);
+
+		controller.showModelSelector({ selectOnly: { currentSelector: selector, onSelect: selected } });
+		pickers[2]!.callbacks.onCancel();
+		expect(selected).toHaveBeenCalledTimes(1);
+		expect(overlays.open()).toBe(false);
+	});
+
+	it("replaces selection-only with an ordinary session model picker", async () => {
+		const model = createMockModel({ provider: "openai", id: "session-target" }).model;
+		const hostModel = createMockModel({ provider: "anthropic", id: "host-model" }).model;
+		const { ctx, overlays, pickers, session } = modelPickerContext([model], hostModel);
+		const selector = `${model.provider}/${model.id}`;
+		const selected = vi.fn();
+		const controller = new SelectorController(ctx);
+
+		controller.showModelSelector({ selectOnly: { currentSelector: selector, onSelect: selected } });
+		controller.showModelSelector({ temporaryOnly: true });
+		expect(pickers).toHaveLength(2);
+		expect(overlays.nodes()).toHaveLength(1);
+
+		await pickers[0]!.callbacks.onPick(model, selector, pick);
+		expect(selected).not.toHaveBeenCalled();
+		expect(session.setModelTemporary).not.toHaveBeenCalled();
+		await pickers[1]!.callbacks.onPick(model, selector, pick);
+
+		expect(selected).not.toHaveBeenCalled();
+		expect(session.setModelTemporary).toHaveBeenCalledWith(model, undefined);
+	});
+
+	it("uses only the newest callbacks for repeated selection-only picker requests", async () => {
+		const model = createMockModel({ provider: "openai", id: "selection-target" }).model;
+		const selector = `${model.provider}/${model.id}`;
+		const { ctx, overlays, pickers } = modelPickerContext([model], model);
+		const controller = new SelectorController(ctx);
+		const oldSelect = vi.fn();
+		const latestSelect = vi.fn();
+
+		controller.showModelSelector({ selectOnly: { currentSelector: selector, onSelect: oldSelect } });
+		controller.showModelSelector({ selectOnly: { currentSelector: selector, onSelect: latestSelect } });
+		expect(overlays.nodes()).toHaveLength(1);
+
+		await pickers[0]!.callbacks.onPick(model, selector, pick);
+		expect(oldSelect).not.toHaveBeenCalled();
+		expect(latestSelect).not.toHaveBeenCalled();
+		await pickers[1]!.callbacks.onPick(model, selector, pick);
+		expect(oldSelect).not.toHaveBeenCalled();
+		expect(latestSelect).toHaveBeenCalledWith(selector);
+
+		controller.showModelSelector({ selectOnly: { currentSelector: selector, onSelect: vi.fn() } });
+		controller.showModelSelector({ selectOnly: { currentSelector: selector, onSelect: vi.fn() } });
+		pickers[2]!.callbacks.onCancel();
+		expect(overlays.nodes()).toHaveLength(1);
+		pickers[3]!.callbacks.onCancel();
+		expect(overlays.open()).toBe(false);
+	});
+
 	it("raises an open model picker another overlay covers instead of focusing it hidden", () => {
 		spyOn(modelPickerModule, "ModelPicker").mockImplementation(() => screen());
 		const { ctx, overlays } = shellContext({ session: pickerSession, viewSession: pickerSession });
@@ -334,5 +447,55 @@ describe("single-instance menus", () => {
 		expect(overlays.open()).toBe(false);
 		controller.showUsageDashboard(reports);
 		expect(dashboards).toHaveBeenCalledTimes(2);
+	});
+
+	it("selects a seance source without resuming", async () => {
+		const session: SessionInfo = {
+			path: "/repo/.omp/sessions/source.jsonl",
+			id: "source",
+			cwd: "/repo",
+			created: new Date(1),
+			modified: new Date(2),
+			messageCount: 1,
+			size: 16,
+			firstMessage: "Inspect the old session",
+			allMessagesText: "Inspect the old session",
+		};
+		const listed = [session];
+		spyOn(SessionManager, "listForPicker").mockResolvedValue({ sessions: listed, complete: Promise.resolve(listed) });
+		spyOn(sessionPins, "loadPinnedSessionIds").mockResolvedValue(new Set());
+		const selectors: sessionSelectorModule.SessionSelectorProps[] = [];
+		spyOn(sessionSelectorModule, "SessionSelector").mockImplementation(props => {
+			selectors.push(props);
+			return screen();
+		});
+		const switchSession = vi.fn(async () => true);
+		const { ctx, overlays } = shellContext({
+			session: { switchSession },
+			sessionManager: {
+				getCwd: () => "/repo",
+				getSessionDir: () => "/repo/.omp/sessions",
+				getSessionFile: () => undefined,
+				getStorage: () => undefined,
+			},
+		});
+		const controller = new SelectorController(ctx);
+		const resume = spyOn(controller, "handleResumeSession").mockResolvedValue(true);
+		const overlayCountAtSelection: number[] = [];
+		const selected = vi.fn(async (_session: SessionInfo) => {
+			overlayCountAtSelection.push(overlays.nodes().length);
+		});
+
+		await controller.showSessionSelector(undefined, selected);
+		expect(overlays.nodes()).toHaveLength(1);
+
+		selectors[0]!.onSelect(session);
+		await Promise.resolve();
+		await Promise.resolve();
+
+		expect(selected).toHaveBeenCalledWith(session);
+		expect(overlayCountAtSelection).toEqual([0]);
+		expect(resume).not.toHaveBeenCalled();
+		expect(switchSession).not.toHaveBeenCalled();
 	});
 });
