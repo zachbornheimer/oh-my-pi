@@ -21,6 +21,8 @@ export interface UsagePace {
 	burnPerDay: number;
 	/** Hours until the allowance is gone at the cycle-average burn; infinite when nothing was used. */
 	runwayHours: number;
+	/** Hours until the reserve boundary is reached at the cycle-average burn; 0 inside the reserve, infinite when nothing was used. */
+	spareRunwayHours: number;
 	resetsInHours: number;
 	/** True when the allowance runs out before the window resets. */
 	emptyBeforeReset: boolean;
@@ -52,6 +54,8 @@ export function usagePace(limit: UsageLimit, nowMs: number, reserveFraction: num
 	const used = Math.min(1, Math.max(0, resolved));
 	const burnPerHour = used / elapsedHours;
 	const runwayHours = burnPerHour === 0 ? Number.POSITIVE_INFINITY : (1 - used) / burnPerHour;
+	const spareFraction = Math.max(0, 1 - used - reserveFraction);
+	const spareRunwayHours = burnPerHour === 0 ? Number.POSITIVE_INFINITY : spareFraction / burnPerHour;
 	const pacedCeilingFraction = computePacedCeiling(resetsInHours, windowHours, reserveFraction);
 	const tier: UsagePaceTier = isWithinUsageReserve(1 - used, reserveFraction)
 		? "reserve"
@@ -64,6 +68,7 @@ export function usagePace(limit: UsageLimit, nowMs: number, reserveFraction: num
 		pacedCeilingFraction,
 		burnPerDay: burnPerHour * DAY_HOURS,
 		runwayHours,
+		spareRunwayHours,
 		resetsInHours,
 		emptyBeforeReset: runwayHours < resetsInHours,
 	};

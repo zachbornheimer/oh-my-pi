@@ -2,6 +2,7 @@ import { getProviderDefinition } from "../registry";
 import { providerPauseReason } from "../registry/oauth";
 import type { Provider } from "../types";
 import { isWithinUsageReserve, resolveUsedFraction } from "../usage";
+import { usagePace } from "../usage-pace";
 import type {
 	CredentialRankingContext,
 	UsageCredential,
@@ -240,11 +241,16 @@ export class CredentialHealth implements HealthApi {
 					return { credentialId: entry.id, credentialType, state: "unknown" };
 				}
 				const remainingFraction = Math.max(0, 1 - Math.max(...usedFractions));
+				const entryReserve = resolveReserveFraction(entry);
+				const spareRunways = currentLimits
+					.map(limit => usagePace(limit, nowMs, entryReserve)?.spareRunwayHours)
+					.filter((hours): hours is number => hours !== undefined);
 				return {
 					credentialId: entry.id,
 					credentialType,
-					state: isWithinUsageReserve(remainingFraction, resolveReserveFraction(entry)) ? "reserve" : "healthy",
+					state: isWithinUsageReserve(remainingFraction, entryReserve) ? "reserve" : "healthy",
 					remainingFraction,
+					...(spareRunways.length > 0 ? { spareRunwayHours: Math.min(...spareRunways) } : {}),
 				};
 			}),
 		);

@@ -83,6 +83,19 @@ describe("usagePace", () => {
 	});
 });
 
+describe("usagePace spare runway", () => {
+	it("counts the hours until the reserve, not until empty, at the cycle-average burn", () => {
+		// 0.5 used after 4 days burns 0.125/day; 0.9 - 0.5 = 0.4 usable left is 3.2 days.
+		const pace = usagePace(weekly(0.5, 3), NOW, 0.1)!;
+		expect(pace.spareRunwayHours).toBeCloseTo(0.4 / (0.125 / 24), 6);
+		expect(pace.spareRunwayHours).toBeLessThan(pace.runwayHours);
+	});
+
+	it("is zero inside the reserve and unbounded when nothing was used", () => {
+		expect(usagePace(weekly(0.95, 3), NOW, 0.1)!.spareRunwayHours).toBe(0);
+		expect(usagePace(weekly(0, 3), NOW, 0.1)!.spareRunwayHours).toBe(Number.POSITIVE_INFINITY);
+	});
+});
 describe("formatPaceDuration", () => {
 	it("reads like quota-axi", () => {
 		expect(formatPaceDuration(0.4)).toBe("24m");

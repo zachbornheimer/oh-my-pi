@@ -1,6 +1,11 @@
 import { describe, expect, it } from "bun:test";
 import type { Usage } from "@oh-my-pi/pi-ai";
-import { formatPaidRouteSpend, isPaidRouteProvider, paidRouteSpend } from "../../src/session/paid-route-spend";
+import {
+	formatPaidRouteSpend,
+	isPaidRouteModel,
+	isPaidRouteProvider,
+	paidRouteSpend,
+} from "../../src/session/paid-route-spend";
 
 const usage = (total: number): Usage =>
 	({
@@ -39,6 +44,13 @@ describe("paid route spend", () => {
 			openrouter: { calls: 2, cost: expect.closeTo(0.05, 9) },
 			"vercel-ai-gateway": { calls: 1, cost: expect.closeTo(0.1, 9) },
 		});
+	});
+
+	it("recognises a paid route behind a gateway by the head of the model id", () => {
+		expect(isPaidRouteModel({ provider: "openrouter", id: "z-ai/glm-4.7" })).toBe(true);
+		expect(isPaidRouteModel({ provider: "gw", id: "vercel-ai-gateway/openai/gpt-5.2" })).toBe(true);
+		expect(isPaidRouteModel({ provider: "gw", id: "xai-oauth/grok-4.7" })).toBe(false);
+		expect(isPaidRouteModel({ provider: "xai-oauth", id: "grok-4.7" })).toBe(false);
 	});
 
 	it("reports nothing for a session with no paid calls", () => {
