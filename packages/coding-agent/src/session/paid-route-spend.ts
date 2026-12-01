@@ -10,6 +10,13 @@ export function isPaidRouteProvider(provider: string): boolean {
 	return Object.hasOwn(PAID_ROUTE_PROVIDERS, provider);
 }
 
+/** A model served over a paid route: its provider bills per token, or a gateway id names such a provider as its head (`gw/vercel-ai-gateway/...`). */
+export function isPaidRouteModel(model: { provider: string; id: string }): boolean {
+	if (isPaidRouteProvider(model.provider)) return true;
+	const slash = model.id.indexOf("/");
+	return slash > 0 && isPaidRouteProvider(model.id.slice(0, slash));
+}
+
 /** Calls and cost of one session on paid routes. */
 export interface PaidRouteSpend {
 	calls: number;

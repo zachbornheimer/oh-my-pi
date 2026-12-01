@@ -705,6 +705,102 @@ describe("AgentSession retry fallback", () => {
 		expect(session.model?.provider).toBe(healthyFallback.provider);
 	});
 
+	/** Runs one overload recovery over `chain`, answering each provider's usage health from `healthOf`. */
+	async function recoverOverBudgetChain(
+		chain: Model[],
+		healthOf: (provider: string) => ModelUsageHealth,
+	): Promise<string[]> {
+		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+		if (!primaryModel) throw new Error("Expected bundled test models");
+		const requestedModels: string[] = [];
+		const mock = createMockModel();
+		const agent = new Agent({
+			getApiKey: model => `${model.provider}-test-key`,
+			initialState: { model: primaryModel, systemPrompt: ["Test"], tools: [], messages: [] },
+			streamFn: (model, context, options) => {
+				requestedModels.push(`${model.provider}/${model.id}`);
+				if (model.provider === primaryModel.provider)
+					mock.push({ throw: "overloaded_error: provider returned error 503" });
+				else mock.push({ content: [`ok:${model.provider}/${model.id}`] });
+				return mock.stream(model, context, options);
+			},
+		});
+		const settings = Settings.isolated({
+			"compaction.enabled": false,
+			"retry.baseDelayMs": 5,
+			"retry.usageAwareFallback": true,
+			"retry.usageReservePct": 10,
+			"retry.fallbackChains": { default: chain.map(model => `${model.provider}/${model.id}`) },
+		});
+		settings.setModelRole("default", `${primaryModel.provider}/${primaryModel.id}`);
+		vi.spyOn(modelRegistry.authStorage.health, "model").mockImplementation(async provider => healthOf(provider));
+		session = new AgentSession({ agent, sessionManager: SessionManager.inMemory(), settings, modelRegistry });
+		await session.prompt("Recover from the overload on the subscription with the most room");
+		await session.waitForIdle();
+		return requestedModels.filter(requested => !requested.startsWith(`${primaryModel.provider}/`));
+	}
+
+	const subscriptionWithRunway = (spareRunwayHours: number): ModelUsageHealth => ({
+		state: "healthy",
+		accounts: [
+			{
+				credentialId: 1,
+				credentialType: "oauth",
+				selected: true,
+				state: "healthy",
+				remainingFraction: 0.5,
+				spareRunwayHours,
+			},
+		],
+	});
+	const subscriptionAtReserve: ModelUsageHealth = {
+		state: "reserve",
+		accounts: [
+			{ credentialId: 1, credentialType: "oauth", selected: true, state: "reserve", remainingFraction: 0.04 },
+		],
+	};
+
+	it("falls back onto the subscription with the most spare runway, not the first in the chain", async () => {
+		const short = getBundledModel("openai", "gpt-4o-mini");
+		const long = getBundledModel("google", "gemini-2.5-flash");
+		if (!short || !long) throw new Error("Expected bundled test models");
+
+		const requested = await recoverOverBudgetChain([short, long], provider =>
+			subscriptionWithRunway(provider === short.provider ? 20 : 300),
+		);
+
+		expect(requested).toEqual([`${long.provider}/${long.id}`]);
+	});
+
+	it("skips a paid route while any subscription still has room", async () => {
+		const paid = getBundledModel("openrouter", "google/gemini-2.5-flash");
+		const subscription = getBundledModel("openai", "gpt-4o-mini");
+		if (!paid || !subscription) throw new Error("Expected bundled test models");
+
+		const requested = await recoverOverBudgetChain([paid, subscription], provider =>
+			provider === paid.provider ? { state: "unknown", accounts: [] } : subscriptionWithRunway(1),
+		);
+
+		expect(requested).toEqual([`${subscription.provider}/${subscription.id}`]);
+	});
+
+	it("takes a paid route only once every subscription is at its reserve", async () => {
+		const paid = getBundledModel("openrouter", "google/gemini-2.5-flash");
+		const first = getBundledModel("openai", "gpt-4o-mini");
+		const second = getBundledModel("google", "gemini-2.5-flash");
+		if (!paid || !first || !second) throw new Error("Expected bundled test models");
+
+		const requested = await recoverOverBudgetChain([first, paid, second], provider =>
+			provider === "anthropic"
+				? subscriptionWithRunway(1)
+				: provider === paid.provider
+					? { state: "unknown", accounts: [] }
+					: subscriptionAtReserve,
+		);
+
+		expect(requested).toEqual([`${paid.provider}/${paid.id}`]);
+	});
+
 	it("still takes a reserved fallback entry when usage-aware fallback is off", async () => {
 		const primaryModel = getBundledModel("anthropic", "claude-sonnet-4-5");
 		const reservedFallback = getBundledModel("openai", "gpt-4o-mini");
