@@ -3467,6 +3467,10 @@ export class SessionManager {
 		return artifactsDirectoryFor(this.#sessionFile);
 	}
 
+	/** The session storage instance backing this manager. */
+	getStorage(): SessionStorage {
+		return this.#storage;
+	}
 	/** Source artifacts a seance fork reads in place; null for ordinary sessions. */
 	getSeanceSourceArtifactsDir(): string | null {
 		return artifactsDirectoryFor(this.#header?.seanceSource);
