@@ -11,8 +11,11 @@ const SESSION_MANAGER_MODULE = path.join(import.meta.dir, "../../src/session/ses
 /** What the other process reports after each command. */
 type OtherProcessState = { sessionFile: string; notices: SessionPersistenceNotice[] };
 
+const SESSION_STORAGE_MODULE = path.join(import.meta.dir, "../../src/session/session-storage.ts");
+
 const OTHER_PROCESS_SCRIPT = `import { SessionManager } from ${JSON.stringify(SESSION_MANAGER_MODULE)};
-const manager = await SessionManager.open(process.argv.at(-1), undefined, undefined, { suppressBreadcrumb: true });
+import { FileSessionStorage } from ${JSON.stringify(SESSION_STORAGE_MODULE)};
+const manager = await SessionManager.open(process.argv.at(-1), undefined, new FileSessionStorage(), { suppressBreadcrumb: true });
 const notices = [];
 manager.onPersistenceNotice(notice => notices.push(notice));
 const report = () => process.send({ sessionFile: manager.getSessionFile(), notices });
