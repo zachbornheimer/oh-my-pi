@@ -5,6 +5,7 @@
  * The settings registry (`config/registry.ts`) is the source of truth for available settings.
  */
 
+import { theme } from "@oh-my-pi/pi-tui/theme";
 import { APP_NAME, getAgentDir, isRecord } from "@oh-my-pi/pi-utils";
 import chalk from "@oh-my-pi/pi-utils/chalk";
 import { orderedSettings } from "../config/all-settings";
@@ -17,7 +18,7 @@ import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 // Types
 // =============================================================================
 
-export type ConfigAction = "list" | "get" | "set" | "reset" | "path" | "init-xdg";
+export type ConfigAction = "list" | "get" | "set" | "reset" | "path" | "init-xdg" | "validate";
 
 /** Layer `list --scope` reads as written: the agent dir's `config.yml`, or the project's settings files. */
 export type ConfigScope = "global" | "project";
@@ -145,6 +146,18 @@ export async function runConfigCommand(cmd: ConfigCommandArgs): Promise<void> {
 			await initXdg();
 			break;
 	}
+}
+
+/** Preflight: prints the report, and exits non-zero when it holds an error. */
+async function handleValidate(flags: ConfigCommandArgs["flags"]): Promise<void> {
+	const report = await validateConfig({
+		cwd: process.cwd(),
+		configFiles: flags.configFiles,
+		extensionPaths: flags.extensionPaths,
+		noExtensions: flags.noExtensions,
+	});
+	await writeStdout(flags.json ? `${JSON.stringify(report, null, 2)}\n` : formatConfigValidationReport(report));
+	if (!report.ok) process.exit(1);
 }
 
 async function writeStdout(text: string): Promise<void> {
