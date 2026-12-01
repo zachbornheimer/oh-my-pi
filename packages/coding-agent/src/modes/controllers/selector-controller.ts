@@ -2158,7 +2158,6 @@ export class SelectorController {
 						}
 					: {
 							title: "Select a Session to Consult",
-							scopeLabel: false,
 							showCwd: true,
 						}),
 				historyMatcher,
