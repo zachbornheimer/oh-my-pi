@@ -42,7 +42,12 @@ export function LogoutAccountSelector(props: LogoutAccountSelectorProps): JSXNod
 		const result = [
 			pickerAction("confirm", connection ? localLabel : "Sign out", confirmKbd(), { primary: true, danger: true }),
 		];
-		if (connection) result.push(pickerAction("disconnect", connection.disconnectLabel, "f5", { danger: true }));
+		if (connection)
+			result.push(
+				pickerAction("disconnect", connection.disconnectLabel, "f5", {
+					danger: true,
+				}),
+			);
 		if (connection?.manage) result.push(pickerAction("manage", connection.manage.label, "f6"));
 		result.push(closeAction());
 		return result;

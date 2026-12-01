@@ -38,7 +38,11 @@ export function formLayout(form: HtmlForm): FormLayout {
 	form.sections.forEach((section, index) => {
 		const end = section.blocks.length;
 		if (!section.blocks.some(block => block.kind === "field")) {
-			(groups.length === 0 ? intro : lead).push({ section: index, start: 0, end });
+			(groups.length === 0 ? intro : lead).push({
+				section: index,
+				start: 0,
+				end,
+			});
 			return;
 		}
 		// Where each question of this section ends: after each loose field, the last one at the section's
@@ -46,7 +50,15 @@ export function formLayout(form: HtmlForm): FormLayout {
 		// next field: then that field keeps the context before it. A field the keyboard cannot reach (only
 		// disabled options) is no question of its own: it joins the next one.
 		const fieldBlocks = section.blocks.flatMap((block, at) =>
-			block.kind === "field" ? [{ at, through: Math.max(at + 1, block.optionsEnd ?? 0), field: block.field }] : [],
+			block.kind === "field"
+				? [
+						{
+							at,
+							through: Math.max(at + 1, block.optionsEnd ?? 0),
+							field: block.field,
+						},
+					]
+				: [],
 		);
 		const cuts = section.fieldset
 			? []
@@ -63,7 +75,10 @@ export function formLayout(form: HtmlForm): FormLayout {
 			const fields = section.blocks
 				.slice(start, cut)
 				.flatMap(block => (block.kind === "field" ? [form.fields.indexOf(block.field)] : []));
-			groups.push({ parts: [...lead, { section: index, start, end: cut }], fields });
+			groups.push({
+				parts: [...lead, { section: index, start, end: cut }],
+				fields,
+			});
 			lead = [];
 			start = cut;
 		}

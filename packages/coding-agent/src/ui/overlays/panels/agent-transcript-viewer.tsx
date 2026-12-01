@@ -175,7 +175,12 @@ export function AgentTranscriptViewer(props: { readonly model: AgentTranscriptVi
 								<text spans={[{ s: "strong", t: id }]} />
 								<badge text={ref.status} tone={STATUS_TONE[ref.status]} />
 								<text
-									spans={[{ s: "dim", t: ref.parentId ? `${ref.kind} ${SEP} of ${ref.parentId}` : ref.kind }]}
+									spans={[
+										{
+											s: "dim",
+											t: ref.parentId ? `${ref.kind} ${SEP} of ${ref.parentId}` : ref.kind,
+										},
+									]}
 									truncate="end"
 								/>
 								{model.model && <text spans={[{ s: "muted", t: model.model }]} truncate="end" />}
@@ -193,7 +198,12 @@ export function AgentTranscriptViewer(props: { readonly model: AgentTranscriptVi
 					: part(() => (
 							<text
 								key="placeholder"
-								spans={[{ s: "dim", t: sanitizeErrorLine(model.placeholder(), NATIVE_LINE_WIDTH) }]}
+								spans={[
+									{
+										s: "dim",
+										t: sanitizeErrorLine(model.placeholder(), NATIVE_LINE_WIDTH),
+									},
+								]}
 								wrap="word"
 							/>
 						))
@@ -212,8 +222,15 @@ export function AgentTranscriptViewer(props: { readonly model: AgentTranscriptVi
 			))}
 			{part(() => {
 				const hints: KeyHint[] = [];
-				if (model.sendable) hints.push({ keys: actionKbd("tui.input.submit", "enter"), label: "send" });
-				hints.push({ keys: (model.deps.expandKeys[0] ?? "ctrl+o").split("+"), label: "expand" });
+				if (model.sendable)
+					hints.push({
+						keys: actionKbd("tui.input.submit", "enter"),
+						label: "send",
+					});
+				hints.push({
+					keys: (model.deps.expandKeys[0] ?? "ctrl+o").split("+"),
+					label: "expand",
+				});
 				return <Hints hints={hints} />;
 			})}
 		</card>

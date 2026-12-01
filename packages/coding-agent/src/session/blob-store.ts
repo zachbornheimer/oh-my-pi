@@ -86,7 +86,10 @@ function touchReusedBlobSync(blobPath: string, mtimeMs: number): boolean {
 		fs.utimesSync(blobPath, now, now);
 	} catch (err) {
 		if (isEnoent(err)) return false;
-		logger.debug("Failed to refresh reused blob mtime", { blobPath, error: String(err) });
+		logger.debug("Failed to refresh reused blob mtime", {
+			blobPath,
+			error: String(err),
+		});
 	}
 	return true;
 }
@@ -98,7 +101,10 @@ async function touchReusedBlob(blobPath: string, mtimeMs: number): Promise<boole
 		await fsp.utimes(blobPath, now, now);
 	} catch (err) {
 		if (isEnoent(err)) return false;
-		logger.debug("Failed to refresh reused blob mtime", { blobPath, error: String(err) });
+		logger.debug("Failed to refresh reused blob mtime", {
+			blobPath,
+			error: String(err),
+		});
 	}
 	return true;
 }
@@ -433,5 +439,8 @@ export function lazyImageDataSync(blobStore: BlobStore, data: string): LazyFrame
 		logger.warn("Blob not found for image reference", { hash });
 		return undefined;
 	}
-	return { bytes: Math.ceil(size / 3) * 4, read: () => resolveImageDataSync(blobStore, data) };
+	return {
+		bytes: Math.ceil(size / 3) * 4,
+		read: () => resolveImageDataSync(blobStore, data),
+	};
 }

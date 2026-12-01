@@ -37,7 +37,9 @@ defineRolePainter("col", "omp.setup.sign-in", (node, cx): Block => {
 	if (child.kind !== "col" || (child.props() as { role?: string }).role === "omp.login") {
 		if (max === undefined || content.length <= max) return { rows: content };
 		const head = max >= DIALOG_HEAD_ROWS * 2 ? DIALOG_HEAD_ROWS : 0;
-		return { rows: [...content.slice(0, head), ...content.slice(content.length - (max - head))] };
+		return {
+			rows: [...content.slice(0, head), ...content.slice(content.length - (max - head))],
+		};
 	}
 	const intro = term.intro ? [...wrap(cx.theme.fg("muted", LIST_LEAD), cx.width), ""] : [];
 	const lines = term.lines.flatMap(line => wrap(cx.theme.fg(line.color, line.text), cx.width));

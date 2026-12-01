@@ -248,7 +248,11 @@ export class ModelHubState {
 	#strip: StripState | null = null;
 	#assignmentPending = false;
 	/** The role the last hub assign wrote and its row: a repeat Enter there must not toggle it off. */
-	#committed: { selector: string; role: string; scope: ModelRoleSelectionScope | undefined } | null = null;
+	#committed: {
+		selector: string;
+		role: string;
+		scope: ModelRoleSelectionScope | undefined;
+	} | null = null;
 	#presetCursor: { name: string; revision: number } | undefined;
 	#disposed = false;
 
@@ -541,7 +545,11 @@ export class ModelHubState {
 		role: string,
 		index: number,
 	):
-		| { item: ModelBrowserItem; thinkingLevel: ConfiguredThinkingLevel | undefined; upstream: string | undefined }
+		| {
+				item: ModelBrowserItem;
+				thinkingLevel: ConfiguredThinkingLevel | undefined;
+				upstream: string | undefined;
+		  }
 		| undefined {
 		const raw = this.fallbackChains()[role]?.[index];
 		if (!raw || raw.endsWith("/*")) return undefined;
@@ -549,7 +557,11 @@ export class ModelHubState {
 		if (!parsed) return undefined;
 		const item = this.#findFallbackModel(parsed.provider, parsed.id);
 		if (!item) return undefined;
-		return { item, thinkingLevel: parsed.thinkingLevel, upstream: parsed.upstream };
+		return {
+			item,
+			thinkingLevel: parsed.thinkingLevel,
+			upstream: parsed.upstream,
+		};
 	}
 
 	/** The empty list's text in the active scope (with its indent); undefined for the default. */
@@ -647,7 +659,12 @@ export class ModelHubState {
 				return level ? [{ s: "accent", t: level }, { t: ` ${chip.label}` }] : [{ t: chip.label }];
 			}
 			default:
-				return [{ s: "muted", t: chip.action === "fallback" ? "retry-fallback" : chip.label }];
+				return [
+					{
+						s: "muted",
+						t: chip.action === "fallback" ? "retry-fallback" : chip.label,
+					},
+				];
 		}
 	}
 
@@ -660,7 +677,11 @@ export class ModelHubState {
 
 	#sync(): void {
 		const anchorIndex = this.#entries.findIndex(entry => entry.id === this.#activeEntryId);
-		const anchor = { id: this.#activeEntryId, index: anchorIndex, offset: anchorIndex - this.#sidebarScroll };
+		const anchor = {
+			id: this.#activeEntryId,
+			index: anchorIndex,
+			offset: anchorIndex - this.#sidebarScroll,
+		};
 		const scope = buildSessionModelScope(
 			this.source,
 			this.registry,
@@ -756,8 +777,18 @@ export class ModelHubState {
 		}
 		// Roles leads, so downward hops head into model scopes.
 		this.#fixedEntries = [
-			{ id: "roles", kind: "roles", label: "Roles", annotation: `${assigned}/${visibleRoles.length}` },
-			{ id: "all", kind: "all", label: "All models", annotation: String(availableItems.length) },
+			{
+				id: "roles",
+				kind: "roles",
+				label: "Roles",
+				annotation: `${assigned}/${visibleRoles.length}`,
+			},
+			{
+				id: "all",
+				kind: "all",
+				label: "All models",
+				annotation: String(availableItems.length),
+			},
 		];
 		this.#unlockedProviders = [...unlocked].sort((a, b) => a.localeCompare(b)).map(id => providerEntryOf(id, false));
 		this.#lockedProviders = [...locked].sort((a, b) => a.localeCompare(b)).map(id => providerEntryOf(id, true));
@@ -880,7 +911,12 @@ export class ModelHubState {
 				rows.push({ kind: "role", role });
 				const chain = chains[role] ?? [];
 				for (let i = 0; i < chain.length; i++)
-					rows.push({ kind: "fallback", role, chainIndex: i, selector: chain[i]! });
+					rows.push({
+						kind: "fallback",
+						role,
+						chainIndex: i,
+						selector: chain[i]!,
+					});
 			}
 		};
 		const visible = this.visibleRoleIds();
@@ -898,7 +934,12 @@ export class ModelHubState {
 			const chain = chains[key] ?? [];
 			rows.push({ kind: "chainKey", role: key });
 			for (let i = 0; i < chain.length; i++)
-				rows.push({ kind: "fallback", role: key, chainIndex: i, selector: chain[i]! });
+				rows.push({
+					kind: "fallback",
+					role: key,
+					chainIndex: i,
+					selector: chain[i]!,
+				});
 		}
 		rows.push({ kind: "newFallback" });
 		this.#rolesRows = rows;
@@ -1019,7 +1060,9 @@ export class ModelHubState {
 	async #refreshProvider(providerId: string, refreshCommandCredentials = false): Promise<void> {
 		try {
 			if (refreshCommandCredentials)
-				await this.registry.refreshProvider(providerId, "online", { refreshCommandCredentials: true });
+				await this.registry.refreshProvider(providerId, "online", {
+					refreshCommandCredentials: true,
+				});
 			else await this.registry.refreshProvider(providerId, "online");
 			await this.#afterRegistryRefresh(providerId);
 		} catch (error) {
@@ -1169,7 +1212,10 @@ export class ModelHubState {
 		}
 		chips.push(
 			{ label: `fallbacks:${item.model.id}`, action: "fallbackModel" },
-			{ label: `fallbacks:${item.model.provider}/*`, action: "fallbackProvider" },
+			{
+				label: `fallbacks:${item.model.provider}/*`,
+				action: "fallbackProvider",
+			},
 		);
 		// `retry-fallback` appends to the default chain: chat-capable models only.
 		if (this.source.getRoleInfo("default").accepts(item.model)) chips.push({ label: "fallback", action: "fallback" });
@@ -1209,10 +1255,13 @@ export class ModelHubState {
 	}
 
 	/** A chain entry's model, effort and `@upstream` routing (an exact literal id wins over routing). */
-	#parseFallbackEntry(
-		raw: string,
-	):
-		| { provider: string; id: string; thinkingLevel?: ConfiguredThinkingLevel; upstream: string | undefined }
+	#parseFallbackEntry(raw: string):
+		| {
+				provider: string;
+				id: string;
+				thinkingLevel?: ConfiguredThinkingLevel;
+				upstream: string | undefined;
+		  }
 		| undefined {
 		const trimmed = raw.trim();
 		const parse = (pattern: string) =>
@@ -1761,7 +1810,11 @@ export class ModelHubState {
 				this.#startBrowsing();
 				return;
 			case "newRole":
-				this.#strip = { kind: "name", purpose: "role", field: { text: "", cursor: 0 } };
+				this.#strip = {
+					kind: "name",
+					purpose: "role",
+					field: { text: "", cursor: 0 },
+				};
 				return;
 			case "separator":
 				return;
@@ -1821,11 +1874,19 @@ export class ModelHubState {
 				return;
 			}
 			case "new":
-				this.#strip = { kind: "name", purpose: "role", field: { text: "", cursor: 0 } };
+				this.#strip = {
+					kind: "name",
+					purpose: "role",
+					field: { text: "", cursor: 0 },
+				};
 				return;
 			case "save":
 				if (this.callbacks.onSavePreset)
-					this.#strip = { kind: "name", purpose: "preset", field: { text: "", cursor: 0 } };
+					this.#strip = {
+						kind: "name",
+						purpose: "preset",
+						field: { text: "", cursor: 0 },
+					};
 				return;
 			case "nextPreset":
 			case "prevPreset":
@@ -1836,7 +1897,12 @@ export class ModelHubState {
 				const model = this.roleRowModel();
 				if (!model) return;
 				const draft = this.source.compactionPointFor?.(model)?.draft ?? "";
-				this.#strip = { kind: "name", purpose: "compaction", model, field: { text: draft, cursor: draft.length } };
+				this.#strip = {
+					kind: "name",
+					purpose: "compaction",
+					model,
+					field: { text: draft, cursor: draft.length },
+				};
 				return;
 			}
 			case "thinking":
@@ -2056,7 +2122,9 @@ export class ModelHubState {
 			}
 			case "refresh":
 				if (entry.kind === "provider" && !entry.locked)
-					this.#scheduleProviderRefresh(entry.providerId ?? "", { force: true });
+					this.#scheduleProviderRefresh(entry.providerId ?? "", {
+						force: true,
+					});
 				return;
 			case "login":
 				if (this.lockedView()) this.#requestLogin(entry);
@@ -2070,7 +2138,12 @@ export class ModelHubState {
 
 /** A browser row for `model`. */
 function itemOf(model: Model): ModelBrowserItem {
-	return { provider: model.provider, id: model.id, model, selector: `${model.provider}/${model.id}` };
+	return {
+		provider: model.provider,
+		id: model.id,
+		model,
+		selector: `${model.provider}/${model.id}`,
+	};
 }
 
 /** Thinking strip chips for `options`. */

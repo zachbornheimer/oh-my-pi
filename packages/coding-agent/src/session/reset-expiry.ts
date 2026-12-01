@@ -210,7 +210,10 @@ function planAsLastChance(
 			? { ...credit, expiresAt: new Date(expiresAtMs - shiftMs).toISOString() }
 			: credit;
 	});
-	const inventory = { ...(report.resetCredits ?? { availableCount: 0 }), credits };
+	const inventory = {
+		...(report.resetCredits ?? { availableCount: 0 }),
+		credits,
+	};
 	const lastChance: UsageReport = { ...report, resetCredits: inventory };
 	const episodes = {
 		attemptedKeys: new Set<string>(),
@@ -230,7 +233,15 @@ function planAsLastChance(
 				expirySalvage: true,
 			},
 			identity: undefined,
-			reports: [{ ...lastChance, metadata: { ...report.metadata, resetCreditCredentialId: credentialId } }],
+			reports: [
+				{
+					...lastChance,
+					metadata: {
+						...report.metadata,
+						resetCreditCredentialId: credentialId,
+					},
+				},
+			],
 			...episodes,
 		});
 	}
@@ -276,7 +287,10 @@ export function claimResetExpiryNotice(
 		const warning = classifyResetExpiry(report, nowMs);
 		if (!warning || warning.expiresAtMs - nowMs > NOTICE_LEAD_MS) continue;
 		const account =
-			resetAccountLockKey({ provider: warning.provider, ...usageReportIdentity(report) }) ?? warning.provider;
+			resetAccountLockKey({
+				provider: warning.provider,
+				...usageReportIdentity(report),
+			}) ?? warning.provider;
 		const expiryMinute = Math.round(warning.expiresAtMs / DEBOUNCE_BUCKET_MS);
 		if (!claim(`reset-expiry|${account}|${expiryMinute}`, warning.expiresAtMs)) continue;
 		accounts++;

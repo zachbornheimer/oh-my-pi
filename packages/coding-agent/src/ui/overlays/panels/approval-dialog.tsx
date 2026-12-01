@@ -49,7 +49,11 @@ export interface ApprovalGrant {
 export type ApprovalChoice =
 	| { readonly kind: "once" }
 	| { readonly kind: "session" }
-	| { readonly kind: "grant"; readonly index: number; readonly remember: boolean };
+	| {
+			readonly kind: "grant";
+			readonly index: number;
+			readonly remember: boolean;
+	  };
 
 export interface ApprovalDialogOptions {
 	/** The whole call, shown by Details. */
@@ -155,7 +159,12 @@ export function ApprovalDialog(props: ApprovalDialogProps): JSXNode {
 		else if (!armed()) return;
 		else if (id === "once") props.onApprove({ kind: "once" });
 		else if (id === "session") props.onApprove({ kind: "session" });
-		else props.onApprove({ kind: "grant", index: Number(id.slice(5)), remember: untrack(remember) });
+		else
+			props.onApprove({
+				kind: "grant",
+				index: Number(id.slice(5)),
+				remember: untrack(remember),
+			});
 	};
 	const move = (delta: number) => {
 		const at = ids.indexOf(untrack(selected));

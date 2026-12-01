@@ -185,7 +185,11 @@ export function lookupTableChart(table: Tokens.Table): ChartLookup {
 	if (entry.chart !== undefined) return entry.chart;
 	if (entry.pending) return entry.pending;
 	const { analysis, guess } = entry;
-	const pick = chartPlanner!({ markdown: table.raw, table: analysis, guess: guess! });
+	const pick = chartPlanner!({
+		markdown: table.raw,
+		table: analysis,
+		guess: guess!,
+	});
 	if (!pick) {
 		entry.chart = drawChart(analysis, guess!, true);
 		return entry.chart;
@@ -195,7 +199,9 @@ export function lookupTableChart(table: Tokens.Table): ChartLookup {
 			entry.chart = plan ? drawChart(analysis, plan) : null;
 		},
 		(error: unknown) => {
-			logger.debug("Smart table chart failed; drawing the local guess", { error: String(error) });
+			logger.debug("Smart table chart failed; drawing the local guess", {
+				error: String(error),
+			});
 			entry.chart = drawChart(analysis, guess!, true);
 		},
 	);

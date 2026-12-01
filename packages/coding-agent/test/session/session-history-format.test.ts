@@ -22,8 +22,18 @@ function buildMessages(): unknown[] {
 			content: [
 				{ type: "thinking", thinking: "SECRET-THOUGHT about the approach" },
 				{ type: "text", text: "Reading it now." },
-				{ type: "toolCall", id: "tc-1", name: "read", arguments: { path: "src/config.ts" } },
-				{ type: "toolCall", id: "tc-2", name: "bash", arguments: { command: "bun test" } },
+				{
+					type: "toolCall",
+					id: "tc-1",
+					name: "read",
+					arguments: { path: "src/config.ts" },
+				},
+				{
+					type: "toolCall",
+					id: "tc-2",
+					name: "bash",
+					arguments: { command: "bun test" },
+				},
 			],
 			api: "anthropic-messages",
 			provider: "anthropic",
@@ -91,12 +101,16 @@ describe("formatSessionHistoryMarkdown", () => {
 	});
 
 	it("prefixes an H1 title when requested", () => {
-		const output = formatSessionHistoryMarkdown(buildMessages(), { title: "Spawnling (idle)" });
+		const output = formatSessionHistoryMarkdown(buildMessages(), {
+			title: "Spawnling (idle)",
+		});
 		expect(output.startsWith("# Spawnling (idle)\n")).toBe(true);
 	});
 
 	it("renders watched roles using bold text rather than level-2 headers when watchedRoles is true", () => {
-		const output = formatSessionHistoryMarkdown(buildMessages(), { watchedRoles: true });
+		const output = formatSessionHistoryMarkdown(buildMessages(), {
+			watchedRoles: true,
+		});
 		expect(output).toContain("**user**:");
 		expect(output).toContain("**agent**:");
 		expect(output).not.toContain("## user");
@@ -154,7 +168,10 @@ describe("formatSessionHistoryMarkdown", () => {
 						type: "toolCall",
 						id: "tc-grep",
 						name: "grep",
-						arguments: { pattern: "PRIMARY_ARG_KEYS", path: "packages/coding-agent/src/session" },
+						arguments: {
+							pattern: "PRIMARY_ARG_KEYS",
+							path: "packages/coding-agent/src/session",
+						},
 					},
 				],
 				timestamp: 1,
@@ -183,7 +200,10 @@ describe("formatSessionHistoryMarkdown", () => {
 						type: "toolCall",
 						id: "tc-astgrep",
 						name: "ast_grep",
-						arguments: { pat: "console.log($$$)", path: "packages/coding-agent/src/**/*.ts" },
+						arguments: {
+							pat: "console.log($$$)",
+							path: "packages/coding-agent/src/**/*.ts",
+						},
 					},
 				],
 				timestamp: 1,
@@ -241,7 +261,10 @@ describe("formatSessionHistoryMarkdown", () => {
 						type: "toolCall",
 						id: "tc-intent",
 						name: "read",
-						arguments: { path: "src/config.ts", [INTENT_FIELD]: "reading config file" },
+						arguments: {
+							path: "src/config.ts",
+							[INTENT_FIELD]: "reading config file",
+						},
 					},
 					{
 						type: "toolCall",
@@ -271,7 +294,9 @@ describe("formatSessionHistoryMarkdown", () => {
 			},
 		];
 
-		const outputWithIntent = formatSessionHistoryMarkdown(messages, { includeToolIntent: true });
+		const outputWithIntent = formatSessionHistoryMarkdown(messages, {
+			includeToolIntent: true,
+		});
 		expect(outputWithIntent).toContain("// reading config file\n→ read(src/config.ts) ⇒ ok · 1 line");
 		// The long intent should be flattened to one line and truncated to 80 characters (including ellipsis).
 		expect(outputWithIntent).toContain(
@@ -293,7 +318,10 @@ describe("formatSessionHistoryMarkdown", () => {
 						name: "advise",
 						// Severity is intentionally placed before note so the test proves
 						// PRIMARY_ARG_KEYS / the special-case picks the note, not insertion order.
-						arguments: { severity: "concern", note: "Avoid shadowing the outer variable." },
+						arguments: {
+							severity: "concern",
+							note: "Avoid shadowing the outer variable.",
+						},
 					},
 				],
 				timestamp: 1,
@@ -317,7 +345,12 @@ describe("formatSessionHistoryMarkdown", () => {
 		const delta = [
 			{
 				role: "assistant",
-				content: [{ type: "text", text: "It's safe to remove it. I'd run `rm -rf .wt/foo` but will stop here." }],
+				content: [
+					{
+						type: "text",
+						text: "It's safe to remove it. I'd run `rm -rf .wt/foo` but will stop here.",
+					},
+				],
 				stopReason: "endTurn",
 				timestamp: 1,
 			},
@@ -396,7 +429,14 @@ describe("formatSessionHistoryMarkdown", () => {
 				[
 					{
 						role: "assistant",
-						content: [{ type: "toolCall", id: "c1", name: "edit", arguments: { path: "big.ts" } }],
+						content: [
+							{
+								type: "toolCall",
+								id: "c1",
+								name: "edit",
+								arguments: { path: "big.ts" },
+							},
+						],
 						timestamp: 1,
 					},
 					{
@@ -502,7 +542,12 @@ describe("formatSessionHistoryMarkdown", () => {
 							name: "bash",
 							arguments: { command: `${"p".repeat(105)}${spaced} suffix` },
 						},
-						{ type: "toolCall", id: "c2", name: "bash", arguments: { command: `${"q".repeat(100)}${long}` } },
+						{
+							type: "toolCall",
+							id: "c2",
+							name: "bash",
+							arguments: { command: `${"q".repeat(100)}${long}` },
+						},
 					],
 					timestamp: 2,
 				},
@@ -561,7 +606,14 @@ describe("advisor-view shortening label (#12777)", () => {
 		return [
 			{
 				role: "assistant",
-				content: [{ type: "toolCall", id: "r1", name: "read", arguments: { path: "report:raw:1-150" } }],
+				content: [
+					{
+						type: "toolCall",
+						id: "r1",
+						name: "read",
+						arguments: { path: "report:raw:1-150" },
+					},
+				],
 				timestamp: 1,
 			},
 			{
@@ -577,7 +629,9 @@ describe("advisor-view shortening label (#12777)", () => {
 	}
 
 	it("labels the lines only the advisor view cut as part of the result the main thread received", () => {
-		const output = formatSessionHistoryMarkdown(readTranscript(complete), { expandToolIO: true });
+		const output = formatSessionHistoryMarkdown(readTranscript(complete), {
+			expandToolIO: true,
+		});
 
 		expect(output).toContain(`Tool result (${ELIDED_HERE}):\n`);
 		expect(output).toMatch(/\[…\d+ln elided…\]/);
@@ -586,7 +640,9 @@ describe("advisor-view shortening label (#12777)", () => {
 	// One representative case for tool-side metadata (summary or meta.limits): the formatter
 	// never reads these shapes, so the label is the same for every one of them.
 	it("makes no completeness claim when the read result carries tool-side metadata", () => {
-		const details = { meta: { limits: { matchLimit: { reached: 150, suggestion: 300 } } } };
+		const details = {
+			meta: { limits: { matchLimit: { reached: 150, suggestion: 300 } } },
+		};
 		const output = formatSessionHistoryMarkdown(readTranscript(complete, details), { expandToolIO: true });
 
 		expect(output).toContain(`Tool result (${ELIDED_HERE}):\n`);

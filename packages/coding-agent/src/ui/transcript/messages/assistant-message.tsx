@@ -156,12 +156,19 @@ export function renderAssistantText(
 	let out = text;
 	for (const renderer of renderers) {
 		try {
-			const rendered = renderer({ message, contentIndex, text: out, streaming });
+			const rendered = renderer({
+				message,
+				contentIndex,
+				text: out,
+				streaming,
+			});
 			if (typeof rendered === "string") out = rendered;
 		} catch (error) {
 			if (failedTextRenderers.has(renderer)) continue;
 			failedTextRenderers.add(renderer);
-			logger.warn("Assistant text renderer failed; drawing its input", { error: String(error) });
+			logger.warn("Assistant text renderer failed; drawing its input", {
+				error: String(error),
+			});
 		}
 	}
 	return out;
@@ -429,7 +436,12 @@ export function AssistantMessageBlock(props: { model: AssistantMessageModel }): 
 							if (chart instanceof Promise) awaitChart(chart);
 							if (!native && chart) out.set(`chart:${key}`, { kind: "chart", source: chart });
 							else if (typeof chart === "string")
-								out.set(key, { kind: "text", source: "", native: chartFence(chart), stream: false });
+								out.set(key, {
+									kind: "text",
+									source: "",
+									native: chartFence(chart),
+									stream: false,
+								});
 						} else {
 							const tail = stream && at === segments.length - 1;
 							const prose = segment.text.trim();
@@ -449,7 +461,12 @@ export function AssistantMessageBlock(props: { model: AssistantMessageModel }): 
 					markdown(rendered, streaming, candidate);
 					continue;
 				}
-				const figures = figureSegments(rendered, { charts: false, showImages, renderSvg, renderEmbeds });
+				const figures = figureSegments(rendered, {
+					charts: false,
+					showImages,
+					renderSvg,
+					renderEmbeds,
+				});
 				if (figures.every(figure => figure.kind === "md")) {
 					markdown(rendered, false);
 					continue;
@@ -513,7 +530,12 @@ export function AssistantMessageBlock(props: { model: AssistantMessageModel }): 
 				if (mediaPath && showByPath) continue;
 				images.forEach((image, n) => {
 					if (image.data && image.mimeType)
-						out.set(`r${id}:${n}`, { kind: "image", image, tool: true, path: mediaPath });
+						out.set(`r${id}:${n}`, {
+							kind: "image",
+							image,
+							tool: true,
+							path: mediaPath,
+						});
 				});
 			}
 		}
@@ -690,7 +712,11 @@ function ReplyPart(props: {
 				// Held before it was trimmed: a second hold would take the finished row for a partial one.
 				prepared={() => (text()?.stream ? true : undefined)}
 				tone={props.tone}
-				term={() => ({ source: text()?.source, links: text()?.links, deferFigures: text()?.deferFigures })}
+				term={() => ({
+					source: text()?.source,
+					links: text()?.links,
+					deferFigures: text()?.deferFigures,
+				})}
 			/>
 		);
 	}

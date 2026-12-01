@@ -64,7 +64,12 @@ export class SessionProviderBoundary {
 	 * Latest image attachments addressable by tools as `Image #N` or `attachment://N`: the newest
 	 * user/developer message with images.
 	 */
-	getImageAttachments(): { label: string; uri: string; image: ImageContent; sourcePath: string }[] {
+	getImageAttachments(): {
+		label: string;
+		uri: string;
+		image: ImageContent;
+		sourcePath: string;
+	}[] {
 		for (let i = this.#host.agent.state.messages.length - 1; i >= 0; i--) {
 			const message = this.#host.agent.state.messages[i];
 			if (!message) continue;
@@ -378,7 +383,10 @@ export class SessionProviderBoundary {
 			const archive = obfuscateText(variant.archive);
 			const summary = obfuscator.obfuscate(variant.summary);
 			if (archive !== variant.archive || summary !== variant.summary) {
-				obfuscated = { ...obfuscated, withoutThinking: { ...variant, summary, archive } };
+				obfuscated = {
+					...obfuscated,
+					withoutThinking: { ...variant, summary, archive },
+				};
 			}
 		}
 		return obfuscated === slot ? preserveData : { ...preserveData, [snapcompact.PRESERVE_KEY]: obfuscated };

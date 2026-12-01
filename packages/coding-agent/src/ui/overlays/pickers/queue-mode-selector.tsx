@@ -25,7 +25,11 @@ export function QueueModeSelector(props: QueueModeSelectorProps): JSXNode {
 					detail: "Each queued message gets its own turn",
 					badges: [{ text: "recommended" }],
 				},
-				{ id: "all", label: "All at once", detail: "Queued messages are sent together in one turn" },
+				{
+					id: "all",
+					label: "All at once",
+					detail: "Queued messages are sent together in one turn",
+				},
 			]}
 			initial={props.current}
 			current={[props.current]}

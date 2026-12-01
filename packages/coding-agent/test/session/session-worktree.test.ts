@@ -27,7 +27,11 @@ import {
 } from "../../src/session/session-worktree";
 import { makeAssistantMessage } from "../session-manager/helpers";
 
-const clean: SessionWorktreeState = { dirty: false, moved: false, offBranch: false };
+const clean: SessionWorktreeState = {
+	dirty: false,
+	moved: false,
+	offBranch: false,
+};
 
 /** Setting overrides under which `/wt` makes linked git worktrees even where ovnfs is installed. */
 const NO_OVNFS = { "ovnfs.path": "/nonexistent/ovnfs" };
@@ -130,7 +134,9 @@ describe("session worktree helpers (real git)", () => {
 	});
 
 	const create = (keepChanges = true, name = branch) =>
-		createSessionWorktree(repo, Settings.isolated(NO_OVNFS), name, { keepChanges });
+		createSessionWorktree(repo, Settings.isolated(NO_OVNFS), name, {
+			keepChanges,
+		});
 
 	it("offers a worktree only in a primary checkout with commits", async () => {
 		const plain = path.join(root, "plain");
@@ -174,7 +180,10 @@ describe("session worktree helpers (real git)", () => {
 		const wt = await create();
 		git(wt.path, "switch", "-q", "--detach");
 		await commitFile(wt.path, "detached.txt");
-		expect(await inspectSessionWorktree(wt)).toEqual({ ...clean, offBranch: true });
+		expect(await inspectSessionWorktree(wt)).toEqual({
+			...clean,
+			offBranch: true,
+		});
 		const prompts: string[] = [];
 		const plan = await planWorktreeExit(
 			[wt],
@@ -396,7 +405,11 @@ describe("session worktree helpers (real git)", () => {
 		let rescans = 0;
 		vi.spyOn(vcs, "runPostCheckoutHook").mockImplementation(async () => {
 			ended = true;
-			return { exitCode: 0, stdout: new Uint8Array(), stderr: new Uint8Array() };
+			return {
+				exitCode: 0,
+				stdout: new Uint8Array(),
+				stderr: new Uint8Array(),
+			};
 		});
 		await runSessionWorktreeHook(wt, {
 			get isDisposed() {
@@ -467,13 +480,22 @@ describe("session worktree helpers (ovnfs checkout)", () => {
 		savedEnv = process.env.OMP_WORKTREE_DIR;
 		process.env.OMP_WORKTREE_DIR = path.join(root, "wt");
 		checkouts = new Map();
-		vi.spyOn(daemon, "startDaemon").mockResolvedValue({ socket: path.join(root, "ovnfs.sock") });
-		vi.spyOn(daemon, "runningDaemon").mockResolvedValue({ socket: path.join(root, "ovnfs.sock") });
+		vi.spyOn(daemon, "startDaemon").mockResolvedValue({
+			socket: path.join(root, "ovnfs.sock"),
+		});
+		vi.spyOn(daemon, "runningDaemon").mockResolvedValue({
+			socket: path.join(root, "ovnfs.sock"),
+		});
 		vi.spyOn(client, "socketFeatures").mockResolvedValue(new Set(["rm.keep_commits"]));
 		// A daemon whose checkouts are plain copies of the folder with their own git dir, as ovnfs serves them.
 		vi.spyOn(client, "callSocket").mockImplementation(
 			async <T>(_socket: string, op: string, args: object): Promise<T> => {
-				const request = args as { dir?: string; name?: string; rev?: string; checkout?: string };
+				const request = args as {
+					dir?: string;
+					name?: string;
+					rev?: string;
+					checkout?: string;
+				};
 				if (op === "ls") return { checkouts: [...checkouts.values()] } as T;
 				const target = path.join(mount, request.name ?? request.checkout ?? "");
 				if (op === "new" && request.dir && request.name) {
@@ -483,7 +505,12 @@ describe("session worktree helpers (ovnfs checkout)", () => {
 						git(target, "checkout", "-q", "-f", "--detach", request.rev);
 						git(target, "clean", "-fdq");
 					}
-					const checkout = { name: request.name, path: target, source: request.dir, created: crypto.randomUUID() };
+					const checkout = {
+						name: request.name,
+						path: target,
+						source: request.dir,
+						created: crypto.randomUUID(),
+					};
 					checkouts.set(request.name, checkout);
 					return { checkout } as T;
 				}
@@ -507,7 +534,9 @@ describe("session worktree helpers (ovnfs checkout)", () => {
 
 	it("opens a checkout on the new branch, leaves the source repo without it, and removes it clean", async () => {
 		await Bun.write(path.join(repo, "tracked.txt"), "edited\n");
-		const wt = await createSessionWorktree(repo, settings, branch, { keepChanges: false });
+		const wt = await createSessionWorktree(repo, settings, branch, {
+			keepChanges: false,
+		});
 		expect(await Bun.file(path.join(wt.path, "tracked.txt")).text()).toBe("base\n");
 		expect(git(wt.path, "symbolic-ref", "HEAD")).toBe(`refs/heads/${branch}`);
 		expect(branchSha(repo, branch)).toBeNull();
@@ -576,14 +605,21 @@ describe("session worktree helpers (ovnfs checkout)", () => {
 		const wt = await createSessionWorktree(repo, settings, branch);
 		const native = await createSessionWorktree(
 			repo,
-			Settings.isolated({ "isolation.backend": "rcopy", "ovnfs.path": "/not-found/ovnfs" }),
+			Settings.isolated({
+				"isolation.backend": "rcopy",
+				"ovnfs.path": "/not-found/ovnfs",
+			}),
 			"wt/git",
 		);
 		const sessionsRoot = path.join(root, "sessions");
 		const sourceDir = sessionDirForCwd(repo, sessionsRoot);
 		const checkoutDir = sessionDirForCwd(wt.path, sessionsRoot);
 		const session = SessionManager.create(wt.path, checkoutDir);
-		session.appendMessage({ role: "user", content: "working in ovnfs", timestamp: 1 });
+		session.appendMessage({
+			role: "user",
+			content: "working in ovnfs",
+			timestamp: 1,
+		});
 		session.appendMessage(makeAssistantMessage());
 		await session.setSessionName("ovnfs work", "user");
 		await session.flush();

@@ -137,7 +137,9 @@ export class EvalRunner {
 		try {
 			options?.onRecorded?.(message);
 		} catch (error) {
-			logger.error("python onRecorded callback failed", { error: String(error) });
+			logger.error("python onRecorded callback failed", {
+				error: String(error),
+			});
 		}
 	}
 
@@ -207,11 +209,15 @@ export class EvalRunner {
 				disposeKernelSessionsByOwner(this.#kernelOwnerId, {
 					keepSessionId: namespacePythonSessionId(sessionId),
 				}),
-				disposeVmContextsByOwner(this.#kernelOwnerId, { keepSessionId: namespaceJsSessionId(sessionId) }),
+				disposeVmContextsByOwner(this.#kernelOwnerId, {
+					keepSessionId: namespaceJsSessionId(sessionId),
+				}),
 			]);
 			for (const result of results) {
 				if (result.status === "rejected") {
-					logger.warn("Failed to release stale eval kernels", { error: String(result.reason) });
+					logger.warn("Failed to release stale eval kernels", {
+						error: String(result.reason),
+					});
 				}
 			}
 		})();

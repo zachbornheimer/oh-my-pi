@@ -58,7 +58,9 @@ describe("/switch slash command", () => {
 		const handled = await executeBuiltinSlashCommand("/switch", harness.runtime);
 
 		expect(handled).toBe(true);
-		expect(harness.showModelSelector).toHaveBeenCalledWith({ temporaryOnly: true });
+		expect(harness.showModelSelector).toHaveBeenCalledWith({
+			temporaryOnly: true,
+		});
 		expect(harness.setText).toHaveBeenCalledWith("");
 	});
 

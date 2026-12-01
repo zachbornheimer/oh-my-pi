@@ -18,7 +18,10 @@ import { appInterruptKeys } from "../../../config/keybindings/matchers";
 interface PauseTerm {
 	readonly since: number;
 	readonly session?: string;
-	readonly work: { readonly unsettledTurns: number; readonly unfinishedJobs: number };
+	readonly work: {
+		readonly unsettledTurns: number;
+		readonly unfinishedJobs: number;
+	};
 }
 
 /** Narrowest screen that gets the full layout. */

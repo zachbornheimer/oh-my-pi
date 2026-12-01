@@ -166,7 +166,9 @@ export class HistoryStorage {
 	/** Prompts accepted by {@link add} and not yet written, oldest first: always the drain's pending batch. */
 	#queued: QueuedPrompt[] = [];
 	/** Coalesces submitted prompts into one deferred transaction off the submit keystroke. */
-	#drain = new AsyncDrain<QueuedPrompt>(HISTORY_FLUSH_DELAY_MS, { unref: true });
+	#drain = new AsyncDrain<QueuedPrompt>(HISTORY_FLUSH_DELAY_MS, {
+		unref: true,
+	});
 	/** Negative stand-in ids handed out for queued prompts without a stored row, keyed by prompt. */
 	#provisionalIds = new Map<string, number>();
 
@@ -209,7 +211,9 @@ END;
 			try {
 				this.#db.run("INSERT INTO history_fts(history_fts) VALUES('rebuild')");
 			} catch (error) {
-				logger.warn("HistoryStorage FTS rebuild failed", { error: String(error) });
+				logger.warn("HistoryStorage FTS rebuild failed", {
+					error: String(error),
+				});
 			}
 		}
 		this.#assertRecentWindowReadable();
@@ -423,7 +427,9 @@ ON CONFLICT(prompt) DO UPDATE SET
 		try {
 			subRows = this.#searchSubstring(terms, fetchLimit, filter);
 		} catch (error) {
-			logger.error("HistoryStorage substring search failed", { error: String(error) });
+			logger.error("HistoryStorage substring search failed", {
+				error: String(error),
+			});
 		}
 
 		if (ftsRows.length === 0) {
@@ -504,7 +510,9 @@ ON CONFLICT(prompt) DO UPDATE SET
 				)
 				.get(prompt);
 		} catch (error) {
-			logger.debug("HistoryStorage stored-row lookup failed", { error: String(error) });
+			logger.debug("HistoryStorage stored-row lookup failed", {
+				error: String(error),
+			});
 			return null;
 		}
 	}
@@ -585,7 +593,9 @@ ON CONFLICT(prompt) DO UPDATE SET
 	 * caller can rebuild the FTS index.
 	 */
 	#rebuildHistory(): boolean {
-		const versionRow = this.#db.query("PRAGMA user_version").get() as { user_version: number };
+		const versionRow = this.#db.query("PRAGMA user_version").get() as {
+			user_version: number;
+		};
 		if (versionRow.user_version >= HISTORY_DATA_VERSION) return false;
 		let rows: HistoryRow[];
 		try {
@@ -596,7 +606,9 @@ ON CONFLICT(prompt) DO UPDATE SET
 				)
 				.all() as HistoryRow[];
 		} catch (error) {
-			logger.error("HistoryStorage rebuild dump failed", { error: String(error) });
+			logger.error("HistoryStorage rebuild dump failed", {
+				error: String(error),
+			});
 			return false;
 		}
 		const winners = new Map<string, HistoryRow>();
@@ -630,7 +642,10 @@ ON CONFLICT(prompt) DO UPDATE SET
 			this.#db.run(`PRAGMA user_version = ${HISTORY_DATA_VERSION}`);
 		})();
 		if (winners.size < rows.length) {
-			logger.debug("HistoryStorage collapsed rows during rebuild", { before: rows.length, after: winners.size });
+			logger.debug("HistoryStorage collapsed rows during rebuild", {
+				before: rows.length,
+				after: winners.size,
+			});
 		}
 		return true;
 	}
@@ -648,7 +663,9 @@ ON CONFLICT(prompt) DO UPDATE SET
 			)
 			.get() as { foreign_rows: number };
 		if (window.foreign_rows === 0) return;
-		const check = this.#db.query("PRAGMA quick_check(1)").get() as { quick_check: string };
+		const check = this.#db.query("PRAGMA quick_check(1)").get() as {
+			quick_check: string;
+		};
 		if (check.quick_check === "ok") return;
 		throw Object.assign(new Error(`database disk image is malformed (${check.quick_check})`), {
 			code: "SQLITE_CORRUPT",
@@ -710,9 +727,15 @@ ON CONFLICT(prompt) DO UPDATE SET
 				if (Number.isSafeInteger(sequence)) {
 					target.run("UPDATE sqlite_sequence SET seq = max(seq, ?) WHERE name = 'history'", [sequence as number]);
 				}
-				return { prompts: prompts.length, ...salvageSessionIndex(source as Database, target) };
+				return {
+					prompts: prompts.length,
+					...salvageSessionIndex(source as Database, target),
+				};
 			})();
-			logger.warn("Salvaged readable rows from a damaged history database", { backupPath, ...counts });
+			logger.warn("Salvaged readable rows from a damaged history database", {
+				backupPath,
+				...counts,
+			});
 		} catch (error) {
 			logger.error("HistoryStorage salvage failed; the damaged store is preserved", {
 				backupPath,

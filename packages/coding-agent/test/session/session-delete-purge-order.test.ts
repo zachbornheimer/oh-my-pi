@@ -32,7 +32,13 @@ class FailOnceRemoveBackend implements SessionStorageBackend {
 	}
 
 	loadIndex(): Promise<Iterable<SessionStorageIndexEntry>> {
-		return Promise.resolve([{ path: this.#sessionPath, size: Buffer.byteLength(this.#content), mtimeMs: 1 }]);
+		return Promise.resolve([
+			{
+				path: this.#sessionPath,
+				size: Buffer.byteLength(this.#content),
+				mtimeMs: 1,
+			},
+		]);
 	}
 
 	readFull(target: string): Promise<string | null> {
@@ -96,9 +102,11 @@ function seedStores(
 function historyPrompts(historyDbPath: string): string[] {
 	const db = new Database(historyDbPath);
 	try {
-		return (db.query("SELECT prompt FROM history ORDER BY id").all() as Array<{ prompt: string }>).map(
-			row => row.prompt,
-		);
+		return (
+			db.query("SELECT prompt FROM history ORDER BY id").all() as Array<{
+				prompt: string;
+			}>
+		).map(row => row.prompt);
 	} finally {
 		db.close();
 	}
@@ -142,15 +150,21 @@ describe("deleteSessionWithArtifacts purge order", () => {
 			.spyOn(storage, "unlink")
 			.mockRejectedValueOnce(Object.assign(new Error("permission denied"), { code: "EACCES" }));
 
-		await expect(storage.deleteSessionWithArtifacts(sessionPath, { historyDbPath, statsDbPath })).rejects.toThrow(
-			"permission denied",
-		);
+		await expect(
+			storage.deleteSessionWithArtifacts(sessionPath, {
+				historyDbPath,
+				statsDbPath,
+			}),
+		).rejects.toThrow("permission denied");
 		expect(fs.existsSync(sessionPath)).toBe(true);
 		expect(historyPrompts(historyDbPath)).toEqual([marker, "other prompt"]);
 		expect(statsFiles(statsDbPath)).toEqual([sessionPath, keepPath]);
 
 		unlink.mockRestore();
-		await storage.deleteSessionWithArtifacts(sessionPath, { historyDbPath, statsDbPath });
+		await storage.deleteSessionWithArtifacts(sessionPath, {
+			historyDbPath,
+			statsDbPath,
+		});
 
 		expect(fs.existsSync(sessionPath)).toBe(false);
 		expect(historyPrompts(historyDbPath)).toEqual(["other prompt"]);
@@ -173,7 +187,10 @@ describe("deleteSessionWithArtifacts purge order", () => {
 		const storage = new FileSessionStorage();
 		let thrown: unknown;
 		try {
-			await storage.deleteSessionWithArtifacts(sessionPath, { historyDbPath, statsDbPath });
+			await storage.deleteSessionWithArtifacts(sessionPath, {
+				historyDbPath,
+				statsDbPath,
+			});
 		} catch (err) {
 			thrown = err;
 		}
@@ -199,15 +216,21 @@ describe("deleteSessionWithArtifacts purge order", () => {
 		const indexed = new IndexedSessionStorage(new FailOnceRemoveBackend(sessionPath, content));
 		await indexed.initialize();
 
-		await expect(indexed.deleteSessionWithArtifacts(sessionPath, { historyDbPath, statsDbPath })).rejects.toThrow(
-			"backend removal failed",
-		);
+		await expect(
+			indexed.deleteSessionWithArtifacts(sessionPath, {
+				historyDbPath,
+				statsDbPath,
+			}),
+		).rejects.toThrow("backend removal failed");
 		expect(indexed.existsSync(sessionPath)).toBe(true);
 		expect(await indexed.readText(sessionPath)).toContain(sessionId);
 		expect(historyPrompts(historyDbPath)).toEqual([marker, "other prompt"]);
 		expect(statsFiles(statsDbPath)).toEqual([sessionPath, keepPath]);
 
-		await indexed.deleteSessionWithArtifacts(sessionPath, { historyDbPath, statsDbPath });
+		await indexed.deleteSessionWithArtifacts(sessionPath, {
+			historyDbPath,
+			statsDbPath,
+		});
 
 		expect(indexed.existsSync(sessionPath)).toBe(false);
 		expect(historyPrompts(historyDbPath)).toEqual(["other prompt"]);

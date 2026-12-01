@@ -81,7 +81,11 @@ export interface ReadTerm {
 	/** `src/a.ts:40-50`: the shown path with its selector or legacy range. */
 	readonly display: string;
 	/** The file `display`'s first `length` characters (the path, not its selector) link to, opened at `line`. */
-	readonly link?: { readonly path: string; readonly line?: number; readonly length: number };
+	readonly link?: {
+		readonly path: string;
+		readonly line?: number;
+		readonly length: number;
+	};
 	/** `(corrected from …)` note after the path. */
 	readonly correctedFrom?: string;
 	readonly error?: string;

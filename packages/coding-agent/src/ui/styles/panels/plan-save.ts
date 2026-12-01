@@ -26,5 +26,7 @@ defineRolePainter("col", "omp.planSave", (node, cx): Block => {
 		"dim",
 		`${bindingGlyph("tui.input.submit", "enter", theme)} save · ${bindingGlyph("tui.select.cancel", "escape", theme)} cancel`,
 	);
-	return { rows: boxRows(theme, "Save plan", [`${prompt}${field}`, hints], cx.width) };
+	return {
+		rows: boxRows(theme, "Save plan", [`${prompt}${field}`, hints], cx.width),
+	};
 });

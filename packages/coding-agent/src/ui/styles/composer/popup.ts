@@ -37,7 +37,11 @@ export type PopupTerm = {
 };
 
 /** Kept apart from the native label, which may already include the fallback glyph. */
-export type PopupItemTerm = { readonly glyph?: string; readonly label: string; readonly detail: string };
+export type PopupItemTerm = {
+	readonly glyph?: string;
+	readonly label: string;
+	readonly detail: string;
+};
 
 const PRIMARY_GAP = 2;
 const MIN_DESCRIPTION = 10;
@@ -125,9 +129,16 @@ function paintPopup(node: UiNode, cx: PaintContext): Block {
 		.flatMap(child => (child.kind === "list" ? [child] : child.children()))
 		.find(child => child.kind === "list");
 	if (!list) return EMPTY_BLOCK;
-	const listProps = list.props() as { selected?: string; max?: { lines?: number } };
+	const listProps = list.props() as {
+		selected?: string;
+		max?: { lines?: number };
+	};
 	const entries: Entry[] = list.children().map(item => {
-		const p = item.props() as { label?: TspText; detail?: TspText; term?: PopupItemTerm };
+		const p = item.props() as {
+			label?: TspText;
+			detail?: TspText;
+			term?: PopupItemTerm;
+		};
 		const glyph = p.term?.glyph ?? "";
 		return {
 			key: item.key() ?? "",
@@ -152,7 +163,11 @@ function paintPopup(node: UiNode, cx: PaintContext): Block {
 	}
 	const marker = `${cx.theme.symbols.symbol("nav.cursor")} `;
 	const cursorWidth = visibleWidth(marker);
-	const cursor: CursorColumn = { marker, blank: " ".repeat(cursorWidth), width: cursorWidth };
+	const cursor: CursorColumn = {
+		marker,
+		blank: " ".repeat(cursorWidth),
+		width: cursorWidth,
+	};
 	const column = Math.max(min, Math.min(max, widest));
 	const layout = (width: number): string[][] => {
 		// Even on a narrow screen leave space for the cursor, gap, a label cell and the end margin.
@@ -292,7 +307,9 @@ function paintMentionPopup(node: UiNode, cx: PaintContext): Block {
 		// A scope that lists nothing still shows where Tab is, and says so once its rows are in.
 		if (strip.length === 0) return EMPTY_BLOCK;
 		const empty = props.state === "loading" ? "" : plain(props.empty);
-		return { rows: empty ? [...strip, truncate(`${blank}${cx.theme.fg("dim", empty)}`, cx.width, "")] : strip };
+		return {
+			rows: empty ? [...strip, truncate(`${blank}${cx.theme.fg("dim", empty)}`, cx.width, "")] : strip,
+		};
 	}
 	const order = props.order ?? items.map(item => item.id);
 	const selectedId = props.selected ?? undefined;
@@ -316,7 +333,10 @@ function paintMentionPopup(node: UiNode, cx: PaintContext): Block {
 	const factWidths: number[] = colIds.map(() => 0);
 
 	const glyphOf = (item: TspPickerItem): TspSpan =>
-		term.glyphs?.[item.id] ?? { t: item.dot ? "●" : "·", ...(item.dot ? { s: item.dot } : {}) };
+		term.glyphs?.[item.id] ?? {
+			t: item.dot ? "●" : "·",
+			...(item.dot ? { s: item.dot } : {}),
+		};
 	for (const item of items) {
 		widestGlyph = Math.max(widestGlyph, visibleWidth(glyphOf(item).t));
 		widestLabel = Math.max(widestLabel, visibleWidth(plain(item.label)));
@@ -341,7 +361,11 @@ function paintMentionPopup(node: UiNode, cx: PaintContext): Block {
 	const remainingForDetail = availForMain - labelCol - colGap;
 	const detailCol = widestDetail > 0 && remainingForDetail >= 8 ? Math.min(48, widestDetail, remainingForDetail) : 0;
 
-	type PaintedEntry = { readonly line: string; readonly isSelected: boolean; readonly isHeader: boolean };
+	type PaintedEntry = {
+		readonly line: string;
+		readonly isSelected: boolean;
+		readonly isHeader: boolean;
+	};
 	const painted: PaintedEntry[] = [];
 
 	for (const entry of order) {
@@ -352,7 +376,11 @@ function paintMentionPopup(node: UiNode, cx: PaintContext): Block {
 			const lead = style && icon ? `${cx.theme.fg(style.color, icon)} ` : "";
 			const head = entry.count === undefined ? plain(entry.label) : `${plain(entry.label)} (${entry.count})`;
 			const line = `${blank}${lead}${cx.theme.fg("dim", head)}`;
-			painted.push({ line: truncate(line, contentWidth, ""), isSelected: false, isHeader: true });
+			painted.push({
+				line: truncate(line, contentWidth, ""),
+				isSelected: false,
+				isHeader: true,
+			});
 			continue;
 		}
 		const item = byId.get(entry);
@@ -391,7 +419,11 @@ function paintMentionPopup(node: UiNode, cx: PaintContext): Block {
 		const lead = isSelected ? cx.theme.fg("accent", marker) : blank;
 		const name = isSelected ? cx.theme.fg("accent", labelCell) : labelCell;
 		const line = `${lead}${cx.theme.style(glyph.s ?? "muted", glyph.t)}${glyphPad}${name}${tail}`;
-		painted.push({ line: truncate(line, contentWidth, ""), isSelected, isHeader: false });
+		painted.push({
+			line: truncate(line, contentWidth, ""),
+			isSelected,
+			isHeader: false,
+		});
 	}
 
 	// Window around the selected row, keeping its group header visible when right above it.

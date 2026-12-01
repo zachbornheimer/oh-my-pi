@@ -62,7 +62,11 @@ export function PauseScreen(props: PauseScreenProps): JSXNode {
 		<col
 			role={rowsRole("omp.pause")}
 			gap="md"
-			term={() => ({ since: props.since(), session: props.sessionName, work: props.work() })}
+			term={() => ({
+				since: props.since(),
+				session: props.sessionName,
+				work: props.work(),
+			})}
 			onKey={key => {
 				if (!RESUME_KEYS.has(key.id) && !matchesAppInterrupt(key)) return false;
 				props.onResume();
@@ -81,7 +85,12 @@ export function PauseScreen(props: PauseScreenProps): JSXNode {
 						role="omp.pause.session"
 						wrap="none"
 						truncate="end"
-						spans={[{ s: "muted", t: props.sessionName ?? "Every agent in this session" }]}
+						spans={[
+							{
+								s: "muted",
+								t: props.sessionName ?? "Every agent in this session",
+							},
+						]}
 					/>
 				</col>
 			</row>

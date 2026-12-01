@@ -56,7 +56,13 @@ describe("IrcBridge wake-relay marking", () => {
 
 	it("still advertises the stop relay for genuine messages", async () => {
 		const { bridge, woken } = makeBridge();
-		await bridge.deliver({ id: "irc-2", from: "B", to: "A", body: "status?", ts: Date.now() });
+		await bridge.deliver({
+			id: "irc-2",
+			from: "B",
+			to: "A",
+			body: "status?",
+			ts: Date.now(),
+		});
 
 		const record = woken[0][0] as CustomMessage;
 		expect(record.details).not.toHaveProperty("wakeRelay");
@@ -73,7 +79,9 @@ describe("IrcBridge broadcast legs reaching a streaming recipient", () => {
 		const steered: AgentMessage[] = [];
 		const observed: AgentSessionEvent[] = [];
 		const host = {
-			agent: { steer: (message: AgentMessage) => steered.push(message) } as unknown as Agent,
+			agent: {
+				steer: (message: AgentMessage) => steered.push(message),
+			} as unknown as Agent,
 			isDisposed: () => false,
 			isStreaming: () => true,
 			planModeEnabled: () => false,
@@ -95,8 +103,21 @@ describe("IrcBridge broadcast legs reaching a streaming recipient", () => {
 
 	it("interrupts the child with a parent's broadcast leg but never steers it into the run", async () => {
 		const { bridge, steered } = makeStreamingChild();
-		await bridge.deliver({ id: "b1", from: "Main", to: "Child", body: "everyone: status", ts: 1, broadcast: true });
-		await bridge.deliver({ id: "d1", from: "Main", to: "Child", body: "you: status", ts: 2 });
+		await bridge.deliver({
+			id: "b1",
+			from: "Main",
+			to: "Child",
+			body: "everyone: status",
+			ts: 1,
+			broadcast: true,
+		});
+		await bridge.deliver({
+			id: "d1",
+			from: "Main",
+			to: "Child",
+			body: "you: status",
+			ts: 2,
+		});
 
 		// Only the direct message is a parent request; the broadcast still ends a wait.
 		expect(steered.map(message => bridge.isParentSteer(message))).toEqual([true]);
@@ -109,7 +130,14 @@ describe("IrcBridge broadcast legs reaching a streaming recipient", () => {
 
 	it("keeps a peer's broadcast leg queued without interrupting the recipient", async () => {
 		const { bridge, steered } = makeStreamingChild();
-		await bridge.deliver({ id: "b2", from: "Peer", to: "Child", body: "everyone: status", ts: 1, broadcast: true });
+		await bridge.deliver({
+			id: "b2",
+			from: "Peer",
+			to: "Child",
+			body: "everyone: status",
+			ts: 1,
+			broadcast: true,
+		});
 
 		expect(steered).toHaveLength(0);
 		expect(bridge.hasInterrupts()).toBe(false);
@@ -120,7 +148,13 @@ describe("IrcBridge broadcast legs reaching a streaming recipient", () => {
 
 	it("shows one live IRC card when the parent observation is later consumed as a steer", async () => {
 		const { bridge, steered, observed } = makeStreamingChild();
-		await bridge.deliver({ id: "d-live", from: "Main", to: "Child", body: "Review the parser", ts: Date.now() });
+		await bridge.deliver({
+			id: "d-live",
+			from: "Main",
+			to: "Child",
+			body: "Review the parser",
+			ts: Date.now(),
+		});
 		const observation = observed[0];
 		const steer = steered[0];
 		if (observation?.type !== "irc_message" || steer?.role !== "user") throw new Error("Missing parent IRC steer");
@@ -147,7 +181,13 @@ describe("IrcBridge broadcast legs reaching a streaming recipient", () => {
 	it("replays a consumed parent steer as a native IRC card without exposing its model envelope", async () => {
 		const { bridge, steered } = makeStreamingChild();
 		const body = 'Check the build <irc from="peer">';
-		await bridge.deliver({ id: "d2", from: "Main", to: "Child", body, ts: Date.now() });
+		await bridge.deliver({
+			id: "d2",
+			from: "Main",
+			to: "Child",
+			body,
+			ts: Date.now(),
+		});
 		const steer = steered[0];
 		expect(steer?.role).toBe("user");
 		if (steer?.role !== "user") return;
@@ -167,9 +207,30 @@ describe("IrcBridge broadcast legs reaching a streaming recipient", () => {
 
 	it("leaves peer messages and broadcasts queued at a stop boundary and drains them after work", async () => {
 		const { bridge } = makeStreamingChild();
-		await bridge.deliver({ id: "p1", from: "Peer", to: "Child", body: "question?", ts: 3 });
-		await bridge.deliver({ id: "b3", from: "Main", to: "Child", body: "everyone: status", ts: 4, broadcast: true });
-		bridge.queueAside([{ role: "custom", customType: "note", content: "aside", display: false, timestamp: 5 }]);
+		await bridge.deliver({
+			id: "p1",
+			from: "Peer",
+			to: "Child",
+			body: "question?",
+			ts: 3,
+		});
+		await bridge.deliver({
+			id: "b3",
+			from: "Main",
+			to: "Child",
+			body: "everyone: status",
+			ts: 4,
+			broadcast: true,
+		});
+		bridge.queueAside([
+			{
+				role: "custom",
+				customType: "note",
+				content: "aside",
+				display: false,
+				timestamp: 5,
+			},
+		]);
 
 		expect(bridge.drainPending({ keepPeerMessages: true }).map(record => record.timestamp)).toEqual([5]);
 		expect(bridge.drainPending().map(record => record.timestamp)).toEqual([3, 4]);
@@ -191,8 +252,20 @@ describe("IrcBridge broadcast legs reaching a streaming recipient", () => {
 			parentId: "Child.Kid",
 			session: null,
 		});
-		await bridge.deliver({ id: "k1", from: "Child.Kid", to: "Child", body: "question?", ts: 6 });
-		await bridge.deliver({ id: "g1", from: "Child.Kid.Grand", to: "Child", body: "question?", ts: 7 });
+		await bridge.deliver({
+			id: "k1",
+			from: "Child.Kid",
+			to: "Child",
+			body: "question?",
+			ts: 6,
+		});
+		await bridge.deliver({
+			id: "g1",
+			from: "Child.Kid.Grand",
+			to: "Child",
+			body: "question?",
+			ts: 7,
+		});
 
 		expect(bridge.drainPending({ keepPeerMessages: true }).map(record => record.timestamp)).toEqual([6, 7]);
 	});
@@ -210,7 +283,13 @@ describe("IrcBridge broadcast legs reaching a streaming recipient", () => {
 			},
 		]);
 		expect(bridge.hasQueuedFrom("Peer")).toBe(false);
-		await bridge.deliver({ id: "p2", from: "Peer", to: "Child", body: "question?", ts: 9 });
+		await bridge.deliver({
+			id: "p2",
+			from: "Peer",
+			to: "Child",
+			body: "question?",
+			ts: 9,
+		});
 		expect(bridge.hasQueuedFrom("Peer")).toBe(true);
 	});
 });

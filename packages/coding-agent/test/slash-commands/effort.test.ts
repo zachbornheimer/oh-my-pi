@@ -28,7 +28,13 @@ interface Harness {
 	controls: ModelControls;
 }
 
-function harness(options: { reasoning?: boolean; efforts?: readonly Effort[]; ceiling?: Effort } = {}): Harness {
+function harness(
+	options: {
+		reasoning?: boolean;
+		efforts?: readonly Effort[];
+		ceiling?: Effort;
+	} = {},
+): Harness {
 	const outputs: string[] = [];
 	let configured: ConfiguredThinkingLevel | undefined;
 	let configChanges = 0;
@@ -36,7 +42,9 @@ function harness(options: { reasoning?: boolean; efforts?: readonly Effort[]; ce
 		provider: "test",
 		id: "test-model",
 		reasoning: options.reasoning ?? true,
-		thinking: { efforts: options.efforts ?? [Effort.Low, Effort.Medium, Effort.High] },
+		thinking: {
+			efforts: options.efforts ?? [Effort.Low, Effort.Medium, Effort.High],
+		},
 	} as unknown as Model;
 	// Real ModelControls, so the selector list under test is the production one
 	// rather than a double: the exercised paths read the active model's supported
@@ -63,7 +71,9 @@ function harness(options: { reasoning?: boolean; efforts?: readonly Effort[]; ce
 		getAvailableThinkingLevels: () => controls.getAvailableThinkingLevels(),
 		getAvailableEffortSelectors: () => controls.getAvailableEffortSelectors(),
 	} as unknown as AgentSession;
-	const tuiRuntime = { ctx: { session, viewSession: session } } as unknown as TuiSlashCommandRuntime;
+	const tuiRuntime = {
+		ctx: { session, viewSession: session },
+	} as unknown as TuiSlashCommandRuntime;
 	return {
 		outputs,
 		runtime: {
@@ -95,7 +105,12 @@ describe("/effort slash command", () => {
 			expect(resolved).toContain("effort");
 		}
 		const h = harness();
-		expect(await executeBuiltinSlashCommand("/thinking high", { ...h.tuiRuntime, draftDetached: true })).toBe(false);
+		expect(
+			await executeBuiltinSlashCommand("/thinking high", {
+				...h.tuiRuntime,
+				draftDetached: true,
+			}),
+		).toBe(false);
 		expect(h.level()).toBeUndefined();
 	});
 
@@ -213,8 +228,14 @@ describe("/effort slash command", () => {
 		} as unknown as InteractiveModeContext;
 
 		await executeBuiltinSlashCommand("/effort", { ctx, draftDetached: true });
-		await executeBuiltinSlashCommand("/effort med", { ctx, draftDetached: true });
-		await executeBuiltinSlashCommand("/effort xhigh", { ctx, draftDetached: true });
+		await executeBuiltinSlashCommand("/effort med", {
+			ctx,
+			draftDetached: true,
+		});
+		await executeBuiltinSlashCommand("/effort xhigh", {
+			ctx,
+			draftDetached: true,
+		});
 
 		expect(h.level()).toBe(ThinkingLevel.Medium);
 		expect(events).toEqual([
@@ -235,7 +256,10 @@ describe("/effort slash command", () => {
 		} as unknown as InteractiveModeContext;
 
 		await executeBuiltinSlashCommand("/effort", { ctx, draftDetached: true });
-		await executeBuiltinSlashCommand("/effort high", { ctx, draftDetached: true });
+		await executeBuiltinSlashCommand("/effort high", {
+			ctx,
+			draftDetached: true,
+		});
 		expect(events).toEqual([
 			"status:test/test-model has no adjustable thinking level.",
 			"error:test/test-model has no adjustable thinking level.",

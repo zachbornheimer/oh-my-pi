@@ -585,7 +585,11 @@ export function RewindSelector(props: RewindSelectorProps): JSXNode {
 			return { t: `${at >= 0 ? at + 1 : "-"}/${shown.length}`, s: "dim" };
 		}
 		const column = columns()[variant() - 1];
-		if (column) return { t: `${siblingSelected() + 1}/${column.lane.turns.length}`, s: "dim" };
+		if (column)
+			return {
+				t: `${siblingSelected() + 1}/${column.lane.turns.length}`,
+				s: "dim",
+			};
 		return { t: `${selected() + 1}/${main().turns.length}`, s: "dim" };
 	};
 	const term = (): RewindLookTerm => {
@@ -606,11 +610,21 @@ export function RewindSelector(props: RewindSelectorProps): JSXNode {
 		if (line) {
 			const shown = matches();
 			if (shown.length === 0)
-				return { ...base, turns: [], columns: [], empty: `No items match "${line.text.trim()}"` };
+				return {
+					...base,
+					turns: [],
+					columns: [],
+					empty: `No items match "${line.text.trim()}"`,
+				};
 			return { ...base, turns: shown.map(turnAt), columns: [] };
 		}
 		const siblings = columns();
-		if (siblings.length === 0) return { ...base, turns: targets.map((_, index) => turnAt(index)), columns: [] };
+		if (siblings.length === 0)
+			return {
+				...base,
+				turns: targets.map((_, index) => turnAt(index)),
+				columns: [],
+			};
 		// The outlined turn forks: the rest of the branch beside each sibling branch.
 		const at = selected();
 		return {
@@ -678,7 +692,10 @@ export function RewindSelector(props: RewindSelectorProps): JSXNode {
 			const dot = symbols.symbol("sep.dot");
 			const spans: TspSpan[] = [
 				{ t: `${symbols.symbol("icon.rewind")} `, s: "accent" },
-				{ t: turn.isUserTurn ? "Rewind to here" : "Continue from here", s: "accent strong" },
+				{
+					t: turn.isUserTurn ? "Rewind to here" : "Continue from here",
+					s: "accent strong",
+				},
 			];
 			if (turn.isUserTurn) spans.push({ t: `${dot}the prompt returns to the editor`, s: "dim" });
 			spans.push({
@@ -799,21 +816,37 @@ export function RewindSelector(props: RewindSelectorProps): JSXNode {
 		const head = (index: number, label: string): TspSpan[] => {
 			const active = index === variant();
 			return [
-				{ t: `${symbols.symbol("icon.branch")} `, s: active ? "accent" : "dim" },
+				{
+					t: `${symbols.symbol("icon.branch")} `,
+					s: active ? "accent" : "dim",
+				},
 				{ t: `${index + 1}/${count}`, s: active ? "accent" : "dim" },
-				{ t: `${symbols.symbol("sep.dot")}${label}`, s: active ? "strong" : "dim" },
+				{
+					t: `${symbols.symbol("sep.dot")}${label}`,
+					s: active ? "strong" : "dim",
+				},
 			];
 		};
 		const current: UiNode[] = [];
 		run(current, lane, start, variant() === 0 ? selected() : -1, "main");
 		const branches: StripColumn[] = [
-			{ key: "current", active: variant() === 0, head: head(0, "current"), nodes: current },
+			{
+				key: "current",
+				active: variant() === 0,
+				head: head(0, "current"),
+				nodes: current,
+			},
 		];
 		siblings.forEach((column, index) => {
 			const active = variant() === index + 1;
 			const turns: UiNode[] = [];
 			run(turns, column.lane, 0, active ? siblingSelected() : -1, column.rootId);
-			branches.push({ key: column.rootId, active, head: head(index + 1, column.label), nodes: turns });
+			branches.push({
+				key: column.rootId,
+				active,
+				head: head(index + 1, column.label),
+				nodes: turns,
+			});
 		});
 		nodes.push(strip());
 		return { nodes, strip: branches, places };
@@ -860,7 +893,10 @@ export function RewindSelector(props: RewindSelectorProps): JSXNode {
 		>
 			<text
 				spans={() => [
-					{ t: `${currentTheme().symbols.symbol("icon.rewind")} `, s: "accent" },
+					{
+						t: `${currentTheme().symbols.symbol("icon.rewind")} `,
+						s: "accent",
+					},
 					{ t: "Rewind", s: "strong" },
 				]}
 				wrap="none"

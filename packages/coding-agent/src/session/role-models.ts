@@ -79,7 +79,12 @@ export function resolveRoleModelFull(
 				(currentModel ? `${currentModel.provider}/${currentModel.id}` : undefined))
 			: settings.getModelRole(role);
 	if (!roleModelStr) {
-		return { model: undefined, thinkingLevel: undefined, explicitThinkingLevel: false, warning: undefined };
+		return {
+			model: undefined,
+			thinkingLevel: undefined,
+			explicitThinkingLevel: false,
+			warning: undefined,
+		};
 	}
 	return resolveModelRoleValue(roleModelStr, availableModels, {
 		settings,

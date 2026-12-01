@@ -232,7 +232,12 @@ export function TangentDispatch(props: { details?: Partial<BackgroundTanDispatch
 						},
 						{ text: "[task]", color: "dim" },
 						{ text: jobId, color: "accent" },
-						work ? { text: `${symbols.symbol("format.dash")} ${work}`, color: "dim" } : undefined,
+						work
+							? {
+									text: `${symbols.symbol("format.dash")} ${work}`,
+									color: "dim",
+								}
+							: undefined,
 					],
 					native: { tone: "info", icon: "output", message },
 				},
@@ -264,7 +269,12 @@ export function TangentResult(props: { details?: Partial<TanResultDetails> }): J
 						},
 						{ text: "[task]", color: "dim" },
 						{ text: jobId, color: "accent" },
-						work ? { text: `${symbols.symbol("format.dash")} ${work}`, color: "dim" } : undefined,
+						work
+							? {
+									text: `${symbols.symbol("format.dash")} ${work}`,
+									color: "dim",
+								}
+							: undefined,
 						duration ? { text: `(${duration})`, color: "dim" } : undefined,
 					],
 					native: { tone: failed ? "error" : "success", message },

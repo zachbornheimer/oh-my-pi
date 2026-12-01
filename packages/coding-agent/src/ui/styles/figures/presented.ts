@@ -47,7 +47,9 @@ function paintPresented(node: UiNode, cx: PaintContext): Block {
 	const summary = props.term?.summary ? styledText(theme, props.term.summary) : styledText(theme, props.target);
 	const rows = [truncate(`${theme.fg("dim", "•")} ${summary}`, cx.width)];
 	if (props.preview !== "none") rows.push(...paintPresenterRows(bodySpans(node), cx));
-	return { rows: cx.height === undefined ? rows : rows.slice(0, Math.max(0, cx.height)) };
+	return {
+		rows: cx.height === undefined ? rows : rows.slice(0, Math.max(0, cx.height)),
+	};
 }
 
 for (const role of PRESENTED_ROLES) defineRolePainter("tool", role, paintPresented);

@@ -9,7 +9,13 @@ function line(obj: unknown): string {
 }
 
 function header(id: string): string {
-	return line({ type: "session", version: 3, id, cwd: "/proj", timestamp: new Date().toISOString() });
+	return line({
+		type: "session",
+		version: 3,
+		id,
+		cwd: "/proj",
+		timestamp: new Date().toISOString(),
+	});
 }
 
 /** Ids of the picker's full scan, newest first. */
@@ -32,11 +38,27 @@ function msg(message: unknown): string {
 
 const user = (text: string) => msg({ role: "user", content: text });
 const assistant = (stopReason: string, content: unknown[]) =>
-	msg({ role: "assistant", provider: "anthropic", model: "m", stopReason, content });
+	msg({
+		role: "assistant",
+		provider: "anthropic",
+		model: "m",
+		stopReason,
+		content,
+	});
 const toolResult = () =>
-	msg({ role: "toolResult", toolCallId: "t1", toolName: "read", content: [{ type: "text", text: "ok" }] });
+	msg({
+		role: "toolResult",
+		toolCallId: "t1",
+		toolName: "read",
+		content: [{ type: "text", text: "ok" }],
+	});
 const textBlock = (text: string) => ({ type: "text", text });
-const toolCallBlock = () => ({ type: "toolCall", id: "t1", name: "read", arguments: {} });
+const toolCallBlock = () => ({
+	type: "toolCall",
+	id: "t1",
+	name: "read",
+	arguments: {},
+});
 
 /** Build a fresh in-memory store seeded with one session file per id. */
 function seed(files: Record<string, string>): MemorySessionStorage {
@@ -115,7 +137,11 @@ describe("SessionManager.list session status (tail derivation)", () => {
 	});
 
 	it("keeps a titleless session whose only assistant record fits in neither window", async () => {
-		const imageBlock = { type: "image", data: "a".repeat(5000), mimeType: "image/png" };
+		const imageBlock = {
+			type: "image",
+			data: "a".repeat(5000),
+			mimeType: "image/png",
+		};
 		const bigAssistant = "b".repeat(40_000);
 		const storage = seed({
 			"middle-gap-assistant":
@@ -125,7 +151,11 @@ describe("SessionManager.list session status (tail derivation)", () => {
 	});
 
 	it("keeps a gap assistant record serialized with valid JSON whitespace", async () => {
-		const imageBlock = { type: "image", data: "a".repeat(5000), mimeType: "image/png" };
+		const imageBlock = {
+			type: "image",
+			data: "a".repeat(5000),
+			mimeType: "image/png",
+		};
 		const bigAssistant = "b".repeat(40_000);
 		const userLine = JSON.stringify({ role: "user", content: [imageBlock] });
 		const asstRecord = JSON.stringify({
@@ -165,8 +195,17 @@ describe("SessionManager.list session status (tail derivation)", () => {
 });
 
 describe("SessionManager.list first prompt past the prefix window", () => {
-	const recall = line({ type: "custom", customType: "memory_recall", data: "r".repeat(8_000) });
-	const skill = line({ type: "custom_message", customType: "skill-prompt", content: "/skill:docs", display: false });
+	const recall = line({
+		type: "custom",
+		customType: "memory_recall",
+		data: "r".repeat(8_000),
+	});
+	const skill = line({
+		type: "custom_message",
+		customType: "skill-prompt",
+		content: "/skill:docs",
+		display: false,
+	});
 	const imageOnly = msg({
 		role: "user",
 		content: [{ type: "image", data: "a".repeat(8_000), mimeType: "image/png" }],
@@ -192,7 +231,9 @@ describe("SessionManager.list first prompt past the prefix window", () => {
 	});
 
 	it("keeps an unanswered session whose prompt follows a large entry in the picker", async () => {
-		const storage = seed({ "unanswered-after-recall": recall + user("still waiting") });
+		const storage = seed({
+			"unanswered-after-recall": recall + user("still waiting"),
+		});
 		expect(await pickerIds(storage)).toEqual(["unanswered-after-recall"]);
 	});
 });

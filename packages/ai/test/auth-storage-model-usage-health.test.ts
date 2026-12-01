@@ -280,9 +280,10 @@ describe("AuthStorage model usage health", () => {
 
 	it("leaves a model id whose head is not a pooled provider unknown", async () => {
 		const storage = await createStorage([oauthRow(1)], { "account-1": report("account-1", [limit("short", 1)]) });
-		expect((await storage.health.model("gw", { modelId: "vercel-ai-gateway/openai/gpt-5.2", reserveFraction: 0.1 })).state).toBe(
-			"unknown",
-		);
+		expect(
+			(await storage.health.model("gw", { modelId: "vercel-ai-gateway/openai/gpt-5.2", reserveFraction: 0.1 }))
+				.state,
+		).toBe("unknown");
 		expect((await storage.health.model("gw", { modelId: "claude", reserveFraction: 0.1 })).state).toBe("unknown");
 	});
 

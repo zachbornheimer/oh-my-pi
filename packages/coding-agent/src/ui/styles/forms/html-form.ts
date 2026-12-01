@@ -112,7 +112,10 @@ const DROPDOWN_RIGHT_MARGIN = 2;
 const CAPTION_MAX_ROWS = 4;
 
 const NOTE_LAYOUT_LIMIT = 2048;
-type NoteDisplayLine = LineState & { readonly omittedBefore: boolean; readonly omittedAfter: boolean };
+type NoteDisplayLine = LineState & {
+	readonly omittedBefore: boolean;
+	readonly omittedAfter: boolean;
+};
 
 /** What the column shows: which field is open and where its highlight is. */
 interface View {
@@ -407,7 +410,10 @@ function optionRows(
 					: theme.fg("dim", "  ✎ draft");
 			// Long labels wrap under themselves.
 			const color = selected ? "accent" : checked ? "muted" : "text";
-			const flat = option.label.map(span => ({ text: span.text.replaceAll("\n", " "), style: span.style }));
+			const flat = option.label.map(span => ({
+				text: span.text.replaceAll("\n", " "),
+				style: span.style,
+			}));
 			const wrapped = wrap(styled(theme, flat, color), Math.max(1, width - 4 - visibleWidth(marker)));
 			wrapped.forEach((part, i) => {
 				const head = i === 0 ? `${cursor}${theme.fg(checked ? "success" : "dim", glyph)} ` : "    ";
@@ -552,7 +558,11 @@ function openFieldLines(
 					// One bullet per code point: map UTF-16 offsets onto the mask.
 					const masked = (offset: number) => Array.from(text.slice(0, offset)).length;
 					cursor = masked(cursor);
-					if (selection) selection = { from: masked(selection.from), to: masked(selection.to) };
+					if (selection)
+						selection = {
+							from: masked(selection.from),
+							to: masked(selection.to),
+						};
 					text = "•".repeat(Array.from(text).length);
 				}
 				const line = caretLine(theme, text, cursor, field.placeholder || undefined, selection, room);
@@ -578,7 +588,12 @@ function buildColumn(
 	const theme = cx.theme;
 	const model = look.model;
 	const { intro, groups } = model.layout;
-	const column: Column = { lines: [], groupStart: 0, focusStart: 0, focusEnd: 0 };
+	const column: Column = {
+		lines: [],
+		groupStart: 0,
+		focusStart: 0,
+		focusEnd: 0,
+	};
 	const lines = column.lines;
 	const focused = typeof view.active === "number" ? model.field(view.active) : undefined;
 	/** A blank row under the rows before the next ones (none when `tight`). */
@@ -659,7 +674,12 @@ const NOTE_CONTROL = /[\r\t]/g;
 /** Prepare a caret-relative excerpt once per paint, without changing the draft or its offsets. */
 function noteDisplayLine({ text, cursor }: LineState): NoteDisplayLine {
 	if (text.length <= NOTE_LAYOUT_LIMIT)
-		return { text: text.replace(NOTE_CONTROL, " "), cursor, omittedBefore: false, omittedAfter: false };
+		return {
+			text: text.replace(NOTE_CONTROL, " "),
+			cursor,
+			omittedBefore: false,
+			omittedAfter: false,
+		};
 
 	// Keep the excerpt fixed as the caret moves within a page.
 	const stride = NOTE_LAYOUT_LIMIT / 2;
@@ -676,7 +696,12 @@ function noteDisplayLine({ text, cursor }: LineState): NoteDisplayLine {
 	if (from >= to || at < from || (omittedAfter && at >= to))
 		return { text: "…", cursor: 0, omittedBefore, omittedAfter };
 
-	return { text: sample.slice(from, to).replace(NOTE_CONTROL, " "), cursor: at - from, omittedBefore, omittedAfter };
+	return {
+		text: sample.slice(from, to).replace(NOTE_CONTROL, " "),
+		cursor: at - from,
+		omittedBefore,
+		omittedAfter,
+	};
 }
 
 function currentView(model: HtmlFormModel): View {
@@ -685,7 +710,13 @@ function currentView(model: HtmlFormModel): View {
 		active: model.active(),
 		row: model.row(),
 		dropdown: model.dropdown(),
-		note: note ? { field: note.field, option: note.option, ...noteDisplayLine(note.line) } : undefined,
+		note: note
+			? {
+					field: note.field,
+					option: note.option,
+					...noteDisplayLine(note.line),
+				}
+			: undefined,
 		focused: model.focused(),
 	};
 }
@@ -696,7 +727,13 @@ function tallest(cx: PaintContext, look: HtmlFormLook, width: number, current: V
 	const views: View[] = [{ ...current, active: "submit", dropdown: undefined, note: undefined }];
 	look.model.fields.forEach((_, index) => {
 		const rows = look.model.rows(index);
-		views.push({ ...current, active: index, row: rows[0] ?? 0, dropdown: undefined, note: undefined });
+		views.push({
+			...current,
+			active: index,
+			row: rows[0] ?? 0,
+			dropdown: undefined,
+			note: undefined,
+		});
 	});
 	for (const view of views) max = Math.max(max, buildColumn(cx, look, view, width, layouts).lines.length);
 	return max;
@@ -785,7 +822,9 @@ function paintHtmlForm(node: UiNode, cx: PaintContext): Block {
 	content.push(...skip);
 	const omissions = `${view.note?.omittedBefore ? "‹" : ""}${view.note?.omittedAfter ? "›" : ""}`;
 	const head = title(look);
-	return { rows: boxRows(theme, omissions ? `${omissions} ${head}` : head, content, cx.width) };
+	return {
+		rows: boxRows(theme, omissions ? `${omissions} ${head}` : head, content, cx.width),
+	};
 }
 
 defineAskCardLook("omp.html-form", paintHtmlForm);

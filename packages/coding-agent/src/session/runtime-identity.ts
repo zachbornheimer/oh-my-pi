@@ -47,10 +47,16 @@ function resolveRuntimeIdentity(): RuntimeIdentity {
 		const repo = findSourceCheckout();
 		const head = repo?.headSync();
 		if (repo && head?.commit) {
-			current = { ...current, commit: head.commit, branch: head.branch ?? undefined };
+			current = {
+				...current,
+				commit: head.commit,
+				branch: head.branch ?? undefined,
+			};
 		}
 	} catch (error) {
-		logger.debug("Could not resolve source checkout identity", { error: String(error) });
+		logger.debug("Could not resolve source checkout identity", {
+			error: String(error),
+		});
 	}
 	return current;
 }

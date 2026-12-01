@@ -50,7 +50,13 @@ function createHarness() {
 		settings: { get: () => "" },
 	} as unknown as InteractiveModeContext;
 	ctx.collabController = new CollabController(ctx);
-	return { ctx, setText, showStatus, showError, runtime: { ctx } as BuiltinSlashCommandRuntime };
+	return {
+		ctx,
+		setText,
+		showStatus,
+		showError,
+		runtime: { ctx } as BuiltinSlashCommandRuntime,
+	};
 }
 
 describe("/collab list slash command", () => {

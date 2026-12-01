@@ -66,7 +66,10 @@ async function loadImage(src: string, cwd: string): Promise<{ bytes: Uint8Array;
 	}
 	const file = src.startsWith("file:") ? new URL(src).pathname : path.resolve(cwd, src);
 	const bytes = new Uint8Array(await fs.readFile(file));
-	return { bytes, mime: MIME_BY_EXT[path.extname(file).toLowerCase()] ?? "image/png" };
+	return {
+		bytes,
+		mime: MIME_BY_EXT[path.extname(file).toLowerCase()] ?? "image/png",
+	};
 }
 
 /** How svg rasters are drawn for the terminal. */
@@ -111,7 +114,10 @@ export function formMedia(form: HtmlForm, cwd: string, options: FormMediaOptions
 				loadImage(block.src, cwd).then(
 					({ bytes, mime }) => set(key, { kind: "ready", blob: registerBlob(bytes, mime), mime }),
 					(error: unknown) =>
-						set(key, { kind: "failed", message: error instanceof Error ? error.message : String(error) }),
+						set(key, {
+							kind: "failed",
+							message: error instanceof Error ? error.message : String(error),
+						}),
 				);
 			}
 		});

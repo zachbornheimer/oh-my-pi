@@ -104,16 +104,31 @@ export const BUILTIN_SKILLS_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		icon: "skill",
 		description: "Search, install, and update registry skills; review learned skills",
 		subcommands: [
-			{ name: "search", description: "Search the skill registry", usage: "<query>" },
-			{ name: "install", description: "Install registry skills", usage: "<@scope/name[@range]>… [--global]" },
+			{
+				name: "search",
+				description: "Search the skill registry",
+				usage: "<query>",
+			},
+			{
+				name: "install",
+				description: "Install registry skills",
+				usage: "<@scope/name[@range]>… [--global]",
+			},
 			{ name: "installed", description: "List installed registry skills" },
 			{
 				name: "update",
 				description: "Update registry skills within their ranges",
 				usage: "[@scope/name…] [--global]",
 			},
-			{ name: "learned", description: "Review learned (auto-learn) skills and their provenance" },
-			{ name: "forget", description: "Delete a learned skill", usage: "<name>" },
+			{
+				name: "learned",
+				description: "Review learned (auto-learn) skills and their provenance",
+			},
+			{
+				name: "forget",
+				description: "Delete a learned skill",
+				usage: "<name>",
+			},
 		],
 		allowArgs: true,
 		handleTui: async (command, runtime) => {
@@ -142,11 +157,18 @@ export const BUILTIN_SKILLS_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 							ctx.showError("Usage: /skills install <@scope/name[@range]>… [--global]");
 							return;
 						}
-						ctx.showStatus(`Installing ${targets.names.join(", ")}…`, { dim: true });
+						ctx.showStatus(`Installing ${targets.names.join(", ")}…`, {
+							dim: true,
+						});
 						const changes = await withClient(client =>
 							installSkillPackages(
 								client,
-								{ specs: targets.names, global: targets.global, yes: false, cwd },
+								{
+									specs: targets.names,
+									global: targets.global,
+									yes: false,
+									cwd,
+								},
 								tuiHooks(ctx),
 							),
 						);

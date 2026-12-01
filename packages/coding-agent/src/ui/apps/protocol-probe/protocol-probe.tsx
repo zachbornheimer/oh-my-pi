@@ -43,8 +43,16 @@ export interface ProtocolProbeProps {
 	readonly linkImage?: boolean;
 }
 
-const IMAGE_LABELS = { kitty: "Kitty graphics", iterm2: "iTerm2 inline images", sixel: "Sixel" } as const;
-const NOTIFY_LABELS = { osc99: "OSC 99 (kitty)", osc9: "OSC 9 (iTerm2/WezTerm)", bel: "BEL" } as const;
+const IMAGE_LABELS = {
+	kitty: "Kitty graphics",
+	iterm2: "iTerm2 inline images",
+	sixel: "Sixel",
+} as const;
+const NOTIFY_LABELS = {
+	osc99: "OSC 99 (kitty)",
+	osc9: "OSC 9 (iTerm2/WezTerm)",
+	bel: "BEL",
+} as const;
 
 const support = (on: boolean): TspSpan => (on ? { s: "success", t: "supported" } : { s: "muted", t: "unsupported" });
 
@@ -116,7 +124,12 @@ export function ProtocolProbe(props: ProtocolProbeProps): JSXNode {
 			) : (
 				<text
 					wrap="word"
-					spans={[{ s: "dim", t: "  (enable via the tui.textSizing setting on a Kitty terminal)" }]}
+					spans={[
+						{
+							s: "dim",
+							t: "  (enable via the tui.textSizing setting on a Kitty terminal)",
+						},
+					]}
 				/>
 			)}
 			<spacer size="sm" />
@@ -125,7 +138,10 @@ export function ProtocolProbe(props: ProtocolProbeProps): JSXNode {
 				spans={[
 					{ s: "muted", t: "Graphics" },
 					{ t: " — " },
-					{ s: "dim", t: caps.images ? IMAGE_LABELS[caps.images] : "none — text fallback" },
+					{
+						s: "dim",
+						t: caps.images ? IMAGE_LABELS[caps.images] : "none — text fallback",
+					},
 				]}
 			/>
 			<image

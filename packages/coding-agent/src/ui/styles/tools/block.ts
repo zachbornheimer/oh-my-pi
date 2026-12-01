@@ -265,7 +265,10 @@ function paintLookRows(node: UiNode, cx: PaintContext): Block {
 		if (inner.rows.length === 0) return EMPTY_BLOCK;
 		const key = tint(toolProps(node));
 		const rows = ["", ...inner.rows.map(row => ` ${row}`), ""].map(row => tintRow(cx.theme, key, row, cx.width));
-		return { rows, ...(inner.heading === undefined ? {} : { heading: inner.heading + 1 }) };
+		return {
+			rows,
+			...(inner.heading === undefined ? {} : { heading: inner.heading + 1 }),
+		};
 	}
 	const paddingX = look.inset ? terminalPaddingX() : 0;
 	if (paddingX > 0) {
@@ -274,8 +277,19 @@ function paintLookRows(node: UiNode, cx: PaintContext): Block {
 		return {
 			...inner,
 			rows: inner.rows.map(row => (row === "" ? row : pad + row)),
-			...(inner.hits ? { hits: inner.hits.map(hit => ({ ...hit, col: hit.col + paddingX })) } : {}),
-			...(inner.cursor ? { cursor: { row: inner.cursor.row, col: inner.cursor.col + paddingX } } : {}),
+			...(inner.hits
+				? {
+						hits: inner.hits.map(hit => ({
+							...hit,
+							col: hit.col + paddingX,
+						})),
+					}
+				: {}),
+			...(inner.cursor
+				? {
+						cursor: { row: inner.cursor.row, col: inner.cursor.col + paddingX },
+					}
+				: {}),
 		};
 	}
 	return look.paint(node, still);

@@ -139,7 +139,10 @@ function keyOf(segment: Segment): string {
 
 /** An SVG fence of a reply: its raster once drawn, its code until then (and wherever it cannot be drawn). */
 export function SvgFence(
-	props: { readonly source: Reactive<string>; readonly nodeKey?: string } & FigureOptions,
+	props: {
+		readonly source: Reactive<string>;
+		readonly nodeKey?: string;
+	} & FigureOptions,
 ): JSXNode {
 	const raster = new SvgRaster(props);
 	const code = computed(() => fenced("svg", read(props.source)));
@@ -159,7 +162,10 @@ export function SvgFence(
 
 /** See the module docs. */
 export function FigureMarkdown(
-	props: { readonly text: Reactive<string>; readonly streaming?: Reactive<boolean> } & FigureMarkdownOptions,
+	props: {
+		readonly text: Reactive<string>;
+		readonly streaming?: Reactive<boolean>;
+	} & FigureMarkdownOptions,
 ): JSXNode {
 	const streaming = (): boolean => read(props.streaming) === true;
 	const keys = computed(() => (streaming() ? [] : figureSegments(read(props.text), props).map(keyOf)));

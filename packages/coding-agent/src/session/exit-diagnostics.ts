@@ -177,7 +177,11 @@ function findUnfinishedTurn(
 	if (!tail) return undefined;
 	if (!exit || tailIndex > exitIndex) {
 		if (!options?.assumeExit) return undefined;
-		exit = { reason: "restore", kind: "process_exit", recordedAt: new Date().toISOString() };
+		exit = {
+			reason: "restore",
+			kind: "process_exit",
+			recordedAt: new Date().toISOString(),
+		};
 	} else if (exit.kind === "normal" && !exit.pendingToolCalls?.length) {
 		return undefined;
 	}

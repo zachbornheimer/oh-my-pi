@@ -118,7 +118,10 @@ export function TextInput(props: {
 	const shown = computed(() => {
 		const line = model.line();
 		if (!model.secret) return line;
-		return { text: maskSecret(line.text), cursor: Array.from(line.text.slice(0, line.cursor)).length };
+		return {
+			text: maskSecret(line.text),
+			cursor: Array.from(line.text.slice(0, line.cursor)).length,
+		};
 	});
 	return (
 		<input
@@ -134,7 +137,11 @@ export function TextInput(props: {
 
 /** A text field: the frame around a one-line input. */
 export function TextField(
-	props: FieldFrame & { readonly model: TextFieldModel; readonly prompt?: string; readonly promptStyle?: string },
+	props: FieldFrame & {
+		readonly model: TextFieldModel;
+		readonly prompt?: string;
+		readonly promptStyle?: string;
+	},
 ) {
 	return (
 		<FormField
@@ -218,7 +225,11 @@ export function SelectField(props: FieldFrame & { readonly model: SelectFieldMod
 				selected={() => model.selected() ?? null}
 				confirm={null}
 				actions={pickerActions()}
-				term={() => ({ look: SELECT_LOOK, error: model.error(), maxRows: model.maxVisible })}
+				term={() => ({
+					look: SELECT_LOOK,
+					error: model.error(),
+					maxRows: model.maxVisible,
+				})}
 				onKey={onKey}
 				onSelect={item => model.select(item)}
 				onActivate={item => {

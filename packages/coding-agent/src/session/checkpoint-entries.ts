@@ -45,7 +45,10 @@ export function semanticToolResult(toolName: string | undefined, result: unknown
 	if (toolName === "checkpoint" || toolName === "rewind") {
 		if (!result || typeof result !== "object") return undefined;
 		if ("isError" in result && result.isError === true) return undefined;
-		return { toolName, details: "details" in result ? result.details : undefined };
+		return {
+			toolName,
+			details: "details" in result ? result.details : undefined,
+		};
 	}
 	if (toolName === undefined) return undefined;
 	for (const dispatch of toolCommandDispatches(toolName, result).toReversed()) {
@@ -72,9 +75,10 @@ export function completedRewindFromEntry(entry: SessionEntry): CompletedRewindSt
 }
 
 /** Whether an entry is a successful checkpoint tool result. */
-export function isSuccessfulCheckpointEntry(
-	entry: SessionEntry,
-): entry is SessionEntry & { type: "message"; message: Extract<AgentMessage, { role: "toolResult" }> } {
+export function isSuccessfulCheckpointEntry(entry: SessionEntry): entry is SessionEntry & {
+	type: "message";
+	message: Extract<AgentMessage, { role: "toolResult" }>;
+} {
 	if (entry.type !== "message" || entry.message.role !== "toolResult") return false;
 	return semanticToolResult(entry.message.toolName, entry.message)?.toolName === "checkpoint";
 }

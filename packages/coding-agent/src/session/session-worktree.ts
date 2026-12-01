@@ -87,7 +87,10 @@ export async function cleanSourceCheckoutIfConfigured(
 		await repository.clean({});
 		return { cleaned: true };
 	} catch (error) {
-		logger.warn("failed to clean source checkout after /wt", { cwd: sourceCwd, error });
+		logger.warn("failed to clean source checkout after /wt", {
+			cwd: sourceCwd,
+			error,
+		});
 		return {
 			cleaned: false,
 			errorMessage: error instanceof Error ? error.message : String(error),
@@ -201,9 +204,16 @@ async function snapshotSessionWorktree(wt: SessionWorktree): Promise<WorktreeSna
 		moved = tip !== null && tip !== undefined && tip !== wt.baseCommit;
 	}
 	if (!worktreeRepo) {
-		return { state: { dirty: false, moved, offBranch: false }, fingerprint: `missing\0${tip ?? ""}`, present: false };
+		return {
+			state: { dirty: false, moved, offBranch: false },
+			fingerprint: `missing\0${tip ?? ""}`,
+			present: false,
+		};
 	}
-	const status = await worktreeRepo.statusPorcelain({ untracked: "all", nulTerminated: true });
+	const status = await worktreeRepo.statusPorcelain({
+		untracked: "all",
+		nulTerminated: true,
+	});
 	const head = await worktreeRepo.headSha();
 	// Porcelain codes do not change when an already-modified file is edited again,
 	// so fold in each changed path's size and mtime.
@@ -219,7 +229,11 @@ async function snapshotSessionWorktree(wt: SessionWorktree): Promise<WorktreeSna
 		parts.push(stat ? `${file}:${stat.size}:${stat.mtimeMs}` : `${file}:-`);
 	}
 	return {
-		state: { dirty: status.length > 0, moved, offBranch: Boolean(head) && head !== tip },
+		state: {
+			dirty: status.length > 0,
+			moved,
+			offBranch: Boolean(head) && head !== tip,
+		},
 		fingerprint: Bun.hash(parts.join("\0")).toString(16),
 		present: true,
 	};

@@ -153,7 +153,11 @@ describe("SessionManager + indexed backend durability", () => {
 		if (!sessionFile) throw new Error("expected a session file");
 		const before = manager.captureState().expectedDiskSize;
 
-		manager.appendMessage({ role: "user", content: "queued turn", timestamp: Date.now() });
+		manager.appendMessage({
+			role: "user",
+			content: "queued turn",
+			timestamp: Date.now(),
+		});
 		// The publish is still on the wire: the durable record must not lead it.
 		expect(manager.captureState().expectedDiskSize).toBe(before);
 
@@ -172,7 +176,11 @@ describe("SessionManager + indexed backend durability", () => {
 		const before = manager.captureState().expectedDiskSize;
 
 		backend.failAppends = 1;
-		manager.appendMessage({ role: "user", content: "lost turn", timestamp: Date.now() });
+		manager.appendMessage({
+			role: "user",
+			content: "lost turn",
+			timestamp: Date.now(),
+		});
 		// Let the queued publish fail and the writer latch it.
 		await manager.flush().catch(() => {});
 		await storage.drain().catch(() => {});
@@ -181,7 +189,11 @@ describe("SessionManager + indexed backend durability", () => {
 		expect(manager.captureState().expectedDiskSize).toBe(before);
 
 		// The next entry retries the whole in-memory transcript.
-		manager.appendMessage({ role: "user", content: "recovered turn", timestamp: Date.now() });
+		manager.appendMessage({
+			role: "user",
+			content: "recovered turn",
+			timestamp: Date.now(),
+		});
 		await manager.flush().catch(() => {});
 		await storage.drain().catch(() => {});
 
@@ -197,7 +209,11 @@ describe("SessionManager + indexed backend durability", () => {
 		const sessionFile = manager.getSessionFile();
 		if (!sessionFile) throw new Error("expected a session file");
 
-		manager.appendMessage({ role: "user", content: "hot turn", timestamp: Date.now() });
+		manager.appendMessage({
+			role: "user",
+			content: "hot turn",
+			timestamp: Date.now(),
+		});
 		await manager.appendEntriesAtomically(() => manager.appendCustomEntry("probe", { ok: true }));
 		await manager.flush().catch(() => {});
 		await storage.drain().catch(() => {});
@@ -225,7 +241,11 @@ describe("SessionManager + indexed backend durability", () => {
 		await storage.drain().catch(() => {});
 
 		// The next append retries the whole in-memory transcript.
-		manager.appendMessage({ role: "user", content: "second turn", timestamp: Date.now() });
+		manager.appendMessage({
+			role: "user",
+			content: "second turn",
+			timestamp: Date.now(),
+		});
 		await manager.flush().catch(() => {});
 		await storage.drain().catch(() => {});
 
@@ -257,7 +277,11 @@ describe("SessionManager + indexed backend durability", () => {
 		// body: its cold-path rewrite still carries the last confirmed token,
 		// which the store's queue-time size check fail-fasts before a second
 		// provisional publish can queue behind the unconfirmed one.
-		manager.appendMessage({ role: "user", content: "second turn", timestamp: Date.now() });
+		manager.appendMessage({
+			role: "user",
+			content: "second turn",
+			timestamp: Date.now(),
+		});
 		await manager.flush().catch(() => {});
 		await storage.drain().catch(() => {});
 
@@ -268,7 +292,11 @@ describe("SessionManager + indexed backend durability", () => {
 
 		// Recovery converges: the full transcript publishes once the backend
 		// accepts, with the durable record describing exactly those bytes.
-		manager.appendMessage({ role: "user", content: "third turn", timestamp: Date.now() });
+		manager.appendMessage({
+			role: "user",
+			content: "third turn",
+			timestamp: Date.now(),
+		});
 		await manager.flush().catch(() => {});
 		await storage.drain().catch(() => {});
 
@@ -296,12 +324,24 @@ describe("SessionManager + indexed backend durability", () => {
 		// optimistic index must fall back to the last durable entry so the
 		// next recovery rewrite carries a reachable CAS token (rJDg).
 		backend.failAppends = 1;
-		manager.appendMessage({ role: "user", content: "first queued turn", timestamp: Date.now() });
-		manager.appendMessage({ role: "user", content: "second queued turn", timestamp: Date.now() });
+		manager.appendMessage({
+			role: "user",
+			content: "first queued turn",
+			timestamp: Date.now(),
+		});
+		manager.appendMessage({
+			role: "user",
+			content: "second queued turn",
+			timestamp: Date.now(),
+		});
 		await manager.flush().catch(() => {});
 		await storage.drain().catch(() => {});
 
-		manager.appendMessage({ role: "user", content: "healer turn", timestamp: Date.now() });
+		manager.appendMessage({
+			role: "user",
+			content: "healer turn",
+			timestamp: Date.now(),
+		});
 		await manager.flush().catch(() => {});
 		await storage.drain().catch(() => {});
 
@@ -328,7 +368,11 @@ describe("SessionManager + indexed backend durability", () => {
 		// declare current a body that predates the racing turn: close must
 		// still persist the whole transcript (rvEW).
 		manager.appendMessage(assistantMessage("first turn"));
-		manager.appendMessage({ role: "user", content: "second turn", timestamp: Date.now() });
+		manager.appendMessage({
+			role: "user",
+			content: "second turn",
+			timestamp: Date.now(),
+		});
 		await manager.flush().catch(() => {});
 		await storage.drain().catch(() => {});
 		await manager.close();
@@ -346,7 +390,11 @@ describe("SessionManager + indexed backend durability", () => {
 		if (!sessionFile) throw new Error("expected a session file");
 
 		manager.appendMessage(assistantMessage("seed reply"));
-		manager.appendMessage({ role: "user", content: "before rewrite", timestamp: Date.now() });
+		manager.appendMessage({
+			role: "user",
+			content: "before rewrite",
+			timestamp: Date.now(),
+		});
 		await manager.flush();
 		await storage.drain();
 
@@ -355,15 +403,31 @@ describe("SessionManager + indexed backend durability", () => {
 		const rewritePublished = manager.rewriteEntries();
 		await backend.writeHeld.promise;
 		backend.failWrites = 1;
-		manager.appendMessage({ role: "user", content: "fenced append", timestamp: Date.now() });
-		manager.appendMessage({ role: "user", content: "after fenced append", timestamp: Date.now() });
+		manager.appendMessage({
+			role: "user",
+			content: "fenced append",
+			timestamp: Date.now(),
+		});
+		manager.appendMessage({
+			role: "user",
+			content: "after fenced append",
+			timestamp: Date.now(),
+		});
 		hold.resolve();
 		await rewritePublished.catch(() => {});
 		await manager.flush().catch(() => {});
 		await storage.drain().catch(() => {});
 
-		manager.appendMessage({ role: "user", content: "later turn 1", timestamp: Date.now() });
-		manager.appendMessage({ role: "user", content: "later turn 2", timestamp: Date.now() });
+		manager.appendMessage({
+			role: "user",
+			content: "later turn 1",
+			timestamp: Date.now(),
+		});
+		manager.appendMessage({
+			role: "user",
+			content: "later turn 2",
+			timestamp: Date.now(),
+		});
 		await manager.flush().catch(() => {});
 		await storage.drain().catch(() => {});
 

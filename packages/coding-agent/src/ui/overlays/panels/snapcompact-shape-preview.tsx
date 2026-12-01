@@ -132,13 +132,20 @@ export function SnapcompactShapePreview(props: SnapcompactShapePreviewProps): JS
 		const geo = geometry(shape);
 		const label = choice === "auto" ? `auto → ${name}` : name;
 		const stats = `full frame ${geo.cols}×${geo.rows} cells ≈ ${compactCount(geo.capacity)} chars ≈ ${compactCount(shape.frameTokenEstimate)} tokens`;
-		return { caption: `Sample (zoomed) · ${label} · ${stats}`, label, sample: props.samples.get(name, shape) };
+		return {
+			caption: `Sample (zoomed) · ${label} · ${stats}`,
+			label,
+			sample: props.samples.get(name, shape),
+		};
 	};
 	return (
 		<col
 			role="omp.preview.snapcompact-shape"
 			gap="sm"
-			term={() => ({ graphics: props.graphics ?? false, state: view().sample().state })}
+			term={() => ({
+				graphics: props.graphics ?? false,
+				state: view().sample().state,
+			})}
 		>
 			<text wrap="word" spans={() => [{ s: "muted", t: view().caption }]} />
 			{() => {

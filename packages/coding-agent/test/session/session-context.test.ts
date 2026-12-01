@@ -14,7 +14,11 @@ const compactedEntries = [
 		id: "m1",
 		parentId: null,
 		timestamp,
-		message: { role: "user", content: [{ type: "text", text: "before compaction" }], timestamp: 1 },
+		message: {
+			role: "user",
+			content: [{ type: "text", text: "before compaction" }],
+			timestamp: 1,
+		},
 	},
 	{
 		type: "compaction",
@@ -26,7 +30,15 @@ const compactedEntries = [
 		tokensBefore: 123,
 		preserveData: {
 			[snapcompact.PRESERVE_KEY]: {
-				frames: [{ data: "base64-frame", mimeType: "image/png", cols: 10, rows: 10, chars: 100 }],
+				frames: [
+					{
+						data: "base64-frame",
+						mimeType: "image/png",
+						cols: 10,
+						rows: 10,
+						chars: 100,
+					},
+				],
 				totalChars: 100,
 				truncatedChars: 0,
 				textHead: "head",
@@ -39,7 +51,11 @@ const compactedEntries = [
 		id: "m2",
 		parentId: "c1",
 		timestamp,
-		message: { role: "user", content: [{ type: "text", text: "after compaction" }], timestamp: 2 },
+		message: {
+			role: "user",
+			content: [{ type: "text", text: "after compaction" }],
+			timestamp: 2,
+		},
 	},
 ] satisfies SessionEntry[];
 
@@ -91,7 +107,11 @@ const danglingToolCallEntries = [
 		id: "m1",
 		parentId: null,
 		timestamp,
-		message: { role: "user", content: [{ type: "text", text: "run it" }], timestamp: 1 },
+		message: {
+			role: "user",
+			content: [{ type: "text", text: "run it" }],
+			timestamp: 1,
+		},
 	},
 	{
 		type: "message",
@@ -100,7 +120,14 @@ const danglingToolCallEntries = [
 		timestamp,
 		message: {
 			role: "assistant",
-			content: [{ type: "toolCall", id: "call-1", name: "bash", arguments: { command: "sleep 60" } }],
+			content: [
+				{
+					type: "toolCall",
+					id: "call-1",
+					name: "bash",
+					arguments: { command: "sleep 60" },
+				},
+			],
 			api: "anthropic-messages",
 			provider: "anthropic",
 			model: "claude-sonnet-4-5",
@@ -174,7 +201,11 @@ function userEntry(id: string, parentId: string | null, content: string, message
 		id,
 		parentId,
 		timestamp,
-		message: { role: "user", content, timestamp: messageTimestamp } as AgentMessage,
+		message: {
+			role: "user",
+			content,
+			timestamp: messageTimestamp,
+		} as AgentMessage,
 	};
 }
 
@@ -217,7 +248,14 @@ function toolCallAssistantEntry(
 		timestamp,
 		message: {
 			role: "assistant",
-			content: [{ type: "toolCall", id: toolCallId, name: "write", arguments: { path: "plan.md", content: "x" } }],
+			content: [
+				{
+					type: "toolCall",
+					id: toolCallId,
+					name: "write",
+					arguments: { path: "plan.md", content: "x" },
+				},
+			],
 			api: "anthropic-messages",
 			provider: "anthropic",
 			model: "claude-sonnet-4-5",
@@ -244,9 +282,16 @@ function syntheticToolResultEntry(
 			toolCallId,
 			toolName: "write",
 			content: [
-				{ type: "text", text: "Tool call was not executed because the provider stream ended with an error." },
+				{
+					type: "text",
+					text: "Tool call was not executed because the provider stream ended with an error.",
+				},
 			],
-			details: { __synthetic: true, source: "assistant_stop_error", executed: false },
+			details: {
+				__synthetic: true,
+				source: "assistant_stop_error",
+				executed: false,
+			},
 			isError: true,
 			timestamp: messageTimestamp,
 		} as AgentMessage,

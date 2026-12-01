@@ -88,7 +88,14 @@ export async function resolvePrewalkTarget(
 	} else if (!modelRegistry.hasConfiguredAuth(resolved.model)) {
 		warnings.push(`prewalk disabled — no API key for ${resolved.model.provider}/${resolved.model.id}`);
 	} else {
-		return { prewalk: { target: resolved.model, thinkingLevel: resolved.thinkingLevel }, warnings, deferred: false };
+		return {
+			prewalk: {
+				target: resolved.model,
+				thinkingLevel: resolved.thinkingLevel,
+			},
+			warnings,
+			deferred: false,
+		};
 	}
 	return { warnings, deferred: false };
 }

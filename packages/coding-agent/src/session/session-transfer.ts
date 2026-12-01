@@ -158,11 +158,21 @@ export function lastSessionTransfer(entries: readonly FileEntry[]): SessionTrans
 function renderTransferNotice(details: SessionTransferDetails): string {
 	switch (details.kind) {
 		case "arrived":
-			return prompt.render(transferArrivedTemplate, { fromCwd: details.fromCwd, cwd: details.cwd }).trim();
+			return prompt
+				.render(transferArrivedTemplate, {
+					fromCwd: details.fromCwd,
+					cwd: details.cwd,
+				})
+				.trim();
 		case "departed":
 			return prompt.render(transferDepartedTemplate, { to: details.to }).trim();
 		case "forked":
-			return prompt.render(transferStaleForkTemplate, { to: details.to, source: details.source }).trim();
+			return prompt
+				.render(transferStaleForkTemplate, {
+					to: details.to,
+					source: details.source,
+				})
+				.trim();
 	}
 }
 
@@ -376,12 +386,21 @@ function parseManifest(bytes: Uint8Array, archive: string): SessionArchiveManife
  */
 async function readSessionArchive(archive: string): Promise<SessionArchiveContents> {
 	await requireFile(archive, "Archive");
-	const { readArchiveEntries, ArchiveError, formatArchivePathForError }: typeof Archive = require("@oh-my-pi/pi-utils/ar");
+	const {
+		readArchiveEntries,
+		ArchiveError,
+		formatArchivePathForError,
+	}: typeof Archive = require("@oh-my-pi/pi-utils/ar");
 	let members: Map<string, Uint8Array>;
 	try {
 		members = await readArchiveEntries(
 			{ path: archive, format: "tar" },
-			{ limits: { maxInMemorySize: ARCHIVE_SIZE_LIMIT, maxMemberSize: ARCHIVE_SIZE_LIMIT } },
+			{
+				limits: {
+					maxInMemorySize: ARCHIVE_SIZE_LIMIT,
+					maxMemberSize: ARCHIVE_SIZE_LIMIT,
+				},
+			},
 		);
 	} catch (error) {
 		if (error instanceof ArchiveError) {
@@ -434,7 +453,14 @@ async function readSessionArchive(archive: string): Promise<SessionArchiveConten
 			);
 		}
 	}
-	return { manifest, journal, header, entries: parsed.entries.filter(isBodyEntry), artifacts, blobs };
+	return {
+		manifest,
+		journal,
+		header,
+		entries: parsed.entries.filter(isBodyEntry),
+		artifacts,
+		blobs,
+	};
 }
 
 /**
@@ -459,7 +485,10 @@ function isTranscriptPrefix(local: readonly SessionEntry[], incoming: readonly S
 async function findLocalCopies(id: string, sessionDir: string): Promise<string[]> {
 	const candidates = new Set((await findSessionFiles(id)).map(file => path.resolve(file)));
 	try {
-		for await (const name of new Bun.Glob(`*_${id}.jsonl`).scan({ cwd: sessionDir, followSymlinks: true })) {
+		for await (const name of new Bun.Glob(`*_${id}.jsonl`).scan({
+			cwd: sessionDir,
+			followSymlinks: true,
+		})) {
 			candidates.add(path.resolve(sessionDir, name));
 		}
 	} catch (error) {
@@ -497,7 +526,11 @@ async function restoreAside(aside: readonly AsidePath[]): Promise<void> {
 		try {
 			await fs.promises.rename(backup, original);
 		} catch (error) {
-			logger.error("Failed to restore a session set aside for unpack", { original, backup, error: String(error) });
+			logger.error("Failed to restore a session set aside for unpack", {
+				original,
+				backup,
+				error: String(error),
+			});
 		}
 	}
 }
@@ -527,7 +560,10 @@ async function setAside(files: readonly string[]): Promise<AsidePath[]> {
 
 async function removeSessionFiles(sessionFile: string): Promise<void> {
 	await fs.promises.rm(sessionFile, { force: true });
-	await fs.promises.rm(sessionFile.slice(0, -".jsonl".length), { recursive: true, force: true });
+	await fs.promises.rm(sessionFile.slice(0, -".jsonl".length), {
+		recursive: true,
+		force: true,
+	});
 }
 
 /**
@@ -578,7 +614,11 @@ export async function unpackSession(archivePath: string, options: UnpackSessionO
 	const id = header.id;
 	const recordedCwd = header.cwd || contents.manifest.cwd;
 	const sessionDir = options.sessionDir ? path.resolve(options.sessionDir) : SessionManager.getDefaultSessionDir(cwd);
-	const arrival: SessionTransferDetails = { kind: "arrived", fromCwd: recordedCwd, cwd };
+	const arrival: SessionTransferDetails = {
+		kind: "arrived",
+		fromCwd: recordedCwd,
+		cwd,
+	};
 
 	// Blobs first: the loader hydrates image refs while the journal is opened.
 	// Content-addressed and verified, so an aborted unpack leaves nothing wrong.
@@ -605,7 +645,10 @@ export async function unpackSession(archivePath: string, options: UnpackSessionO
 
 		if (diverged) {
 			const placed = await placeSession(() => SessionManager.forkFrom(stagedFile, cwd, sessionDir), arrival);
-			logger.info("Unpacked session as a fork of a diverged local copy", { parent: id, ...placed });
+			logger.info("Unpacked session as a fork of a diverged local copy", {
+				parent: id,
+				...placed,
+			});
 			return { ...placed, mode: "forked" };
 		}
 
@@ -625,7 +668,11 @@ export async function unpackSession(archivePath: string, options: UnpackSessionO
 			}
 			for (const { backup } of aside) await fs.promises.rm(backup, { recursive: true, force: true });
 			const mode: UnpackMode = localCopies.length > 0 ? "replaced" : "created";
-			logger.info("Unpacked session", { mode, replaced: localCopies, ...placed });
+			logger.info("Unpacked session", {
+				mode,
+				replaced: localCopies,
+				...placed,
+			});
 			return { ...placed, mode };
 		} finally {
 			for (const release of releases) release();

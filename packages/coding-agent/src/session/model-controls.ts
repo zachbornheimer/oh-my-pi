@@ -92,7 +92,10 @@ export function resolveRoleModelCycle(
 		const resolved =
 			role === "default" && !configuredRole
 				? resolveImplicitDefaultRole(currentModel, availableModels, matchPreferences)
-				: resolveModelRoleValue(configuredRole, availableModels, { settings, matchPreferences });
+				: resolveModelRoleValue(configuredRole, availableModels, {
+						settings,
+						matchPreferences,
+					});
 		if (!resolved.model) continue;
 		models.push({
 			role,
@@ -234,7 +237,10 @@ export class ModelControls {
 	}
 
 	/** Models explicitly scoped to the session's cycle command, minus currently disabled providers. */
-	get scopedModels(): ReadonlyArray<{ model: Model; thinkingLevel?: ThinkingLevel }> {
+	get scopedModels(): ReadonlyArray<{
+		model: Model;
+		thinkingLevel?: ThinkingLevel;
+	}> {
 		const disabledProviders = cfgDisabledProviders.get(this.#host.settings);
 		if (disabledProviders.length === 0) return this.#scopedModels;
 		return this.#scopedModels.filter(scoped => !disabledProviders.includes(scoped.model.provider));
@@ -344,7 +350,11 @@ export class ModelControls {
 	async setModelTemporary(
 		model: Model,
 		thinkingLevel?: ConfiguredThinkingLevel,
-		options?: { ephemeral?: boolean; prewalk?: boolean; metadataResolved?: boolean },
+		options?: {
+			ephemeral?: boolean;
+			prewalk?: boolean;
+			metadataResolved?: boolean;
+		},
 		selection: "explicit" | "automatic" = "explicit",
 		isCurrent?: () => boolean,
 	): Promise<boolean> {
@@ -491,7 +501,11 @@ export class ModelControls {
 
 		await this.applyRoleModel(next);
 
-		return { model: next.model, thinkingLevel: this.thinkingLevel, role: next.role };
+		return {
+			model: next.model,
+			thinkingLevel: this.thinkingLevel,
+			role: next.role,
+		};
 	}
 
 	async #getScopedModelsWithApiKey(): Promise<Array<{ model: Model; thinkingLevel?: ThinkingLevel }>> {
@@ -539,7 +553,11 @@ export class ModelControls {
 		this.setThinkingLevel(this.#autoThinking ? AUTO_THINKING : next.thinkingLevel);
 		await this.#host.syncAfterModelChange(previousEditMode);
 
-		return { model: next.model, thinkingLevel: this.thinkingLevel, isScoped: true };
+		return {
+			model: next.model,
+			thinkingLevel: this.thinkingLevel,
+			isScoped: true,
+		};
 	}
 
 	async #cycleAvailableModel(direction: "forward" | "backward"): Promise<ModelCycleResult | undefined> {
@@ -569,7 +587,11 @@ export class ModelControls {
 		this.#reapplyThinkingLevel();
 		await this.#host.syncAfterModelChange(previousEditMode);
 
-		return { model: nextModel, thinkingLevel: this.thinkingLevel, isScoped: false };
+		return {
+			model: nextModel,
+			thinkingLevel: this.thinkingLevel,
+			isScoped: false,
+		};
 	}
 
 	/**
@@ -621,7 +643,11 @@ export class ModelControls {
 			const isChanging = !wasAuto || previousLevel !== provisional;
 			if (isChanging) {
 				this.#host.sessionManager.appendThinkingLevelChange(provisional, AUTO_THINKING);
-				this.#host.emit({ type: "thinking_level_changed", thinkingLevel: provisional, configured: AUTO_THINKING });
+				this.#host.emit({
+					type: "thinking_level_changed",
+					thinkingLevel: provisional,
+					configured: AUTO_THINKING,
+				});
 			}
 			return;
 		}
@@ -648,7 +674,10 @@ export class ModelControls {
 			if (persist && effectiveLevel !== undefined && effectiveLevel !== ThinkingLevel.Off) {
 				cfgDefaultThinkingLevel.set(this.#host.settings, effectiveLevel);
 			}
-			this.#host.emit({ type: "thinking_level_changed", thinkingLevel: effectiveLevel });
+			this.#host.emit({
+				type: "thinking_level_changed",
+				thinkingLevel: effectiveLevel,
+			});
 		}
 	}
 
@@ -914,7 +943,11 @@ export class ModelControls {
 	 */
 	#rearmServiceTier(model: Model, tier: ServiceTier): void {
 		void this.#host.modelRegistry.authStorage.limits.rearmServiceTier(model.provider, tier, model.id).catch(error => {
-			logger.debug("Service tier re-arm failed", { provider: model.provider, tier, error: String(error) });
+			logger.debug("Service tier re-arm failed", {
+				provider: model.provider,
+				tier,
+				error: String(error),
+			});
 		});
 	}
 

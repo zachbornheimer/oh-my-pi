@@ -65,7 +65,10 @@ const ANTHROPIC_SPEC: ModelSpec<"anthropic-messages"> = {
 	maxTokens: 4096,
 };
 const ANTHROPIC_MODEL = buildModel(ANTHROPIC_SPEC);
-const ANTHROPIC_PROXY_MODEL = buildModel({ ...ANTHROPIC_SPEC, baseUrl: "https://anthropic-proxy.example.com" });
+const ANTHROPIC_PROXY_MODEL = buildModel({
+	...ANTHROPIC_SPEC,
+	baseUrl: "https://anthropic-proxy.example.com",
+});
 const CODEX_MODEL = getBundledModel("openai-codex", "gpt-6.1-sol");
 const CODEX_PROXY_MODEL = buildModel({
 	...toModelSpec(CODEX_MODEL),
@@ -206,7 +209,10 @@ function computerTurn(index: number, screenshot: string, shown: ImageContent[] =
 			timestamp: index * 2 + 2,
 			providerMetadata: {
 				type: "computer",
-				screenshot: { type: "computer_screenshot", image_url: `data:image/png;base64,${screenshot}` },
+				screenshot: {
+					type: "computer_screenshot",
+					image_url: `data:image/png;base64,${screenshot}`,
+				},
 				acknowledgedSafetyChecks: [],
 			},
 		},
@@ -230,7 +236,10 @@ async function factoryRequestBody(model: Model<"factory-droid-agent">, context: 
 	let body = "";
 	const fetch = async (_url: string | URL | Request, init?: RequestInit) => {
 		body = typeof init?.body === "string" ? init.body : new TextDecoder().decode(init?.body as Uint8Array);
-		const completed = { type: "response.completed", response: { status: "completed", usage: {} } };
+		const completed = {
+			type: "response.completed",
+			response: { status: "completed", usage: {} },
+		};
 		return new Response(`data: ${JSON.stringify(completed)}\n\ndata: [DONE]\n\n`, {
 			headers: { "Content-Type": "text/event-stream" },
 		});
@@ -388,18 +397,40 @@ describe("provider context image budgets", () => {
 	it("invalidates native replay payloads when user or developer images are clamped", () => {
 		const userPayload = {
 			type: "openaiResponsesHistory" as const,
-			items: [{ type: "message", role: "user", content: [{ type: "input_image", image_url: "user-native" }] }],
+			items: [
+				{
+					type: "message",
+					role: "user",
+					content: [{ type: "input_image", image_url: "user-native" }],
+				},
+			],
 		};
 		const developerPayload = {
 			type: "openaiResponsesHistory" as const,
-			items: [{ type: "message", role: "developer", content: [{ type: "input_image", image_url: "dev-native" }] }],
+			items: [
+				{
+					type: "message",
+					role: "developer",
+					content: [{ type: "input_image", image_url: "dev-native" }],
+				},
+			],
 		};
 		const context: Context = {
 			systemPrompt: [],
 			tools: [],
 			messages: [
-				{ role: "user", content: [image("user-image")], providerPayload: userPayload, timestamp: 0 },
-				{ role: "developer", content: [image("developer-image")], providerPayload: developerPayload, timestamp: 1 },
+				{
+					role: "user",
+					content: [image("user-image")],
+					providerPayload: userPayload,
+					timestamp: 0,
+				},
+				{
+					role: "developer",
+					content: [image("developer-image")],
+					providerPayload: developerPayload,
+					timestamp: 1,
+				},
 				...Array.from({ length: 10 }, (_, index) => ({
 					role: "user" as const,
 					content: [image(`kept-image-${index}`)],
@@ -441,7 +472,11 @@ describe("provider context image budgets", () => {
 			systemPrompt: [],
 			tools: [],
 			messages: [
-				{ role: "user", content: [text("draw 202 of them"), image("user-image")], timestamp: 0 },
+				{
+					role: "user",
+					content: [text("draw 202 of them"), image("user-image")],
+					timestamp: 0,
+				},
 				{
 					role: "assistant",
 					content: [text("here they are"), ...generated],
@@ -454,7 +489,13 @@ describe("provider context image budgets", () => {
 						cacheRead: 0,
 						cacheWrite: 0,
 						totalTokens: 0,
-						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+						cost: {
+							input: 0,
+							output: 0,
+							cacheRead: 0,
+							cacheWrite: 0,
+							total: 0,
+						},
 					},
 					stopReason: "stop",
 					timestamp: 1,
@@ -507,11 +548,21 @@ describe("provider context image budgets", () => {
 					content: [text("old"), image(HALF_ANTHROPIC_IMAGE_BUDGET)],
 					providerPayload: {
 						type: "openaiResponsesHistory",
-						items: [{ type: "message", role: "user", content: [{ type: "input_image", image_url: "native" }] }],
+						items: [
+							{
+								type: "message",
+								role: "user",
+								content: [{ type: "input_image", image_url: "native" }],
+							},
+						],
 					},
 					timestamp: 0,
 				},
-				{ role: "developer", content: [text("middle"), image(HALF_ANTHROPIC_IMAGE_BUDGET)], timestamp: 1 },
+				{
+					role: "developer",
+					content: [text("middle"), image(HALF_ANTHROPIC_IMAGE_BUDGET)],
+					timestamp: 1,
+				},
 			],
 		};
 		expect(clampProviderContextImageBytes(context, ANTHROPIC_MODEL)).toBe(context);
@@ -522,7 +573,11 @@ describe("provider context image budgets", () => {
 		};
 		const clamped = clampProviderContextImageBytes(overBudget, ANTHROPIC_MODEL);
 		expect(clamped).not.toBe(overBudget);
-		expect(clamped.messages[0]).toEqual({ role: "user", content: [text("old"), text(omitted())], timestamp: 0 });
+		expect(clamped.messages[0]).toEqual({
+			role: "user",
+			content: [text("old"), text(omitted())],
+			timestamp: 0,
+		});
 		expect(clamped.messages[1]).toBe(overBudget.messages[1]);
 		expect(clamped.messages[2]).toBe(overBudget.messages[2]);
 		expect(imageData(clamped)).toEqual([HALF_ANTHROPIC_IMAGE_BUDGET, "AAAA"]);
@@ -566,8 +621,16 @@ describe("provider context image budgets", () => {
 			systemPrompt: [],
 			tools: [],
 			messages: [
-				{ role: "user", content: [text("old"), image("O".repeat(1_000_000))], timestamp: 0 },
-				{ role: "user", content: [text("new"), ...Array.from({ length: 13 }, () => image(pasted))], timestamp: 1 },
+				{
+					role: "user",
+					content: [text("old"), image("O".repeat(1_000_000))],
+					timestamp: 0,
+				},
+				{
+					role: "user",
+					content: [text("new"), ...Array.from({ length: 13 }, () => image(pasted))],
+					timestamp: 1,
+				},
 			],
 		};
 		const clamped = clampProviderContextImageBytes(context, ANTHROPIC_MODEL);
@@ -583,7 +646,11 @@ describe("provider context image budgets", () => {
 			tools: [],
 			messages: [
 				// Whitespace runs are cheap in tokens and full price in bytes.
-				{ role: "user", content: [text(`start${" ".repeat(20_000_000)}end`)], timestamp: 0 },
+				{
+					role: "user",
+					content: [text(`start${" ".repeat(20_000_000)}end`)],
+					timestamp: 0,
+				},
 				...Array.from({ length: 12 }, (_, index) => ({
 					role: "user" as const,
 					content: [text(`shot-${index}`), image(screenshot)],
@@ -736,13 +803,21 @@ describe("provider context image budgets", () => {
 			stopReason: "stop",
 			timestamp: 1,
 		};
-		const prompt: Message = { role: "user", content: [text("draw a cat")], timestamp: 0 };
+		const prompt: Message = {
+			role: "user",
+			content: [text("draw a cat")],
+			timestamp: 0,
+		};
 		const fresh: Message = {
 			role: "user",
 			content: [text("now look at this"), image("A".repeat(2_000_000))],
 			timestamp: 2,
 		};
-		const context: Context = { systemPrompt: [], tools: [], messages: [prompt, gptTurn, fresh] };
+		const context: Context = {
+			systemPrompt: [],
+			tools: [],
+			messages: [prompt, gptTurn, fresh],
+		};
 		expect(clampProviderContextImageBytes(context, hosted)).toBe(context);
 		// On the model that produced it, the history is replayed and leaves the fresh image no room.
 		expect(imageData(clampProviderContextImageBytes(context, gpt))).toEqual([]);
@@ -754,7 +829,14 @@ describe("provider context image budgets", () => {
 		const claudeTurn: AssistantMessage = {
 			role: "assistant",
 			// A quote costs two bytes in the arguments object and four once sent as a JSON string inside JSON.
-			content: [{ type: "toolCall", id: "toolu_1", name: "write", arguments: { content: '"'.repeat(150_000) } }],
+			content: [
+				{
+					type: "toolCall",
+					id: "toolu_1",
+					name: "write",
+					arguments: { content: '"'.repeat(150_000) },
+				},
+			],
 			api: "anthropic-messages",
 			provider: "anthropic",
 			model: "claude-haiku-4-5",
@@ -808,7 +890,12 @@ describe("provider context image budgets", () => {
 					role: "assistant",
 					// A quote costs two bytes in the arguments object and four once sent as a JSON string inside JSON.
 					content: [
-						{ type: "toolCall", id: "call_1", name: "write", arguments: { content: '"'.repeat(150_000) } },
+						{
+							type: "toolCall",
+							id: "call_1",
+							name: "write",
+							arguments: { content: '"'.repeat(150_000) },
+						},
 					],
 					api: kimi.api,
 					provider: kimi.provider,
@@ -819,7 +906,13 @@ describe("provider context image budgets", () => {
 						cacheRead: 0,
 						cacheWrite: 0,
 						totalTokens: 0,
-						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+						cost: {
+							input: 0,
+							output: 0,
+							cacheRead: 0,
+							cacheWrite: 0,
+							total: 0,
+						},
 					},
 					stopReason: "toolUse",
 					timestamp: 1,
@@ -906,7 +999,9 @@ describe("provider context image budgets", () => {
 					parameters: {
 						type: "object",
 						properties,
-						$defs: { shared: { type: "string", description: "d".repeat(100_000) } },
+						$defs: {
+							shared: { type: "string", description: "d".repeat(100_000) },
+						},
 					} as Tool["parameters"],
 				},
 			],
@@ -925,7 +1020,14 @@ describe("provider context image budgets", () => {
 		const fresh = "C".repeat(3_400_000);
 		const claudeTurn: AssistantMessage = {
 			role: "assistant",
-			content: [{ type: "thinking", thinking: "t".repeat(1_200_000), thinkingSignature: "sig" }, text("done")],
+			content: [
+				{
+					type: "thinking",
+					thinking: "t".repeat(1_200_000),
+					thinkingSignature: "sig",
+				},
+				text("done"),
+			],
 			api: "anthropic-messages",
 			provider: "factory-droid",
 			model: "claude-haiku-4-5-20251001",
@@ -965,13 +1067,17 @@ describe("provider context image budgets", () => {
 			description: "Run a command.",
 			parameters: { type: "object", properties: {} },
 		};
-		Object.assign(liveTool, { session: { history: "S".repeat(FACTORY_DROID_ROUTE_BODY_LIMIT) } });
+		Object.assign(liveTool, {
+			session: { history: "S".repeat(FACTORY_DROID_ROUTE_BODY_LIMIT) },
+		});
 		const inactiveTool: Tool = {
 			name: "withdrawn",
 			description: "Formerly available.",
 			parameters: { type: "object", properties: {} },
 		};
-		Object.assign(inactiveTool, { runner: { history: "R".repeat(FACTORY_DROID_ROUTE_BODY_LIMIT) } });
+		Object.assign(inactiveTool, {
+			runner: { history: "R".repeat(FACTORY_DROID_ROUTE_BODY_LIMIT) },
+		});
 		const context: Context = {
 			systemPrompt: [],
 			tools: [liveTool],
@@ -994,21 +1100,33 @@ describe("provider context image budgets", () => {
 		const chunk = {
 			candidates: [
 				{
-					content: { role: "model", parts: [{ text: "t".repeat(1_200_000), thought: true }, { text: "done" }] },
+					content: {
+						role: "model",
+						parts: [{ text: "t".repeat(1_200_000), thought: true }, { text: "done" }],
+					},
 					finishReason: "STOP",
 				},
 			],
 		};
 		const fetch = async (_url: string | URL | Request, _init?: RequestInit) =>
-			new Response(`data: ${JSON.stringify(chunk)}\n\n`, { headers: { "Content-Type": "text/event-stream" } });
+			new Response(`data: ${JSON.stringify(chunk)}\n\n`, {
+				headers: { "Content-Type": "text/event-stream" },
+			});
 		const [header, claims] = [{ alg: "none" }, { external_org_id: "org-1" }].map(part =>
 			Buffer.from(JSON.stringify(part)).toString("base64url"),
 		);
-		const ask: Message = { role: "user", content: [text("think")], timestamp: 0 };
+		const ask: Message = {
+			role: "user",
+			content: [text("think")],
+			timestamp: 0,
+		};
 		const turn = await streamFactoryDroid(
 			argon,
 			{ systemPrompt: [], messages: [ask] },
-			{ apiKey: `${header}.${claims}.sig`, fetch: fetch as typeof globalThis.fetch },
+			{
+				apiKey: `${header}.${claims}.sig`,
+				fetch: fetch as typeof globalThis.fetch,
+			},
 		).result();
 		expect(turn.providerPayload?.type).toBe("geminiNativeContent");
 		const context: Context = {
@@ -1054,7 +1172,13 @@ describe("provider context image budgets", () => {
 				...Array.from({ length: 200 }, (_, index) => {
 					const [call, result] = computerTurn(index, screenshot, []);
 					if (result.role !== "toolResult") throw new Error("computerTurn lost its result");
-					return [call, { ...result, content: [text(`result-${index}${"z".repeat(20_000)}`)] }];
+					return [
+						call,
+						{
+							...result,
+							content: [text(`result-${index}${"z".repeat(20_000)}`)],
+						},
+					];
 				}).flat(),
 			],
 		};
@@ -1105,7 +1229,11 @@ describe("provider context image budgets", () => {
 			tools: [],
 			messages: [
 				...computerTurn(0, "A".repeat(1_000_000)),
-				{ role: "user", content: [text("look at this"), image(fresh)], timestamp: 3 },
+				{
+					role: "user",
+					content: [text("look at this"), image(fresh)],
+					timestamp: 3,
+				},
 			],
 		};
 		const hosted = factoryGptModel();
@@ -1124,7 +1252,11 @@ describe("provider context image budgets", () => {
 			tools: [],
 			messages: [
 				...computerTurn(0, screenshot, [image("p".repeat(1_000))]),
-				{ role: "user", content: [text("look at this"), image(fresh)], timestamp: 3 },
+				{
+					role: "user",
+					content: [text("look at this"), image(fresh)],
+					timestamp: 3,
+				},
 			],
 		};
 		const hosted = factoryGptModel();
@@ -1172,7 +1304,11 @@ describe("provider context image budgets", () => {
 			tools: [],
 			messages: [
 				...computerTurn(0, screenshot),
-				{ role: "user", content: [text("look at this"), image(fresh)], timestamp: 3 },
+				{
+					role: "user",
+					content: [text("look at this"), image(fresh)],
+					timestamp: 3,
+				},
 			],
 		};
 		expect(imageData(clampProviderContextImageBytes(context, ANTHROPIC_MODEL))).toEqual([screenshot, fresh]);
@@ -1189,7 +1325,11 @@ describe("provider context image budgets", () => {
 			messages: [
 				{ role: "user", content: "use the computer", timestamp: 0 },
 				...computerTurn(0, screenshot, [image("B".repeat(4_000_000))]),
-				{ role: "user", content: [text("look at this"), image(fresh)], timestamp: 3 },
+				{
+					role: "user",
+					content: [text("look at this"), image(fresh)],
+					timestamp: 3,
+				},
 			],
 		};
 		const hosted = factoryGptModel();
@@ -1211,7 +1351,14 @@ describe("provider context image budgets", () => {
 		const context: Context = {
 			systemPrompt: [],
 			tools: [],
-			messages: [...messages, { role: "user", content: [text("look at this"), image(fresh)], timestamp: 3 }],
+			messages: [
+				...messages,
+				{
+					role: "user",
+					content: [text("look at this"), image(fresh)],
+					timestamp: 3,
+				},
+			],
 		};
 		const hosted = factoryGptModel();
 		const body = await factoryRequestBody(hosted, clampProviderContextImageBytes(context, hosted));
@@ -1250,7 +1397,11 @@ describe("provider context image budgets", () => {
 			messages: [
 				{ role: "user", content: [text("first"), image(older)], timestamp: 0 },
 				{ role: "user", content: [text("second"), image(older)], timestamp: 1 },
-				{ role: "user", content: [text("look at this"), image(fresh)], timestamp: 2 },
+				{
+					role: "user",
+					content: [text("look at this"), image(fresh)],
+					timestamp: 2,
+				},
 			],
 		};
 		const hosted = factoryDroidModel(factoryDroidWireBaseUrl("anthropic-messages", "global"));
@@ -1262,7 +1413,13 @@ describe("provider context image budgets", () => {
 		// An image too large for the route on its own is still dropped.
 		const oversized: Context = {
 			...context,
-			messages: [{ role: "user", content: [text("huge"), image("D".repeat(4_600_000))], timestamp: 0 }],
+			messages: [
+				{
+					role: "user",
+					content: [text("huge"), image("D".repeat(4_600_000))],
+					timestamp: 0,
+				},
+			],
 		};
 		expect(imageData(clampProviderContextImageBytes(oversized, hosted))).toEqual([]);
 	});
@@ -1282,7 +1439,11 @@ describe("provider context image budgets", () => {
 					isError: false,
 					timestamp: 0,
 				},
-				{ role: "user", content: [text("look at this"), image(fresh)], timestamp: 1 },
+				{
+					role: "user",
+					content: [text("look at this"), image(fresh)],
+					timestamp: 1,
+				},
 			],
 		};
 		const hosted = factoryDroidModel(factoryDroidWireBaseUrl("anthropic-messages", "global"));
@@ -1298,7 +1459,11 @@ describe("provider context image budgets", () => {
 			tools: [],
 			messages: [
 				{ role: "user", content: [text("x".repeat(800_000))], timestamp: 0 },
-				{ role: "user", content: [text("look at this"), image(fresh)], timestamp: 1 },
+				{
+					role: "user",
+					content: [text("look at this"), image(fresh)],
+					timestamp: 1,
+				},
 			],
 		};
 		const hosted = factoryDroidModel(factoryDroidWireBaseUrl("anthropic-messages", "global"));
@@ -1314,7 +1479,11 @@ describe("provider context image budgets", () => {
 			tools: [],
 			messages: [
 				{ role: "user", content: [text("界".repeat(300_000))], timestamp: 0 },
-				{ role: "user", content: [text("look at this"), image(fresh)], timestamp: 1 },
+				{
+					role: "user",
+					content: [text("look at this"), image(fresh)],
+					timestamp: 1,
+				},
 			],
 		};
 		const hosted = factoryDroidModel(factoryDroidWireBaseUrl("anthropic-messages", "global"));
@@ -1339,12 +1508,22 @@ describe("provider context image budgets", () => {
 						cacheRead: 0,
 						cacheWrite: 0,
 						totalTokens: 0,
-						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+						cost: {
+							input: 0,
+							output: 0,
+							cacheRead: 0,
+							cacheWrite: 0,
+							total: 0,
+						},
 					},
 					stopReason: "stop",
 					timestamp: 0,
 				},
-				{ role: "user", content: [text("look at this"), image(fresh)], timestamp: 1 },
+				{
+					role: "user",
+					content: [text("look at this"), image(fresh)],
+					timestamp: 1,
+				},
 			],
 		};
 		const hosted = factoryDroidModel(factoryDroidWireBaseUrl("anthropic-messages", "global"));
@@ -1366,7 +1545,11 @@ describe("provider context image budgets", () => {
 					isError: false,
 					timestamp: 0,
 				},
-				{ role: "user", content: [text("look at this"), image(fresh)], timestamp: 1 },
+				{
+					role: "user",
+					content: [text("look at this"), image(fresh)],
+					timestamp: 1,
+				},
 			],
 		};
 		const hosted = factoryDroidModel(factoryDroidWireBaseUrl("anthropic-messages", "global"));
@@ -1396,12 +1579,22 @@ describe("provider context image budgets", () => {
 						cacheRead: 0,
 						cacheWrite: 0,
 						totalTokens: 0,
-						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+						cost: {
+							input: 0,
+							output: 0,
+							cacheRead: 0,
+							cacheWrite: 0,
+							total: 0,
+						},
 					},
 					stopReason: "stop",
 					timestamp: 0,
 				},
-				{ role: "user", content: [text("look at this"), image(fresh)], timestamp: 1 },
+				{
+					role: "user",
+					content: [text("look at this"), image(fresh)],
+					timestamp: 1,
+				},
 			],
 		};
 		const hosted = factoryDroidModel(factoryDroidWireBaseUrl("anthropic-messages", "global"));
@@ -1424,7 +1617,11 @@ describe("provider context image budgets", () => {
 					},
 					timestamp: 0,
 				},
-				{ role: "user", content: [text("look at this"), image(fresh)], timestamp: 1 },
+				{
+					role: "user",
+					content: [text("look at this"), image(fresh)],
+					timestamp: 1,
+				},
 			],
 		};
 		const hosted = factoryDroidModel(factoryDroidWireBaseUrl("anthropic-messages", "global"));
@@ -1437,7 +1634,13 @@ describe("provider context image budgets", () => {
 		const context: Context = {
 			systemPrompt: [],
 			tools: [],
-			messages: [{ role: "user", content: [text("look at this"), image(fresh)], timestamp: 0 }],
+			messages: [
+				{
+					role: "user",
+					content: [text("look at this"), image(fresh)],
+					timestamp: 0,
+				},
+			],
 		};
 		const hosted = factoryDroidModel(factoryDroidWireBaseUrl("anthropic-messages", "global"));
 		expect(imageData(clampProviderContextImageBytes(context, hosted))).toEqual([]);
@@ -1468,7 +1671,13 @@ describe("provider context image budgets", () => {
 		const context: Context = {
 			systemPrompt: [],
 			tools: [],
-			messages: [{ role: "user", content: [image("A".repeat(FACTORY_DROID_ROUTE_BODY_LIMIT + 1))], timestamp: 0 }],
+			messages: [
+				{
+					role: "user",
+					content: [image("A".repeat(FACTORY_DROID_ROUTE_BODY_LIMIT + 1))],
+					timestamp: 0,
+				},
+			],
 		};
 		const hosted = factoryDroidModel(factoryDroidWireBaseUrl("anthropic-messages", "global"));
 		const clamped = clampProviderContextImageBytes(context, hosted);
@@ -1485,8 +1694,14 @@ describe("provider context image budgets", () => {
 					role: "user",
 					content: [
 						{ ...image(referenceData), url: "https://example.com/picture.png" },
-						{ ...image(referenceData), providerFile: { provider: "anthropic", id: "file_123" } },
-						{ ...image(referenceData), providerFile: { provider: "anthropic", id: "file_456" } },
+						{
+							...image(referenceData),
+							providerFile: { provider: "anthropic", id: "file_123" },
+						},
+						{
+							...image(referenceData),
+							providerFile: { provider: "anthropic", id: "file_456" },
+						},
 					],
 					timestamp: 0,
 				},
@@ -1548,7 +1763,13 @@ describe("provider context image budgets", () => {
 						cacheRead: 0,
 						cacheWrite: 0,
 						totalTokens: 0,
-						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+						cost: {
+							input: 0,
+							output: 0,
+							cacheRead: 0,
+							cacheWrite: 0,
+							total: 0,
+						},
 					},
 					stopReason: "stop",
 					timestamp: 0,
@@ -1573,15 +1794,28 @@ describe("provider context image budgets", () => {
 		};
 		expect(clampProviderContextImageBytes(context, UMANS_MODEL)).toBe(context);
 		expect(clampProviderContextImageBytes(context, ANTHROPIC_PROXY_MODEL)).toBe(context);
-		expect(clampProviderContextImageBytes(context, { ...ANTHROPIC_MODEL, api: "openai-responses" })).toBe(context);
-		expect(clampProviderContextImageBytes(context, { ...ANTHROPIC_MODEL, input: ["text"] })).toBe(context);
+		expect(
+			clampProviderContextImageBytes(context, {
+				...ANTHROPIC_MODEL,
+				api: "openai-responses",
+			}),
+		).toBe(context);
+		expect(
+			clampProviderContextImageBytes(context, {
+				...ANTHROPIC_MODEL,
+				input: ["text"],
+			}),
+		).toBe(context);
 	});
 
 	it.each([
 		["ANTHROPIC_BASE_URL", { ANTHROPIC_BASE_URL: "https://anthropic-proxy.example/v1" }],
 		[
 			"Foundry's FOUNDRY_BASE_URL",
-			{ CLAUDE_CODE_USE_FOUNDRY: "1", FOUNDRY_BASE_URL: "https://foundry-proxy.example" },
+			{
+				CLAUDE_CODE_USE_FOUNDRY: "1",
+				FOUNDRY_BASE_URL: "https://foundry-proxy.example",
+			},
 		],
 	] as const)("does not apply Anthropic's byte policy to an official model rerouted by %s", (_, reroute) => {
 		const frame = (fill: string) => image(fill.repeat(1_600_000));
@@ -1672,7 +1906,11 @@ describe("provider context image budgets", () => {
 					historyRewriteAt: 1,
 					timestamp: 1,
 				},
-				{ role: "user", content: [text("screenshot"), frame("D")], timestamp: 2 },
+				{
+					role: "user",
+					content: [text("screenshot"), frame("D")],
+					timestamp: 2,
+				},
 			],
 		};
 

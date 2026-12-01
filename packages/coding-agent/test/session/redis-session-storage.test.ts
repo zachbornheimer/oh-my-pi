@@ -258,7 +258,11 @@ describe("RedisSessionStorage", () => {
 			`${serializeTitleSlot({ title: "Old", source: "auto", updatedAt: "t1" })}${header}`,
 		);
 
-		await storage.updateSessionTitle(sessionPath, { title: "New", source: "user", updatedAt: "t2" });
+		await storage.updateSessionTitle(sessionPath, {
+			title: "New",
+			source: "user",
+			updatedAt: "t2",
+		});
 
 		expect(JSON.parse((await storage.readText(sessionPath)).split("\n")[0])).toMatchObject({
 			type: "title",
@@ -437,7 +441,10 @@ describe("RedisSessionStorage", () => {
 	});
 
 	it("custom prefix isolates keyspaces", async () => {
-		const storage = await RedisSessionStorage.create({ client: redis, prefix: "proj-a:" });
+		const storage = await RedisSessionStorage.create({
+			client: redis,
+			prefix: "proj-a:",
+		});
 		await storage.writeText("/sessions/x.jsonl", "hello\n");
 		expect(redis.strings.has("proj-a:file:/sessions/x.jsonl")).toBe(true);
 		expect(redis.strings.has("omp:sessions:file:/sessions/x.jsonl")).toBe(false);

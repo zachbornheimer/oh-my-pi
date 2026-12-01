@@ -152,7 +152,10 @@ export class YieldQueue {
 				} catch (error) {
 					const dispatchError = toError(error);
 					this.#rejectEntries(built.entries, dispatchError);
-					logger.warn("Yield queue streaming dispatch failed", { kind, error: errorMessage(error) });
+					logger.warn("Yield queue streaming dispatch failed", {
+						kind,
+						error: errorMessage(error),
+					});
 				}
 			} else {
 				idleMessages.push(built);
@@ -163,16 +166,24 @@ export class YieldQueue {
 			try {
 				await this.#options.injectIdle(idleMessages.map(item => item.message));
 				for (const item of idleMessages) {
-					(item.message as AgentMessage & { [ASIDE_MESSAGE_COMMIT]?: () => void })[ASIDE_MESSAGE_COMMIT]?.();
+					(
+						item.message as AgentMessage & {
+							[ASIDE_MESSAGE_COMMIT]?: () => void;
+						}
+					)[ASIDE_MESSAGE_COMMIT]?.();
 				}
 			} catch (error) {
 				const dispatchError = toError(error);
 				for (const item of idleMessages) {
-					(item.message as AgentMessage & { [ASIDE_MESSAGE_DISCARD]?: (error: Error) => void })[
-						ASIDE_MESSAGE_DISCARD
-					]?.(dispatchError);
+					(
+						item.message as AgentMessage & {
+							[ASIDE_MESSAGE_DISCARD]?: (error: Error) => void;
+						}
+					)[ASIDE_MESSAGE_DISCARD]?.(dispatchError);
 				}
-				logger.warn("Yield queue idle dispatch failed", { error: errorMessage(error) });
+				logger.warn("Yield queue idle dispatch failed", {
+					error: errorMessage(error),
+				});
 			}
 		}
 	}
@@ -230,7 +241,9 @@ export class YieldQueue {
 			});
 		} catch (error) {
 			this.#idleFlushPending = false;
-			logger.warn("Yield queue idle flush scheduling failed", { error: errorMessage(error) });
+			logger.warn("Yield queue idle flush scheduling failed", {
+				error: errorMessage(error),
+			});
 		}
 	}
 
@@ -251,7 +264,10 @@ export class YieldQueue {
 				} catch (error) {
 					const staleError = toError(error);
 					entry.reject?.(staleError);
-					logger.warn("Yield queue stale check failed", { kind, error: errorMessage(error) });
+					logger.warn("Yield queue stale check failed", {
+						kind,
+						error: errorMessage(error),
+					});
 					continue;
 				}
 				if (stale) {
@@ -272,7 +288,10 @@ export class YieldQueue {
 		} catch (error) {
 			const buildError = toError(error);
 			this.#rejectEntries(survivors, buildError);
-			logger.warn("Yield queue build failed", { kind, error: errorMessage(error) });
+			logger.warn("Yield queue build failed", {
+				kind,
+				error: errorMessage(error),
+			});
 			return null;
 		}
 	}

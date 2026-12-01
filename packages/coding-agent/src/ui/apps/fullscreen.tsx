@@ -48,7 +48,11 @@ export interface FullscreenApp<T> {
 }
 
 /** Terminal size signals following `shell`'s driver; the returned function stops following. */
-function terminalSize(shell: FullscreenShell): { columns: Accessor<number>; rows: Accessor<number>; stop(): void } {
+function terminalSize(shell: FullscreenShell): {
+	columns: Accessor<number>;
+	rows: Accessor<number>;
+	stop(): void;
+} {
 	const driver = shell.host?.driver;
 	const columns = signal(driver?.columns ?? process.stdout.columns ?? 80);
 	const rows = signal(driver?.rows ?? process.stdout.rows ?? 24);
@@ -77,7 +81,10 @@ export async function presentFullscreen<T>(
 					{app.view()}
 				</overlay>
 			),
-		{ focus: root => (focus ? focus(root) : (root.children()[0] ?? root)), mouse: app.mouse ?? "off" },
+		{
+			focus: root => (focus ? focus(root) : (root.children()[0] ?? root)),
+			mouse: app.mouse ?? "off",
+		},
 	);
 	try {
 		return await app.done;
@@ -105,7 +112,11 @@ export async function withStandaloneShell<T>(
 	ensureTheme();
 	const shell = new Shell();
 	// Every program's surface is a session surface to Tern, as its styles expect.
-	await shell.start({ theme: currentTheme, role: "omp.session", ...(options.title ? { title: options.title } : {}) });
+	await shell.start({
+		theme: currentTheme,
+		role: "omp.session",
+		...(options.title ? { title: options.title } : {}),
+	});
 	try {
 		return await run(shell);
 	} finally {

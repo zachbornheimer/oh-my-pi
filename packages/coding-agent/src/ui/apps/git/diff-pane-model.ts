@@ -29,7 +29,12 @@ export type PaneClick = { type: "hunk-action"; hunk: HunkBlock; action: HunkActi
 
 /** One drawn row of the current layout. */
 export type Visual =
-	| { readonly t: "split"; readonly row: DiffRow; readonly seg: number; readonly rowIndex: number }
+	| {
+			readonly t: "split";
+			readonly row: DiffRow;
+			readonly seg: number;
+			readonly rowIndex: number;
+	  }
 	| {
 			readonly t: "line";
 			readonly row: DiffRow;
@@ -37,7 +42,12 @@ export type Visual =
 			readonly seg: number;
 			readonly rowIndex: number;
 	  }
-	| { readonly t: "file"; readonly index: number; readonly seg: number; readonly rowIndex: number }
+	| {
+			readonly t: "file";
+			readonly index: number;
+			readonly seg: number;
+			readonly rowIndex: number;
+	  }
 	| { readonly t: "header"; readonly hunk: number }
 	| { readonly t: "blank" };
 
@@ -282,7 +292,13 @@ export class DiffPaneModel {
 	startStream(filePath: string): void {
 		batch(() => {
 			this.setDocument(null, "streaming");
-			this.#streaming.set({ filePath, oldLines: [], newLines: [], stableCommonLines: 0, maxLineWidth: 0 });
+			this.#streaming.set({
+				filePath,
+				oldLines: [],
+				newLines: [],
+				stableCommonLines: 0,
+				maxLineWidth: 0,
+			});
 		});
 	}
 
@@ -311,7 +327,12 @@ export class DiffPaneModel {
 		const sides = [
 			{ lines: doc.oldDisplayLines, endsNewline: doc.oldEndsNewline },
 			{ lines: doc.newDisplayLines, endsNewline: doc.newEndsNewline },
-		].map(side => ({ ...side, highlighter: new Highlighter(language), out: [] as HighlightedLine[], offset: 0 }));
+		].map(side => ({
+			...side,
+			highlighter: new Highlighter(language),
+			out: [] as HighlightedLine[],
+			offset: 0,
+		}));
 		if (!sides[0]!.highlighter.supported) return;
 		const BATCH = 32;
 		while (sides.some(side => side.offset < side.lines.length)) {
@@ -328,7 +349,10 @@ export class DiffPaneModel {
 				}
 				side.offset = end;
 			}
-			this.#highlights.set({ old: [...sides[0]!.out], new: [...sides[1]!.out] });
+			this.#highlights.set({
+				old: [...sides[0]!.out],
+				new: [...sides[1]!.out],
+			});
 			onProgress?.();
 			if (sides.some(side => side.offset < side.lines.length)) await Bun.sleep(0);
 		}
@@ -449,7 +473,10 @@ export class DiffPaneModel {
 
 	/** Forward a line or page step without assuming the native viewport's row count. */
 	requestScroll(by: ScrollRequest["by"]): void {
-		this.#nativeScroll.update(previous => ({ by, n: (previous?.n ?? 0) + 1 }));
+		this.#nativeScroll.update(previous => ({
+			by,
+			n: (previous?.n ?? 0) + 1,
+		}));
 	}
 
 	#total(): number {
@@ -663,10 +690,18 @@ export class DiffPaneModel {
 				}
 			});
 			if (hit.primary && col >= hit.primary[0] && col < hit.primary[1] && target) {
-				return { type: "hunk-action", hunk: doc.hunks[hit.hunk]!, action: target };
+				return {
+					type: "hunk-action",
+					hunk: doc.hunks[hit.hunk]!,
+					action: target,
+				};
 			}
 			if (hit.discard && col >= hit.discard[0] && col < hit.discard[1] && target === "stage") {
-				return { type: "hunk-action", hunk: doc.hunks[hit.hunk]!, action: "discard" };
+				return {
+					type: "hunk-action",
+					hunk: doc.hunks[hit.hunk]!,
+					action: "discard",
+				};
 			}
 			return { type: "handled" };
 		}

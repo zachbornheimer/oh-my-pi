@@ -37,7 +37,11 @@ export const DISCARD_ANNOTATIONS_ACTION = "Discard notes and close";
 
 /** What is under review. */
 export type AnnotationReviewInput =
-	| { readonly kind: "diff"; readonly files: readonly ReviewDiffFile[]; readonly mode: string }
+	| {
+			readonly kind: "diff";
+			readonly files: readonly ReviewDiffFile[];
+			readonly mode: string;
+	  }
 	| { readonly kind: "text"; readonly source: TextReviewSource };
 
 export interface AnnotationReviewCallbacks {
@@ -232,19 +236,40 @@ export class AnnotationReviewModel {
 			const scope = this.scope === "text" ? "text" : "line";
 			return {
 				kind: "text",
-				annotations: this.textNotes.map(entry => ({ ...entry, annotation: { ...entry.annotation } })),
+				annotations: this.textNotes.map(entry => ({
+					...entry,
+					annotation: { ...entry.annotation },
+				})),
 				...(this.#textEdited ? { editedText: this.textSource.text } : {}),
 				...(this.annotating
-					? { editor: { sourceIndex: scope === "text" ? -1 : this.sourceIndex, scope, ...editing, text } }
+					? {
+							editor: {
+								sourceIndex: scope === "text" ? -1 : this.sourceIndex,
+								scope,
+								...editing,
+								text,
+							},
+						}
 					: {}),
 			};
 		}
 		const scope = this.scope === "file" ? "file" : "line";
 		return {
 			kind: "diff",
-			annotations: this.notes.map(entry => ({ ...entry, annotation: { ...entry.annotation } })),
+			annotations: this.notes.map(entry => ({
+				...entry,
+				annotation: { ...entry.annotation },
+			})),
 			...(this.annotating
-				? { editor: { fileIndex: this.fileIndex, sourceIndex: this.sourceIndex, scope, ...editing, text } }
+				? {
+						editor: {
+							fileIndex: this.fileIndex,
+							sourceIndex: this.sourceIndex,
+							scope,
+							...editing,
+							text,
+						},
+					}
 				: {}),
 		};
 	}
@@ -324,7 +349,10 @@ export class AnnotationReviewModel {
 			}
 			const matches = this.textLines.flatMap((line, index) => (line === quote ? [index] : []));
 			if (matches.length === 1) {
-				kept.push({ sourceIndex: matches[0]!, annotation: { ...entry.annotation, line: matches[0]! + 1 } });
+				kept.push({
+					sourceIndex: matches[0]!,
+					annotation: { ...entry.annotation, line: matches[0]! + 1 },
+				});
 				continue;
 			}
 			dropped++;
@@ -567,7 +595,10 @@ export class AnnotationReviewModel {
 				...(this.#textEdited ? { editedText: this.textSource.text } : {}),
 			});
 		} else {
-			this.#finish({ action: this.actionIndex === 0 ? "review" : "paste", annotations: this.getAnnotations() });
+			this.#finish({
+				action: this.actionIndex === 0 ? "review" : "paste",
+				annotations: this.getAnnotations(),
+			});
 		}
 	}
 
@@ -631,7 +662,10 @@ export class AnnotationReviewModel {
 	}
 
 	#pushUndo(): void {
-		this.undoStack.push({ notes: [...this.notes], textNotes: [...this.textNotes] });
+		this.undoStack.push({
+			notes: [...this.notes],
+			textNotes: [...this.textNotes],
+		});
 	}
 
 	#undo(): void {
@@ -656,7 +690,10 @@ export class AnnotationReviewModel {
 				list.splice(editing, 1);
 			} else if (existing) {
 				this.#pushUndo();
-				list[editing] = { ...existing, annotation: { ...existing.annotation, note } } as never;
+				list[editing] = {
+					...existing,
+					annotation: { ...existing.annotation, note },
+				} as never;
 			}
 			return;
 		}
@@ -668,7 +705,12 @@ export class AnnotationReviewModel {
 				annotation:
 					line < 0
 						? { scope: "text", note }
-						: { scope: "line", line: line + 1, quote: this.textLines[line] ?? "", note },
+						: {
+								scope: "line",
+								line: line + 1,
+								quote: this.textLines[line] ?? "",
+								note,
+							},
 			});
 			return;
 		}
@@ -705,7 +747,12 @@ export class AnnotationReviewModel {
 		const entries = this.noteCandidates();
 		if (entries.length === 0) return;
 		if (entries.length === 1) this.#openExisting(entries[0]!);
-		else this.chooser = { kind: this.textSource ? "text" : "diff", entries, selected: 0 };
+		else
+			this.chooser = {
+				kind: this.textSource ? "text" : "diff",
+				entries,
+				selected: 0,
+			};
 	}
 
 	#openExisting(index: number): void {

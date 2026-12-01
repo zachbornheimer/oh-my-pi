@@ -40,7 +40,11 @@ import { bindingGlyph } from "../../styles/panels/common";
 
 const ROLE = "omp.overlay.plugin-settings";
 const FIELD_ROLE = `${ROLE}.field`;
-const CONFIGURE: TspPrefsControl = { k: "action", label: "Configure", act: "open" };
+const CONFIGURE: TspPrefsControl = {
+	k: "action",
+	label: "Configure",
+	act: "open",
+};
 /** The confirm and cancel keys as hints show them (`⏎`, `⎋`). */
 const confirmGlyph = (): string => bindingGlyph("tui.select.confirm", "enter");
 const cancelGlyph = (): string => bindingGlyph("tui.select.cancel", "escape");
@@ -84,8 +88,18 @@ interface DetailItem {
 
 /** An open config editor over a detail list. */
 type ConfigEditor =
-	| { readonly kind: "enum"; readonly item: DetailItem; readonly values: readonly string[]; readonly selected: number }
-	| { readonly kind: "input"; readonly item: DetailItem; readonly line: LineState; readonly error?: string };
+	| {
+			readonly kind: "enum";
+			readonly item: DetailItem;
+			readonly values: readonly string[];
+			readonly selected: number;
+	  }
+	| {
+			readonly kind: "input";
+			readonly item: DetailItem;
+			readonly line: LineState;
+			readonly error?: string;
+	  };
 
 interface Detail {
 	readonly kind: "npm" | "mkt";
@@ -107,7 +121,11 @@ interface Detail {
 type View =
 	/** Loading the list; `stale` is the view it replaces, still the native page until the list arrives. */
 	| { readonly kind: "loading"; readonly stale?: Detail }
-	| { readonly kind: "list"; readonly entries: readonly PluginListEntry[]; readonly selected: number }
+	| {
+			readonly kind: "list";
+			readonly entries: readonly PluginListEntry[];
+			readonly selected: number;
+	  }
 	| ({ readonly view: "detail" } & Detail & { readonly kind: "npm" | "mkt" });
 
 /** The plugin settings: their current view node, keys and native page. */
@@ -192,7 +210,11 @@ async function configItems(plugin: InstalledPlugin, host: PluginSettingsHost): P
 		};
 		if (schema.type === "boolean") items.push({ ...base, value: current ? "true" : "false", toggle: true });
 		else if (schema.type === "enum")
-			items.push({ ...base, value: String(current ?? schema.default ?? ""), toggle: false });
+			items.push({
+				...base,
+				value: String(current ?? schema.default ?? ""),
+				toggle: false,
+			});
 		else
 			items.push({
 				...base,
@@ -254,7 +276,15 @@ function EditorPanel(props: { editor: ConfigEditor }): JSXNode {
 				max: Math.min(editor.values.length || 1, 8),
 			},
 			{ k: "gap" },
-			{ k: "text", spans: [{ s: "dim", t: `${confirmGlyph()} to select · ${cancelGlyph()} to cancel` }] },
+			{
+				k: "text",
+				spans: [
+					{
+						s: "dim",
+						t: `${confirmGlyph()} to select · ${cancelGlyph()} to cancel`,
+					},
+				],
+			},
 		];
 		return (
 			<card head={key} role={FIELD_ROLE} term={{ blocks }}>
@@ -273,7 +303,14 @@ function EditorPanel(props: { editor: ConfigEditor }): JSXNode {
 						</list>
 					</col>
 					<text text="" hidden />
-					<text spans={[{ s: "muted", t: `${confirmGlyph()} to select · ${cancelGlyph()} to cancel` }]} />
+					<text
+						spans={[
+							{
+								s: "muted",
+								t: `${confirmGlyph()} to select · ${cancelGlyph()} to cancel`,
+							},
+						]}
+					/>
 				</col>
 			</card>
 		);
@@ -286,13 +323,23 @@ function EditorPanel(props: { editor: ConfigEditor }): JSXNode {
 	blocks.push(
 		{ k: "text", spans: [{ s: "dim", t: typeHint }] },
 		{ k: "gap" },
-		{ k: "input", text: editor.line.text, cursor: editor.line.cursor, mask: schema.secret },
+		{
+			k: "input",
+			text: editor.line.text,
+			cursor: editor.line.cursor,
+			mask: schema.secret,
+		},
 		{ k: "gap" },
 	);
 	if (editor.error) blocks.push({ k: "text", spans: [{ s: "error", t: editor.error }] });
 	blocks.push({
 		k: "text",
-		spans: [{ s: "dim", t: `${bindingGlyph("tui.input.submit", "enter")} to save · ${cancelGlyph()} to cancel` }],
+		spans: [
+			{
+				s: "dim",
+				t: `${bindingGlyph("tui.input.submit", "enter")} to save · ${cancelGlyph()} to cancel`,
+			},
+		],
 	});
 	return (
 		<card head={key} role={FIELD_ROLE} term={{ blocks }}>
@@ -327,10 +374,23 @@ function ListPanel(props: { entries: readonly PluginListEntry[]; selected: numbe
 			{ k: "gap" },
 			{ k: "text", spans: [{ s: "muted", t: "No plugins installed" }] },
 			{ k: "gap" },
-			{ k: "text", spans: [{ s: "dim", t: "Install npm plugins:        omp plugin install <package>" }] },
 			{
 				k: "text",
-				spans: [{ s: "dim", t: "Install marketplace plugins: omp plugin install <name>@<marketplace>" }],
+				spans: [
+					{
+						s: "dim",
+						t: "Install npm plugins:        omp plugin install <package>",
+					},
+				],
+			},
+			{
+				k: "text",
+				spans: [
+					{
+						s: "dim",
+						t: "Install marketplace plugins: omp plugin install <name>@<marketplace>",
+					},
+				],
 			},
 			{ k: "gap" },
 		];
@@ -339,7 +399,10 @@ function ListPanel(props: { entries: readonly PluginListEntry[]; selected: numbe
 				<text spans={[{ s: "muted", t: "No plugins installed" }]} />
 				<kv
 					items={[
-						{ k: "Install npm plugins", v: [{ s: "code", t: "omp plugin install <package>" }] },
+						{
+							k: "Install npm plugins",
+							v: [{ s: "code", t: "omp plugin install <package>" }],
+						},
 						{
 							k: "Install marketplace plugins",
 							v: [{ s: "code", t: "omp plugin install <name>@<marketplace>" }],
@@ -356,13 +419,24 @@ function ListPanel(props: { entries: readonly PluginListEntry[]; selected: numbe
 		{ k: "gap" },
 		{
 			k: "select",
-			options: looks.map(look => ({ label: look.label, detail: look.detail })),
+			options: looks.map(look => ({
+				label: look.label,
+				detail: look.detail,
+			})),
 			selected,
 			max,
 			column: { min: 24, max: 64 },
 		},
 		{ k: "gap" },
-		{ k: "text", spans: [{ s: "dim", t: `${confirmGlyph()} to configure · ${cancelGlyph()} to go back` }] },
+		{
+			k: "text",
+			spans: [
+				{
+					s: "dim",
+					t: `${confirmGlyph()} to configure · ${cancelGlyph()} to go back`,
+				},
+			],
+		},
 	];
 	return (
 		<card head="Plugins" role={ROLE} term={{ blocks }}>
@@ -464,7 +538,10 @@ export function createPluginSettings(
 	const showList = async (): Promise<void> => {
 		const run = ++generation;
 		const previous = view();
-		view.set({ kind: "loading", stale: previous.kind === "npm" || previous.kind === "mkt" ? previous : undefined });
+		view.set({
+			kind: "loading",
+			stale: previous.kind === "npm" || previous.kind === "mkt" ? previous : undefined,
+		});
 		const [npm, marketplace] = await Promise.all([
 			host.manager.list().catch((): InstalledPlugin[] => []),
 			host
@@ -608,13 +685,18 @@ export function createPluginSettings(
 		if (!entry) return;
 		const name = host.parsePluginId(summary.id)?.name ?? summary.id;
 		try {
-			const runtime = await host.manager.getPlugin(name, { path: entry.installPath });
+			const runtime = await host.manager.getPlugin(name, {
+				path: entry.installPath,
+			});
 			if (!runtime) return;
 			const config = await configItems(runtime, host);
 			if (run !== generation) return;
 			runtimePlugin = runtime;
 			const current = detailOf();
-			view.set({ ...marketplaceDetail(marketplacePlugin, config), selected: current?.selected ?? "__enabled__" });
+			view.set({
+				...marketplaceDetail(marketplacePlugin, config),
+				selected: current?.selected ?? "__enabled__",
+			});
 		} catch {
 			// The panel stays usable without the runtime settings.
 		}
@@ -650,7 +732,10 @@ export function createPluginSettings(
 		if (detail.kind === "mkt" && marketplacePlugin) {
 			const summary = marketplacePlugin;
 			if (item.id === "__enabled__") {
-				marketplacePlugin = { ...summary, entries: summary.entries.map(entry => ({ ...entry, enabled: on })) };
+				marketplacePlugin = {
+					...summary,
+					entries: summary.entries.map(entry => ({ ...entry, enabled: on })),
+				};
 				void host
 					.createMarketplaceManager()
 					.then(manager => manager.setPluginEnabled(summary.id, on, summary.scope))
@@ -692,7 +777,10 @@ export function createPluginSettings(
 			return;
 		}
 		const text = schema.secret ? "" : item.value === "(not set)" ? "" : item.value;
-		setDetail({ selected: item.id, editor: { kind: "input", item, line: { text, cursor: text.length } } });
+		setDetail({
+			selected: item.id,
+			editor: { kind: "input", item, line: { text, cursor: text.length } },
+		});
 	};
 
 	const editorKey = (detail: Detail, editor: ConfigEditor, key: KeyEvent): void => {
@@ -703,8 +791,17 @@ export function createPluginSettings(
 		}
 		if (editor.kind === "enum") {
 			const count = editor.values.length;
-			if (id === "up") setDetail({ editor: { ...editor, selected: (editor.selected - 1 + count) % count } });
-			else if (id === "down") setDetail({ editor: { ...editor, selected: (editor.selected + 1) % count } });
+			if (id === "up")
+				setDetail({
+					editor: {
+						...editor,
+						selected: (editor.selected - 1 + count) % count,
+					},
+				});
+			else if (id === "down")
+				setDetail({
+					editor: { ...editor, selected: (editor.selected + 1) % count },
+				});
 			else if (id === "enter" || id === "ctrl+j") {
 				const value = editor.values[editor.selected];
 				if (value !== undefined) applyConfig(detail, editor.item, value);
@@ -797,12 +894,22 @@ export function createPluginSettings(
 			const count = current.entries.length;
 			if (id === "escape") callbacks.onClose();
 			else if (count === 0) return true;
-			else if (id === "up") view.set({ ...current, selected: (current.selected - 1 + count) % count });
+			else if (id === "up")
+				view.set({
+					...current,
+					selected: (current.selected - 1 + count) % count,
+				});
 			else if (id === "down") view.set({ ...current, selected: (current.selected + 1) % count });
 			else if (id === "pageUp")
-				view.set({ ...current, selected: Math.max(0, current.selected - Math.min(count, 8)) });
+				view.set({
+					...current,
+					selected: Math.max(0, current.selected - Math.min(count, 8)),
+				});
 			else if (id === "pageDown")
-				view.set({ ...current, selected: Math.min(count - 1, current.selected + Math.min(count, 8)) });
+				view.set({
+					...current,
+					selected: Math.min(count - 1, current.selected + Math.min(count, 8)),
+				});
 			else if (id === "home") view.set({ ...current, selected: 0 });
 			else if (id === "end") view.set({ ...current, selected: count - 1 });
 			else if (id === "enter" || id === "ctrl+j") open(current.entries[current.selected]!);
@@ -873,7 +980,12 @@ export function createPluginSettings(
 		const shown = view();
 		const current = shown.kind === "loading" && shown.stale ? shown.stale : shown;
 		if (current.kind === "loading")
-			return { lead: "Loading installed plugins…", sections: [], focus: null, editing: null };
+			return {
+				lead: "Loading installed plugins…",
+				sections: [],
+				focus: null,
+				editing: null,
+			};
 		if (current.kind === "list") {
 			const rows = current.entries.map(entry => {
 				const id = entryValue(entry);
@@ -882,7 +994,12 @@ export function createPluginSettings(
 					const features = p.manifest.features ? Object.keys(p.manifest.features).length : 0;
 					const parts = [p.enabled ? "Enabled" : "Disabled", "npm", `v${p.version}`];
 					if (features > 0) parts.push(`${p.enabledFeatures?.length ?? features}/${features} features`);
-					return { id, label: p.name, hint: parts.join(" · "), control: CONFIGURE };
+					return {
+						id,
+						label: p.name,
+						hint: parts.join(" · "),
+						control: CONFIGURE,
+					};
 				}
 				const s = entry.plugin;
 				const parts = [
@@ -916,7 +1033,11 @@ export function createPluginSettings(
 			hint: item.description || undefined,
 			control: item.toggle
 				? ({ k: "switch", on: item.value === "true" } as const)
-				: ({ k: "action", label: item.value.trim() || "Edit…", act: "edit" } as const),
+				: ({
+						k: "action",
+						label: item.value.trim() || "Edit…",
+						act: "edit",
+					} as const),
 		}));
 		const sections: TspPrefsSection[] = rows.length > 0 ? [{ id: "plugin", title: current.title, rows }] : [];
 		return {
@@ -947,5 +1068,8 @@ export function createPluginSettingsPage(
 	host: PluginSettingsHost,
 	options: { onClose(): void; onChanged(): void },
 ): SettingsPluginsPage {
-	return createPluginSettings(host, { onClose: options.onClose, onPluginChanged: options.onChanged });
+	return createPluginSettings(host, {
+		onClose: options.onClose,
+		onPluginChanged: options.onChanged,
+	});
 }

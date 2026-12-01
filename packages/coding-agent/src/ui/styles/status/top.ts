@@ -39,10 +39,17 @@ interface Separator {
 
 function separatorOf(style: StatusLineSeparatorStyle, theme: Theme): Separator {
 	const sym = (key: string) => theme.symbols.symbol(key);
-	const caps = { left: sym("sep.powerlineRight"), right: sym("sep.powerlineLeft") };
+	const caps = {
+		left: sym("sep.powerlineRight"),
+		right: sym("sep.powerlineLeft"),
+	};
 	switch (style) {
 		case "powerline":
-			return { left: sym("sep.powerlineLeft"), right: sym("sep.powerlineRight"), caps };
+			return {
+				left: sym("sep.powerlineLeft"),
+				right: sym("sep.powerlineRight"),
+				caps,
+			};
 		case "slash":
 			return { left: sym("sep.slash").trim(), right: sym("sep.slash").trim() };
 		case "pipe":
@@ -54,7 +61,11 @@ function separatorOf(style: StatusLineSeparatorStyle, theme: Theme): Separator {
 		case "ascii":
 			return { left: sym("sep.asciiLeft"), right: sym("sep.asciiRight") };
 		default:
-			return { left: sym("sep.powerlineThinLeft"), right: sym("sep.powerlineThinRight"), caps };
+			return {
+				left: sym("sep.powerlineThinLeft"),
+				right: sym("sep.powerlineThinRight"),
+				caps,
+			};
 	}
 }
 

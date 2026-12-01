@@ -154,7 +154,12 @@ export function isDateCwdReminderControl(message: Message): boolean {
 }
 
 function createReminderControl(reminder: string): Message {
-	const control: Message = { role: "developer", content: reminder, synthetic: true, timestamp: Date.now() };
+	const control: Message = {
+		role: "developer",
+		content: reminder,
+		synthetic: true,
+		timestamp: Date.now(),
+	};
 	reminderControls.add(control);
 	return control;
 }
@@ -265,7 +270,10 @@ export class DateCwdReminderInjector {
 	 * and developer turns, attribution (the identity session persistence uses),
 	 * plus an ordinal for the second and later turns that would otherwise share a key.
 	 */
-	#keysOf(messages: Message[]): { keys: string[]; counts: Map<string, number> } {
+	#keysOf(messages: Message[]): {
+		keys: string[];
+		counts: Map<string, number>;
+	} {
 		const counts = new Map<string, number>();
 		const keys = messages.map(message => {
 			const key =
@@ -410,7 +418,11 @@ export class DateCwdReminderInjector {
 			return state;
 		}
 		if (!state.injections.has(root) && !messageStartsWithReminder(firstUser, reminder)) {
-			state.injections.set(root, { reminder, source: firstUser, injected: injectReminder(firstUser, reminder) });
+			state.injections.set(root, {
+				reminder,
+				source: firstUser,
+				injected: injectReminder(firstUser, reminder),
+			});
 		}
 		if (this.#journal) {
 			for (const [turn, injection] of state.injections) {
@@ -424,7 +436,12 @@ export class DateCwdReminderInjector {
 			}
 			for (const { anchor, message } of state.controls) {
 				if (typeof message.content !== "string") continue;
-				this.#journal.record({ conversation: root, turn: anchor, reminder: message.content, placement: "control" });
+				this.#journal.record({
+					conversation: root,
+					turn: anchor,
+					reminder: message.content,
+					placement: "control",
+				});
 			}
 		}
 		return state;
@@ -475,7 +492,10 @@ export class DateCwdReminderInjector {
 				// Controls are replayed in journal order even when their turn is not in this request (a
 				// per-call message an older build anchored one on), so a journaled move replaces the control
 				// it moved where it stands: it keeps its order ahead of any newer control at the same turn.
-				const control = { anchor: turn, message: createReminderControl(placement.reminder) };
+				const control = {
+					anchor: turn,
+					message: createReminderControl(placement.reminder),
+				};
 				let moved = -1;
 				if (placement.movedFrom !== undefined) {
 					const from = placement.movedFrom === conversation ? root : placement.movedFrom;
@@ -623,7 +643,10 @@ export class DateCwdReminderInjector {
 					injected: injectReminder(message, reminder),
 				});
 			} else {
-				state.controls.push({ anchor: keys[turnIndex]!, message: createReminderControl(reminder) });
+				state.controls.push({
+					anchor: keys[turnIndex]!,
+					message: createReminderControl(reminder),
+				});
 			}
 			this.#journal?.record({
 				conversation: state.conversation,

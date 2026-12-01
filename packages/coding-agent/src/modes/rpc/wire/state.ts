@@ -37,7 +37,11 @@ export const stateDefs = {
 		"notes?": "string[]",
 	},
 	TodoPhase: { name: "string", tasks: "TodoItem[]" },
-	ContextUsage: { tokens: "number.integer", contextWindow: "number.integer", percent: "number" },
+	ContextUsage: {
+		tokens: "number.integer",
+		contextWindow: "number.integer",
+		percent: "number",
+	},
 	QueuedMessagesState: doc(
 		{
 			steering: "string[]",
@@ -52,7 +56,12 @@ export const stateDefs = {
 		},
 		"Displayable queue-chip text for pending user-authored messages; accepted verbatim by `remove_queued_message`. Input the agent already took leads its list until the transcript records it.",
 	),
-	ToolDescriptor: { name: "string", description: "string", "parameters?": "unknown", "examples?": "unknown[]" },
+	ToolDescriptor: {
+		name: "string",
+		description: "string",
+		"parameters?": "unknown",
+		"examples?": "unknown[]",
+	},
 	Goal: doc(
 		{
 			id: "string",
@@ -67,7 +76,12 @@ export const stateDefs = {
 		"A tracked goal: its objective, lifecycle status, and resource accounting.",
 	),
 	GoalModeState: doc(
-		{ enabled: "boolean", mode: "'active' | 'exiting'", "reason?": "'completed'", goal: "Goal" },
+		{
+			enabled: "boolean",
+			mode: "'active' | 'exiting'",
+			"reason?": "'completed'",
+			goal: "Goal",
+		},
 		'Session goal mode; `mode` is `"exiting"` while a completed goal unwinds.',
 	),
 	GoalResult: doc(
@@ -147,7 +161,11 @@ export const stateDefs = {
 			doc("boolean", "Idle with nothing queued or pending; same predicate as `session_settled`."),
 			false,
 		),
-		queuedMessages: absentAs("QueuedMessagesState", { steering: [], followUp: [], liveSteered: 0 }),
+		queuedMessages: absentAs("QueuedMessagesState", {
+			steering: [],
+			followUp: [],
+			liveSteered: 0,
+		}),
 		todoPhases: absentAs("TodoPhase[]", []),
 		systemPrompt: absentAs(doc("string[]", "System prompt sections, for session dumps."), []),
 		dumpTools: absentAs("ToolDescriptor[]", []),
@@ -260,11 +278,20 @@ export const stateDefs = {
 		),
 		total: doc("number.integer", "Matching rows before `limit`."),
 	},
-	ModelCycleResult: { model: "ModelInfo", "thinkingLevel?": "ThinkingLevel", isScoped: "boolean" },
+	ModelCycleResult: {
+		model: "ModelInfo",
+		"thinkingLevel?": "ThinkingLevel",
+		isScoped: "boolean",
+	},
 	ThinkingLevelCycleResult: { level: "Effort" },
 	CancellationResult: { cancelled: "boolean" },
 	OpenSessionResult: doc(
-		{ cancelled: "boolean", resumed: "boolean", sessionId: "string", "sessionFile?": "string" },
+		{
+			cancelled: "boolean",
+			resumed: "boolean",
+			sessionId: "string",
+			"sessionFile?": "string",
+		},
 		"`open_session` outcome; `resumed` is false when a fresh session was started.",
 	),
 	RemoveQueuedMessageResult: {
@@ -313,7 +340,11 @@ export const stateDefs = {
 		cacheWrite: "number.integer",
 		total: "number.integer",
 	},
-	SessionCredits: { cost: "number", committedCost: "number", acuCost: "number" },
+	SessionCredits: {
+		cost: "number",
+		committedCost: "number",
+		acuCost: "number",
+	},
 	SessionAiu: {
 		nano: doc("number", "Reported charge in nano-AIU (1e9 = 1 AI credit)."),
 		unknownCalls: doc(
@@ -321,6 +352,12 @@ export const stateDefs = {
 			"Calls whose billing frame never arrived; positive makes `nano` a lower bound.",
 		),
 	},
+	PaidRouteSpend: {
+		calls: "number.integer",
+		cost: "number",
+		byProvider: doc("Record<string, PaidRouteProviderSpend>", "Calls and dollars per pay-per-token provider."),
+	},
+	PaidRouteProviderSpend: { calls: "number.integer", cost: "number" },
 	SessionStats: {
 		"sessionFile?": "string",
 		sessionId: "string",
@@ -335,6 +372,10 @@ export const stateDefs = {
 		"credits?": "SessionCredits",
 		"aiu?": doc("SessionAiu", "Server-reported AI credits of the session and its subagent tree."),
 		"routedModels?": "Record<string, number>",
+		"paidRoutes?": doc(
+			"PaidRouteSpend",
+			"Calls and dollars the session spent on pay-per-token routes; absent when it made none.",
+		),
 		"editRejections?": doc("Record<string, number>", "Failed edits by the engine's `errorKind`."),
 		"contextUsage?": "ContextUsage",
 	},
@@ -344,7 +385,11 @@ export const stateDefs = {
 		"nextCursor?": doc("string", "Opaque cursor for the next page; absent on the last page."),
 	},
 	SlashCommandInput: { "hint?": "string" },
-	SlashSubcommand: { name: "string", "description?": "string", "usage?": "string" },
+	SlashSubcommand: {
+		name: "string",
+		"description?": "string",
+		"usage?": "string",
+	},
 	AvailableSlashCommand: {
 		name: "string",
 		"aliases?": "string[]",
@@ -414,7 +459,12 @@ export const stateDefs = {
 		},
 		"A side-question topic: its first turn's fields plus follow-ups; the latest turn is the last follow-up, else the record.",
 	),
-	LoginProvider: { id: "string", name: "string", available: "boolean", authenticated: "boolean" },
+	LoginProvider: {
+		id: "string",
+		name: "string",
+		available: "boolean",
+		authenticated: "boolean",
+	},
 	LogoutAccount: doc(
 		{
 			credentialId: "number.integer",

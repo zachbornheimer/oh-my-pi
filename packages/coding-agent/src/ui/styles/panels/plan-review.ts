@@ -22,7 +22,10 @@ defineRolePainter("col", ROLE, (node, cx): Block => {
 	if (!review || cx.width <= 0) return { rows: [] };
 	review.rev();
 	const frame = review.frame(cx.width, cx.height ?? review.terminal.size().rows, cx.theme);
-	return { rows: frame.rows, hits: [{ row: 0, col: 0, width: cx.width, height: frame.rows.length, node }] };
+	return {
+		rows: frame.rows,
+		hits: [{ row: 0, col: 0, width: cx.width, height: frame.rows.length, node }],
+	};
 });
 
 defineRoleWidget("col", ROLE, {

@@ -15,7 +15,11 @@ afterEach(async () => {
 	await Promise.all(tempDirs.splice(0).map(dir => dir.remove()));
 });
 
-const user = (text: string) => ({ role: "user" as const, content: text, timestamp: 0 });
+const user = (text: string) => ({
+	role: "user" as const,
+	content: text,
+	timestamp: 0,
+});
 const answer = (text: string) => ({
 	role: "assistant" as const,
 	content: [{ type: "text" as const, text }],

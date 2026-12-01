@@ -194,7 +194,12 @@ interface ToolSchemaTokenCache {
 	revision: number;
 	byTokenizer: WeakMap<
 		Tokenizer,
-		{ revision: number; sourceRevision: number; pruneDescriptions: boolean; tokens: number }
+		{
+			revision: number;
+			sourceRevision: number;
+			pruneDescriptions: boolean;
+			tokens: number;
+		}
 	>;
 }
 
@@ -302,7 +307,11 @@ export function toolSchemaFragments(tool: ContextTool, options: ToolSchemaFragme
 		if (examplesBlock) push(examplesBlock);
 	} catch (error) {
 		// Schema may contain functions or cycles.
-		return { fragments, display, schemaError: error instanceof Error ? error.message : String(error) };
+		return {
+			fragments,
+			display,
+			schemaError: error instanceof Error ? error.message : String(error),
+		};
 	}
 	return { fragments, display };
 }
@@ -353,7 +362,12 @@ export function estimateToolSchemaTokens(
 		tokens = tokenizer.countTokens(fragments);
 		if (Object.isExtensible(counter)) counter[LAST_TOOL_SCHEMA_ESTIMATE] = { fragments, tokens };
 	}
-	cache.byTokenizer.set(tokenizer, { revision: cache.revision, sourceRevision, pruneDescriptions, tokens });
+	cache.byTokenizer.set(tokenizer, {
+		revision: cache.revision,
+		sourceRevision,
+		pruneDescriptions,
+		tokens,
+	});
 	return tokens;
 }
 
@@ -512,7 +526,13 @@ export function computeNonMessageBreakdown(
 		if (index === 0) systemPromptTokens = tokens;
 		else systemContextTokens += tokens;
 	}
-	const breakdown = { skillsTokens, instructionFilesTokens, toolsTokens, systemContextTokens, systemPromptTokens };
+	const breakdown = {
+		skillsTokens,
+		instructionFilesTokens,
+		toolsTokens,
+		systemContextTokens,
+		systemPromptTokens,
+	};
 	entry.breakdown = breakdown;
 	return breakdown;
 }
@@ -566,8 +586,16 @@ export function computeContextBreakdown(session: ContextUsageSession, options: C
 	const categories: CategoryInfo[] = [
 		{ id: "systemPrompt", label: "System prompt", tokens: systemPromptTokens },
 		{ id: "systemTools", label: "System tools", tokens: toolsTokens },
-		{ id: "systemContext", label: "System context", tokens: systemContextTokens },
-		{ id: "instructionFiles", label: "Instruction files", tokens: instructionFilesTokens },
+		{
+			id: "systemContext",
+			label: "System context",
+			tokens: systemContextTokens,
+		},
+		{
+			id: "instructionFiles",
+			label: "Instruction files",
+			tokens: instructionFilesTokens,
+		},
 		{ id: "skills", label: "Skills", tokens: skillsTokens },
 		{ id: "messages", label: "Messages", tokens: messagesTokens },
 	];

@@ -7,7 +7,10 @@ export type RetryFallbackCause = Omit<ModelFallbackCause, "from">;
 
 /** Why a failed turn moves the session off its model: a turn the agent loop stopped itself, or a failed request. */
 export function failedTurnFallbackCause(message: AssistantMessage): RetryFallbackCause {
-	return { trigger: message.errorFromAgentLoop ? "agent-loop" : "request-error", reason: message.errorMessage };
+	return {
+		trigger: message.errorFromAgentLoop ? "agent-loop" : "request-error",
+		reason: message.errorMessage,
+	};
 }
 
 /** The reason `retry_fallback_applied` shows for a cause. */

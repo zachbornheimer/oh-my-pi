@@ -106,7 +106,11 @@ function pickerBrowser(
 	currentContextTokens: number | undefined,
 	emptyText?: () => string | undefined,
 ): ModelBrowserState {
-	const browser = new ModelBrowserState(source, { currentContextTokens, markOverContext: true, emptyText });
+	const browser = new ModelBrowserState(source, {
+		currentContextTokens,
+		markOverContext: true,
+		emptyText,
+	});
 	// The rail's logos name each row's provider: picker rows show the model id alone.
 	browser.setPickerProvider(false);
 	return browser;
@@ -428,7 +432,10 @@ export function ModelPicker(props: ModelPickerProps): JSXNode {
 		const catalogue = browser.pickerItems(roleMode() ? quickRoleItems : modelItems());
 		return browser.pickerRows(
 			catalogue,
-			{ providers: false, rest: mode() === "role" ? null : query.trim() ? "Matches" : "All" },
+			{
+				providers: false,
+				rest: mode() === "role" ? null : query.trim() ? "Matches" : "All",
+			},
 			current(),
 		);
 	});
@@ -474,7 +481,10 @@ export function ModelPicker(props: ModelPickerProps): JSXNode {
 				? {
 						thinking: shown.disabled
 							? ("frozen" as const)
-							: { label: STEP_LABELS[shown.value] ?? shown.value, color: levelColor(theme, shown.value) },
+							: {
+									label: STEP_LABELS[shown.value] ?? shown.value,
+									color: levelColor(theme, shown.value),
+								},
 					}
 				: {}),
 			footer: footer(),

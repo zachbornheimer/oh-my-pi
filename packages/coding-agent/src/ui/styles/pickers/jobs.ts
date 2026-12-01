@@ -17,7 +17,12 @@ export type JobsTermRow = {
 	readonly label: string;
 } & (
 	| { readonly kind: "agent" }
-	| { readonly kind: "job"; readonly status: string; readonly type: string; readonly age: string }
+	| {
+			readonly kind: "job";
+			readonly status: string;
+			readonly type: string;
+			readonly age: string;
+	  }
 );
 
 /** The selected job's facts. */

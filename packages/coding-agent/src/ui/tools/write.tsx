@@ -248,7 +248,10 @@ interface ProcDetails {
 	readonly daemon?: ProcDaemon;
 	readonly op?: string;
 	readonly jobs?: readonly ProcJob[];
-	readonly cancelled?: readonly { readonly id: string; readonly status: string }[];
+	readonly cancelled?: readonly {
+		readonly id: string;
+		readonly status: string;
+	}[];
 }
 
 /** A service's state and facts: `ready`, `pid 4123`, `up 13.2s`, `persistent`. */
@@ -479,7 +482,9 @@ export const writePresenter: ToolPresenter<WriteArgs, WriteDetails> = {
 		// A card URL still streaming in: only the tool's label until the URL settles which card it is.
 		if (stringPath && !settled && couldBecomeCardUrl(raw.toLowerCase())) {
 			const label = state.renderContext?.label;
-			return { label: [{ s: "toolTitle", t: typeof label === "string" ? label : "Write" }] };
+			return {
+				label: [{ s: "toolTitle", t: typeof label === "string" ? label : "Write" }],
+			};
 		}
 		const card = urlCard(raw);
 		if (card) return cardView(card, raw, args, undefined);

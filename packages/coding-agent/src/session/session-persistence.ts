@@ -193,10 +193,16 @@ function truncateForPersistence(obj: unknown, blobStore: BlobStore, key?: string
 		!isBlobRef(obj.result) &&
 		obj.result.length >= BLOB_EXTERNALIZE_THRESHOLD
 	) {
-		return { ...obj, result: externalizeImagePayloadSync(blobStore, obj, obj.result, undefined) };
+		return {
+			...obj,
+			result: externalizeImagePayloadSync(blobStore, obj, obj.result, undefined),
+		};
 	}
 	if (shouldExternalizeImagePayload(obj, key)) {
-		return { ...obj, data: externalizeImagePayloadSync(blobStore, obj, obj.data, obj.mimeType) };
+		return {
+			...obj,
+			data: externalizeImagePayloadSync(blobStore, obj, obj.data, obj.mimeType),
+		};
 	}
 	// Signed content is bound to its exact bytes: a truncated `thinking`/`text`/
 	// `arguments` no longer matches its signature and a truncated

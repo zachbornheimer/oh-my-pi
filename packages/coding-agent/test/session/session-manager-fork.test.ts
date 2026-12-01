@@ -212,7 +212,14 @@ describe("SessionManager.forkFrom", () => {
 			timestamp,
 			message: {
 				role: "assistant",
-				content: [{ type: "toolCall", id: "task-call-1", name: "task", arguments: { task: "inspect" } }],
+				content: [
+					{
+						type: "toolCall",
+						id: "task-call-1",
+						name: "task",
+						arguments: { task: "inspect" },
+					},
+				],
 				api: "anthropic-messages",
 				provider: "anthropic",
 				model: "claude",
@@ -226,7 +233,13 @@ describe("SessionManager.forkFrom", () => {
 					totalTokens: 165,
 					premiumRequests: 2,
 					credits: { cost: 3, committedCost: 3, acuCost: 1 },
-					cost: { input: 1, output: 4, cacheRead: 0.5, cacheWrite: 0.5, total: 6 },
+					cost: {
+						input: 1,
+						output: 4,
+						cacheRead: 0.5,
+						cacheWrite: 0.5,
+						total: 6,
+					},
 				},
 			},
 		};
@@ -297,8 +310,16 @@ describe("SessionManager.forkFrom", () => {
 		});
 		const grandchildUsage = { ...nestedUsage, input: 8, totalTokens: 16 };
 		const inflightUsage = { ...nestedUsage, input: 6, totalTokens: 12 };
-		const inflightGrandchildUsage = { ...nestedUsage, input: 9, totalTokens: 18 };
-		const progressGrandchildUsage = { ...nestedUsage, input: 7, totalTokens: 14 };
+		const inflightGrandchildUsage = {
+			...nestedUsage,
+			input: 9,
+			totalTokens: 18,
+		};
+		const progressGrandchildUsage = {
+			...nestedUsage,
+			input: 7,
+			totalTokens: 14,
+		};
 		const grandchildDetails = nestedTaskSnapshot("grandchild", grandchildUsage, 17);
 		const inflightGrandchildDetails = nestedTaskSnapshot("inflight-grandchild", inflightGrandchildUsage, 19);
 		const inflightTaskDetails = nestedTaskSnapshot("inflight", inflightUsage, 9, inflightGrandchildDetails);
@@ -385,7 +406,13 @@ describe("SessionManager.forkFrom", () => {
 			if (!isTaskToolDetails(nested)) throw new Error("expected nested task details");
 			return nested;
 		};
-		const zeroCost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
+		const zeroCost = {
+			input: 0,
+			output: 0,
+			cacheRead: 0,
+			cacheWrite: 0,
+			total: 0,
+		};
 		const expectUsagePreserved = (actual: Usage | undefined, expected: Usage) => {
 			expect(actual?.cost).toEqual(expected.cost);
 			expect(actual?.credits).toEqual(expected.credits);
@@ -453,7 +480,13 @@ describe("SessionManager.forkFrom", () => {
 		const resetFile = reset.getSessionFile();
 		if (!resetFile) throw new Error("expected reset fork file");
 		const resetMessage = await findAssistant(resetFile);
-		expect(resetMessage.usage.cost).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 });
+		expect(resetMessage.usage.cost).toEqual({
+			input: 0,
+			output: 0,
+			cacheRead: 0,
+			cacheWrite: 0,
+			total: 0,
+		});
 		expect(resetMessage.usage.credits).toBeUndefined();
 		expect(resetMessage.usage.premiumRequests).toBeUndefined();
 		// Token counts are context, not spend — compaction anchors depend on them.
@@ -518,7 +551,13 @@ describe("SessionManager.forkFrom", () => {
 		const sourceFile = path.join(sessionDir, "source.jsonl");
 		const timestamp = new Date().toISOString();
 		const lines = [
-			{ type: "session", version: CURRENT_SESSION_VERSION, id: "inherited-source", timestamp, cwd },
+			{
+				type: "session",
+				version: CURRENT_SESSION_VERSION,
+				id: "inherited-source",
+				timestamp,
+				cwd,
+			},
 			{
 				type: "message",
 				id: "u1",
@@ -545,7 +584,13 @@ describe("SessionManager.forkFrom", () => {
 						cacheRead: 0,
 						cacheWrite: 0,
 						totalTokens: 2,
-						cost: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, total: 2 },
+						cost: {
+							input: 1,
+							output: 1,
+							cacheRead: 0,
+							cacheWrite: 0,
+							total: 2,
+						},
 					},
 				},
 			},
@@ -611,16 +656,35 @@ describe("SessionManager.forkFrom", () => {
 								cacheRead: 0,
 								cacheWrite: 0,
 								totalTokens: 2,
-								cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+								cost: {
+									input: 0,
+									output: 0,
+									cacheRead: 0,
+									cacheWrite: 0,
+									total: 0,
+								},
 							},
 						},
 		});
 		// Written before `inheritedThroughEntryId`: the copied `u1`/`a1`, the boundary, then the clone's own turn.
 		const lines = [
-			{ type: "session", version: CURRENT_SESSION_VERSION, id: "legacy-tan", timestamp, cwd },
+			{
+				type: "session",
+				version: CURRENT_SESSION_VERSION,
+				id: "legacy-tan",
+				timestamp,
+				cwd,
+			},
 			message("u1", null, "user"),
 			message("a1", "u1", "assistant"),
-			{ type: "custom", id: "b1", parentId: "a1", timestamp, customType: "tan-fork-boundary", data: "legacy-tan" },
+			{
+				type: "custom",
+				id: "b1",
+				parentId: "a1",
+				timestamp,
+				customType: "tan-fork-boundary",
+				data: "legacy-tan",
+			},
 			message("u2", "b1", "user"),
 		];
 		await Bun.write(sourceFile, `${lines.map(line => JSON.stringify(line)).join("\n")}\n`);
@@ -647,9 +711,21 @@ describe("SessionManager.forkFrom", () => {
 	});
 
 	for (const { name, createStorage, padding } of [
-		{ name: "buffered file", createStorage: () => new FileSessionStorage(), padding: "" },
-		{ name: "streamed file", createStorage: () => new FileSessionStorage(), padding: "x".repeat(8 * 1024 * 1024) },
-		{ name: "memory", createStorage: () => new MemorySessionStorage(), padding: "" },
+		{
+			name: "buffered file",
+			createStorage: () => new FileSessionStorage(),
+			padding: "",
+		},
+		{
+			name: "streamed file",
+			createStorage: () => new FileSessionStorage(),
+			padding: "x".repeat(8 * 1024 * 1024),
+		},
+		{
+			name: "memory",
+			createStorage: () => new MemorySessionStorage(),
+			padding: "",
+		},
 	]) {
 		it(`keeps independently loaded ${name} entries unchanged when the fork migrates and branches`, async () => {
 			using tempDir = TempDir.createSync("@omp-session-fork-ownership-");
@@ -691,16 +767,29 @@ describe("SessionManager.forkFrom", () => {
 				copyArtifacts: false,
 			});
 			const migrated = forked.getEntries().find(entry => entry.id === "hook");
-			expect(migrated).toMatchObject({ type: "message", message: { role: "custom", customType: "legacy" } });
+			expect(migrated).toMatchObject({
+				type: "message",
+				message: { role: "custom", customType: "legacy" },
+			});
 			forked.branch("user");
-			forked.appendMessage({ role: "user", content: "fork-only continuation", timestamp: 3 });
+			forked.appendMessage({
+				role: "user",
+				content: "fork-only continuation",
+				timestamp: 3,
+			});
 			expect(forked.buildSessionContext().messages).toMatchObject([
 				{ role: "user", content: "source" },
 				{ role: "user", content: "fork-only continuation" },
 			]);
 			await forked.close();
-			expect(loadedBeforeFork[0]).toMatchObject({ type: "session", version: 2 });
-			expect(loadedBeforeFork[2]).toMatchObject({ type: "message", message: { role: "hookMessage" } });
+			expect(loadedBeforeFork[0]).toMatchObject({
+				type: "session",
+				version: 2,
+			});
+			expect(loadedBeforeFork[2]).toMatchObject({
+				type: "message",
+				message: { role: "hookMessage" },
+			});
 			expect(loadedBeforeFork).toEqual(await loadEntriesFromFile(sourceFile, storage));
 			expect(await storage.readText(sourceFile)).toBe(sourceText);
 		});
@@ -729,7 +818,14 @@ describe("SessionManager.forkFrom", () => {
 			timestamp,
 			message: {
 				role: "assistant",
-				content: [{ type: "toolCall", id: "toolu_live", name: "bash", arguments: { command: "sleep 40" } }],
+				content: [
+					{
+						type: "toolCall",
+						id: "toolu_live",
+						name: "bash",
+						arguments: { command: "sleep 40" },
+					},
+				],
 				api: "anthropic-messages",
 				provider: "anthropic",
 				model: "claude",
@@ -793,7 +889,13 @@ describe("SessionManager.forkFrom", () => {
 		const sourceFile = path.join(sessionDir, "source.jsonl");
 		const timestamp = new Date().toISOString();
 		const entries = [
-			{ type: "session", version: CURRENT_SESSION_VERSION, id: "crashed-parent", timestamp, cwd },
+			{
+				type: "session",
+				version: CURRENT_SESSION_VERSION,
+				id: "crashed-parent",
+				timestamp,
+				cwd,
+			},
 			{
 				type: "message",
 				id: "m1",
@@ -801,7 +903,14 @@ describe("SessionManager.forkFrom", () => {
 				timestamp,
 				message: {
 					role: "assistant",
-					content: [{ type: "toolCall", id: "toolu_crashed", name: "bash", arguments: { command: "make" } }],
+					content: [
+						{
+							type: "toolCall",
+							id: "toolu_crashed",
+							name: "bash",
+							arguments: { command: "make" },
+						},
+					],
 					api: "anthropic-messages",
 					provider: "anthropic",
 					model: "claude",
@@ -813,7 +922,13 @@ describe("SessionManager.forkFrom", () => {
 						cacheRead: 0,
 						cacheWrite: 0,
 						totalTokens: 15,
-						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+						cost: {
+							input: 0,
+							output: 0,
+							cacheRead: 0,
+							cacheWrite: 0,
+							total: 0,
+						},
 					},
 				},
 			},
@@ -823,7 +938,11 @@ describe("SessionManager.forkFrom", () => {
 				parentId: "m1",
 				timestamp,
 				customType: SESSION_EXIT_CUSTOM_TYPE,
-				data: { reason: "uncaughtException", kind: "fatal", recordedAt: timestamp },
+				data: {
+					reason: "uncaughtException",
+					kind: "fatal",
+					recordedAt: timestamp,
+				},
 			},
 		];
 		await Bun.write(sourceFile, `${entries.map(entry => JSON.stringify(entry)).join("\n")}\n`);
@@ -905,7 +1024,10 @@ describe("SessionManager.forkFrom", () => {
 			throw new Error("expected a synthetic tool result for the truncated call");
 		}
 		expect(result.message.toolCallId).toBe("toolu_truncated");
-		expect(result.message.details).toMatchObject({ source: "assistant_stop_length", executed: false });
+		expect(result.message.details).toMatchObject({
+			source: "assistant_stop_length",
+			executed: false,
+		});
 		expect(
 			result.message.content.some(
 				block => block.type === "text" && block.text.includes("truncated and unsafe to run"),
@@ -919,7 +1041,11 @@ describe("SessionManager.forkFrom", () => {
 			parentId: "m1",
 			timestamp,
 			customType: TOOL_EXECUTION_START_CUSTOM_TYPE,
-			data: { toolCallId: "toolu_truncated", toolName: "write", startedAt: timestamp },
+			data: {
+				toolCallId: "toolu_truncated",
+				toolName: "write",
+				startedAt: timestamp,
+			},
 		};
 		await Bun.write(
 			startedSourceFile,
@@ -984,7 +1110,14 @@ describe("SessionManager.forkFrom", () => {
 			timestamp,
 			message: {
 				role: "assistant",
-				content: [{ type: "toolCall", id: "toolu_active", name: "bash", arguments: { command: "sleep 40" } }],
+				content: [
+					{
+						type: "toolCall",
+						id: "toolu_active",
+						name: "bash",
+						arguments: { command: "sleep 40" },
+					},
+				],
 				api: "anthropic-messages",
 				provider: "anthropic",
 				model: "claude",
@@ -1014,7 +1147,14 @@ describe("SessionManager.forkFrom", () => {
 			timestamp,
 			message: {
 				role: "assistant",
-				content: [{ type: "toolCall", id: "toolu_sibling", name: "read", arguments: { path: "old.txt" } }],
+				content: [
+					{
+						type: "toolCall",
+						id: "toolu_sibling",
+						name: "read",
+						arguments: { path: "old.txt" },
+					},
+				],
 				api: "anthropic-messages",
 				provider: "anthropic",
 				model: "claude",
@@ -1028,7 +1168,11 @@ describe("SessionManager.forkFrom", () => {
 			id: "active-leaf",
 			parentId: "active-assistant",
 			timestamp,
-			message: { role: "user", content: "continue on this branch", timestamp: Date.now() },
+			message: {
+				role: "user",
+				content: "continue on this branch",
+				timestamp: Date.now(),
+			},
 		};
 		await Bun.write(
 			sourceFile,
@@ -1087,7 +1231,14 @@ describe("SessionManager.forkFrom", () => {
 			timestamp,
 			message: {
 				role: "assistant",
-				content: [{ type: "toolCall", id: "toolu_done", name: "bash", arguments: { command: "echo hi" } }],
+				content: [
+					{
+						type: "toolCall",
+						id: "toolu_done",
+						name: "bash",
+						arguments: { command: "echo hi" },
+					},
+				],
 				api: "anthropic-messages",
 				provider: "anthropic",
 				model: "claude",

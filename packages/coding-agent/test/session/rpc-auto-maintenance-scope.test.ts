@@ -68,7 +68,10 @@ describe("AgentSession auto-maintenance controls and cache-warming retention", (
 		authStorage.keys.setRuntime("anthropic", "test-key");
 		const modelRegistry = new ModelRegistry(authStorage);
 
-		model = { ...getBundledModel("anthropic", "claude-sonnet-4-5"), promptCache: { short: 11 } } as Model;
+		model = {
+			...getBundledModel("anthropic", "claude-sonnet-4-5"),
+			promptCache: { short: 11 },
+		} as Model;
 		settings = await Settings.loadIsolated({ agentDir, cwd: agentDir });
 		refreshCount = 0;
 		warmer = new CacheWarmer({
@@ -90,7 +93,13 @@ describe("AgentSession auto-maintenance controls and cache-warming retention", (
 						cacheRead: 100_000,
 						cacheWrite: 0,
 						totalTokens: 100_001,
-						cost: { input: 0.000003, output: 0, cacheRead: 0.03, cacheWrite: 0, total: 0.030003 },
+						cost: {
+							input: 0.000003,
+							output: 0,
+							cacheRead: 0.03,
+							cacheWrite: 0,
+							total: 0.030003,
+						},
 					},
 				};
 				return {
@@ -103,7 +112,14 @@ describe("AgentSession auto-maintenance controls and cache-warming retention", (
 		});
 
 		session = new AgentSession({
-			agent: new Agent({ initialState: { model, systemPrompt: ["Test"], tools: [], messages: [] } }),
+			agent: new Agent({
+				initialState: {
+					model,
+					systemPrompt: ["Test"],
+					tools: [],
+					messages: [],
+				},
+			}),
 			sessionManager: SessionManager.create(agentDir, agentDir),
 			settings,
 			cacheWarmer: warmer,
@@ -173,7 +189,10 @@ describe("AgentSession auto-maintenance controls and cache-warming retention", (
 		cfgProvidersCacheRetention.override(settings, "none");
 
 		session.startCacheWarming(model, { messages: [] }, {});
-		expect(warmer.status).toMatchObject({ state: "inactive", reason: "request disabled prompt caching" });
+		expect(warmer.status).toMatchObject({
+			state: "inactive",
+			reason: "request disabled prompt caching",
+		});
 
 		vi.advanceTimersByTime(60 * 60_000);
 		await Promise.resolve();
@@ -213,9 +232,19 @@ describe("AgentSession auto-maintenance controls and cache-warming retention", (
 
 	it("disabling cache warming cancels the live timer through the settings override", async () => {
 		vi.useFakeTimers();
-		warmer.start({ model, context: { messages: [] }, options: { cacheRetention: "short" } }, () => undefined);
+		warmer.start(
+			{
+				model,
+				context: { messages: [] },
+				options: { cacheRetention: "short" },
+			},
+			() => undefined,
+		);
 		session.setCacheWarmingMode("off");
-		expect(warmer.status).toMatchObject({ state: "inactive", reason: "cache warming disabled" });
+		expect(warmer.status).toMatchObject({
+			state: "inactive",
+			reason: "cache warming disabled",
+		});
 		vi.advanceTimersByTime(2_000);
 		for (let i = 0; i < 100; i++) await Promise.resolve();
 		expect(refreshCount).toBe(0);
@@ -225,7 +254,14 @@ describe("AgentSession auto-maintenance controls and cache-warming retention", (
 		vi.useFakeTimers();
 		const events: AgentSessionEvent[] = [];
 		session.subscribe(event => events.push(event));
-		warmer.start({ model, context: { messages: [] }, options: { cacheRetention: "short" } }, () => undefined);
+		warmer.start(
+			{
+				model,
+				context: { messages: [] },
+				options: { cacheRetention: "short" },
+			},
+			() => undefined,
+		);
 		vi.advanceTimersByTime(1_000);
 		for (let i = 0; i < 100; i++) await Promise.resolve();
 		const entries = session.sessionManager.getEntries().filter(entry => entry.type === "model_usage");

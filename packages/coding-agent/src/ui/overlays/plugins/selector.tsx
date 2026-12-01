@@ -13,7 +13,11 @@ import { confirmKbd } from "../../keys/hints";
 
 /** A plugin a marketplace offers. */
 export interface PluginItem {
-	readonly plugin: { readonly name: string; readonly version?: string; readonly description?: string };
+	readonly plugin: {
+		readonly name: string;
+		readonly version?: string;
+		readonly description?: string;
+	};
 	readonly marketplace: string;
 	/** The install scope this entry stands for (appended to its label, passed to `onSelect`). */
 	readonly scope?: "user" | "project";
@@ -69,7 +73,12 @@ export function PluginSelector(props: {
 			props.marketplaceCount === 0
 				? "Add a marketplace first: /marketplace add <source>"
 				: "Configured marketplaces have no plugins";
-		items.push({ id: EMPTY, label: "No plugins available", detail, disabled: true });
+		items.push({
+			id: EMPTY,
+			label: "No plugins available",
+			detail,
+			disabled: true,
+		});
 		labels[EMPTY] = { label: "No plugins available", detail };
 	}
 	const selected = signal(items[0]!.id);

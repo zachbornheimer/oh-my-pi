@@ -59,7 +59,11 @@ const OP_TITLES: Readonly<Record<string, string>> = {
 	ci_lint: "CI Lint",
 };
 
-const WORD_TITLES: Readonly<Record<string, string>> = { mr: "MR", mrs: "MRs", ci: "CI" };
+const WORD_TITLES: Readonly<Record<string, string>> = {
+	mr: "MR",
+	mrs: "MRs",
+	ci: "CI",
+};
 
 const SUCCESS_STATUSES = new Set(["success", "skipped", "manual"]);
 const FAILURE_STATUSES = new Set(["failed", "canceled"]);
@@ -129,9 +133,17 @@ function formatFailedLog(log: GlPipelineWatchFailedLogDetails): GithubTermFailed
 	const context = log.stage ? `${sanitizeText(log.stage)} #${log.jobId}` : `job #${log.jobId}`;
 	if (!log.available || !log.tail) {
 		const reason = log.unavailableReason ? sanitizeDisplayWarning(log.unavailableReason) : "";
-		return { jobName, context, unavailable: `log tail unavailable${reason ? `: ${reason}` : ""}` };
+		return {
+			jobName,
+			context,
+			unavailable: `log tail unavailable${reason ? `: ${reason}` : ""}`,
+		};
 	}
-	return { jobName, context, tail: replaceTabs(sanitizeText(log.tail)).split("\n").filter(Boolean) };
+	return {
+		jobName,
+		context,
+		tail: replaceTabs(sanitizeText(log.tail)).split("\n").filter(Boolean),
+	};
 }
 
 function watchView(watch: GlPipelineWatchViewDetails, title: string, failed: boolean, rawText: string): ToolView {
@@ -211,7 +223,15 @@ function watchView(watch: GlPipelineWatchViewDetails, title: string, failed: boo
 							{entry.tail ? (
 								<ansi text={entry.tail.join("\n")} follow={true} preview={{ lines: 10 }} />
 							) : (
-								<text spans={[{ s: "muted", t: entry.unavailable ?? "log tail unavailable" }]} wrap="word" />
+								<text
+									spans={[
+										{
+											s: "muted",
+											t: entry.unavailable ?? "log tail unavailable",
+										},
+									]}
+									wrap="word"
+								/>
 							)}
 						</col>
 					))}

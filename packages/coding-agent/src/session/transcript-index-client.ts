@@ -64,7 +64,11 @@ export class TranscriptIndexer {
 		const id = this.#nextId++;
 		const { promise, resolve, reject } = Promise.withResolvers<TranscriptSyncResult>();
 		this.#pending.set(id, { resolve, reject });
-		this.#ensureWorker().postMessage({ type: "sync", id, target } satisfies TranscriptIndexWorkerInbound);
+		this.#ensureWorker().postMessage({
+			type: "sync",
+			id,
+			target,
+		} satisfies TranscriptIndexWorkerInbound);
 		return promise;
 	}
 
@@ -116,7 +120,10 @@ export class TranscriptIndexer {
 function spawnWorker(): Worker {
 	const hostEntry = workerHostEntry();
 	return hostEntry
-		? new Worker(hostEntry, { type: "module", argv: [TRANSCRIPT_INDEX_WORKER_ARG] })
+		? new Worker(hostEntry, {
+				type: "module",
+				argv: [TRANSCRIPT_INDEX_WORKER_ARG],
+			})
 		: new Worker(new URL("./transcript-index-worker.ts", import.meta.url).href, { type: "module" });
 }
 

@@ -22,7 +22,9 @@ export function resolveThinkingArgument(
 	const selector = args.trim().toLowerCase();
 	const parsed = parseCliThinkingLevel(selector);
 	if (parsed === undefined || !choices.includes(parsed)) {
-		return { error: `Unknown thinking level: ${selector}. Available: ${choices.join(", ")}` };
+		return {
+			error: `Unknown thinking level: ${selector}. Available: ${choices.join(", ")}`,
+		};
 	}
 	return { level: parsed };
 }

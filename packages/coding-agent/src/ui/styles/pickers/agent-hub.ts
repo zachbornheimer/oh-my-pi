@@ -156,8 +156,16 @@ export type HubLookTerm = PickerTerm & {
 	/** Routes the terminal's pointer through the hub's widget (hover, wheel, click-to-open). */
 	readonly role: "omp.hub";
 	readonly hub:
-		| { readonly section: "agents"; readonly height: number; readonly agents: HubAgentsView }
-		| { readonly section: "activity"; readonly height: number; readonly activity: HubActivityView };
+		| {
+				readonly section: "agents";
+				readonly height: number;
+				readonly agents: HubAgentsView;
+		  }
+		| {
+				readonly section: "activity";
+				readonly height: number;
+				readonly activity: HubActivityView;
+		  };
 };
 
 /** The two panes need this many columns. */
@@ -191,7 +199,12 @@ interface Pen {
 
 function penOf(theme: Theme): Pen {
 	const sep = theme.symbols.symbol("sep.dot");
-	return { theme, sep, dimSep: theme.fg("dim", sep), glyph: symbol => theme.symbols.symbol(symbol) };
+	return {
+		theme,
+		sep,
+		dimSep: theme.fg("dim", sep),
+		glyph: symbol => theme.symbols.symbol(symbol),
+	};
 }
 
 function oneLine(text: string, width = LINE_WIDTH): string {
@@ -697,7 +710,10 @@ function paintAgents(node: UiNode, pen: Pen, view: HubAgentsView, width: number,
 		divider = rule(pen, width);
 	}
 	const hints = keyHints(pen, view, !split && view.narrowDetails, inner);
-	return { lines: [top, ...body, divider, frameRow(pen, hints, width), bottomBorder(pen, width)], hits };
+	return {
+		lines: [top, ...body, divider, frameRow(pen, hints, width), bottomBorder(pen, width)],
+		hits,
+	};
 }
 
 function sectionTabs(pen: Pen, section: "agents" | "activity"): string {
@@ -745,7 +761,13 @@ function paintActivity(pen: Pen, view: HubActivityView, width: number, height: n
 		const end = Math.min(rows.length, start + budget);
 		if (start > 0) body.push(theme.fg("dim", `… ${start} earlier`));
 		for (let index = start + Number(start > 0); index < end; index++) {
-			hits.push({ row: 1 + body.length, col: 2, width: inner, height: 1, item: rows[index]!.id });
+			hits.push({
+				row: 1 + body.length,
+				col: 2,
+				width: inner,
+				height: 1,
+				item: rows[index]!.id,
+			});
 			body.push(activityRow(pen, rows[index]!, index === selected, inner));
 		}
 	}
@@ -781,7 +803,10 @@ definePickerLook("omp.hub", (node, cx: PaintContext) => {
 			? paintActivity(pen, hub.activity, width, height)
 			: paintAgents(node, pen, hub.agents, width, height);
 	const rows = fitFrame(lines, width, height);
-	return { rows, hits: [sheetHit(node, width, rows.length), ...hits.map(hit => ({ ...hit, node }))] };
+	return {
+		rows,
+		hits: [sheetHit(node, width, rows.length), ...hits.map(hit => ({ ...hit, node }))],
+	};
 });
 
 /** The hovered roster entry (terminal pointer state). */
@@ -846,7 +871,9 @@ defineRoleWidget("picker", "omp.hub", {
 		if (mouse.action !== "press") return false;
 		if (mouse.button === "wheel-up" || mouse.button === "wheel-down") {
 			hover(node).set(null);
-			const next = pickerStep(node, mouse.button === "wheel-up" ? -1 : 1, { wrap: false });
+			const next = pickerStep(node, mouse.button === "wheel-up" ? -1 : 1, {
+				wrap: false,
+			});
 			if (next !== undefined) cx.emit({ type: "select", key: cx.keypath, item: next });
 			return true;
 		}
@@ -858,7 +885,11 @@ defineRoleWidget("picker", "omp.hub", {
 			return true;
 		}
 		const selected = (node.props() as { selected?: string | null }).selected;
-		cx.emit({ type: hit.item === selected ? "activate" : "select", key: cx.keypath, item: hit.item });
+		cx.emit({
+			type: hit.item === selected ? "activate" : "select",
+			key: cx.keypath,
+			item: hit.item,
+		});
 		return true;
 	},
 });

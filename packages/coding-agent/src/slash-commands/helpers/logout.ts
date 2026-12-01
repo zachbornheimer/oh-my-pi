@@ -98,7 +98,12 @@ export function toLogoutAccounts(
 			: {
 					disconnectLabel,
 					...(policy?.manageUrl
-						? { manage: { label: policy.manageLabel ?? "Manage access", url: policy.manageUrl } }
+						? {
+								manage: {
+									label: policy.manageLabel ?? "Manage access",
+									url: policy.manageUrl,
+								},
+							}
 						: {}),
 				};
 	return credentials
@@ -106,12 +111,11 @@ export function toLogoutAccounts(
 			const credential = row.credential;
 			const linked = credential.type === "oauth" && connection !== undefined;
 			const label = linked ? (nonEmpty(credential.email) ?? "Account") : oauthLabel(row);
-			const detail =
-				linked
-					? providerAccessOff(loginProvider, credential.scope)
-						? `Connected · ${connectedProviderName(loginProvider)} off`
-						: "Connected"
-					: oauthDetail(provider, row, label);
+			const detail = linked
+				? providerAccessOff(loginProvider, credential.scope)
+					? `Connected · ${connectedProviderName(loginProvider)} off`
+					: "Connected"
+				: oauthDetail(provider, row, label);
 			const active =
 				credential.type === "oauth"
 					? oauthMatchesActiveIdentity(row, options.activeIdentity)
@@ -162,7 +166,11 @@ export async function logoutCredential(
 	loginProvider: string,
 	credentialId: number,
 	action: LogoutAccountAction = "disconnect",
-): Promise<{ removed: boolean; remainingSource?: string; signOutError?: string }> {
+): Promise<{
+	removed: boolean;
+	remainingSource?: string;
+	signOutError?: string;
+}> {
 	const provider = getOAuthCredentialProvider(loginProvider);
 	const modelRegistry = session.modelRegistry;
 	const authStorage = modelRegistry.authStorage;
@@ -170,7 +178,10 @@ export async function logoutCredential(
 	await authStorage.credentials.reload();
 	const { removed, signOutError } =
 		action === "sign-out-local"
-			? { removed: await authStorage.credentials.removeById(provider, credentialId), signOutError: undefined }
+			? {
+					removed: await authStorage.credentials.removeById(provider, credentialId),
+					signOutError: undefined,
+				}
 			: await authStorage.oauth.signOut(provider, credentialId);
 	if (!removed) return { removed: false };
 	// Provider-scoped online refresh so the removed credential's stale

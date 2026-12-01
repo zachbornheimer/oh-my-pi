@@ -51,5 +51,7 @@ defineRolePainter("col", "omp.report", (node, cx): Block => {
 	const hint = `${overflow ? "PgUp/PgDn scroll · " : ""}${term.closeKey ?? "Esc"} to close`;
 	const content = ["", ...rows, "", theme.fg("muted", hint)];
 	const box = boxRows(theme, (term.title ?? "").replace(/\s*\n\s*/g, " "), content, cx.width);
-	return { rows: term.maxRows === undefined ? box : box.slice(0, Math.max(0, term.maxRows)) };
+	return {
+		rows: term.maxRows === undefined ? box : box.slice(0, Math.max(0, term.maxRows)),
+	};
 });

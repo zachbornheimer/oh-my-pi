@@ -39,7 +39,12 @@ export function parsePlanSections(text: string): PlanSection[] {
 			continue;
 		}
 		const heading = HEADING.exec(line);
-		if (heading) heads.push({ start, level: heading[1]!.length, title: stripInlineMarkdown(heading[2]!) });
+		if (heading)
+			heads.push({
+				start,
+				level: heading[1]!.length,
+				title: stripInlineMarkdown(heading[2]!),
+			});
 	}
 	const sections: PlanSection[] = [];
 	const first = heads[0]?.start ?? text.length;

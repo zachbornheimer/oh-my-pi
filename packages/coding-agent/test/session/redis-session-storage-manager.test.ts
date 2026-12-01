@@ -269,7 +269,11 @@ describe("SessionManager + RedisSessionStorage", () => {
 
 		const secondStorage = await RedisSessionStorage.create({ client: redis });
 		const second = await SessionManager.open(sessionFile, sharedDir, secondStorage);
-		second.appendMessage({ role: "user", content: "durable Redis peer turn", timestamp: Date.now() });
+		second.appendMessage({
+			role: "user",
+			content: "durable Redis peer turn",
+			timestamp: Date.now(),
+		});
 		await second.close();
 
 		await expect(first.rewriteEntries()).rejects.toBeInstanceOf(SessionWriteConflictError);

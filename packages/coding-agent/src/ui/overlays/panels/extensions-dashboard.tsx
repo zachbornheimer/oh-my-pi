@@ -160,7 +160,10 @@ export function inspectorPreview(
 		const shown = items.slice(0, expanded ? items.length : LIST_ITEMS).map(item => sanitizeDisplayText(item));
 		const spans: TspSpan[] = [{ s: "accent", t: shown.join("\n") }];
 		if (items.length > shown.length)
-			spans.push({ s: "dim", t: `\n… ${items.length - shown.length} more (${expandGlyph} to expand)` });
+			spans.push({
+				s: "dim",
+				t: `\n… ${items.length - shown.length} more (${expandGlyph} to expand)`,
+			});
 		return spans;
 	};
 
@@ -185,14 +188,19 @@ export function inspectorPreview(
 				break;
 			}
 			const snap = isDiscoveredMcpServer(ext.raw)
-				? snapshotMcpRuntime(ext.raw, inspector.mcpSource, { enabled: ext.state !== "disabled" })
+				? snapshotMcpRuntime(ext.raw, inspector.mcpSource, {
+						enabled: ext.state !== "disabled",
+					})
 				: undefined;
 			const state: MCPConnectionHealth = snap?.health ?? "disconnected";
 			runtime = [
 				[
 					"Health",
 					[
-						{ s: MCP_HEALTH_STYLE[state], t: `${glyph(MCP_HEALTH_GLYPH[state])} ${mcpHealthLabel(state)}` },
+						{
+							s: MCP_HEALTH_STYLE[state],
+							t: `${glyph(MCP_HEALTH_GLYPH[state])} ${mcpHealthLabel(state)}`,
+						},
 						{ s: "muted", t: `  ${snap?.transport ?? "stdio"}` },
 					],
 				],
@@ -314,7 +322,10 @@ export function inspectorPreview(
 		}
 		case "prompt":
 		case "context-file":
-			preview = { heading: ext.kind === "prompt" ? "Prompt" : "Preview", text: contentData(ext).content };
+			preview = {
+				heading: ext.kind === "prompt" ? "Prompt" : "Preview",
+				text: contentData(ext).content,
+			};
 			break;
 		case "instruction": {
 			const data = contentData(ext);
@@ -385,9 +396,19 @@ export function inspectorPreview(
 function status(ext: Extension, glyph: (key: string) => string): TspSpan[] {
 	switch (ext.state) {
 		case "active":
-			return [{ s: "success", t: `${glyph("status.enabled")} ${enablementLabel(ext.state)}` }];
+			return [
+				{
+					s: "success",
+					t: `${glyph("status.enabled")} ${enablementLabel(ext.state)}`,
+				},
+			];
 		case "disabled":
-			return [{ s: "dim", t: `${glyph("status.disabled")} ${enablementLabel(ext.state, ext.disabledReason)}` }];
+			return [
+				{
+					s: "dim",
+					t: `${glyph("status.disabled")} ${enablementLabel(ext.state, ext.disabledReason)}`,
+				},
+			];
 		case "shadowed":
 			return [
 				{
@@ -427,7 +448,13 @@ export function ExtensionDashboard(props: { readonly model: ExtensionDashboardMo
 			scopes={() => {
 				rev();
 				return model.tabs.map((tab): TspPickerScope => {
-					if (tab.id === "all") return { id: tab.id, label: "All", icon: "extension", count: tab.count };
+					if (tab.id === "all")
+						return {
+							id: tab.id,
+							label: "All",
+							icon: "extension",
+							count: tab.count,
+						};
 					const emptyEnabled = tab.count === 0 && tab.enabled;
 					return {
 						id: tab.id,
@@ -501,7 +528,11 @@ export function ExtensionDashboard(props: { readonly model: ExtensionDashboardMo
 export function ExtensionListView(props: { readonly list: ExtensionListModel }): JSXNode {
 	return (
 		<col
-			term={() => ({ role: "omp.extensions.list", list: props.list, rev: props.list.rev() })}
+			term={() => ({
+				role: "omp.extensions.list",
+				list: props.list,
+				rev: props.list.rev(),
+			})}
 			onKey={key => {
 				props.list.key(key.id, key.text);
 				return true;
@@ -514,7 +545,11 @@ export function ExtensionListView(props: { readonly list: ExtensionListModel }):
 export function ExtensionInspectorView(props: { readonly inspector: ExtensionInspectorModel }): JSXNode {
 	return (
 		<col
-			term={() => ({ role: "omp.extensions.inspector", inspector: props.inspector, rev: props.inspector.rev() })}
+			term={() => ({
+				role: "omp.extensions.inspector",
+				inspector: props.inspector,
+				rev: props.inspector.rev(),
+			})}
 		/>
 	);
 }

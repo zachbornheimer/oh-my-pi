@@ -13,7 +13,10 @@ function createRuntime() {
 		addToHistory,
 		runtime: {
 			ctx: {
-				composer: { clearDraft, addToHistory } as unknown as InteractiveModeContext["composer"],
+				composer: {
+					clearDraft,
+					addToHistory,
+				} as unknown as InteractiveModeContext["composer"],
 				handleBtwCommand,
 			} as unknown as InteractiveModeContext,
 		},

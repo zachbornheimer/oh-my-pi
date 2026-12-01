@@ -157,7 +157,10 @@ export class SessionMemory {
 			// Backend hooks may re-enter `applyMemoryBackend`, so they run outside the transition.
 			await hook?.backend.applySettings?.(this.#host.memoryBackendSession(), hook.own);
 		} catch (error) {
-			logger.warn("Memory lifecycle: applying setting change failed", { changed, error: String(error) });
+			logger.warn("Memory lifecycle: applying setting change failed", {
+				changed,
+				error: String(error),
+			});
 			this.#host.emitNotice("error", `Failed to apply memory settings: ${String(error)}`, "Memory");
 		}
 	}
@@ -265,14 +268,18 @@ export class SessionMemory {
 		try {
 			releaseSharpshooterSession(this.#host.memoryBackendSession());
 		} catch (error) {
-			logger.warn("Memory lifecycle: Sharpshooter dispose failed", { error: String(error) });
+			logger.warn("Memory lifecycle: Sharpshooter dispose failed", {
+				error: String(error),
+			});
 		}
 		const hindsight = this.#host.getHindsightSessionState();
 		if (hindsight) {
 			try {
 				await hindsight.flushRetainQueue();
 			} catch (error) {
-				logger.warn("Memory lifecycle: Hindsight flush failed", { error: String(error) });
+				logger.warn("Memory lifecycle: Hindsight flush failed", {
+					error: String(error),
+				});
 			}
 			this.#host.setHindsightSessionState(undefined);
 			hindsight.dispose();
@@ -281,9 +288,14 @@ export class SessionMemory {
 		const mnemopi = this.#host.takeMnemopiSessionState();
 		if (mnemopi) {
 			try {
-				await mnemopi.dispose({ consolidate: consolidateMnemopi, retain: retainMnemopi });
+				await mnemopi.dispose({
+					consolidate: consolidateMnemopi,
+					retain: retainMnemopi,
+				});
 			} catch (error) {
-				logger.warn("Memory lifecycle: Mnemopi dispose failed", { error: String(error) });
+				logger.warn("Memory lifecycle: Mnemopi dispose failed", {
+					error: String(error),
+				});
 			}
 		}
 	}

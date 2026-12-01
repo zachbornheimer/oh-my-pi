@@ -33,7 +33,10 @@ function plain(text: TspText | undefined): string {
 }
 
 function textOf(node: UiNode | undefined): string {
-	const p = (node?.props() ?? {}) as { text?: string; spans?: readonly TspSpan[] };
+	const p = (node?.props() ?? {}) as {
+		text?: string;
+		spans?: readonly TspSpan[];
+	};
 	return p.spans ? plain(p.spans) : (p.text ?? "");
 }
 
@@ -80,7 +83,12 @@ function paintCard(node: UiNode, cx: PaintContext): string[] {
 		});
 	} else {
 		const picture = children.find(child => child.kind === "image");
-		const drawn = picture && pictureRows(picture.props() as TspImageProps, cx, { label: "", cells: true });
+		const drawn =
+			picture &&
+			pictureRows(picture.props() as TspImageProps, cx, {
+				label: "",
+				cells: true,
+			});
 		if (drawn?.state === "image") {
 			interior = centred(drawn.rows, drawn.columns);
 		} else {
@@ -112,4 +120,6 @@ function paintChips(node: UiNode, cx: PaintContext): Block {
 }
 
 defineRolePainter("row", "omp.composer.chips", paintChips);
-defineRolePainter("card", "omp.composer.chip", (node, cx) => ({ rows: paintCard(node, cx) }));
+defineRolePainter("card", "omp.composer.chip", (node, cx) => ({
+	rows: paintCard(node, cx),
+}));

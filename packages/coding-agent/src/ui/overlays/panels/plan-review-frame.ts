@@ -21,7 +21,12 @@ import { actionKeyId } from "../../keys/hints";
 /** What a note is on. */
 export type AnnotationTarget =
 	| { readonly kind: "section" }
-	| { readonly kind: "line"; readonly row: number; readonly context: string; readonly contextTruncated?: boolean }
+	| {
+			readonly kind: "line";
+			readonly row: number;
+			readonly context: string;
+			readonly contextTruncated?: boolean;
+	  }
 	| { readonly kind: "quote"; readonly quote: string; readonly at: number };
 
 /** The plan row under a body row (a callout keeps its owner's). */
@@ -207,7 +212,10 @@ function buildBody(model: PlanReviewModel, width: number, theme: Theme): PlanFra
 						? quoteRow(contexts, target.quote)
 						: resolveLineRow(
 								target.row,
-								{ text: target.context, truncated: target.contextTruncated === true },
+								{
+									text: target.context,
+									truncated: target.contextTruncated === true,
+								},
 								contexts,
 							);
 			if (row < 0) continue;
@@ -216,7 +224,12 @@ function buildBody(model: PlanReviewModel, width: number, theme: Theme): PlanFra
 			else notes.set(row, [annotation]);
 		}
 		rows.forEach((line, row) => {
-			const anchor = { sectionIndex, row, context: contexts[row]!.text, contextTruncated: contexts[row]!.truncated };
+			const anchor = {
+				sectionIndex,
+				row,
+				context: contexts[row]!.text,
+				contextTruncated: contexts[row]!.truncated,
+			};
 			lines.push(line);
 			anchors.push(anchor);
 			for (const annotation of notes.get(row) ?? []) {
@@ -284,7 +297,10 @@ function optionRows(model: PlanReviewModel, theme: Theme): string[] {
 	});
 }
 
-const HINT_KEYS: Readonly<Record<string, string>> = { pageUp: "PgUp", pageDown: "PgDn" };
+const HINT_KEYS: Readonly<Record<string, string>> = {
+	pageUp: "PgUp",
+	pageDown: "PgDn",
+};
 
 /** List keys hinted by the user's selector bindings (`confirm` is the select-confirm key). */
 const SELECT_HINTS: Readonly<Record<string, readonly [Keybinding, string]>> = {
@@ -351,7 +367,10 @@ function editorRows(model: PlanReviewModel, width: number, rows: number, theme: 
 		for (const piece of pieces) {
 			const start = offset + line.indexOf(piece, consumed);
 			const end = start + piece.length;
-			out.push({ line: piece, caret: cursor >= start && cursor <= end ? cursor - start : -1 });
+			out.push({
+				line: piece,
+				caret: cursor >= start && cursor <= end ? cursor - start : -1,
+			});
 			consumed = end - offset;
 		}
 		offset += line.length + 1;

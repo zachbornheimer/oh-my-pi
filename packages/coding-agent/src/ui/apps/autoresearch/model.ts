@@ -13,7 +13,11 @@ export interface AutoresearchDashboardRuntime {
 	autoresearchMode: boolean;
 	dashboardExpanded: boolean;
 	state: ExperimentState;
-	lastRunSummary: { runNumber: number; passed: boolean; parsedPrimary: number | null } | null;
+	lastRunSummary: {
+		runNumber: number;
+		passed: boolean;
+		parsedPrimary: number | null;
+	} | null;
 	runningExperiment: { startedAt: number; command: string } | null;
 }
 
@@ -35,7 +39,12 @@ export function shouldShowDashboard(runtime: AutoresearchDashboardRuntime): bool
 
 /** Runs per status. */
 export function statusCounts(results: readonly ExperimentResult[]): Record<ExperimentStatus, number> {
-	const counts: Record<ExperimentStatus, number> = { keep: 0, discard: 0, crash: 0, checks_failed: 0 };
+	const counts: Record<ExperimentStatus, number> = {
+		keep: 0,
+		discard: 0,
+		crash: 0,
+		checks_failed: 0,
+	};
 	for (const result of results) counts[result.status] += 1;
 	return counts;
 }

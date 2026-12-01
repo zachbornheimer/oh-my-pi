@@ -147,7 +147,12 @@ export function parseGrepOutput(text: string): GrepGroup[] {
 			current = { lines: [] };
 			groups.push(current);
 		}
-		current.lines.push({ prefix: row[1]!, match: row[2] === "*", line: Number(row[3]), text: row[4]! });
+		current.lines.push({
+			prefix: row[1]!,
+			match: row[2] === "*",
+			line: Number(row[3]),
+			text: row[4]!,
+		});
 	}
 	return groups.filter(group => group.lines.length > 0);
 }
@@ -211,7 +216,9 @@ export const grepPresenter: ToolPresenter<GrepArgs, GrepDetails> = {
 		const text = details?.displayContent ?? resultText(result);
 		if (result.isError || details?.error) {
 			const message = details?.error || resultText(result) || "Unknown error";
-			return inlineErrorView(grepHead(args), message, { term: term(args, { error: message }) });
+			return inlineErrorView(grepHead(args), message, {
+				term: term(args, { error: message }),
+			});
 		}
 		const detailed = details?.matchCount !== undefined || details?.fileCount !== undefined;
 		const matchCount = details?.matchCount ?? 0;
@@ -224,7 +231,12 @@ export const grepPresenter: ToolPresenter<GrepArgs, GrepDetails> = {
 				tone: "warning",
 				body: <StatsFoot notes={footNotes} />,
 				term: detailed
-					? term(args, { detailed, matchCount, notes: rowNotes, ...resultLinks(args, details) })
+					? term(args, {
+							detailed,
+							matchCount,
+							notes: rowNotes,
+							...resultLinks(args, details),
+						})
 					: term(args, { empty: "No matches found" }),
 			};
 		}
@@ -255,7 +267,13 @@ export const grepPresenter: ToolPresenter<GrepArgs, GrepDetails> = {
 				/>,
 			],
 			term: detailed
-				? term(args, { output: text, detailed, matchCount, notes: rowNotes, ...resultLinks(args, details) })
+				? term(args, {
+						output: text,
+						detailed,
+						matchCount,
+						notes: rowNotes,
+						...resultLinks(args, details),
+					})
 				: term(args, { output: text, ...resultLinks(args, details) }),
 		};
 	},

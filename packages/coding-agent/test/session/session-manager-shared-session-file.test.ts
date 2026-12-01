@@ -120,7 +120,10 @@ async function userTurnsIn(sessionFile: string, sessionDir: string): Promise<unk
 async function resumeAndAppend(
 	sessionFile: string,
 	sessionDir: string,
-): Promise<{ savedTo: string | undefined; notices: SessionPersistenceNotice[] }> {
+): Promise<{
+	savedTo: string | undefined;
+	notices: SessionPersistenceNotice[];
+}> {
 	const manager = await SessionManager.open(sessionFile, sessionDir, new FileSessionStorage(), {
 		suppressBreadcrumb: true,
 	});
@@ -199,7 +202,10 @@ describe("SessionManager on a session file another omp process writes", () => {
 		// `omp share`, `--export`, and `render` open a session the same way and never write it.
 		const { other: inspector } = await OtherProcess.resume(tempDir, original);
 		try {
-			expect(await resumeAndAppend(original, tempDir.path())).toEqual({ savedTo: original, notices: [] });
+			expect(await resumeAndAppend(original, tempDir.path())).toEqual({
+				savedTo: original,
+				notices: [],
+			});
 		} finally {
 			await inspector.close();
 		}
@@ -213,7 +219,10 @@ describe("SessionManager on a session file another omp process writes", () => {
 		await other.run("append other 1");
 		await other.kill();
 
-		expect(await resumeAndAppend(original, tempDir.path())).toEqual({ savedTo: original, notices: [] });
+		expect(await resumeAndAppend(original, tempDir.path())).toEqual({
+			savedTo: original,
+			notices: [],
+		});
 	}, 30_000);
 
 	for (const [kind, link] of [

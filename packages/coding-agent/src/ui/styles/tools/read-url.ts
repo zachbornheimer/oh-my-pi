@@ -40,7 +40,11 @@ function paintReadUrl(node: UiNode, cx: PaintContext): Block {
 					title: "Read",
 					...(description ? { description } : {}),
 				}),
-				sections: [{ lines: displayLines(term.error ?? "").map(line => theme.fg("error", line)) }],
+				sections: [
+					{
+						lines: displayLines(term.error ?? "").map(line => theme.fg("error", line)),
+					},
+				],
 				border: "error",
 				bg: outcomeBg("error"),
 			}),

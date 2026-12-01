@@ -45,7 +45,10 @@ export interface BrowserAnchor {
 /** What the browser shows at a width (styled lines). */
 export interface BrowserFrame {
 	readonly header: readonly string[];
-	readonly body: { readonly lines: readonly string[]; readonly anchor?: BrowserAnchor };
+	readonly body: {
+		readonly lines: readonly string[];
+		readonly anchor?: BrowserAnchor;
+	};
 	readonly footer: readonly string[];
 }
 

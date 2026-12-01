@@ -61,9 +61,15 @@ export interface StatusContext {
 /** Subscription quota windows of the active account (the `usage` segment). */
 export interface StatusQuota {
 	readonly tier?: string;
-	readonly fiveHour?: { readonly percent: number; readonly resetMinutes?: number };
+	readonly fiveHour?: {
+		readonly percent: number;
+		readonly resetMinutes?: number;
+	};
 	readonly daily?: { readonly percent: number; readonly resetMinutes?: number };
-	readonly sevenDay?: { readonly percent: number; readonly resetHours?: number };
+	readonly sevenDay?: {
+		readonly percent: number;
+		readonly resetHours?: number;
+	};
 	readonly monthly?: { readonly percent: number; readonly resetHours?: number };
 	readonly resetCredits?: {
 		readonly bankedCount: number;
@@ -71,7 +77,10 @@ export interface StatusQuota {
 		readonly expiryHours?: number;
 		readonly expired?: boolean;
 		readonly unavailableReason?: string;
-		readonly expiring?: { readonly tier: "soon" | "imminent"; readonly count: number };
+		readonly expiring?: {
+			readonly tier: "soon" | "imminent";
+			readonly count: number;
+		};
 	};
 }
 
@@ -107,13 +116,19 @@ export interface StatusFacts {
 	readonly usingSubscription: boolean;
 	/** Spend of the whole subagent tree (Agent Hub). */
 	readonly subagentTreeCost?: number;
-	readonly advisorCost?: { readonly cost: number; readonly usingSubscription: boolean };
+	readonly advisorCost?: {
+		readonly cost: number;
+		readonly usingSubscription: boolean;
+	};
 	readonly pricingPeriod?: "peak" | "off-peak";
 	readonly tokensPerSecond?: number | null;
 	readonly context: StatusContext;
 	readonly autoCompact: boolean;
 	/** Where auto-compaction fires and where its background summary starts (percent of the window). */
-	readonly compaction?: { readonly thresholdPercent: number; readonly speculationPercent: number | null };
+	readonly compaction?: {
+		readonly thresholdPercent: number;
+		readonly speculationPercent: number | null;
+	};
 	/** Background speculative compaction. */
 	readonly speculation?: "idle" | "running" | "armed";
 	/** Working directory; `home` shortens it to `~`. */
@@ -122,10 +137,17 @@ export interface StatusFacts {
 	/** Nested repository the cwd resolves into (`↳ <root>`). */
 	readonly activeRepoRoot?: string;
 	/** Linked git worktree of a shared checkout. */
-	readonly worktree?: { readonly projectName: string; readonly worktreeName: string };
+	readonly worktree?: {
+		readonly projectName: string;
+		readonly worktreeName: string;
+	};
 	readonly git?: {
 		readonly branch: string | null;
-		readonly status: { readonly staged: number; readonly unstaged: number; readonly untracked: number } | null;
+		readonly status: {
+			readonly staged: number;
+			readonly unstaged: number;
+			readonly untracked: number;
+		} | null;
 		readonly pr: { readonly number: number; readonly url: string } | null;
 	};
 	readonly hostname?: string;
@@ -154,7 +176,10 @@ export interface StatusFacts {
 		readonly selectedLines: number;
 		readonly display: "text" | "icon" | "none";
 	};
-	readonly collab?: { readonly role: "host" | "guest"; readonly participantCount: number };
+	readonly collab?: {
+		readonly role: "host" | "guest";
+		readonly participantCount: number;
+	};
 	readonly stream?: { readonly viewers: number };
 	readonly recording?: boolean;
 	/** Running subagents. */

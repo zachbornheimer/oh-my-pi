@@ -16,7 +16,11 @@ defineRolePainter("col", "omp.login", (node, cx): Block => {
 	const theme = cx.theme;
 	if (cx.width < 6) return EMPTY_BLOCK;
 	const inner = cx.width - 4;
-	const term = termOf<{ title: string; pieces: readonly LoginPiece[]; caret: boolean }>(node);
+	const term = termOf<{
+		title: string;
+		pieces: readonly LoginPiece[];
+		caret: boolean;
+	}>(node);
 	const content: string[] = [];
 	for (const piece of term.pieces ?? []) {
 		switch (piece.kind) {

@@ -51,7 +51,14 @@ export interface EmbedHost {
 	capturePage?(url: string, signal: AbortSignal): Promise<Uint8Array>;
 }
 
-const ENTITIES: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'" };
+const ENTITIES: Readonly<Record<string, string>> = {
+	amp: "&",
+	lt: "<",
+	gt: ">",
+	quot: '"',
+	apos: "'",
+	"#39": "'",
+};
 
 function decodeEntities(text: string): string {
 	return text.replace(/&(amp|lt|gt|quot|apos|#39);/g, (_match, name: string) => ENTITIES[name] ?? _match);
@@ -125,7 +132,10 @@ export function embedLink(src: string, cwd: string): EmbedLink | undefined {
 		if (/^[a-z][\w+.-]*:/i.test(src) && !/^[a-z]:[/\\]/i.test(src)) return undefined;
 		const at = src.search(/[?#]/);
 		const file = path.resolve(cwd, at < 0 ? src : src.slice(0, at));
-		return { file, url: new URL(at < 0 ? "" : src.slice(at), Bun.pathToFileURL(file)).href };
+		return {
+			file,
+			url: new URL(at < 0 ? "" : src.slice(at), Bun.pathToFileURL(file)).href,
+		};
 	} catch {
 		return undefined;
 	}
@@ -196,7 +206,12 @@ export function EmbedFigure(
 					if (!page || !props.host?.capturePage) throw new Error("no browser or page address");
 					const bytes = await props.host.capturePage(page, timeout);
 					controller.signal.throwIfAborted();
-					return picture(bytes, "image/png") ?? { status: "failed", error: "couldn't capture: no image" };
+					return (
+						picture(bytes, "image/png") ?? {
+							status: "failed",
+							error: "couldn't capture: no image",
+						}
+					);
 				}
 				const { bytes, mime } = await fetchSource(embed.src, from, timeout);
 				controller.signal.throwIfAborted();
@@ -206,7 +221,12 @@ export function EmbedFigure(
 					svg.update(source, true);
 					return { status: "svg" };
 				}
-				return picture(bytes, mime) ?? { status: "failed", error: "couldn't decode the image" };
+				return (
+					picture(bytes, mime) ?? {
+						status: "failed",
+						error: "couldn't decode the image",
+					}
+				);
 			};
 			void trackFigureWork(
 				load().then(
@@ -216,7 +236,10 @@ export function EmbedFigure(
 					error => {
 						if (controller.signal.aborted) return;
 						const action = embed.kind === "iframe" ? "capture" : "load";
-						loaded.set({ status: "failed", error: `couldn't ${action}: ${errorMessage(error)}` });
+						loaded.set({
+							status: "failed",
+							error: `couldn't ${action}: ${errorMessage(error)}`,
+						});
 					},
 				),
 			);
@@ -243,9 +266,15 @@ export function EmbedFigure(
 			embed.size?.w !== undefined || embed.size?.h !== undefined
 				? {
 						...(embed.size.w
-							? { w: `${Math.max(1, Math.round(embed.size.w / (PX_PER_ROW / 2)))}ch` as const }
+							? {
+									w: `${Math.max(1, Math.round(embed.size.w / (PX_PER_ROW / 2)))}ch` as const,
+								}
 							: {}),
-						...(embed.size.h ? { h: `${Math.max(1, Math.round(embed.size.h / PX_PER_ROW))}lines` as const } : {}),
+						...(embed.size.h
+							? {
+									h: `${Math.max(1, Math.round(embed.size.h / PX_PER_ROW))}lines` as const,
+								}
+							: {}),
 					}
 				: undefined;
 		return untrack(() => {
@@ -269,7 +298,11 @@ export function EmbedFigure(
 					<text key={props.nodeKey} role="omp.embed" text={label} term={sized(term)} />
 				);
 			}
-			const term: EmbedTerm = { label, ...(error ? { error } : {}), ...(target ? { link: target } : {}) };
+			const term: EmbedTerm = {
+				label,
+				...(error ? { error } : {}),
+				...(target ? { link: target } : {}),
+			};
 			return (
 				<image
 					key={props.nodeKey}
@@ -291,5 +324,8 @@ function picture(bytes: Uint8Array, mime: string | undefined): Loaded | undefine
 	const size = readImageHeaderDimensions(bytes);
 	if (!size) return undefined;
 	const type = mime?.startsWith("image/") ? mime.split(";")[0]! : size.mimeType;
-	return { status: "image", raster: { blob: registerBlob(bytes, type), w: size.width, h: size.height } };
+	return {
+		status: "image",
+		raster: { blob: registerBlob(bytes, type), w: size.width, h: size.height },
+	};
 }

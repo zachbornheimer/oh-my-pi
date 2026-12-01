@@ -53,7 +53,10 @@ export interface BashDetails {
 		readonly timedOut: boolean;
 		readonly pid?: number;
 	};
-	readonly async?: { readonly state: "running" | "completed" | "failed" | "cancelled"; readonly jobId: string };
+	readonly async?: {
+		readonly state: "running" | "completed" | "failed" | "cancelled";
+		readonly jobId: string;
+	};
 }
 
 /** The transcript's shell viewport context (`state.renderContext`). */
@@ -315,7 +318,12 @@ function footerStats(
 					? { icon: "status.warning", text: "ready timed out" }
 					: { icon: "status.error", text: "not ready" },
 		);
-		if (service.pid !== undefined) stats.push({ icon: "icon.pid", iconSeparator: "", text: String(service.pid) });
+		if (service.pid !== undefined)
+			stats.push({
+				icon: "icon.pid",
+				iconSeparator: "",
+				text: String(service.pid),
+			});
 	}
 	const timeoutDisabled = details?.timeoutDisabled === true || contextTimeout === 0;
 	const timeoutSeconds = timeoutDisabled ? undefined : (details?.timeoutSeconds ?? contextTimeout);
@@ -329,7 +337,10 @@ function footerStats(
 	}
 	if (details?.wallTimeMs !== undefined) {
 		const elapsed = shortDuration(details.wallTimeMs);
-		stats.push({ icon: "icon.time", text: timeoutLabel === undefined ? elapsed : `${elapsed}/${timeoutLabel}` });
+		stats.push({
+			icon: "icon.time",
+			text: timeoutLabel === undefined ? elapsed : `${elapsed}/${timeoutLabel}`,
+		});
 	} else if (timeoutDisabled) stats.push({ icon: "status.disabled", text: "disabled" });
 	else if (timeoutLabel !== undefined) stats.push({ icon: "status.pending", text: timeoutLabel });
 	if (artifactId) stats.push({ icon: "icon.output", text: spillUrl(artifactId) });
@@ -505,7 +516,11 @@ export function shellPresenter<TArgs>(config: ShellConfig<TArgs>): ToolPresenter
 				return (
 					<ToolCommandNode
 						nodeKey={`tool-command-${index}`}
-						input={{ dispatch, ...(sole ? { output } : {}), resolveMounted: context?.resolveToolCommandMounted }}
+						input={{
+							dispatch,
+							...(sole ? { output } : {}),
+							resolveMounted: context?.resolveToolCommandMounted,
+						}}
 						state={nested}
 					/>
 				);
@@ -531,7 +546,14 @@ export function shellPresenter<TArgs>(config: ShellConfig<TArgs>): ToolPresenter
 						exitCode={details?.exitCode}
 						elapsedMs={elapsedMs}
 						facts={footFacts(details, stripped.artifactId)}
-						meta={meta ? { ...meta, truncation: showingFull ? undefined : meta.truncation } : undefined}
+						meta={
+							meta
+								? {
+										...meta,
+										truncation: showingFull ? undefined : meta.truncation,
+									}
+								: undefined
+						}
 					/>
 				</RunBox>
 			);

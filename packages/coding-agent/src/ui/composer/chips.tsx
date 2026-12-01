@@ -41,7 +41,10 @@ interface CardAttachment {
 function card(atom: Atom & { kind: "paste" | "image" | "video" }, attachment?: CardAttachment): JSXNode {
 	const link = attachment?.link;
 	const annotate = attachment?.annotate;
-	const term: ChipCardTerm = { color: chipColor(atom.kind, atom.n), kind: atom.kind };
+	const term: ChipCardTerm = {
+		color: chipColor(atom.kind, atom.n),
+		kind: atom.kind,
+	};
 	const content = atom.content ?? atom.expansion ?? "";
 	const size = atom.kind === "paste" ? undefined : markerPixelSize(atom.expansion);
 	return (

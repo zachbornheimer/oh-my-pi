@@ -222,5 +222,7 @@ defineRolePainter("col", "omp.app.git.side", (node: UiNode, cx) => {
 	const sidebar = (node.props() as { term?: { sidebar?: SidebarModel } }).term?.sidebar;
 	if (!sidebar) return { rows: [] };
 	const height = cx.height ?? 24;
-	return { rows: paintSidebar(cx.theme, sidebar.layout(cx.width, height), cx.width) };
+	return {
+		rows: paintSidebar(cx.theme, sidebar.layout(cx.width, height), cx.width),
+	};
 });

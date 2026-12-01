@@ -11,7 +11,9 @@ function createRuntime(handler: () => Promise<boolean>) {
 		clearDraft,
 		runtime: {
 			ctx: {
-				composer: { clearDraft } as unknown as InteractiveModeContext["composer"],
+				composer: {
+					clearDraft,
+				} as unknown as InteractiveModeContext["composer"],
 				handleGuidedGoalCommand,
 			} as unknown as InteractiveModeContext,
 		},

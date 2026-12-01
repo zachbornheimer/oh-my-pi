@@ -58,7 +58,11 @@ export interface GitLayout {
 /** The split at `width` × `height`: the sidebar takes 30% (30–48 cells), the diff the rest. */
 export function gitLayout(width: number, height: number): GitLayout {
 	const sidebarWidth = Math.max(30, Math.min(48, Math.floor(width * 0.3)));
-	return { sidebarWidth, centerWidth: width - sidebarWidth - 1, contentHeight: Math.max(10, height) - 2 };
+	return {
+		sidebarWidth,
+		centerWidth: width - sidebarWidth - 1,
+		contentHeight: Math.max(10, height) - 2,
+	};
 }
 
 /** Options of a {@link GitAppModel}. */
@@ -80,7 +84,12 @@ export class GitAppModel {
 	readonly currentFile = signal<ChangedFile | null>(null);
 	readonly contents = signal<FileContents | null>(null);
 	readonly whitespace = signal<WhitespaceMode>("off");
-	readonly status = signal<{ text: string; tone: StatusTone; sticky: boolean; at: number }>({
+	readonly status = signal<{
+		text: string;
+		tone: StatusTone;
+		sticky: boolean;
+		at: number;
+	}>({
 		text: "",
 		tone: "dim",
 		sticky: false,
@@ -380,7 +389,11 @@ export class GitAppModel {
 		this.#busy = true;
 		try {
 			if (action === "stage") await this.model.applyPatch(hunk.patch, { cached: true });
-			else if (action === "unstage") await this.model.applyPatch(hunk.patch, { cached: true, reverse: true });
+			else if (action === "unstage")
+				await this.model.applyPatch(hunk.patch, {
+					cached: true,
+					reverse: true,
+				});
 			else await this.model.applyPatch(hunk.patch, { reverse: true });
 			this.setStatus(
 				"success",
@@ -443,7 +456,12 @@ export class GitAppModel {
 	#setError(error: unknown): void {
 		const message = error instanceof Error ? error.message : String(error);
 		clearTimeout(this.#statusTimer);
-		this.status.set({ text: message.replace(/\s+/g, " ").trim(), tone: "error", sticky: true, at: Date.now() });
+		this.status.set({
+			text: message.replace(/\s+/g, " ").trim(),
+			tone: "error",
+			sticky: true,
+			at: Date.now(),
+		});
 	}
 
 	/** The status message while it shows. */
@@ -475,7 +493,10 @@ export class GitAppModel {
 	#discardCurrentFile(): void {
 		const file = untrack(this.currentFile);
 		if (!file || file.area === "commit") return;
-		void this.runSidebarAction({ type: "discard", selection: { files: [file], label: file.path } });
+		void this.runSidebarAction({
+			type: "discard",
+			selection: { files: [file], label: file.path },
+		});
 	}
 
 	setMode(mode: ViewMode): void {
@@ -484,7 +505,11 @@ export class GitAppModel {
 
 	/** Exact → ignore whitespace → ignore formatting and imports. */
 	cycleWhitespace(): void {
-		const next = { off: "whitespace", whitespace: "formatting", formatting: "off" } as const;
+		const next = {
+			off: "whitespace",
+			whitespace: "formatting",
+			formatting: "off",
+		} as const;
 		const mode = next[untrack(this.whitespace)];
 		this.whitespace.set(mode);
 		this.setStatus(

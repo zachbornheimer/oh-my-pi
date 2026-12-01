@@ -92,7 +92,9 @@ function headSpans(...facts: readonly (TspSpan | string | undefined)[]): TspSpan
 	return spans;
 }
 
-function linksOf(details: AstGrepDetails | undefined): { links?: GroupedLinks } {
+function linksOf(details: AstGrepDetails | undefined): {
+	links?: GroupedLinks;
+} {
 	const links = groupedLinks(details);
 	return links ? { links } : {};
 }

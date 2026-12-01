@@ -46,7 +46,9 @@ function paintTrack(node: UiNode, cx: PaintContext): Block {
 		track += `${theme.fg(item.color, symbols.symbol("sep.powerlineRight"))}${chip}${theme.fg(item.color, symbols.symbol("sep.powerlineLeft"))}`;
 	});
 	const paddingX = terminalPaddingX();
-	return { rows: ["", " ".repeat(paddingX) + truncate(track, Math.max(1, cx.width - 2 * paddingX))] };
+	return {
+		rows: ["", " ".repeat(paddingX) + truncate(track, Math.max(1, cx.width - 2 * paddingX))],
+	};
 }
 
 defineRolePainter("row", "omp.track", paintTrack);

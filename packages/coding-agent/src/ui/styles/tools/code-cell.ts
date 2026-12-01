@@ -91,7 +91,10 @@ export function cellHead(cx: PaintContext, cell: Omit<CodeCell, "code" | "expand
 }
 
 /** Frame border and tint of a cell state. */
-export function cellFrame(status: CellStatus | undefined): { border: string; bg?: string } {
+export function cellFrame(status: CellStatus | undefined): {
+	border: string;
+	bg?: string;
+} {
 	switch (status) {
 		case "complete":
 			return { border: "dim", bg: "toolSuccessBg" };
@@ -165,7 +168,11 @@ export function codeCellRows(cx: PaintContext, cell: CodeCell, width: number): s
 	const output = cellOutputLines(theme, cell.output, cell.expanded, cell.outputMaxLines ?? 6);
 	const sections: { label?: string; lines: readonly string[] }[] = [{ lines: codeCellLines(cx, cell, width) }];
 	if (output.length > 0) sections.push({ label: theme.fg("toolTitle", "Output"), lines: output });
-	return frameRows(theme, width, { head: cellHead(cx, cell), sections, ...cellFrame(cell.status) });
+	return frameRows(theme, width, {
+		head: cellHead(cx, cell),
+		sections,
+		...cellFrame(cell.status),
+	});
 }
 
 /** A framed Markdown cell at `width`: the rendered rows (cut to `contentMaxLines` collapsed) and the output. */
@@ -185,5 +192,9 @@ export function markdownCellRows(
 	const output = cellOutputLines(theme, cell.output, cell.expanded, cell.outputMaxLines ?? 6);
 	const sections: { label?: string; lines: readonly string[] }[] = [{ lines: shown }];
 	if (output.length > 0) sections.push({ label: theme.fg("toolTitle", "Output"), lines: output });
-	return frameRows(theme, width, { head: cellHead(cx, cell), sections, ...cellFrame(cell.status) });
+	return frameRows(theme, width, {
+		head: cellHead(cx, cell),
+		sections,
+		...cellFrame(cell.status),
+	});
 }

@@ -39,7 +39,11 @@ interface BtwSheetTerm {
 	readonly copied?: boolean;
 }
 
-const TONE_COLORS: Readonly<Record<string, string>> = { success: "success", warning: "warning", error: "error" };
+const TONE_COLORS: Readonly<Record<string, string>> = {
+	success: "success",
+	warning: "warning",
+	error: "error",
+};
 
 /**
  * A titled sheet (`/btw`, `/omfg`): the `term.title` (plus a copy badge) on a

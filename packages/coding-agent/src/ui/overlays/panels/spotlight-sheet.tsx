@@ -67,7 +67,12 @@ function isHot(heat: string, i: number): boolean {
 	return heat[i] === "9";
 }
 
-const SHOWN_TONE: Readonly<Record<string, TspTone>> = { a: "accent", s: "neutral", n: "user", c: "info" };
+const SHOWN_TONE: Readonly<Record<string, TspTone>> = {
+	a: "accent",
+	s: "neutral",
+	n: "user",
+	c: "info",
+};
 
 /** Tone of a line: why it was shown, `error` when hidden though hot, else none. */
 function toneOf(original: SpotlightOriginal, i: number): TspTone | undefined {
@@ -201,7 +206,11 @@ function RequestParams(props: { readonly request: SpotlightRequestParams; readon
 
 type LineClass = "a" | "s" | "n" | "c" | "hot" | "cut";
 
-const LEGEND: readonly { readonly cls: LineClass; readonly tone: TspTone; readonly label: string }[] = [
+const LEGEND: readonly {
+	readonly cls: LineClass;
+	readonly tone: TspTone;
+	readonly label: string;
+}[] = [
 	{ cls: "a", tone: "accent", label: "kept by score" },
 	{ cls: "s", tone: "neutral", label: "kept as structure" },
 	{ cls: "n", tone: "user", label: "named" },
@@ -341,11 +350,20 @@ function hotCard(sheet: Sheet, window: SpotlightWindow, i: number): TspPropNode 
 	const line = lineNumber(window, i);
 	const why = cutReason(original, window, i);
 	const mark = markOf(original, window, i);
-	const codeProps: Record<string, unknown> = { text: sheet.lines[i] ?? "", start: line, numbers: true };
+	const codeProps: Record<string, unknown> = {
+		text: sheet.lines[i] ?? "",
+		start: line,
+		numbers: true,
+	};
 	if (window.path !== undefined) codeProps.path = window.path;
 	if (mark) codeProps.marks = [mark];
 	const children: TspPropNode[] = [
-		{ k: "text", p: { spans: [{ s: "muted", t: `line ${line} · the hottest line this fold hides` }] } },
+		{
+			k: "text",
+			p: {
+				spans: [{ s: "muted", t: `line ${line} · the hottest line this fold hides` }],
+			},
+		},
 		{ k: "code", p: codeProps },
 	];
 	if (window.rank) {
@@ -354,7 +372,11 @@ function hotCard(sheet: Sheet, window: SpotlightWindow, i: number): TspPropNode 
 		children.push({ k: "text", p: { spans: [{ s: "muted", t }] } });
 	}
 	if (why !== undefined) children.push({ k: "text", p: { spans: [{ s: "error", t: why }] } });
-	return { k: "col", p: { gap: "xs", role: "omp.spotlight.card" }, c: children } as TspPropNode;
+	return {
+		k: "col",
+		p: { gap: "xs", role: "omp.spotlight.card" },
+		c: children,
+	} as TspPropNode;
 }
 
 function foldOf(sheet: Sheet, window: SpotlightWindow, from: number, to: number): TspCodeFold {
@@ -386,8 +408,16 @@ function foldOf(sheet: Sheet, window: SpotlightWindow, from: number, to: number)
 	};
 	if (hot < 0) return { ...fold, note };
 	const why = CUT_WHY[reasonOf(original.why, hot) ?? "-"];
-	note.push({ s: "error", t: ` · line ${lineNumber(window, hot)}${why ? ` ${why}` : ""}` });
-	return { ...fold, note, tone: "error", hovercard: hotCard(sheet, window, hot) };
+	note.push({
+		s: "error",
+		t: ` · line ${lineNumber(window, hot)}${why ? ` ${why}` : ""}`,
+	});
+	return {
+		...fold,
+		note,
+		tone: "error",
+		hovercard: hotCard(sheet, window, hot),
+	};
 }
 
 /** A window's lines as the sheet shows them: 0-based `from` to `end` (exclusive) of its `lines`. */
@@ -403,7 +433,12 @@ function sectionsOf(original: SpotlightOriginal, shown: number, total: number): 
 	return windows.map((window, w) => {
 		const from = Math.max(0, window.at);
 		const full = w === windows.length - 1 ? Math.max(total, from) : window.at + window.lines;
-		return { window, from, end: Math.max(from, Math.min(full, shown)), lines: full - from };
+		return {
+			window,
+			from,
+			end: Math.max(from, Math.min(full, shown)),
+			lines: full - from,
+		};
 	});
 }
 
@@ -479,7 +514,14 @@ function ShapingNotes(props: { readonly sheet: Sheet; readonly heldOut: boolean 
 	if (notes.length === 0) return null;
 	return (
 		<col role="omp.spotlight.notes" gap="xs">
-			<text spans={[{ s: "muted", t: props.heldOut ? "notes the model would have seen" : "notes the model saw" }]} />
+			<text
+				spans={[
+					{
+						s: "muted",
+						t: props.heldOut ? "notes the model would have seen" : "notes the model saw",
+					},
+				]}
+			/>
 			{notes.map(note => (
 				<text spans={[{ s: "muted mono", t: note }]} />
 			))}

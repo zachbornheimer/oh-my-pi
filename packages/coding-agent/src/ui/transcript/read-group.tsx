@@ -449,7 +449,13 @@ export class ReadGroup {
 		const expanded = entries.length === 0 ? this.#expanded() : entries.some(entry => entry.expanded);
 		this.#entries.set([
 			...entries,
-			{ id, status: "pending", expanded, timestamp: timestamp ?? Date.now(), ...fields },
+			{
+				id,
+				status: "pending",
+				expanded,
+				timestamp: timestamp ?? Date.now(),
+				...fields,
+			},
 		]);
 	}
 
@@ -688,7 +694,11 @@ export interface ReadTermRow {
 	readonly conflicts?: number;
 	readonly usage: readonly string[];
 	/** Where the path links: the file read (at its first selected line), else a web URL. */
-	readonly link?: { readonly file?: string; readonly url?: string; readonly line?: number };
+	readonly link?: {
+		readonly file?: string;
+		readonly url?: string;
+		readonly line?: number;
+	};
 }
 
 /** One content preview. */

@@ -128,7 +128,9 @@ describe("late atomic rollback preserves a newer durable write", () => {
 
 		backend.failWrites = 1;
 		backend.gateReadFull = true;
-		const atomic = storage.writeTextAtomic(path, "atomic-A-body\n", { expectedSize: baseSize });
+		const atomic = storage.writeTextAtomic(path, "atomic-A-body\n", {
+			expectedSize: baseSize,
+		});
 		await backend.writeFullAttempted.promise;
 		await backend.readFullGated.promise;
 

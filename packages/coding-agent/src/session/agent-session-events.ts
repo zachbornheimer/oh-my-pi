@@ -91,17 +91,33 @@ export type AgentSessionEvent =
 	  }
 	| ({ type: "cache_warming_start" } & CacheWarmingRefreshStart)
 	| ({ type: "cache_warming_end" } & CacheWarmingRefreshEnd)
-	| { type: "retry_fallback_applied"; from: string; to: string; role: string; reason?: string }
+	| {
+			type: "retry_fallback_applied";
+			from: string;
+			to: string;
+			role: string;
+			reason?: string;
+	  }
 	| { type: "retry_fallback_succeeded"; model: string; role: string }
 	| { type: "model_changed" }
 	| { type: "config_warnings_changed" }
 	| { type: "advisor_cost_changed" }
 	| { type: "advisor_yielded" }
 	| { type: "ttsr_triggered"; rules: Rule[] }
-	| { type: "todo_reminder"; todos: TodoItem[]; attempt: number; maxAttempts: number }
+	| {
+			type: "todo_reminder";
+			todos: TodoItem[];
+			attempt: number;
+			maxAttempts: number;
+	  }
 	| { type: "todo_auto_clear" }
 	| { type: "irc_message"; message: CustomMessage }
-	| { type: "notice"; level: "info" | "warning" | "error"; message: string; source?: string }
+	| {
+			type: "notice";
+			level: "info" | "warning" | "error";
+			message: string;
+			source?: string;
+	  }
 	| {
 			type: "thinking_level_changed";
 			thinkingLevel: ThinkingLevel | undefined;
@@ -119,7 +135,12 @@ export type AgentSessionEvent =
 	// leads its list until the transcript records it; `liveSteered` counts the
 	// leading `steering` entries among it, which `remove_queued_message` cannot
 	// reach.
-	| { type: "queue_update"; steering: string[]; followUp: string[]; liveSteered: number };
+	| {
+			type: "queue_update";
+			steering: string[];
+			followUp: string[];
+			liveSteered: number;
+	  };
 
 /**
  * What can still resume a session's run without user input once its model loop

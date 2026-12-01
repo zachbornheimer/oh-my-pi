@@ -11,7 +11,11 @@ import { ActionButton } from "./common";
 import { rowsRole, type SheetAttributes } from "../sheet";
 
 /** Tern's sheet: glass at the pane's top edge (it bursts confetti for this role). */
-export const FIREWORKS_SHEET: SheetAttributes = { role: "omp.overlay.fireworks", anchor: "top", size: "md" };
+export const FIREWORKS_SHEET: SheetAttributes = {
+	role: "omp.overlay.fireworks",
+	anchor: "top",
+	size: "md",
+};
 
 export interface CodexResetFireworksProps {
 	readonly event: CodexResetFireworksEvent;
@@ -21,10 +25,16 @@ export interface CodexResetFireworksProps {
 }
 
 /** Title and line of an event. */
-export function fireworksText(event: CodexResetFireworksEvent): { title: string; line: string } {
+export function fireworksText(event: CodexResetFireworksEvent): {
+	title: string;
+	line: string;
+} {
 	if (event.kind === "unscheduled-weekly-reset") return { title: "OpenAI reset", line: "Weekly usage cleared early" };
 	const banked = event.added === 1 ? "New reset banked" : `${event.added} resets banked`;
-	return { title: "Saved reset", line: `${banked} · ${event.available} available` };
+	return {
+		title: "Saved reset",
+		line: `${banked} · ${event.available} available`,
+	};
 }
 
 export function CodexResetFireworks(props: CodexResetFireworksProps): JSXNode {

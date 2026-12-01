@@ -65,7 +65,9 @@ export function formatCodexUsageReportLabel(
  * when the account has no OAuth identifiers at all (API-key credentials) — a
  * durable credential row id. See {@link limitMatchesActiveAccount}.
  */
-export type ActiveAccountIdentity = OAuthAccountIdentity & { credentialId?: number };
+export type ActiveAccountIdentity = OAuthAccountIdentity & {
+	credentialId?: number;
+};
 
 function normalizeIdentityValue(value: unknown): string | undefined {
 	return typeof value === "string" && value.trim() ? value.trim().toLowerCase() : undefined;

@@ -116,7 +116,11 @@ export interface EditCard {
 	readonly path: string;
 	readonly rename?: string;
 	/** The files `path` and `rename` link to, and the line `path` opens at. */
-	readonly link?: { readonly path?: string; readonly rename?: string; readonly line?: number };
+	readonly link?: {
+		readonly path?: string;
+		readonly rename?: string;
+		readonly line?: number;
+	};
 	/** Further files of the call (`(+N more)`). */
 	readonly more?: number;
 	/** The head glyph: the spinner while args stream, a still status glyph, or none. */
@@ -254,7 +258,11 @@ function inspectEntries(mode: EditMode, input: string): { entries: FileEntry[]; 
 			}
 			inspected = { mode, input, entries: [...entries.values()] };
 		} catch (error) {
-			inspected = { mode, input, error: error instanceof Error ? error.message : String(error) };
+			inspected = {
+				mode,
+				input,
+				error: error instanceof Error ? error.message : String(error),
+			};
 		}
 	}
 	return { entries: inspected.entries ?? [], error: inspected.error };
@@ -281,7 +289,11 @@ function callFacts(args: EditArgs, state: ToolViewState, mode: EditMode | undefi
 	const magic = magicPayload(args, mode);
 	if (magic !== undefined) {
 		const files = magicChanges(magic);
-		return { rawPath: files[0]?.path ?? "", fileCount: files.length, hasLineEdits: false };
+		return {
+			rawPath: files[0]?.path ?? "",
+			fileCount: files.length,
+			hasLineEdits: false,
+		};
 	}
 	const input = payloadOf(args);
 	const hashline = mode === "hashline" && input !== undefined ? hashlineEntries(input) : undefined;
@@ -404,7 +416,14 @@ function contextOf(state: ToolViewState, defaultMode: EditMode | undefined): Edi
 	if (files.length > 1) return { ...context, mode, perFileDiffPreview: files };
 	const only = files[0];
 	if (only?.diff)
-		return { ...context, mode, editDiffPreview: { diff: only.diff, firstChangedLine: only.firstChangedLine } };
+		return {
+			...context,
+			mode,
+			editDiffPreview: {
+				diff: only.diff,
+				firstChangedLine: only.firstChangedLine,
+			},
+		};
 	if (only?.error) return { ...context, mode, editDiffPreview: { error: only.error } };
 	return only?.notice ? { ...context, mode, editDiffPreview: { notice: only.notice } } : { ...context, mode };
 }
@@ -430,7 +449,12 @@ function magicCallView(input: string, state: ToolViewState, card: EditCard): Too
 	const view = (file: MagicChange): JSXNode => (
 		<md role="omp.tool.edit.change" text={file.change} stream={state.isPartial && file.open} />
 	);
-	const head = editHead({ path: files[0]?.path, files: files.length, added: 0, removed: 0 });
+	const head = editHead({
+		path: files[0]?.path,
+		files: files.length,
+		added: 0,
+		removed: 0,
+	});
 	const body =
 		files.length === 1
 			? files[0]!.change
@@ -440,7 +464,11 @@ function magicCallView(input: string, state: ToolViewState, card: EditCard): Too
 	return {
 		head,
 		body,
-		term: { look: "edit", spinning: !state.argsComplete, edit: { cards: [card] } satisfies EditTerm },
+		term: {
+			look: "edit",
+			spinning: !state.argsComplete,
+			edit: { cards: [card] } satisfies EditTerm,
+		},
 	};
 }
 
@@ -503,7 +531,11 @@ function callView(args: EditArgs, state: ToolViewState, defaultMode: EditMode | 
 		else if (context.editDiffPreview?.error) body.push({ k: "error", text: context.editDiffPreview.error });
 		else if (context.editDiffPreview?.notice) body.push({ k: "note", text: context.editDiffPreview.notice });
 		else if (context.editDiffPreview?.diff) {
-			body.push({ k: "stream", diff: context.editDiffPreview.diff, path: facts.rawPath });
+			body.push({
+				k: "stream",
+				diff: context.editDiffPreview.diff,
+				path: facts.rawPath,
+			});
 			footer = "preview";
 		}
 		if (facts.applyPatchError) body.push({ k: "patchError", text: facts.applyPatchError });
@@ -553,7 +585,12 @@ function callView(args: EditArgs, state: ToolViewState, defaultMode: EditMode | 
 				</FileSection>,
 			);
 		}
-		head = editHead({ op: facts.op, files: Math.max(facts.fileCount, multi.length), added, removed });
+		head = editHead({
+			op: facts.op,
+			files: Math.max(facts.fileCount, multi.length),
+			added,
+			removed,
+		});
 	} else {
 		let diffText: string | undefined;
 		let line: number | undefined;
@@ -590,7 +627,11 @@ function callView(args: EditArgs, state: ToolViewState, defaultMode: EditMode | 
 		head,
 		body: body.length > 0 ? body : undefined,
 		tone: facts.applyPatchError ? "error" : undefined,
-		term: { look: "edit", spinning, edit: { cards: [card] } satisfies EditTerm },
+		term: {
+			look: "edit",
+			spinning,
+			edit: { cards: [card] } satisfies EditTerm,
+		},
 	};
 }
 
@@ -608,7 +649,11 @@ interface FileParts {
 
 /** One file's result: head facts, native body and terminal card. */
 function fileParts(
-	result: { readonly content: ToolResult["content"]; readonly details?: FileDetails; readonly isError?: boolean },
+	result: {
+		readonly content: ToolResult["content"];
+		readonly details?: FileDetails;
+		readonly isError?: boolean;
+	},
 	state: ToolViewState,
 	context: EditContext,
 	args?: EditArgs,
@@ -690,7 +735,10 @@ function fileParts(
 		else if (details) {
 			if (op !== "delete" && op !== "create" && !rename) {
 				const noChange = detailPath ? displayPath(detailPath) : rawPath ? displayPath(sanitizeText(rawPath)) : "";
-				parts.push({ k: "note", text: `No changes were made${noChange ? ` to ${noChange}` : ""}.` });
+				parts.push({
+					k: "note",
+					text: `No changes were made${noChange ? ` to ${noChange}` : ""}.`,
+				});
 			}
 		} else if (preview) {
 			if (preview.error) parts.push({ k: "error", text: preview.error });
@@ -757,7 +805,14 @@ function resultView(
 		});
 		if (remaining > 0)
 			body.push(
-				<spinner label={[{ s: "muted", t: `${remaining} more file${remaining > 1 ? "s" : ""} pending…` }]} />,
+				<spinner
+					label={[
+						{
+							s: "muted",
+							t: `${remaining} more file${remaining > 1 ? "s" : ""} pending…`,
+						},
+					]}
+				/>,
 			);
 		return {
 			head: editHead({
@@ -769,7 +824,12 @@ function resultView(
 			body,
 			tone: perFile.some(file => file.isError) ? "error" : undefined,
 			// Stacked cards: the transcript sets them off by no margin rows.
-			term: { look: "edit", spinning: false, margin: false, edit: { cards, pending: remaining } satisfies EditTerm },
+			term: {
+				look: "edit",
+				spinning: false,
+				margin: false,
+				edit: { cards, pending: remaining } satisfies EditTerm,
+			},
 		};
 	}
 	const file = fileParts(result, state, context, args);
@@ -777,7 +837,11 @@ function resultView(
 		head: editHead({ ...file.head, diagnostics: [file.diagnostics] }),
 		body: file.body.length > 0 ? file.body : undefined,
 		tone: file.isError ? "error" : undefined,
-		term: { look: "edit", spinning: false, edit: { cards: [file.card] } satisfies EditTerm },
+		term: {
+			look: "edit",
+			spinning: false,
+			edit: { cards: [file.card] } satisfies EditTerm,
+		},
 	};
 }
 

@@ -29,7 +29,12 @@ function fitWindow(view: ModelBrowserView, rows: number): ModelBrowserView {
 	if (rows >= view.maxVisible) return view;
 	const lead = view.selected < 0 ? 0 : Math.max(0, view.selected - view.start - rows + 1);
 	const start = view.start + lead;
-	return { ...view, rows: view.rows.slice(lead, lead + rows), start, maxVisible: rows };
+	return {
+		...view,
+		rows: view.rows.slice(lead, lead + rows),
+		start,
+		maxVisible: rows,
+	};
 }
 
 defineRolePainter("col", "omp.setup.model", (node, cx): Block => {

@@ -81,7 +81,11 @@ function pickerProps(model: LogViewerModel): TspPickerProps {
 			continue;
 		}
 		if (row.kind === "load-older") {
-			items.push({ id: OLDER_ITEM, label: "Load older entries", tone: "muted" });
+			items.push({
+				id: OLDER_ITEM,
+				label: "Load older entries",
+				tone: "muted",
+			});
 			order.push(OLDER_ITEM);
 			continue;
 		}
@@ -128,7 +132,12 @@ function pickerProps(model: LogViewerModel): TspPickerProps {
 		actions: [
 			{ id: "copy", label: "Copy", keys: ["ctrl", "c"], primary: true },
 			{ id: "all", label: "Select all", keys: ["ctrl", "a"] },
-			{ id: "pid", label: "This process", keys: ["ctrl", "p"], on: entries.processOnly },
+			{
+				id: "pid",
+				label: "This process",
+				keys: ["ctrl", "p"],
+				on: entries.processOnly,
+			},
 			{
 				id: "older",
 				label: "Load older",

@@ -5,7 +5,10 @@ import { executeBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-comm
 
 beforeEach(async () => {
 	resetSettingsForTest();
-	await Settings.init({ inMemory: true, overrides: { doubleEscapeAction: "none" } });
+	await Settings.init({
+		inMemory: true,
+		overrides: { doubleEscapeAction: "none" },
+	});
 });
 
 afterEach(() => {

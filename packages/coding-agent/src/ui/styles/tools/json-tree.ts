@@ -23,9 +23,17 @@ export interface JsonTreeLimits {
 }
 
 /** Limits of an expanded tree. */
-export const EXPANDED_TREE: JsonTreeLimits = { maxDepth: 6, maxLines: 200, maxScalar: 2000 };
+export const EXPANDED_TREE: JsonTreeLimits = {
+	maxDepth: 6,
+	maxLines: 200,
+	maxScalar: 2000,
+};
 /** Limits of a collapsed tree. */
-export const COLLAPSED_TREE: JsonTreeLimits = { maxDepth: 2, maxLines: 6, maxScalar: 60 };
+export const COLLAPSED_TREE: JsonTreeLimits = {
+	maxDepth: 2,
+	maxLines: 6,
+	maxScalar: 60,
+};
 
 const BARE_KEY = /^[A-Za-z_$][\w$]*$/;
 

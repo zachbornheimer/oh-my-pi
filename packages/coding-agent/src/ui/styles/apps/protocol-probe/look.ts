@@ -19,7 +19,10 @@ import type { TspSpan, TspTextProps } from "@oh-my-pi/pi-wire";
 
 const SWEEP_CELLS = 32;
 /** The styling sample shows the bare SGR attributes behind these span tokens. */
-const SAMPLE_TOKENS: Readonly<Record<string, string>> = { del: "strike", mark: "inverse" };
+const SAMPLE_TOKENS: Readonly<Record<string, string>> = {
+	del: "strike",
+	mark: "inverse",
+};
 const SWEEP_GAP = `: ${" ".repeat(SWEEP_CELLS)}`;
 
 /** A hue sweep of background-painted cells. */

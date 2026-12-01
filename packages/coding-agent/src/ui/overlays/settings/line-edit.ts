@@ -82,14 +82,20 @@ export function editLine(line: LineState, key: KeyEvent): LineState | undefined 
 		}
 		case "tui.editor.deleteCharForward": {
 			if (cursor >= text.length) return line;
-			return { text: text.slice(0, cursor) + text.slice(graphemeAfter(text, cursor)), cursor };
+			return {
+				text: text.slice(0, cursor) + text.slice(graphemeAfter(text, cursor)),
+				cursor,
+			};
 		}
 		case "tui.editor.deleteWordBackward": {
 			const from = wordBefore(text, cursor);
 			return { text: text.slice(0, from) + text.slice(cursor), cursor: from };
 		}
 		case "tui.editor.deleteWordForward":
-			return { text: text.slice(0, cursor) + text.slice(wordAfter(text, cursor)), cursor };
+			return {
+				text: text.slice(0, cursor) + text.slice(wordAfter(text, cursor)),
+				cursor,
+			};
 		case "tui.editor.deleteToLineStart":
 			return { text: text.slice(cursor), cursor: 0 };
 		case "tui.editor.deleteToLineEnd":
@@ -97,5 +103,8 @@ export function editLine(line: LineState, key: KeyEvent): LineState | undefined 
 	}
 	const typed = key.text;
 	if (typed === undefined || typed === "" || /[\x00-\x1f\x7f]/.test(typed)) return undefined;
-	return { text: text.slice(0, cursor) + typed + text.slice(cursor), cursor: cursor + typed.length };
+	return {
+		text: text.slice(0, cursor) + typed + text.slice(cursor),
+		cursor: cursor + typed.length,
+	};
 }

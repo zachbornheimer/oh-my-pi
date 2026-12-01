@@ -73,9 +73,14 @@ async function createRuntimeHarness(options?: { collabHost?: NonNullable<Interac
 		showStatus,
 		showError,
 		present,
-		settings: Settings.isolated({ "collab.relayUrl": "wss://relay.example.com" }),
+		settings: Settings.isolated({
+			"collab.relayUrl": "wss://relay.example.com",
+		}),
 		session: { registerSessionChangeCallback: () => () => {} },
-		sessionManager: { getSessionId: () => "sess-qrcode", onPersistenceNotice: () => () => {} },
+		sessionManager: {
+			getSessionId: () => "sess-qrcode",
+			onPersistenceNotice: () => () => {},
+		},
 		statusLine: { setCollabStatus: () => {}, invalidate: () => {} },
 		collabHost: undefined,
 	} as unknown as InteractiveModeContext;
@@ -96,7 +101,10 @@ async function createRuntimeHarness(options?: { collabHost?: NonNullable<Interac
 }
 
 function mockStartedHostLinks(
-	host = fakeHost({ webLink: "https://my.omp.sh/#started-full", webViewLink: "https://my.omp.sh/#started-view" }),
+	host = fakeHost({
+		webLink: "https://my.omp.sh/#started-full",
+		webViewLink: "https://my.omp.sh/#started-view",
+	}),
 ) {
 	return vi.spyOn(CollabHost.prototype, "start").mockImplementation(function (this: CollabHost): Promise<void> {
 		Object.defineProperties(this, {
@@ -112,7 +120,9 @@ function mockStartedHostLinks(
 
 describe("/collab slash command QR code rendering", () => {
 	it("status preserves a view-only room's published access", async () => {
-		const harness = await createRuntimeHarness({ collabHost: fakeHost({ access: "view" }) });
+		const harness = await createRuntimeHarness({
+			collabHost: fakeHost({ access: "view" }),
+		});
 		await executeBuiltinSlashCommand("/collab status", harness.runtime);
 		const text = harness.showStatus.mock.calls[0]?.[0] as string;
 		expect(text).toContain("my.omp.sh/#read-only");
@@ -160,7 +170,9 @@ describe("/collab slash command QR code rendering", () => {
 	});
 
 	it("replaces a view-only room with a control room when /collab asks for control", async () => {
-		const harness = await createRuntimeHarness({ collabHost: fakeHost({ access: "view" }) });
+		const harness = await createRuntimeHarness({
+			collabHost: fakeHost({ access: "view" }),
+		});
 		const previous = harness.ctx.collabController.host;
 		mockStartedHostLinks();
 
@@ -176,7 +188,9 @@ describe("/collab slash command QR code rendering", () => {
 	});
 
 	it("re-prints the view link of a view-only room for /collab view without restarting", async () => {
-		const harness = await createRuntimeHarness({ collabHost: fakeHost({ access: "view" }) });
+		const harness = await createRuntimeHarness({
+			collabHost: fakeHost({ access: "view" }),
+		});
 		const previous = harness.ctx.collabController.host;
 		mockStartedHostLinks();
 
@@ -190,7 +204,9 @@ describe("/collab slash command QR code rendering", () => {
 	it("prints a one-shot read-only browser QR when hosting", async () => {
 		const webLink = "https://my.omp.sh/#full-control";
 		const webViewLink = "https://my.omp.sh/#read-only";
-		const harness = await createRuntimeHarness({ collabHost: fakeHost({ webLink, webViewLink }) });
+		const harness = await createRuntimeHarness({
+			collabHost: fakeHost({ webLink, webViewLink }),
+		});
 
 		const handled = await executeBuiltinSlashCommand("/collab view", harness.runtime);
 
@@ -207,7 +223,9 @@ describe("/collab slash command QR code rendering", () => {
 
 	it("keeps the browser URL on the first status row so transcript clipping cannot hide it", async () => {
 		const webLink = `https://my.omp.sh/#${"long-collab-token".repeat(8)}`;
-		const harness = await createRuntimeHarness({ collabHost: fakeHost({ webLink }) });
+		const harness = await createRuntimeHarness({
+			collabHost: fakeHost({ webLink }),
+		});
 
 		const handled = await executeBuiltinSlashCommand("/collab", harness.runtime);
 

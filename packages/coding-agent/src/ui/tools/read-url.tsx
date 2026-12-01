@@ -132,7 +132,10 @@ function urlLabel(input: string, maxPath?: number): { label: string; target: str
 	const display = /^www\./i.test(target) ? `https://${target}` : target;
 	let path = display.replace(/^https?:\/\/[^/]+/, "");
 	if (maxPath !== undefined && path.length > maxPath) path = `${path.slice(0, maxPath - 1)}…`;
-	return { label: `${urlDomain(display)}${path ? ` ${path}` : ""}`.trim(), target };
+	return {
+		label: `${urlDomain(display)}${path ? ` ${path}` : ""}`.trim(),
+		target,
+	};
 }
 
 /** The terminal head's `domain /path` (path cut to 50) and the URL it links to. */
@@ -230,7 +233,15 @@ export const readUrlPresenter: ToolPresenter<ReadUrlArgs, ReadUrlDetails> = {
 			...(truncated ? { tone: "warning" as const } : {}),
 			body: [
 				shown.length > 0 ? (
-					<text spans={[{ t: plain(shown.map(line => line.trimEnd()).join("\n")), s: "dim" }]} wrap="word" />
+					<text
+						spans={[
+							{
+								t: plain(shown.map(line => line.trimEnd()).join("\n")),
+								s: "dim",
+							},
+						]}
+						wrap="word"
+					/>
 				) : (
 					<NoteText text="(no content)" />
 				),

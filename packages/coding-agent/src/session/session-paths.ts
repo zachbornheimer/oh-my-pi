@@ -282,7 +282,10 @@ export async function worktreeSessionDirs(
 		dirs.delete(path.resolve(sessionDir));
 		return [...dirs];
 	} catch (error) {
-		logger.debug("Worktree session directory lookup failed", { cwd, error: String(error) });
+		logger.debug("Worktree session directory lookup failed", {
+			cwd,
+			error: String(error),
+		});
 		return [];
 	}
 }
@@ -359,7 +362,13 @@ export async function computeDefaultSessionDirAsync(
 }
 
 function* prepareProjectSessionDir(
-	{ encodedDirName, hashedDirName, shadowedHomeDirName, shadowedHomeHashedDirName, resolvedCwd }: DefaultSessionDirNames,
+	{
+		encodedDirName,
+		hashedDirName,
+		shadowedHomeDirName,
+		shadowedHomeHashedDirName,
+		resolvedCwd,
+	}: DefaultSessionDirNames,
 	storage: SessionStorage,
 	sessionsRoot: string,
 	requestedRoot: string,
@@ -453,7 +462,11 @@ export interface ParsedTerminalBreadcrumb {
 export function parseTerminalBreadcrumb(content: string): ParsedTerminalBreadcrumb | null {
 	const lines = content.trim().split("\n");
 	if (lines.length < 2) return null;
-	return { cwd: lines[0], sessionFile: lines[1], ...parseBreadcrumbExtras(lines) };
+	return {
+		cwd: lines[0],
+		sessionFile: lines[1],
+		...parseBreadcrumbExtras(lines),
+	};
 }
 
 /**

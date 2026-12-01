@@ -92,14 +92,22 @@ function mapGeometry(width: number, height: number): MapGeometry | undefined {
 		Math.floor((width - LEGEND_MIN_WIDTH - MAP_LEGEND_GAP + gap.length) / (1 + gap.length)),
 	);
 	if (columns < 1) return undefined;
-	return { columns, rows: Math.min(MAP_MAX_CELLS, height), gap, width: columns * (1 + gap.length) - gap.length };
+	return {
+		columns,
+		rows: Math.min(MAP_MAX_CELLS, height),
+		gap,
+		width: columns * (1 + gap.length) - gap.length,
+	};
 }
 
 /** Map cells in window order (categories, free, buffer); each takes the segment covering most of it, full at 70%. */
 function mapCells(model: ContextViewerModel, geometry: MapGeometry): { id: ContextPresentationId; full: boolean }[] {
 	const window = model.data.breakdown.contextWindow;
 	const segments: { id: ContextPresentationId; tokens: number }[] = [
-		...model.data.categories.map(category => ({ id: category.id, tokens: model.drawable!.get(category) ?? 0 })),
+		...model.data.categories.map(category => ({
+			id: category.id,
+			tokens: model.drawable!.get(category) ?? 0,
+		})),
 		{ id: "free", tokens: model.data.breakdown.freeTokens },
 		{ id: "buffer", tokens: model.data.breakdown.autoCompactBufferTokens },
 	];
@@ -180,7 +188,11 @@ function categoryBody(theme: Theme, model: ContextViewerModel, width: number, he
 		}
 		const entryWidth = Math.max(1, contentWidth - 1 - indent.length);
 		lines.push(`${indent}${truncate(styled(theme, entryHeaderSpans(entry, category.id)), entryWidth)}`);
-		const preview = entryPreview(entry, { width: entryWidth, rows: previewRows(entry, height), sourceWidth: width });
+		const preview = entryPreview(entry, {
+			width: entryWidth,
+			rows: previewRows(entry, height),
+			sourceWidth: width,
+		});
 		for (const line of preview.lines) lines.push(`${indent}${styled(theme, line as Run[])}`);
 		if (!preview.complete) lines.push(styled(theme, previewHintSpans()));
 		ranges.push({ start, end: lines.length, complete: preview.complete });
@@ -264,5 +276,7 @@ defineRolePainter("col", "omp.context", (node, cx): Block => {
 	rows[ruleAt] = theme.fg("border", `${box.teeRight}${box.horizontal.repeat(cx.width - 2)}${box.teeLeft}`);
 	if (terminalRows >= 4) return { rows };
 	if (terminalRows === 3) return { rows: [rows[0]!, rows.at(-2)!, rows.at(-1)!] };
-	return { rows: terminalRows === 2 ? [rows[0]!, rows.at(-1)!] : [rows.at(-1)!] };
+	return {
+		rows: terminalRows === 2 ? [rows[0]!, rows.at(-1)!] : [rows.at(-1)!],
+	};
 });

@@ -32,7 +32,9 @@ export function parseMarketplaceInstallArgs(rest: string): MarketplaceInstallArg
 			if (s === "user" || s === "project") {
 				scope = s;
 			} else {
-				return { error: `Invalid --scope value: "${s}". Must be "user" or "project".` };
+				return {
+					error: `Invalid --scope value: "${s}". Must be "user" or "project".`,
+				};
 			}
 		} else if (tokens[i] === "--scope") {
 			// --scope with no value, or next token is another flag
@@ -78,7 +80,9 @@ export function parsePluginScopeArgs(rest: string, usageHint: string): PluginSco
 			if (s === "user" || s === "project") {
 				scope = s;
 			} else {
-				return { error: `Invalid --scope value: "${s}". Must be "user" or "project".` };
+				return {
+					error: `Invalid --scope value: "${s}". Must be "user" or "project".`,
+				};
 			}
 		} else if (tokens[i] === "--scope") {
 			return { error: '--scope requires a value: "user" or "project".' };

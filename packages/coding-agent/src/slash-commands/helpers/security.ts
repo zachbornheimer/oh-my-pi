@@ -121,7 +121,13 @@ function parsePlanOptions(rest: string): SecurityPlanCliOptions {
 				: kind === "scoped_path"
 					? { kind, ...common }
 					: { kind: "repository", ...common };
-	return { target, knowledgeBasePaths, outputRoot, archiveExisting, credentialId };
+	return {
+		target,
+		knowledgeBasePaths,
+		outputRoot,
+		archiveExisting,
+		credentialId,
+	};
 }
 
 async function preflight(runtime: SlashCommandRuntime, rest: string, coordinator?: SecurityCoordinator) {
@@ -144,13 +150,21 @@ function scanIdFromInput(value: string): string {
 	return match?.[1] ?? trimmed;
 }
 
-function findingTarget(value: string): { uri: string; scanId: string; findingId: string } {
+function findingTarget(value: string): {
+	uri: string;
+	scanId: string;
+	findingId: string;
+} {
 	const trimmed = value.trim();
 	const uriMatch = trimmed.match(/^security:\/\/scans\/([^/]+)\/findings\/([^/]+)$/);
 	if (uriMatch) return { uri: trimmed, scanId: uriMatch[1]!, findingId: uriMatch[2]! };
 	const [scanId, findingId] = parseCommandArgs(trimmed);
 	if (!scanId || !findingId) throw new Error("validate requires a finding URI or <scan-id> <finding-id>");
-	return { uri: `security://scans/${scanId}/findings/${findingId}`, scanId, findingId };
+	return {
+		uri: `security://scans/${scanId}/findings/${findingId}`,
+		scanId,
+		findingId,
+	};
 }
 
 async function showResource(runtime: SlashCommandRuntime, rest: string): Promise<void> {
@@ -158,7 +172,9 @@ async function showResource(runtime: SlashCommandRuntime, rest: string): Promise
 	if (!raw) throw new Error("show requires a scan id or security:// URI");
 	const uri = raw.startsWith("security://") ? raw : `security://scans/${scanIdFromInput(raw)}`;
 	const handler = new SecurityProtocolHandler(undefined, () => true);
-	const resource = await handler.resolve(parseInternalUrl(uri), { cwd: runtime.cwd });
+	const resource = await handler.resolve(parseInternalUrl(uri), {
+		cwd: runtime.cwd,
+	});
 	await runtime.output(resource.content);
 }
 
@@ -169,7 +185,9 @@ async function importResults(runtime: SlashCommandRuntime, rest: string): Promis
 	const absolute = path.resolve(runtime.cwd, source);
 	const stats = await fs.stat(absolute);
 	const bundle = stats.isDirectory()
-		? await importCodexSecurityBundle(absolute, { repositoryRoot: store.repositoryRoot })
+		? await importCodexSecurityBundle(absolute, {
+				repositoryRoot: store.repositoryRoot,
+			})
 		: await importSarifFile(absolute, { repositoryRoot: store.repositoryRoot });
 	await store.putBundle(bundle);
 	await runtime.output(`Imported ${bundle.findings.length} finding(s) as security scan ${bundle.scan.id}.`);

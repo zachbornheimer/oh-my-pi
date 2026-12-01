@@ -86,7 +86,14 @@ function paintHistory(node: UiNode, cx: PaintContext): Block {
 				line = `${truncate(line, rowWidth - timeWidth - 1, theme.symbols.ellipsis, true)} ${theme.style("dim", time)}`;
 			}
 			line = selected ? theme.style("selectedBg", truncate(line, rowWidth, "", true)) : truncate(line, rowWidth);
-			hits.push({ row: body.length + 1, col: 2, width: inner, height: 1, node, item: item.id });
+			hits.push({
+				row: body.length + 1,
+				col: 2,
+				width: inner,
+				height: 1,
+				node,
+				item: item.id,
+			});
 			body.push(bar ? `${padTo(line, rowWidth)}${bar[i - start]}` : line);
 		}
 	}

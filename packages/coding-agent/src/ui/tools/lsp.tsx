@@ -76,7 +76,11 @@ function locationFiles(lines: readonly string[]): LspLocationFile[] {
 	for (const raw of lines) {
 		const location = LOCATION.exec(raw);
 		if (location) {
-			current = { line: Number(location[2]), column: Number(location[3]), text: "" };
+			current = {
+				line: Number(location[2]),
+				column: Number(location[3]),
+				text: "",
+			};
 			list = files.get(location[1]!);
 			if (!list) files.set(location[1]!, (list = []));
 			list.push(current);
@@ -97,7 +101,10 @@ function LocationFile(props: { readonly file: LspLocationFile; readonly noun: st
 			<FileRow
 				id={file.path}
 				path={file.path}
-				badge={{ text: String(lines.length), title: countText(lines.length, props.noun) }}
+				badge={{
+					text: String(lines.length),
+					title: countText(lines.length, props.noun),
+				}}
 			/>
 			<code
 				key={`c${lines[0]}`}

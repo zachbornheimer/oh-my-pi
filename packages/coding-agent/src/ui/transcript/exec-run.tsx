@@ -79,7 +79,10 @@ export type ExecRunTerm = {
 	/** The blob of each image (its placeholder links to the image's file). */
 	readonly imageBlobs?: readonly string[];
 	/** Notices under a settled run, in order: `{ text, color }`. */
-	readonly notices: readonly { readonly text: string; readonly color: string }[];
+	readonly notices: readonly {
+		readonly text: string;
+		readonly color: string;
+	}[];
 };
 
 /** Longest output line kept, in cells. */
@@ -201,7 +204,11 @@ export class ExecRun {
 		// Eval runs report only their output and its truncation notes.
 		this.#completion.set(
 			this.kind === "eval" && completion
-				? { output: completion.output, truncation: completion.truncation, artifactError: completion.artifactError }
+				? {
+						output: completion.output,
+						truncation: completion.truncation,
+						artifactError: completion.artifactError,
+					}
 				: completion,
 		);
 		if (this.#replay) {
@@ -229,11 +236,20 @@ function runNotices(run: ExecRun): ExecRunTerm["notices"] {
 	const completion = run.completion();
 	const notices: { text: string; color: string }[] = [];
 	if (completion?.truncation)
-		notices.push({ text: formatTruncationMetaNotice(completion.truncation), color: "warning" });
+		notices.push({
+			text: formatTruncationMetaNotice(completion.truncation),
+			color: "warning",
+		});
 	if (completion?.artifactError !== undefined)
-		notices.push({ text: formatArtifactErrorNotice(String(completion.artifactError) as never), color: "warning" });
+		notices.push({
+			text: formatArtifactErrorNotice(String(completion.artifactError) as never),
+			color: "warning",
+		});
 	if (completion?.minimized)
-		notices.push({ text: `Minimized: ${formatMinimized(completion.minimized)}`, color: "dim" });
+		notices.push({
+			text: `Minimized: ${formatMinimized(completion.minimized)}`,
+			color: "dim",
+		});
 	return notices;
 }
 
@@ -245,7 +261,12 @@ export function ExecRunBlock(props: { readonly run: ExecRun }): JSXNode {
 	const title = shell ? "Bash" : run.language === "js" ? "JavaScript" : "Python";
 	const color = run.excluded ? "dim" : shell ? "bashMode" : "pythonMode";
 	const badges: { text: string; tone?: TspTone; title?: string }[] = [{ text: "you", tone: "user" }];
-	if (run.excluded) badges.push({ text: "not sent", title: "Not sent to the model", tone: "muted" });
+	if (run.excluded)
+		badges.push({
+			text: "not sent",
+			title: "Not sent to the model",
+			tone: "muted",
+		});
 	const facts = computed(() => {
 		const status = run.status();
 		const ms = run.elapsedMs();
@@ -322,7 +343,10 @@ export function ExecRunBlock(props: { readonly run: ExecRun }): JSXNode {
 							facts={completion?.minimized ? [`Minimized ${formatMinimized(completion.minimized)}`] : undefined}
 							meta={
 								completion
-									? { truncation: completion.truncation, artifactError: completion.artifactError as never }
+									? {
+											truncation: completion.truncation,
+											artifactError: completion.artifactError as never,
+										}
 									: undefined
 							}
 						/>

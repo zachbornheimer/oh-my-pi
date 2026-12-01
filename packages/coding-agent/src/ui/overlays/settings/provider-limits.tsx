@@ -68,7 +68,11 @@ export function createProviderLimitsEditor(
 			detail: current[id] === undefined ? "Unlimited" : `Limit: ${current[id]}`,
 		}));
 		if (Object.keys(current).length > 0)
-			out.push({ value: CLEAR_ALL, label: "Clear all limits", detail: "Make every provider unlimited" });
+			out.push({
+				value: CLEAR_ALL,
+				label: "Clear all limits",
+				detail: "Make every provider unlimited",
+			});
 		return out;
 	};
 	const list = signal(choices());
@@ -168,7 +172,9 @@ export function createProviderLimitsEditor(
 								<list
 									key="list"
 									empty="No items"
-									max={() => ({ lines: Math.min(list().length || 1, LIST_ROWS) })}
+									max={() => ({
+										lines: Math.min(list().length || 1, LIST_ROWS),
+									})}
 									selected={() => list()[selected()]?.value ?? null}
 								>
 									{() =>

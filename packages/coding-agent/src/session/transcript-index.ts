@@ -188,7 +188,10 @@ function openTranscriptIndex(dbPath?: string): Database | undefined {
 		return db;
 	} catch (error) {
 		failedPaths.add(store);
-		logger.warn("Transcript index unavailable", { dbPath: store, error: String(error) });
+		logger.warn("Transcript index unavailable", {
+			dbPath: store,
+			error: String(error),
+		});
 		return undefined;
 	}
 }
@@ -220,7 +223,11 @@ export function isTranscriptIndexFresh(maxAgeMs: number): boolean {
  * over a large history takes a minute or more: never run it on the UI thread.
  */
 export async function syncTranscriptIndex(options: TranscriptSyncOptions = {}): Promise<TranscriptSyncResult> {
-	const result: TranscriptSyncResult = { outcome: "unavailable", files: 0, messages: 0 };
+	const result: TranscriptSyncResult = {
+		outcome: "unavailable",
+		files: 0,
+		messages: 0,
+	};
 	const db = openTranscriptIndex(options.dbPath);
 	if (!db) return result;
 	const lock = tryAcquireFileLock(`${options.dbPath ?? getTranscriptIndexDbPath()}.sync`);
@@ -245,7 +252,10 @@ export async function syncTranscriptIndex(options: TranscriptSyncOptions = {}): 
 				added = await writer.index(file, stat.size, indexed);
 			} catch (error) {
 				// Removed or unreadable since the listing; the next sync settles it.
-				logger.debug("Transcript index skipped a session file", { file, error: String(error) });
+				logger.debug("Transcript index skipped a session file", {
+					file,
+					error: String(error),
+				});
 				continue;
 			}
 			if (added === 0) continue;

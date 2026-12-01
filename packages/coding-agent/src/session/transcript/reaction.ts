@@ -43,5 +43,8 @@ export function splitReaction(text: string): ReactionSplit {
 		const body = rest.slice(wsMatch ? wsMatch[0].length : 0);
 		return { emoji: match[0], body, pending: false };
 	}
-	return { body: text, pending: head.length <= MAX_REACTION_UNITS && REACTION_PREFIX_RE.test(head) };
+	return {
+		body: text,
+		pending: head.length <= MAX_REACTION_UNITS && REACTION_PREFIX_RE.test(head),
+	};
 }

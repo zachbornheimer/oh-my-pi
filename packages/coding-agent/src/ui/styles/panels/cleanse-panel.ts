@@ -33,7 +33,9 @@ function logLine(theme: Theme, spans: readonly TspSpan[]): string {
 }
 
 function paintLogLine(node: UiNode, cx: PaintContext): Block {
-	return { rows: wrap(logLine(cx.theme, propsOf<TspTextProps>(node).spans ?? []), cx.width) };
+	return {
+		rows: wrap(logLine(cx.theme, propsOf<TspTextProps>(node).spans ?? []), cx.width),
+	};
 }
 defineRolePainter("text", "omp.cleanse.verdict", paintLogLine);
 defineRolePainter("text", "omp.cleanse.outcome", paintLogLine);

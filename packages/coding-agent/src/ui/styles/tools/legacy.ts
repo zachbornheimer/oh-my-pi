@@ -27,7 +27,9 @@ function paintLegacy(node: UiNode, cx: PaintContext): Block {
 	if (lines.length === 0) return EMPTY_BLOCK;
 	if (!term?.boxed) return { rows: lines };
 	const key = tint(toolProps(node));
-	return { rows: ["", ...lines.map(line => ` ${line}`), ""].map(row => tintRow(cx.theme, key, row, width)) };
+	return {
+		rows: ["", ...lines.map(line => ` ${line}`), ""].map(row => tintRow(cx.theme, key, row, width)),
+	};
 }
 
 defineToolLook("legacy", { paint: paintLegacy });

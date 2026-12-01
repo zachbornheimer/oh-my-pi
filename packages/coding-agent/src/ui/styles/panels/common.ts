@@ -40,7 +40,10 @@ export function plainText(text: TspText | undefined): string {
 }
 
 /** Key names a `kbd` node may carry beside the canonical ids. */
-const KEY_ALIASES: Readonly<Record<string, string>> = { esc: "escape", return: "enter" };
+const KEY_ALIASES: Readonly<Record<string, string>> = {
+	esc: "escape",
+	return: "enter",
+};
 
 /**
  * A key id (`ctrl+o`, `escape`) as the hints show it under the active symbol preset and platform
@@ -77,7 +80,10 @@ export function selectNavGlyphs(theme?: Theme): string {
 
 /** Preset keycaps for fixed alternative keys, slash-separated. */
 export function keyLabels(theme: Theme, keys: readonly string[]): string {
-	return formatKeys(keys, { preset: theme.symbols.preset, platform: keyHintPlatform() });
+	return formatKeys(keys, {
+		preset: theme.symbols.preset,
+		platform: keyHintPlatform(),
+	});
 }
 
 /** The glyphs of a `kbd`'s keys (`["alt", "i"]` → `⌥I`). */

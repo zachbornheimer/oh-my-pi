@@ -99,7 +99,11 @@ export function resetWindowsEnabled(modes: ResetWindowModes): boolean {
 	return Object.values(modes).some(mode => mode !== "no");
 }
 
-const MODE_RANK: Record<ResetAutoRedeemMode, number> = { no: 0, unset: 1, yes: 2 };
+const MODE_RANK: Record<ResetAutoRedeemMode, number> = {
+	no: 0,
+	unset: 1,
+	yes: 2,
+};
 
 /**
  * The consent governing a spend on `window`. An unknown window (a live 429 wait
@@ -115,7 +119,12 @@ export function resetWindowMode(modes: ResetWindowModes, window: ResetWindow | u
 /** Planner settings from a provider's `codexResets.*` or `claudeResets.*` group. */
 export function resetPlanSettings(
 	modes: ResetWindowModes,
-	cfg: { minBlockedMinutes: number; keepCredits: number; salvageHorizonHours: number; expirySalvage?: boolean },
+	cfg: {
+		minBlockedMinutes: number;
+		keepCredits: number;
+		salvageHorizonHours: number;
+		expirySalvage?: boolean;
+	},
 ): CodexResetPlanInput["settings"] {
 	return {
 		modes,
@@ -345,7 +354,10 @@ export function planCodexResetRedemptions(input: CodexResetPlanInput): CodexRese
 	const { nowMs, settings } = input;
 	const skipped: CodexResetSkip[] = [];
 	if (!resetWindowsEnabled(settings.modes)) {
-		return { actions: [], skipped: [{ accountKey: "*", rule: "account", reason: "disabled" }] };
+		return {
+			actions: [],
+			skipped: [{ accountKey: "*", rule: "account", reason: "disabled" }],
+		};
 	}
 
 	// Rule-wide gates for `blocked-account`: a redeem can only unblock the turn
@@ -354,11 +366,19 @@ export function planCodexResetRedemptions(input: CodexResetPlanInput): CodexRese
 	let blockedRuleActive = input.trigger === "blocked";
 	if (blockedRuleActive && input.provider !== "openai-codex") {
 		blockedRuleActive = false;
-		skipped.push({ accountKey: "*", rule: "blocked-account", reason: "wrong-provider" });
+		skipped.push({
+			accountKey: "*",
+			rule: "blocked-account",
+			reason: "wrong-provider",
+		});
 	}
 	if (blockedRuleActive && input.modelId.includes("-spark")) {
 		blockedRuleActive = false;
-		skipped.push({ accountKey: "*", rule: "blocked-account", reason: "spark-model" });
+		skipped.push({
+			accountKey: "*",
+			rule: "blocked-account",
+			reason: "spark-model",
+		});
 	}
 
 	const snapshots: AccountSnapshot[] = [];
@@ -374,7 +394,11 @@ export function planCodexResetRedemptions(input: CodexResetPlanInput): CodexRese
 		const credentialId =
 			typeof credentialIdValue === "number" && Number.isInteger(credentialIdValue) ? credentialIdValue : undefined;
 		if (credentialId === undefined) {
-			skipped.push({ accountKey: "*", rule: "account", reason: "credits-unknown" });
+			skipped.push({
+				accountKey: "*",
+				rule: "account",
+				reason: "credits-unknown",
+			});
 			continue;
 		}
 		const accountKey = `openai-codex|${orgId?.trim().toLowerCase() ?? "-"}|${credentialId}`;
@@ -544,7 +568,14 @@ export function planCodexResetRedemptions(input: CodexResetPlanInput): CodexRese
 				skip("cooldown");
 				continue;
 			}
-			candidates.push({ snapshot, remainingMs, unblockAtMs, blockedWindows, window, approved: mode === "yes" });
+			candidates.push({
+				snapshot,
+				remainingMs,
+				unblockAtMs,
+				blockedWindows,
+				window,
+				approved: mode === "yes",
+			});
 		}
 		candidates.sort((a, b) => {
 			if (a.approved !== b.approved) return a.approved ? -1 : 1;
@@ -585,7 +616,12 @@ export function planCodexResetRedemptions(input: CodexResetPlanInput): CodexRese
 
 	// --- expiring-credit: salvage every credit that would otherwise die.
 	const salvages: CodexResetAction[] = [];
-	if (!settings.expirySalvage) skipped.push({ accountKey: "*", rule: "expiring-credit", reason: "disabled" });
+	if (!settings.expirySalvage)
+		skipped.push({
+			accountKey: "*",
+			rule: "expiring-credit",
+			reason: "disabled",
+		});
 	for (const snapshot of settings.expirySalvage ? snapshots : []) {
 		if (snapshot.accountKey === restore?.accountKey) continue; // restore already spends its soonest credit
 		const rule = "expiring-credit" as const;
@@ -707,7 +743,10 @@ export function overlayLiveResetCredits(
 		if (!status || status.error) return { ...report, resetCredits: undefined };
 		return {
 			...report,
-			metadata: { ...report.metadata, resetCreditCredentialId: status.credentialId },
+			metadata: {
+				...report.metadata,
+				resetCreditCredentialId: status.credentialId,
+			},
 			resetCredits: {
 				availableCount: status.availableCount,
 				credits: status.credits

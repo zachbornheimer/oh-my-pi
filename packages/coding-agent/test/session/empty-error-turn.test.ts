@@ -38,7 +38,11 @@ describe("sanitizeAssistantForReparentedHistory", () => {
 		const message: AssistantMessage = {
 			role: "assistant",
 			content: [
-				{ type: "thinking", thinking: "search first", thinkingSignature: "signed-thinking" },
+				{
+					type: "thinking",
+					thinking: "search first",
+					thinkingSignature: "signed-thinking",
+				},
 				{
 					type: "anthropicServerTool",
 					block: {
@@ -70,7 +74,10 @@ describe("sanitizeAssistantForReparentedHistory", () => {
 				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 			},
 			stopReason: "stop",
-			providerPayload: { type: "openaiResponsesHistory", items: [{ id: "provider-bound" }] },
+			providerPayload: {
+				type: "openaiResponsesHistory",
+				items: [{ id: "provider-bound" }],
+			},
 			timestamp: 1,
 		};
 
@@ -88,7 +95,12 @@ describe("sanitizeAssistantForReparentedHistory", () => {
 		const message: AssistantMessage = {
 			role: "assistant",
 			content: [
-				{ type: "thinking", thinking: "summary", itemId: "rs_1", summary: true },
+				{
+					type: "thinking",
+					thinking: "summary",
+					itemId: "rs_1",
+					summary: true,
+				},
 				{ type: "thinking", thinking: "trace", itemId: "rs_2", summary: false },
 				{ type: "thinking", thinking: "unknown", itemId: "rs_3" },
 				{ type: "text", text: "done" },

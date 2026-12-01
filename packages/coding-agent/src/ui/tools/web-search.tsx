@@ -103,7 +103,10 @@ const PROVIDER_NAMES: Readonly<Record<string, string>> = {
 	tavily: "Tavily",
 };
 
-const AUTH_MODES: Readonly<Record<string, string>> = { api_key: "API", oauth: "OAuth" };
+const AUTH_MODES: Readonly<Record<string, string>> = {
+	api_key: "API",
+	oauth: "OAuth",
+};
 
 const EXCERPT_LINES = PREVIEW_LIMITS.COLLAPSED_LINES;
 

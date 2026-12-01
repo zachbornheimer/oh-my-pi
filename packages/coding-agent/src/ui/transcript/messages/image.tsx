@@ -54,7 +54,10 @@ export const DEFAULT_INLINE_IMAGE_COLUMNS = 100;
 /** Default maximum height of a transcript image, in terminal rows. */
 export const DEFAULT_INLINE_IMAGE_ROWS = 20;
 
-const inlineImageLimits = signal({ columns: DEFAULT_INLINE_IMAGE_COLUMNS, rows: DEFAULT_INLINE_IMAGE_ROWS });
+const inlineImageLimits = signal({
+	columns: DEFAULT_INLINE_IMAGE_COLUMNS,
+	rows: DEFAULT_INLINE_IMAGE_ROWS,
+});
 
 /** Set the process-wide transcript image limits. */
 export const setInlineImageLimits = inlineImageLimits.set;

@@ -11,15 +11,26 @@ import { TempDir } from "@oh-my-pi/pi-utils";
 
 function sse(events: Array<Record<string, unknown>>): Response {
 	const body = events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join("");
-	return new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+	return new Response(body, {
+		status: 200,
+		headers: { "Content-Type": "text/event-stream" },
+	});
 }
 
 /** A Copilot Messages reply: `text` (empty for an empty completion) billed `nano` nano-AIU. */
 function copilotReply(text: string, nano: number): Response {
 	const blocks = text
 		? [
-				{ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-				{ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
+				{
+					type: "content_block_start",
+					index: 0,
+					content_block: { type: "text", text: "" },
+				},
+				{
+					type: "content_block_delta",
+					index: 0,
+					delta: { type: "text_delta", text },
+				},
 				{ type: "content_block_stop", index: 0 },
 			]
 		: [];
@@ -78,7 +89,13 @@ describe("discarded retry attempts", () => {
 			enableMCP: false,
 			enableLsp: false,
 			cacheWarming: "off",
-			workspaceTree: { rootPath: dir.path(), rendered: "", truncated: false, totalLines: 0, agentsMdFiles: [] },
+			workspaceTree: {
+				rootPath: dir.path(),
+				rendered: "",
+				truncated: false,
+				totalLines: 0,
+				agentsMdFiles: [],
+			},
 		});
 		cleanups.push(() => session.dispose());
 		return session;
@@ -113,6 +130,9 @@ describe("discarded retry attempts", () => {
 		const usage = session.sessionManager.getUsageStatistics();
 		expect(usage.cost).toBeCloseTo(discarded.usage.cost.total + delivered.usage.cost.total, 10);
 		expect(usage.cost).toBeGreaterThan(delivered.usage.cost.total);
-		expect(session.getSessionStats().aiu).toEqual({ nano: 500_000_000, unknownCalls: 0 });
+		expect(session.getSessionStats().aiu).toEqual({
+			nano: 500_000_000,
+			unknownCalls: 0,
+		});
 	});
 });

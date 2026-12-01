@@ -100,7 +100,12 @@ export function toolCommandView(input: ToolCommandInput, state: ToolViewState): 
 	} as const;
 	if (dispatch.mode === "help") {
 		return {
-			head: { title: label, target: "--help", targetKind: "text", ...(isError ? { exit: dispatch.exitCode } : {}) },
+			head: {
+				title: label,
+				target: "--help",
+				targetKind: "text",
+				...(isError ? { exit: dispatch.exitCode } : {}),
+			},
 			...(isError ? { tone: "error" as const } : {}),
 			term: { ...term, mode: "help" } satisfies ToolCommandTerm,
 		};
@@ -114,7 +119,10 @@ export function toolCommandView(input: ToolCommandInput, state: ToolViewState): 
 				presenter.merge || !presenter.call
 					? view
 					: (() => {
-							const call = presenter.call(dispatch.args, { ...state, isPartial: false });
+							const call = presenter.call(dispatch.args, {
+								...state,
+								isPartial: false,
+							});
 							return {
 								...view,
 								head: view.head ?? call?.head,
@@ -147,11 +155,18 @@ export function toolCommandView(input: ToolCommandInput, state: ToolViewState): 
 			return {
 				...fallback,
 				body: view?.body,
-				term: { ...term, mode: "legacy", parts: drawing.parts } satisfies ToolCommandTerm,
+				term: {
+					...term,
+					mode: "legacy",
+					parts: drawing.parts,
+				} satisfies ToolCommandTerm,
 			};
 		}
 	}
-	return { ...fallback, term: { ...term, mode: "view", inner: "default" } satisfies ToolCommandTerm };
+	return {
+		...fallback,
+		term: { ...term, mode: "view", inner: "default" } satisfies ToolCommandTerm,
+	};
 }
 
 /** Plain text of a head field. */
@@ -191,7 +206,12 @@ export function ToolCommandNode(props: {
 			role="omp.tool.bash.command-tool"
 			gap="sm"
 			// The wrapped look's own facts win: its painter draws the nested card from them.
-			term={{ title: view.head?.title, target: view.head?.target, tone: view.tone, ...view.term }}
+			term={{
+				title: view.head?.title,
+				target: view.head?.target,
+				tone: view.tone,
+				...view.term,
+			}}
 		>
 			<text
 				key="head"

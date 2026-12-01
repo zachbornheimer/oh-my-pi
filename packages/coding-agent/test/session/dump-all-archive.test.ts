@@ -19,7 +19,13 @@ import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 
 function subagentJsonl(id: string, userText: string | null): string {
 	const lines = [
-		JSON.stringify({ type: "session", version: 3, id, timestamp: "2026-10-01T00:00:00.000Z", cwd: "/tmp" }),
+		JSON.stringify({
+			type: "session",
+			version: 3,
+			id,
+			timestamp: "2026-10-01T00:00:00.000Z",
+			cwd: "/tmp",
+		}),
 	];
 	if (userText !== null) {
 		lines.push(
@@ -96,7 +102,10 @@ describe("AgentSession.dumpSessionArchiveToTmpDir", () => {
 			"subagents/Scout/Helper.md",
 		]);
 		expect(archive.subagentCount).toBe(2);
-		const entries = await readArchiveEntries({ bytes: await Bun.file(archive.path).bytes(), format: "zip" });
+		const entries = await readArchiveEntries({
+			bytes: await Bun.file(archive.path).bytes(),
+			format: "zip",
+		});
 		const text = (name: string) => new TextDecoder().decode(entries.get(name));
 		expect(text("session.md")).toContain("main prompt");
 		expect(text("session.md")).not.toContain("scout task");
@@ -140,7 +149,14 @@ describe("AgentSession.dumpSessionArchiveToTmpDir", () => {
 		worker.agent.state.isStreaming = true;
 		worker.agent.state.messages.push({
 			role: "assistant",
-			content: [{ type: "toolCall", id: "call-1", name: "bash", arguments: { command: "cargo build" } }],
+			content: [
+				{
+					type: "toolCall",
+					id: "call-1",
+					name: "bash",
+					arguments: { command: "cargo build" },
+				},
+			],
 			api: "anthropic-messages",
 			provider: "anthropic",
 			model: "claude-sonnet-4-5",
@@ -158,13 +174,28 @@ describe("AgentSession.dumpSessionArchiveToTmpDir", () => {
 		worker.agent.state.pendingToolCalls.add("call-1");
 
 		const registry = AgentRegistry.global();
-		registry.register({ id: "Scout", displayName: "Scout", kind: "sub", session: scout, sessionFile: scoutFile });
-		registry.register({ id: "Worker", displayName: "Worker", kind: "sub", session: worker, sessionFile: workerFile });
+		registry.register({
+			id: "Scout",
+			displayName: "Scout",
+			kind: "sub",
+			session: scout,
+			sessionFile: scoutFile,
+		});
+		registry.register({
+			id: "Worker",
+			displayName: "Worker",
+			kind: "sub",
+			session: worker,
+			sessionFile: workerFile,
+		});
 		try {
 			const archive = await session.dumpSessionArchiveToTmpDir();
 			if (!archive) throw new Error("Expected an archive");
 			archives.push(archive.path);
-			const entries = await readArchiveEntries({ bytes: await Bun.file(archive.path).bytes(), format: "zip" });
+			const entries = await readArchiveEntries({
+				bytes: await Bun.file(archive.path).bytes(),
+				format: "zip",
+			});
 			const scoutText = new TextDecoder().decode(entries.get("subagents/Scout.md"));
 			const workerText = new TextDecoder().decode(entries.get("subagents/Worker.md"));
 
@@ -210,7 +241,10 @@ describe("AgentSession.dumpSessionArchiveToTmpDir", () => {
 		expect(scout).toMatch(/^subagents\/seg\d+\.jsonl$/);
 		expect(helper).toMatch(new RegExp(`^${scout.slice(0, -".jsonl".length)}/seg\\d+\\.jsonl$`));
 		expect(archive.malformed).toEqual([[helper, 1]]);
-		const entries = await readArchiveEntries({ bytes: await Bun.file(archive.path).bytes(), format: "zip" });
+		const entries = await readArchiveEntries({
+			bytes: await Bun.file(archive.path).bytes(),
+			format: "zip",
+		});
 		const scoutLines = new TextDecoder()
 			.decode(entries.get(scout))
 			.trim()

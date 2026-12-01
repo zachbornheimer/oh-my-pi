@@ -15,6 +15,7 @@ import { formatDuration } from "@oh-my-pi/pi-utils";
 import { colorLuma, hexToRgb, rgbToHex } from "@oh-my-pi/pi-utils/color";
 import { sanitizeDisplayLine } from "../../../extensibility/inventory/display-text";
 import { formatAiuCredits } from "../../../session/aiu-billing";
+import { formatPaidRouteSpend } from "../../../session/paid-route-spend";
 import {
 	activityErrorDetail,
 	activityTotals,
@@ -137,6 +138,8 @@ function cardsGrid(theme: Theme, model: UsageDashboardModel, inner: number): str
 			lines.push(theme.fg("dim", `${sessionAiu.unknownCalls.toLocaleString()} calls without billing frame`));
 		lines.push("");
 	}
+	const paidRoutes = model.options.paidRoutes && formatPaidRouteSpend(model.options.paidRoutes);
+	if (paidRoutes) lines.push(theme.fg("warning", paidRoutes), "");
 	if (model.cards.length === 0) return [...lines, theme.fg("dim", "No usage data available.")];
 	const active = model.cards.filter(card => !card.idle);
 	const idle = model.cards.filter(card => card.idle);
@@ -299,7 +302,10 @@ defineRolePainter("col", "omp.usage.dashboard", (node, cx): Block => {
 	const box = theme.symbols.box;
 	const at = rows.findIndex(row => row.includes(DIVIDER));
 	rows[at] = theme.fg("border", `${box.teeRight}${box.horizontal.repeat(cx.width - 2)}${box.teeLeft}`);
-	return { rows, hits: [{ row: 0, col: 0, width: cx.width, height: rows.length, node }] };
+	return {
+		rows,
+		hits: [{ row: 0, col: 0, width: cx.width, height: rows.length, node }],
+	};
 });
 
 defineRoleWidget("col", "omp.usage.dashboard", {

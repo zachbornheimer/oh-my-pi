@@ -27,7 +27,12 @@ import { registerToolPresenter } from "./registry";
 /** Tiles a wait card shows before it counts the rest. */
 const TILES_SHOWN = 9;
 
-const STATUS_ORDER: Record<JobSnapshot["status"], number> = { running: 0, failed: 1, cancelled: 2, completed: 3 };
+const STATUS_ORDER: Record<JobSnapshot["status"], number> = {
+	running: 0,
+	failed: 1,
+	cancelled: 2,
+	completed: 3,
+};
 
 /** What the terminal draws a wait from. */
 export type WaitTerm =
@@ -129,14 +134,27 @@ function resultView(result: ToolResult<CoordinationDetails>, state: ToolViewStat
 		return {
 			label: waitHead({ t: " " }, { s: "muted", t: "interrupted by message" }),
 			tone: "info",
-			term: { look: "wait", spinning, wait: { kind: "interrupted" } satisfies WaitTerm },
+			term: {
+				look: "wait",
+				spinning,
+				wait: { kind: "interrupted" } satisfies WaitTerm,
+			},
 		};
 	}
 	if (jobs.length === 0 && agents.length === 0) {
 		return {
 			label: waitHead(),
 			tone: "warning",
-			body: <text spans={[{ s: "dim", t: plainText(resultText(result) || "No jobs to process") }]} />,
+			body: (
+				<text
+					spans={[
+						{
+							s: "dim",
+							t: plainText(resultText(result) || "No jobs to process"),
+						},
+					]}
+				/>
+			),
 			inline: false,
 			term: { look: "wait", spinning, wait: jobsTerm(result) },
 		};
@@ -165,7 +183,12 @@ function resultView(result: ToolResult<CoordinationDetails>, state: ToolViewStat
 			rest > 0 ? (
 				<text
 					role="omp.wait.more"
-					spans={[{ s: "dim", t: `+${rest} more ${rest === 1 ? "job" : "jobs"} · /jobs` }]}
+					spans={[
+						{
+							s: "dim",
+							t: `+${rest} more ${rest === 1 ? "job" : "jobs"} · /jobs`,
+						},
+					]}
 				/>
 			) : undefined,
 			...agents.map(agent => <AgentRow agent={agent} live={state.isPartial} />),
@@ -187,7 +210,10 @@ function jobsTerm(result: ToolResult<CoordinationDetails>): WaitTerm {
 export const waitPresenter: ToolPresenter<Record<string, unknown>, CoordinationDetails> = {
 	inline: true,
 	merge: true,
-	activity: () => ({ label: "Wait", detail: "Background work or peer message" }),
+	activity: () => ({
+		label: "Wait",
+		detail: "Background work or peer message",
+	}),
 	call: () => ({ label: waitHead(), term: { look: "wait" } }),
 	result: (result, state) => resultView(result, state),
 };

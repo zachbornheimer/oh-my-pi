@@ -168,7 +168,11 @@ describe("SessionManager + SqlSessionStorage (SQLite)", () => {
 
 		const secondStorage = await SqlSessionStorage.create({ client });
 		const second = await SessionManager.open(sessionFile, sessionDir, secondStorage);
-		second.appendMessage({ role: "user", content: "durable SQL peer turn", timestamp: Date.now() });
+		second.appendMessage({
+			role: "user",
+			content: "durable SQL peer turn",
+			timestamp: Date.now(),
+		});
 		await second.close();
 
 		await expect(first.rewriteEntries()).rejects.toBeInstanceOf(SessionWriteConflictError);
@@ -194,7 +198,11 @@ describe("SessionManager + SqlSessionStorage (SQLite)", () => {
 			stopReason: "stop",
 			timestamp: Date.now(),
 		});
-		manager.appendMessage({ role: "user", content: "before rewrite", timestamp: Date.now() });
+		manager.appendMessage({
+			role: "user",
+			content: "before rewrite",
+			timestamp: Date.now(),
+		});
 		await manager.flush();
 		await storage.drain();
 		const turn = manager.getEntries().find(entry => entry.type === "message" && entry.message.role === "user");
@@ -204,12 +212,20 @@ describe("SessionManager + SqlSessionStorage (SQLite)", () => {
 		heldClient.holdNextReplace = true;
 		const rewritePublished = manager.rewriteEntries();
 		await heldClient.replaceStarted.promise;
-		manager.appendMessage({ role: "user", content: "fenced append", timestamp: Date.now() });
+		manager.appendMessage({
+			role: "user",
+			content: "fenced append",
+			timestamp: Date.now(),
+		});
 		heldClient.allowReplace.resolve();
 		await rewritePublished.catch(() => {});
 		await manager.flush().catch(() => {});
 
-		manager.appendMessage({ role: "user", content: "later turn", timestamp: Date.now() });
+		manager.appendMessage({
+			role: "user",
+			content: "later turn",
+			timestamp: Date.now(),
+		});
 		await manager.flush().catch(() => {});
 		await storage.drain().catch(() => {});
 
@@ -252,7 +268,9 @@ describe("SessionManager + SqlSessionStorage (SQLite)", () => {
 		const sessionFile = path.join(virtualDir("/sessions/superseded"), "s.jsonl");
 		let atomicStillCurrent = true;
 
-		const atomic = storage.writeTextAtomic(sessionFile, "atomic\n", { commitGuard: () => atomicStillCurrent });
+		const atomic = storage.writeTextAtomic(sessionFile, "atomic\n", {
+			commitGuard: () => atomicStillCurrent,
+		});
 		await Promise.resolve();
 		// The atomic write's optimistic index entry is in place, its publish not yet started.
 		expect(storage.existsSync(sessionFile)).toBe(true);

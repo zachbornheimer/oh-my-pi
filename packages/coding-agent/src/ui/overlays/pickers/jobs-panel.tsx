@@ -208,7 +208,13 @@ function shownOutput(sources: readonly OutputSource[], pin: OutputPin | undefine
 	const own = sources[0]!;
 	if (pin && "source" in pin) {
 		const source = sources.find(entry => entry.id === pin.source);
-		if (source) return { source, sources, pinned: true, focus: source.node ? [source.node] : [] };
+		if (source)
+			return {
+				source,
+				sources,
+				pinned: true,
+				focus: source.node ? [source.node] : [],
+			};
 	}
 	if (pin && "step" in pin) {
 		const stream = sources.find(entry => entry.node === pin.step);
@@ -267,7 +273,12 @@ export function JobsPanel(props: JobsPanelProps): JSXNode {
 		const rows = buildJobTree([...running, ...recent], jobs.agents ?? [], jobs.rootId);
 		const selectable: JobsPanelJob[] = [];
 		for (const row of rows) if (row.kind === "job") selectable.push(row.job);
-		return { rows, jobs: selectable, running: running.length, recent: recent.length };
+		return {
+			rows,
+			jobs: selectable,
+			running: running.length,
+			recent: recent.length,
+		};
 	});
 
 	// Open on the requested job when listed, else the first.
@@ -345,7 +356,11 @@ export function JobsPanel(props: JobsPanelProps): JSXNode {
 		const selected = selectedJob();
 		const termRows = rows.map((entry): JobsTermRow => {
 			if (entry.kind === "agent")
-				return { kind: "agent", place: entry, label: sanitizeDisplaySingleLine(entry.agent.id) };
+				return {
+					kind: "agent",
+					place: entry,
+					label: sanitizeDisplaySingleLine(entry.agent.id),
+				};
 			const { job } = entry;
 			return {
 				kind: "job",
@@ -485,9 +500,18 @@ function jobFacts(job: JobsPanelJob, detail: JobsPanelDetail | undefined): TspKv
 	if (detail?.exitCode !== undefined)
 		items.push({
 			k: "Exit code",
-			v: [{ t: String(detail.exitCode), s: detail.exitCode === 0 ? "success" : "error" }],
+			v: [
+				{
+					t: String(detail.exitCode),
+					s: detail.exitCode === 0 ? "success" : "error",
+				},
+			],
 		});
-	if (detail?.artifactId) items.push({ k: "Full output", v: [{ t: `local://${detail.artifactId}.log`, s: "mono" }] });
+	if (detail?.artifactId)
+		items.push({
+			k: "Full output",
+			v: [{ t: `local://${detail.artifactId}.log`, s: "mono" }],
+		});
 	return items;
 }
 
@@ -524,7 +548,11 @@ function changePreferences(preferences: ShellVizPreferences, act: string): Shell
 	if (act === "view:raw" || act === "view:pseudo") return { ...preferences, view: act.slice(5) as "raw" | "pseudo" };
 	if (act === "split") return { ...preferences, split: !preferences.split };
 	const layer = SHELL_LAYERS.find(name => act === `layer:${name}`);
-	if (layer) return { ...preferences, layers: { ...preferences.layers, [layer]: !preferences.layers[layer] } };
+	if (layer)
+		return {
+			...preferences,
+			layers: { ...preferences.layers, [layer]: !preferences.layers[layer] },
+		};
 	return preferences;
 }
 

@@ -184,7 +184,10 @@ function widgetDashboard(runtime: AutoresearchDashboardRuntime, maxRows: number)
 			const items: { k: string; v: TspText }[] = [
 				{ k: "Pending run", v: `#${pending.runNumber}` },
 				{ k: "Result", v: result },
-				{ k: "Next action", v: "finish log_experiment before starting another run." },
+				{
+					k: "Next action",
+					v: "finish log_experiment before starting another run.",
+				},
 			];
 			if (!runtime.autoresearchMode) items.push({ k: "Mode", v: "off" });
 			return <kv key="summary" items={items} layout="grid" />;
@@ -217,10 +220,16 @@ function widgetDashboard(runtime: AutoresearchDashboardRuntime, maxRows: number)
 				span(`  ${counts.checks_failed} checks_failed`, counts.checks_failed > 0 ? "error" : undefined),
 			],
 		},
-		{ k: "Baseline", v: `${formatNum(baseline, state.metricUnit)}${baselineRun ? ` (#${baselineRun})` : ""}` },
+		{
+			k: "Baseline",
+			v: `${formatNum(baseline, state.metricUnit)}${baselineRun ? ` (#${baselineRun})` : ""}`,
+		},
 	];
 	if (state.results.length > current.length) {
-		items.push({ k: "Archived", v: `${state.results.length - current.length} runs from earlier segments` });
+		items.push({
+			k: "Archived",
+			v: `${state.results.length - current.length} runs from earlier segments`,
+		});
 	}
 	const pending = runtime.lastRunSummary;
 	if (pending) {
@@ -258,8 +267,18 @@ function widgetDashboard(runtime: AutoresearchDashboardRuntime, maxRows: number)
 
 	const cols: TspTableColumn[] = [
 		{ id: "run", head: [span("#", "muted")], align: "end", priority: 3 },
-		{ id: "commit", head: [span("commit", "muted")], truncate: "end", priority: 2 },
-		{ id: "metric", head: [span(state.metricName, "warning")], align: "end", priority: 5 },
+		{
+			id: "commit",
+			head: [span("commit", "muted")],
+			truncate: "end",
+			priority: 2,
+		},
+		{
+			id: "metric",
+			head: [span(state.metricName, "warning")],
+			align: "end",
+			priority: 5,
+		},
 		...state.secondaryMetrics.map((metric, index): TspTableColumn => ({
 			id: `secondary${index}`,
 			head: [span(metric.name, "muted")],
@@ -268,7 +287,13 @@ function widgetDashboard(runtime: AutoresearchDashboardRuntime, maxRows: number)
 			priority: 1,
 		})),
 		{ id: "status", head: [span("status", "muted")], priority: 4 },
-		{ id: "description", head: [span("description", "muted")], truncate: "end", grow: 1, priority: 2 },
+		{
+			id: "description",
+			head: [span("description", "muted")],
+			truncate: "end",
+			grow: 1,
+			priority: 2,
+		},
 	];
 	const indexed = segmentRuns(state);
 	const visible = maxRows > 0 ? indexed.slice(-maxRows) : indexed;
@@ -669,8 +694,16 @@ function sheetStats(runtime: AutoresearchDashboardRuntime, current: readonly Exp
 					<meter
 						value={current.length / total}
 						parts={[
-							{ value: counts.keep / total, token: "success", label: `${counts.keep} kept` },
-							{ value: counts.discard / total, token: "muted", label: `${counts.discard} discarded` },
+							{
+								value: counts.keep / total,
+								token: "success",
+								label: `${counts.keep} kept`,
+							},
+							{
+								value: counts.discard / total,
+								token: "muted",
+								label: `${counts.discard} discarded`,
+							},
 							{
 								value: failed / total,
 								token: "error",
@@ -708,7 +741,12 @@ function sheetRuns(runtime: AutoresearchDashboardRuntime, indexed: readonly Inde
 	const cols: TspTableColumn[] = [
 		{ id: "run", head: "#", align: "end", priority: 3 },
 		{ id: "status", head: "Outcome", priority: 4 },
-		{ id: "metric", head: head(state.metricName, state.metricUnit), align: "end", priority: 5 },
+		{
+			id: "metric",
+			head: head(state.metricName, state.metricUnit),
+			align: "end",
+			priority: 5,
+		},
 		{ id: "change", head: "vs baseline", align: "end", priority: 4 },
 		...state.secondaryMetrics.map((metric, index): TspTableColumn => ({
 			id: `secondary${index}`,
@@ -717,7 +755,13 @@ function sheetRuns(runtime: AutoresearchDashboardRuntime, indexed: readonly Inde
 			priority: 1,
 		})),
 		{ id: "commit", head: "Commit", priority: 2 },
-		{ id: "description", head: "Change", truncate: "end", grow: 1, priority: 3 },
+		{
+			id: "description",
+			head: "Change",
+			truncate: "end",
+			grow: 1,
+			priority: 3,
+		},
 	];
 	const rows = indexed
 		.slice()

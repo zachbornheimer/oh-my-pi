@@ -10,7 +10,12 @@ test("narrowing retains hidden skills while approaching the namespace or competi
 	expect(values("/job")).toEqual(["job"]);
 	expect(values("/jobs")).toEqual(["skill:find-jobs"]);
 	expect(provider.trySyncSlashCompletion("/sk")?.items).toEqual([
-		{ value: "skill:", label: "skill:", description: "2 skills", iconName: "search" },
+		{
+			value: "skill:",
+			label: "skill:",
+			description: "2 skills",
+			iconName: "search",
+		},
 	]);
 	expect(values("/ske")).toEqual(["skill:sketch"]);
 	expect(values("/skill")).toEqual(["skill:"]);
@@ -39,14 +44,28 @@ test("growing queries rerank underlying commands, refresh usage and live text, a
 		{ commandUsage: name => (name === "other" ? usage : 0) },
 	);
 	expect(provider.trySyncSlashCompletion("/m")?.items.map(item => item.value)).toEqual(["m", "model", "action"]);
-	expect(provider.trySyncSlashCompletion("/mo")?.items[0]).toMatchObject({ value: "modern", state: "2" });
+	expect(provider.trySyncSlashCompletion("/mo")?.items[0]).toMatchObject({
+		value: "modern",
+		state: "2",
+	});
 	usage = 0;
 	expect(await provider.getSuggestions(["  /mod"], 0, 6)).toEqual({
 		prefix: "  /mod",
 		items: [
 			{ value: "model", label: "model" },
-			{ value: "modern", label: "modern", description: "Mode: 3", nativeDetail: "Choose", state: "3" },
-			{ value: "action", label: "action", description: "Modify settings", descriptionMatch: true },
+			{
+				value: "modern",
+				label: "modern",
+				description: "Mode: 3",
+				nativeDetail: "Choose",
+				state: "3",
+			},
+			{
+				value: "action",
+				label: "action",
+				description: "Modify settings",
+				descriptionMatch: true,
+			},
 		],
 	});
 	expect(provider.trySyncSlashCompletion("/modx")).toBeNull();

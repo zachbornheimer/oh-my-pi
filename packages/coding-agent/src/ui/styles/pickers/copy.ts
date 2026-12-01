@@ -45,7 +45,10 @@ export type CopyLookTerm = PickerTerm & {
 	readonly heading?: string;
 	readonly turns: readonly CopyLookTurn[];
 	/** The selected turn's blocks while descended (drawn in its place). */
-	readonly descended?: { readonly at: number; readonly blocks: readonly CopyLookBlock[] };
+	readonly descended?: {
+		readonly at: number;
+		readonly blocks: readonly CopyLookBlock[];
+	};
 	/** `i/n` of the outlined turn or block; empty without turns. */
 	readonly counter: string;
 	/** The pick verb. */

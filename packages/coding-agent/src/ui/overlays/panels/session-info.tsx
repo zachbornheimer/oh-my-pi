@@ -103,19 +103,25 @@ export function parseSessionReport(report: string, theme: Theme): ReportSection[
 			continue;
 		}
 		const pair = KV_LINE.exec(raw);
-		sections
-			.at(-1)!
-			.entries.push(
-				pair
-					? { key: pair[1]!, value: spansOf(pair[2]!, theme), text: stripEscapes(pair[2]!) }
-					: { line: spansOf(raw, theme) },
-			);
+		sections.at(-1)!.entries.push(
+			pair
+				? {
+						key: pair[1]!,
+						value: spansOf(pair[2]!, theme),
+						text: stripEscapes(pair[2]!),
+					}
+				: { line: spansOf(raw, theme) },
+		);
 	}
 	return sections.filter(section => section.head !== undefined || section.entries.length > 0);
 }
 
 /** The identity fields' node keys, by report key. */
-const IDENTITY_KEYS: Readonly<Record<string, string>> = { ID: "id", File: "file", Local: "local" };
+const IDENTITY_KEYS: Readonly<Record<string, string>> = {
+	ID: "id",
+	File: "file",
+	Local: "local",
+};
 
 /**
  * One line of the identity block: a label, then the value. With `copy` (its
@@ -163,7 +169,10 @@ function ContextMeter(props: { readonly usage: SessionContextUsage }): JSXNode {
 					shrink={0}
 					wrap="none"
 					spans={[
-						{ s: "mono muted", t: `${formatNumber(tokens)} / ${formatNumber(contextWindow)}` },
+						{
+							s: "mono muted",
+							t: `${formatNumber(tokens)} / ${formatNumber(contextWindow)}`,
+						},
 						{ t: "  " },
 						{ s: "mono strong", t: `${Math.round(percent)}%` },
 					]}
@@ -200,7 +209,12 @@ function entryRows(entries: readonly ReportEntry[], mono: boolean): JSXNode[] {
 			out.push(<text role="omp.info.note" wrap="word" spans={entry.line} />);
 			continue;
 		}
-		const v = mono ? entry.value.map(part => ({ ...part, s: part.s ? `${part.s} mono` : "mono" })) : entry.value;
+		const v = mono
+			? entry.value.map(part => ({
+					...part,
+					s: part.s ? `${part.s} mono` : "mono",
+				}))
+			: entry.value;
 		items.push({ k: mono ? sentenceCase(entry.key) : entry.key, v });
 	}
 	flush();
@@ -321,7 +335,12 @@ function reportGroups(parsed: readonly ReportSection[], context: SessionContextU
 						? [
 								{
 									k: sentenceCase(entry.key),
-									v: [{ s: "mono", t: `${cost && entry.key === "Total" ? "$" : ""}${entry.text.trim()}` }],
+									v: [
+										{
+											s: "mono",
+											t: `${cost && entry.key === "Total" ? "$" : ""}${entry.text.trim()}`,
+										},
+									],
 								},
 							]
 						: [],
@@ -374,7 +393,12 @@ export function SessionInfo(props: SessionInfoProps): JSXNode {
 			role={rowsRole("omp.info")}
 			gap="md"
 			// The terminal's box sits on the bottom rows, under what the transcript shows.
-			term={() => ({ report: props.report, rows: props.rows(), offset: offset(), anchor: "bottom" })}
+			term={() => ({
+				report: props.report,
+				rows: props.rows(),
+				offset: offset(),
+				anchor: "bottom",
+			})}
 			onKey={key => {
 				// Escape always closes the info box, whatever the cancel binding is.
 				if (matchesSelectCancel(key) || key.id === "escape") {

@@ -44,7 +44,10 @@ export function SessionAccountSelector(props: SessionAccountSelectorProps): JSXN
 				labels: Object.fromEntries(
 					props.accounts.map(account => [
 						String(account.credentialId),
-						{ label: account.label, detail: account.active ? "active for this session" : undefined },
+						{
+							label: account.label,
+							detail: account.active ? "active for this session" : undefined,
+						},
 					]),
 				),
 			}}

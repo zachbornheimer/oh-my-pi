@@ -225,8 +225,19 @@ function paintField(node: UiNode, cx: PaintContext): Block {
 		if (slot === "footer" && shown.length > 0) rows.push("");
 		rows.push(...shown);
 	}
-	const hits: Hit[] = [{ row: controlAt, col: 0, width: cx.width, height: Math.max(1, controlEnd - controlAt), node }];
-	return { rows: rows.map(row => (visibleWidth(row) > cx.width ? truncate(row, cx.width, "") : row)), hits };
+	const hits: Hit[] = [
+		{
+			row: controlAt,
+			col: 0,
+			width: cx.width,
+			height: Math.max(1, controlEnd - controlAt),
+			node,
+		},
+	];
+	return {
+		rows: rows.map(row => (visibleWidth(row) > cx.width ? truncate(row, cx.width, "") : row)),
+		hits,
+	};
 }
 
 defineRolePainter("col", "omp.form.field", paintField);

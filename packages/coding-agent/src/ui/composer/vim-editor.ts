@@ -373,7 +373,12 @@ export class VimEditor {
 		// A line break typed in Replace mode is part of what `.` overwrites with.
 		else if (session.replace && text.length === before.text.length + 1 && text[before.cursor] === "\n") {
 			const at = offsetToPos(before.text.split("\n"), before.cursor);
-			this.#replaceLog.push({ line: at.line, col: at.col, removed: "", text: "\n" });
+			this.#replaceLog.push({
+				line: at.line,
+				col: at.col,
+				removed: "",
+				text: "\n",
+			});
 		}
 	}
 
@@ -557,7 +562,11 @@ export class VimEditor {
 		if (session === null) return;
 		const text = this.#host.text();
 		const record: VimInsertRecord = session.replace
-			? { deleteBefore: 0, deleteAfter: 0, text: this.#replaceLog.map(entry => entry.text).join("") }
+			? {
+					deleteBefore: 0,
+					deleteAfter: 0,
+					text: this.#replaceLog.map(entry => entry.text).join(""),
+				}
 			: session.tracked
 				? {
 						deleteBefore: session.delBefore,

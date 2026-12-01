@@ -382,7 +382,11 @@ export interface AgentViewSession extends AgentSessionHandle {
 	/** Whether a built-in tool with this name is registered. */
 	hasBuiltInTool(name: string): boolean;
 	/** Queued steering and follow-up messages. */
-	getQueuedMessages(): { steering: readonly string[]; followUp: readonly string[]; liveSteered: number };
+	getQueuedMessages(): {
+		steering: readonly string[];
+		followUp: readonly string[];
+		liveSteered: number;
+	};
 	/** Remove and return the newest queued message with the queue it came from. */
 	popLastQueuedMessage(): DequeuedMessage | undefined;
 	/** Resume an interrupted turn. */

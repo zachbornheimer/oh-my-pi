@@ -56,7 +56,14 @@ defineRolePainter("card", "omp.app.live", (node, cx): Block => {
 	];
 	const box = round
 		? theme.symbols.box
-		: { topLeft: "┌", topRight: "┐", bottomLeft: "└", bottomRight: "┘", horizontal: "─", vertical: "│" };
+		: {
+				topLeft: "┌",
+				topRight: "┐",
+				bottomLeft: "└",
+				bottomRight: "┘",
+				horizontal: "─",
+				vertical: "│",
+			};
 	const right = width > 1;
 	const rows = [border(`${box.topLeft}${box.horizontal.repeat(width - 2)}${right ? box.topRight : ""}`)];
 	for (const row of body) {

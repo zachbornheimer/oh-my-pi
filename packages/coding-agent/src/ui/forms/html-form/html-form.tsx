@@ -42,7 +42,12 @@ export interface HtmlFormProps {
 const MAX_PICTURE_ROWS = 14;
 
 /** TSP token of each form span style; a new style fails to compile until it has one. */
-const STYLE: Record<FormSpanStyle, string> = { code: "code", strong: "strong", em: "em", mark: "mark" };
+const STYLE: Record<FormSpanStyle, string> = {
+	code: "code",
+	strong: "strong",
+	em: "em",
+	mark: "mark",
+};
 
 /** Form spans as TSP spans. */
 export function tspSpans(spans: readonly FormSpan[]): TspSpan[] {
@@ -64,7 +69,10 @@ function vimProps(model: HtmlFormModel, box: TextBox, cursor: number): { mode?: 
 	if (anchor === null || selection === null) return {};
 	// Tern selects from the anchor to the caret; Visual line mode reaches the far end of the anchor's line.
 	if (mode === "visual") return { mode: "VISUAL", anchor };
-	return { mode: "VISUAL", anchor: anchor <= cursor ? selection.from : selection.to };
+	return {
+		mode: "VISUAL",
+		anchor: anchor <= cursor ? selection.from : selection.to,
+	};
 }
 
 /** A content block (`c<section>.<block>`). */
@@ -110,7 +118,10 @@ function Block(props: {
 					key={key}
 					motionKey={key}
 					role="omp.ask.table"
-					cols={Array.from({ length: width }, (_, j) => ({ id: `c${j}`, head: tspSpans(heads?.[j] ?? []) }))}
+					cols={Array.from({ length: width }, (_, j) => ({
+						id: `c${j}`,
+						head: tspSpans(heads?.[j] ?? []),
+					}))}
 					rows={body.map((row, r) => ({
 						id: `r${r}`,
 						cells: Object.fromEntries(row.map((cell, j) => [`c${j}`, tspSpans(cell)])),
@@ -331,7 +342,11 @@ function foldSummary(model: HtmlFormModel, index: number, field: FormField, key:
 				/>
 			);
 		const text = field.type === "password" ? mask(value) : flattenLine(value);
-		return FoldSummaryNode({ summary: { kind: "answer", text }, nodeKey: key, more: `open:${index}` });
+		return FoldSummaryNode({
+			summary: { kind: "answer", text },
+			nodeKey: key,
+			more: `open:${index}`,
+		});
 	}
 	const { pills, note } = model.foldChoice(index);
 	return FoldSummaryNode({
@@ -377,7 +392,14 @@ function Parts(props: PartsProps & { readonly parts: readonly FormPart[] }): JSX
 				);
 			} else if (!isFoldCaption(section.blocks, at, focused, field => model.questions.get(field))) {
 				const key = `c${s}.${at}`;
-				children.push(Block({ nodeKey: key, block, media: props.media?.get(key), maxLines: props.pictureRows }));
+				children.push(
+					Block({
+						nodeKey: key,
+						block,
+						media: props.media?.get(key),
+						maxLines: props.pictureRows,
+					}),
+				);
 			}
 		}
 		return children;
@@ -446,7 +468,12 @@ function Actions(props: { readonly model: HtmlFormModel; readonly remaining?: nu
 				<text
 					role="omp.ask.summary"
 					truncate="end"
-					spans={[{ s: "muted", t: `Submits these answers in ${Math.ceil(props.remaining / 1000)}s` }]}
+					spans={[
+						{
+							s: "muted",
+							t: `Submits these answers in ${Math.ceil(props.remaining / 1000)}s`,
+						},
+					]}
 				/>
 			) : null}
 			<spacer grow={1} />
@@ -547,7 +574,11 @@ export function HtmlFormDialog(props: HtmlFormProps): JSXNode {
 			</row>
 			<col key="body" role="omp.ask.card.body" gap="lg" mark={() => (props.skipNotice?.() ? "drop" : undefined)}>
 				{() => {
-					const parts = { model, media: props.media?.(), pictureRows: pictureRows() };
+					const parts = {
+						model,
+						media: props.media?.(),
+						pictureRows: pictureRows(),
+					};
 					return [
 						intro.length > 0 ? (
 							<col key="intro" motionKey="intro" role="omp.ask.intro" gap="md">
@@ -566,7 +597,12 @@ export function HtmlFormDialog(props: HtmlFormProps): JSXNode {
 						motionKey="skip"
 						role="omp.ask.skip"
 						wrap="word"
-						spans={[{ s: "warning", t: `${currentTheme().symbols.symbol("status.warning")} ${notice}` }]}
+						spans={[
+							{
+								s: "warning",
+								t: `${currentTheme().symbols.symbol("status.warning")} ${notice}`,
+							},
+						]}
 					/>
 				) : null;
 			}}

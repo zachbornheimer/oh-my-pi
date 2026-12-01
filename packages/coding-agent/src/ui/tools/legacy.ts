@@ -123,7 +123,12 @@ export function legacyView(base: ToolView | undefined, drawing: LegacyDrawing): 
 	return {
 		...base,
 		...(nodes.length > 0 ? { body: nodes } : {}),
-		term: { ...base?.term, look: "legacy", boxed: true, parts: drawing.parts } satisfies LegacyTerm,
+		term: {
+			...base?.term,
+			look: "legacy",
+			boxed: true,
+			parts: drawing.parts,
+		} satisfies LegacyTerm,
 	};
 }
 

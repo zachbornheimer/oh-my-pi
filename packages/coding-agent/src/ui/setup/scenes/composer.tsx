@@ -28,7 +28,11 @@ export const composerScene: SetupScene = {
 		const host = context.host;
 		const choices: Choice<string>[] = SHAPE_ORDER.map((id, index) => {
 			const shape = composerShape(id);
-			return { value: id, label: `${index + 1} ${shape.label ?? id}`, detail: shape.description ?? "" };
+			return {
+				value: id,
+				label: `${index + 1} ${shape.label ?? id}`,
+				detail: shape.description ?? "",
+			};
 		});
 		const configured = choices.some(choice => choice.value === host.composerShape) ? host.composerShape : "band";
 		const model = new ChoiceModel<string>({

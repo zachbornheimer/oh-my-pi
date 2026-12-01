@@ -85,7 +85,14 @@ function freshFoldState(): FoldState {
 }
 
 function freshDisplayCache(): DisplayCache {
-	return { text: "", value: "", hadComment: false, startLineByte: 0, state: freshFoldState(), resumable: true };
+	return {
+		text: "",
+		value: "",
+		hadComment: false,
+		startLineByte: 0,
+		state: freshFoldState(),
+		resumable: true,
+	};
 }
 
 /** Slots per mode: enough for the thinking blocks of one streaming message. */

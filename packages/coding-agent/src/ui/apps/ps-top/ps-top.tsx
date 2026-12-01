@@ -130,7 +130,10 @@ function head(model: PsTopModel): JSXNode {
 		const daemon = model.board()?.daemon;
 		const spans: TspSpan[] = [{ s: running > 0 ? "success" : "muted", t: `${running} running` }];
 		if (stopped > 0) spans.push({ s: "muted", t: ` · ${stopped} stopped` });
-		spans.push({ s: "muted", t: ` · ${scopes} scope${scopes === 1 ? "" : "s"}` });
+		spans.push({
+			s: "muted",
+			t: ` · ${scopes} scope${scopes === 1 ? "" : "s"}`,
+		});
 		spans.push(daemon ? { s: "muted", t: ` · daemon pid ${daemon.pid}` } : { s: "dim", t: " · daemon not running" });
 		where = [<text text="Processes" role="omp.app.title" />, <text spans={spans} truncate="end" />];
 	} else {
@@ -155,7 +158,10 @@ function head(model: PsTopModel): JSXNode {
 					<tabs
 						key="scope"
 						items={[
-							{ id: "current", label: model.target.dir !== undefined ? "Target" : "This project" },
+							{
+								id: "current",
+								label: model.target.dir !== undefined ? "Target" : "This project",
+							},
 							{ id: "all", label: "All scopes" },
 						]}
 						active={model.all() ? "all" : "current"}
@@ -190,7 +196,10 @@ function table(model: PsTopModel): JSXNode {
 				s: "muted",
 				t: model.board()?.daemon ? "The omp daemon runs nothing here. " : "The omp daemon is not running. ",
 			},
-			{ s: "muted", t: all ? "Nothing runs anywhere." : "Show every scope with " },
+			{
+				s: "muted",
+				t: all ? "Nothing runs anywhere." : "Show every scope with ",
+			},
 		];
 		if (!all) hint.push({ s: "key", t: "a" }, { s: "muted", t: "." });
 		return (
@@ -276,7 +285,10 @@ function info(model: PsTopModel): JSXNode {
 	const pids = pidsCell(unit);
 	if (pids !== "-") items.push({ k: "PID", v: [{ s: "num", t: pids }] });
 	if (unit.exitReason) items.push({ k: "Exit", v: [{ s: "error", t: unit.exitReason }] });
-	items.push({ k: "Restarts", v: `${unit.restartCount} (policy ${unit.policy.restart})` });
+	items.push({
+		k: "Restarts",
+		v: `${unit.restartCount} (policy ${unit.policy.restart})`,
+	});
 	items.push({ k: "Leases", v: String(unit.leases) });
 	items.push({ k: "Idle", v: idleCell(unit) });
 	items.push({ k: "Owner", v: unit.owner ?? "—" });
@@ -311,7 +323,10 @@ function actions(model: PsTopModel): JSXNode {
 			<row key="actions" role="omp.app.confirm" tone="error" gap="sm" align="center">
 				<text
 					spans={[
-						{ s: "strong", t: `Kill ${unitName(row.unit)}${pids === "-" ? "" : ` (pid ${pids})`}?` },
+						{
+							s: "strong",
+							t: `Kill ${unitName(row.unit)}${pids === "-" ? "" : ` (pid ${pids})`}?`,
+						},
 						{ s: "muted", t: "  It stops at once, without cleanup." },
 					]}
 					truncate="end"

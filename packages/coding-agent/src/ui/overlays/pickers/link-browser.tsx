@@ -170,7 +170,12 @@ export function LinkBrowser(props: LinkBrowserProps): JSXNode {
 		>
 			<text
 				key="note"
-				spans={[{ s: "muted", t: "Pick an extension link anywhere in the transcript" }]}
+				spans={[
+					{
+						s: "muted",
+						t: "Pick an extension link anywhere in the transcript",
+					},
+				]}
 				wrap="word"
 			/>
 			<list key="links" actions={{ click: "activate" }} empty={[{ s: "muted", t: "No extension links" }]}>

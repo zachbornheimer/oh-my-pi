@@ -33,7 +33,13 @@ export const BUILTIN_COMMIT_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 					.logSubjects(RECENT_SUBJECTS, runtime.signal)
 					.catch(() => []);
 				const instructions = command.args.trim();
-				return { prompt: prompt.render(commitRequestTemplate, { summary: draft.summary(), recent, instructions }) };
+				return {
+					prompt: prompt.render(commitRequestTemplate, {
+						summary: draft.summary(),
+						recent,
+						instructions,
+					}),
+				};
 			} catch (error) {
 				return usage(errorMessage(error), runtime);
 			}

@@ -105,10 +105,19 @@ function footerOf(props: BtwPanelProps): Footer {
 			case "streaming":
 				return { hints: [{ keys: interruptKbd(), label: "to cancel" }] };
 			case "branching":
-				return { hints: [], note: { s: "muted", t: `${symbols.symbol("status.pending")} Branching to chat…` } };
+				return {
+					hints: [],
+					note: {
+						s: "muted",
+						t: `${symbols.symbol("status.pending")} Branching to chat…`,
+					},
+				};
 			case "aborted":
 				return {
-					status: { s: "warning", t: `${symbols.symbol("status.warning")} Cancelled` },
+					status: {
+						s: "warning",
+						t: `${symbols.symbol("status.warning")} Cancelled`,
+					},
 					hints: [{ keys: interruptKbd(), label: "to close" }],
 				};
 			case "error":

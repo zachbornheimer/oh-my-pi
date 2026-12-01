@@ -329,11 +329,17 @@ export class ToolCall {
 		const result = this.#result();
 		const args = this.#args();
 		const trace = result ? this.#shellTrace : undefined;
-		const options = { preferences: shell.preferences(), ...(result ? { output: resultTextOnly(result) } : {}) };
+		const options = {
+			preferences: shell.preferences(),
+			...(result ? { output: resultTextOnly(result) } : {}),
+		};
 		if (trace) return presentShellTrace(trace, options);
 		const command = isRecord(args) ? args.command : undefined;
 		return typeof command === "string" && command !== ""
-			? presentShellScript(command, { ...options, streaming: !this.#argsComplete() })
+			? presentShellScript(command, {
+					...options,
+					streaming: !this.#argsComplete(),
+				})
 			: undefined;
 	}
 
@@ -653,7 +659,10 @@ function imagePlaceholderLinks(result: ToolCallResult | undefined): readonly Ima
 	const source = readMediaPath(result.details);
 	const links = resultImages(result).map(image => ({
 		text: imagePlaceholder(image),
-		blob: imageBlob({ data: image.data, mimeType: image.mimeType ?? "image/png" }),
+		blob: imageBlob({
+			data: image.data,
+			mimeType: image.mimeType ?? "image/png",
+		}),
 		...(source ? { source } : {}),
 	}));
 	return links.length > 0 ? links : undefined;
@@ -732,7 +741,11 @@ export function toolNodeProps(input: ToolNodeInput): ToolNodeProps {
 			label: input.label,
 			expanded: input.expanded,
 			...(input.startedAt !== undefined ? { startedAt: input.startedAt } : {}),
-			...(compact ? { compact: compactSpec ? "label" : presentation === "concise" ? "concise" : "bare" } : {}),
+			...(compact
+				? {
+						compact: compactSpec ? "label" : presentation === "concise" ? "concise" : "bare",
+					}
+				: {}),
 			...(input.activity ? { activity: input.activity } : {}),
 			...(input.activityLine ? { activityLine: input.activityLine } : {}),
 			...(input.running ? { running: true } : {}),

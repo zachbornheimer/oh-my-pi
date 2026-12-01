@@ -31,7 +31,11 @@ const WORD_CHAR = /[\p{L}\p{M}']/u;
 /** Lines of `text` and the caret's line and column. */
 function position(text: string, cursor: number): { lines: string[]; line: number; col: number } {
 	const before = text.slice(0, cursor).split("\n");
-	return { lines: text.split("\n"), line: before.length - 1, col: before.at(-1)!.length };
+	return {
+		lines: text.split("\n"),
+		line: before.length - 1,
+		col: before.at(-1)!.length,
+	};
 }
 
 /** Offset of `line`:`col` in `lines` joined by newlines. */
@@ -71,8 +75,18 @@ export function attachSpelling(
 		lines.forEach((content, index) => {
 			if (content === "") return;
 			const offset = offsetOf(lines, index, 0);
-			for (const range of service.typoRanges(content, { editorText: text, lines, line: index, startCol: 0, typing }))
-				out.push({ from: offset + range.start, to: offset + range.start + range.length, s: "typo" });
+			for (const range of service.typoRanges(content, {
+				editorText: text,
+				lines,
+				line: index,
+				startCol: 0,
+				typing,
+			}))
+				out.push({
+					from: offset + range.start,
+					to: offset + range.start + range.length,
+					s: "typo",
+				});
 		});
 		return out;
 	};

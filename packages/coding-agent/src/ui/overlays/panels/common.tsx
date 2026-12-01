@@ -219,7 +219,10 @@ export interface LineValue {
 /** `edit` applied to `line`; undefined when the edit is stale (it was made against other text). */
 export function applyEdit(line: LineValue, edit: TextEdit): LineValue | undefined {
 	if (edit.len !== line.text.length) return undefined;
-	return { text: `${line.text.slice(0, edit.from)}${edit.text}${line.text.slice(edit.to)}`, cursor: edit.cursor };
+	return {
+		text: `${line.text.slice(0, edit.from)}${edit.text}${line.text.slice(edit.to)}`,
+		cursor: edit.cursor,
+	};
 }
 
 /**

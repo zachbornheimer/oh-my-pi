@@ -9,14 +9,28 @@ import { fromWireEvent, toWireEvent } from "@oh-my-pi/pi-coding-agent/session/lo
 
 describe("loop-end wire codec", () => {
 	it("encodes a pause as a non-terminal agent_end and the run's end as a terminal one", () => {
-		expect(toWireEvent({ type: "agent_pause", messages: [], yielded: true, awaiting: true })).toEqual({
+		expect(
+			toWireEvent({
+				type: "agent_pause",
+				messages: [],
+				yielded: true,
+				awaiting: true,
+			}),
+		).toEqual({
 			type: "agent_end",
 			messages: [],
 			isTerminal: false,
 			yielded: true,
 			awaitingAsyncWork: true,
 		});
-		expect(toWireEvent({ type: "agent_pause", messages: [], yielded: false, awaiting: false })).toEqual({
+		expect(
+			toWireEvent({
+				type: "agent_pause",
+				messages: [],
+				yielded: false,
+				awaiting: false,
+			}),
+		).toEqual({
 			type: "agent_end",
 			messages: [],
 			isTerminal: false,
@@ -31,12 +45,20 @@ describe("loop-end wire codec", () => {
 	});
 
 	it("decodes a host's stream back into pauses and run ends, flag-less ends included", () => {
-		const pause: AgentSessionEvent = { type: "agent_pause", messages: [], yielded: true, awaiting: true };
+		const pause: AgentSessionEvent = {
+			type: "agent_pause",
+			messages: [],
+			yielded: true,
+			awaiting: true,
+		};
 		expect(fromWireEvent(toWireEvent(pause))).toEqual(pause);
 		expect(fromWireEvent(toWireEvent({ type: "agent_end", messages: [] }))).toEqual({
 			type: "agent_end",
 			messages: [],
 		});
-		expect(fromWireEvent({ type: "agent_end", messages: [] })).toEqual({ type: "agent_end", messages: [] });
+		expect(fromWireEvent({ type: "agent_end", messages: [] })).toEqual({
+			type: "agent_end",
+			messages: [],
+		});
 	});
 });

@@ -16,7 +16,10 @@ defineRolePainter("col", "omp.app.git.help", (node, cx) => {
 	const source = termOf<{ groups: readonly GitShortcutGroup[] }>(node).groups ?? [];
 	const groups = source.map(group => ({
 		head: group.title,
-		rows: group.rows.map(row => ({ keys: row.keys.map(key => keyLabel(theme, key)).join(" "), does: row.label })),
+		rows: group.rows.map(row => ({
+			keys: row.keys.map(key => keyLabel(theme, key)).join(" "),
+			does: row.label,
+		})),
 	}));
 	const keyWidth = Math.max(0, ...groups.flatMap(group => group.rows.map(row => visibleWidth(row.keys)))) + 2;
 	const limit = Math.max(1, cx.width - 1);

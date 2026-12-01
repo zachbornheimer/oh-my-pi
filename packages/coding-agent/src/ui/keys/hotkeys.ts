@@ -33,7 +33,9 @@ function cell(part: HotkeyPart): string {
 /** The shortcut groups (Navigation, Editing, Other), built from the effective bindings. */
 export function hotkeyGroups(keybindings: KeybindingsManager): HotkeyGroup[] {
 	const isMac = keyHintPlatform() === "darwin";
-	const act = (action: Keybinding): HotkeyPart => ({ keys: keybindings.keysFor(action) });
+	const act = (action: Keybinding): HotkeyPart => ({
+		keys: keybindings.keysFor(action),
+	});
 	const keys = (...ids: string[]): HotkeyPart => ({ keys: ids });
 	// The composer tests the chord pressed: an exit key also bound to forward delete deletes while
 	// the prompt holds a draft, any other exit key quits. Mixed bindings get one row per behavior.
@@ -63,7 +65,10 @@ export function hotkeyGroups(keybindings: KeybindingsManager): HotkeyGroup[] {
 					keys: [isMac ? keys("ctrl+a", "home", "super+left") : keys("ctrl+a", "home")],
 					action: "Start of line",
 				},
-				{ keys: [isMac ? keys("ctrl+e", "end", "super+right") : keys("ctrl+e", "end")], action: "End of line" },
+				{
+					keys: [isMac ? keys("ctrl+e", "end", "super+right") : keys("ctrl+e", "end")],
+					action: "End of line",
+				},
 			],
 		},
 		{
@@ -71,19 +76,34 @@ export function hotkeyGroups(keybindings: KeybindingsManager): HotkeyGroup[] {
 			rows: [
 				{ keys: [keys("enter")], action: "Send message" },
 				{ keys: [keys("shift+enter", "alt+enter")], action: "New line" },
-				{ keys: [keys("ctrl+w", "alt+backspace")], action: "Delete word backwards" },
+				{
+					keys: [keys("ctrl+w", "alt+backspace")],
+					action: "Delete word backwards",
+				},
 				{ keys: [keys("ctrl+u")], action: "Delete to start of line" },
 				{ keys: [keys("ctrl+k")], action: "Delete to end of line" },
 				{ keys: [act("app.clipboard.copyLine")], action: "Copy current line" },
-				{ keys: [act("app.clipboard.copyPrompt")], action: "Copy whole prompt" },
+				{
+					keys: [act("app.clipboard.copyPrompt")],
+					action: "Copy whole prompt",
+				},
 			],
 		},
 		{
 			title: "Other",
 			rows: [
-				{ keys: [keys("tab")], action: "Path completion / accept autocomplete" },
-				{ keys: [act("app.interrupt")], action: "Cancel autocomplete / interrupt active work" },
-				{ keys: [act("app.clear")], action: "Clear editor (first) / exit (second)" },
+				{
+					keys: [keys("tab")],
+					action: "Path completion / accept autocomplete",
+				},
+				{
+					keys: [act("app.interrupt")],
+					action: "Cancel autocomplete / interrupt active work",
+				},
+				{
+					keys: [act("app.clear")],
+					action: "Clear editor (first) / exit (second)",
+				},
 				...exitRows,
 				{ keys: [act("app.suspend")], action: "Suspend to background" },
 				{ keys: [act("app.display.reset")], action: "Reset terminal display" },
@@ -95,36 +115,84 @@ export function hotkeyGroups(keybindings: KeybindingsManager): HotkeyGroup[] {
 					keys: [act("app.transcript.top"), { text: " / " }, act("app.transcript.bottom")],
 					action: "Transcript start / end and follow (fullscreen screen)",
 				},
-				{ keys: [act("app.transcript.search")], action: "Find text in the fullscreen transcript" },
-				{ keys: [act("app.transcript.copySelection")], action: "Copy selected fullscreen transcript text" },
+				{
+					keys: [act("app.transcript.search")],
+					action: "Find text in the fullscreen transcript",
+				},
+				{
+					keys: [act("app.transcript.copySelection")],
+					action: "Copy selected fullscreen transcript text",
+				},
 				{ keys: [act("app.thinking.cycle")], action: "Cycle thinking level" },
-				{ keys: [act("app.model.cycleForward")], action: "Cycle role models (slow/default/smol)" },
-				{ keys: [act("app.model.cycleBackward")], action: "Cycle role models (backward)" },
-				{ keys: [act("app.model.selectTemporary")], action: "Select model (temporary)" },
+				{
+					keys: [act("app.model.cycleForward")],
+					action: "Cycle role models (slow/default/smol)",
+				},
+				{
+					keys: [act("app.model.cycleBackward")],
+					action: "Cycle role models (backward)",
+				},
+				{
+					keys: [act("app.model.selectTemporary")],
+					action: "Select model (temporary)",
+				},
 				{ keys: [act("app.model.select")], action: "Select model (set roles)" },
 				{ keys: [act("app.plan.toggle")], action: "Toggle plan mode" },
 				{ keys: [act("app.history.search")], action: "Search prompt history" },
-				{ keys: [act("app.tools.expand")], action: "Toggle tool output expansion" },
-				{ keys: [act("app.tools.toggleVisibility")], action: "Cycle tool activity (detailed, concise, hidden)" },
+				{
+					keys: [act("app.tools.expand")],
+					action: "Toggle tool output expansion",
+				},
+				{
+					keys: [act("app.tools.toggleVisibility")],
+					action: "Cycle tool activity (detailed, concise, hidden)",
+				},
 				{
 					keys: [act("app.links.hint")],
 					action: "Pick an extension link on screen by its tag; press again to browse the whole transcript",
 				},
-				{ keys: [act("app.ask.hide")], action: "Hide/show a pending ask question" },
-				{ keys: [act("app.ask.note")], action: "Add or edit a note on an ask option" },
-				{ keys: [act("app.approval.approve")], action: "Approve a pending tool call" },
-				{ keys: [act("app.thinking.toggle")], action: "Toggle thinking block visibility" },
-				{ keys: [act("app.editor.external")], action: "Edit message in external editor" },
-				{ keys: [act("app.local.open")], action: "Open a local:// file in external editor" },
-				{ keys: [act("app.retry")], action: "Retry last failed assistant turn" },
-				{ keys: [act("app.clipboard.pasteImage")], action: "Paste image or text from clipboard" },
+				{
+					keys: [act("app.ask.hide")],
+					action: "Hide/show a pending ask question",
+				},
+				{
+					keys: [act("app.ask.note")],
+					action: "Add or edit a note on an ask option",
+				},
+				{
+					keys: [act("app.approval.approve")],
+					action: "Approve a pending tool call",
+				},
+				{
+					keys: [act("app.thinking.toggle")],
+					action: "Toggle thinking block visibility",
+				},
+				{
+					keys: [act("app.editor.external")],
+					action: "Edit message in external editor",
+				},
+				{
+					keys: [act("app.local.open")],
+					action: "Open a local:// file in external editor",
+				},
+				{
+					keys: [act("app.retry")],
+					action: "Retry last failed assistant turn",
+				},
+				{
+					keys: [act("app.clipboard.pasteImage")],
+					action: "Paste image or text from clipboard",
+				},
 				{
 					keys: pushToTalk ? [{ text: "Hold " }, act("app.stt.pushToTalk")] : [act("app.stt.pushToTalk")],
 					action: pushToTalk
 						? "Speech-to-text (push-to-talk): hold to record, release to transcribe"
 						: "Speech-to-text (push-to-talk) (disabled)",
 				},
-				{ keys: [act("app.live.toggle")], action: "Start/stop live voice mode (/live)" },
+				{
+					keys: [act("app.live.toggle")],
+					action: "Start/stop live voice mode (/live)",
+				},
 				{
 					keys: [
 						act("app.agents.hub"),
@@ -136,16 +204,25 @@ export function hotkeyGroups(keybindings: KeybindingsManager): HotkeyGroup[] {
 					],
 					action: "Open the agent hub",
 				},
-				{ keys: [{ token: "#<number>" }], action: "GitHub issue/PR reference (e.g. `#3164` → `pr://`/`issue://`)" },
+				{
+					keys: [{ token: "#<number>" }],
+					action: "GitHub issue/PR reference (e.g. `#3164` → `pr://`/`issue://`)",
+				},
 				{
 					keys: [{ token: "#" }, { text: " / " }, { token: "#<text>" }],
 					action: "Prompt actions (copy / undo / move cursor)",
 				},
 				{ keys: [{ token: "/" }], action: "Slash commands" },
 				{ keys: [{ token: "!" }], action: "Run bash command" },
-				{ keys: [{ token: "!!" }], action: "Run bash command (excluded from context)" },
+				{
+					keys: [{ token: "!!" }],
+					action: "Run bash command (excluded from context)",
+				},
 				{ keys: [{ token: "$" }], action: "Run Python in shared kernel" },
-				{ keys: [{ token: "$$" }], action: "Run Python (excluded from context)" },
+				{
+					keys: [{ token: "$$" }],
+					action: "Run Python (excluded from context)",
+				},
 			],
 		},
 	];

@@ -56,7 +56,12 @@ describe("SessionManager.peekSessionInit", () => {
 		const sessionFile = manager.getSessionFile();
 		if (!sessionFile) throw new Error("Expected a persisted session file path");
 
-		manager.appendSessionInit({ systemPrompt: ["first"], task: "t1", tools: ["read"], spawns: "" });
+		manager.appendSessionInit({
+			systemPrompt: ["first"],
+			task: "t1",
+			tools: ["read"],
+			spawns: "",
+		});
 		manager.appendSessionInit({
 			systemPrompt: ["second", "rules"],
 			task: "t2",
@@ -84,8 +89,18 @@ describe("SessionManager.peekSessionInit", () => {
 		const sessionFile = manager.getSessionFile();
 		if (!sessionFile) throw new Error("Expected a persisted session file path");
 
-		manager.appendSessionInit({ systemPrompt: ["first"], task: "task", tools: ["read"], spawns: "" });
-		manager.appendSessionInit({ systemPrompt: ["second"], task: "task", tools: ["read"], spawns: "" });
+		manager.appendSessionInit({
+			systemPrompt: ["first"],
+			task: "task",
+			tools: ["read"],
+			spawns: "",
+		});
+		manager.appendSessionInit({
+			systemPrompt: ["second"],
+			task: "task",
+			tools: ["read"],
+			spawns: "",
+		});
 		manager.appendMessage(assistantMessage("journal tail"));
 
 		const peek = await SessionManager.peekSessionInit(sessionFile, new LargeFileSessionStorage());
@@ -99,8 +114,18 @@ describe("SessionManager.peekSessionInit", () => {
 		const manager = SessionManager.create(cwd, path.join(cwd, "sessions"), storage);
 		const sessionFile = manager.getSessionFile();
 		if (!sessionFile) throw new Error("Expected a persisted session file path");
-		manager.appendSessionInit({ systemPrompt: ["first"], task: "task", tools: ["read"], spawns: "" });
-		manager.appendSessionInit({ systemPrompt: ["second"], task: "task", tools: ["read"], spawns: "" });
+		manager.appendSessionInit({
+			systemPrompt: ["first"],
+			task: "task",
+			tools: ["read"],
+			spawns: "",
+		});
+		manager.appendSessionInit({
+			systemPrompt: ["second"],
+			task: "task",
+			tools: ["read"],
+			spawns: "",
+		});
 		manager.appendMessage(assistantMessage("journal tail"));
 
 		const peek = await SessionManager.peekSessionInit(sessionFile, storage);
@@ -123,7 +148,13 @@ describe("SessionManager.peekSessionInit", () => {
 	it("reads a legacy joined-string system prompt as one block", async () => {
 		const file = path.join(makeTempDir("@pi-peek-legacy-prompt-"), "legacy.jsonl");
 		const content = [
-			{ type: "session", version: 3, id: "legacy", timestamp: "2026-08-15T00:00:00.000Z", cwd: "/tmp" },
+			{
+				type: "session",
+				version: 3,
+				id: "legacy",
+				timestamp: "2026-08-15T00:00:00.000Z",
+				cwd: "/tmp",
+			},
 			{
 				type: "session_init",
 				id: "legacy-init",

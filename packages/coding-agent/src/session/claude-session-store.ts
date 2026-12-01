@@ -92,7 +92,13 @@ async function readHistoryIndex(file: string): Promise<Map<string, ClaudeHistory
 			const text = rawText ? cleanPreview(rawText) : undefined;
 			const cwd = stringField(value, "project");
 			if (!previous) {
-				metadata.set(id, { created: timestamp, modified: timestamp, firstMessage: text, cwd, messageCount: 1 });
+				metadata.set(id, {
+					created: timestamp,
+					modified: timestamp,
+					firstMessage: text,
+					cwd,
+					messageCount: 1,
+				});
 				continue;
 			}
 			if (timestamp < previous.created) {
@@ -231,7 +237,10 @@ function assistantContent(
 		if (block.type === "text" && typeof block.text === "string") {
 			content.push({ type: "text", text: block.text });
 		} else if (block.type === "thinking" && typeof block.thinking === "string") {
-			const thinking: ThinkingContent = { type: "thinking", thinking: block.thinking };
+			const thinking: ThinkingContent = {
+				type: "thinking",
+				thinking: block.thinking,
+			};
 			if (typeof block.signature === "string") thinking.thinkingSignature = block.signature;
 			content.push(thinking);
 		} else if (block.type === "tool_use") {
@@ -475,7 +484,13 @@ export class ClaudeSessionStore implements ForeignSessionStore {
 			for (const item of converted) {
 				synthetic += 1;
 				const id = uniqueEntryId(`claude-${sourceUuid}-${item.suffix}-${synthetic}`, usedIds);
-				const entry: SessionMessageEntry = { type: "message", id, parentId, timestamp, message: item.message };
+				const entry: SessionMessageEntry = {
+					type: "message",
+					id,
+					parentId,
+					timestamp,
+					message: item.message,
+				};
 				manager.ingestReplicatedEntry(entry);
 				parentId = id;
 			}

@@ -69,10 +69,17 @@ export function feedModelBadge(
 	const lead = thinking ? `${thinking} ` : "";
 	const suffix = advisor ? ` ${advisor}` : "";
 	const identityRoom = room - visibleWidth(lead) - visibleWidth(suffix);
-	if (identityRoom >= 1) return { lead, rest: `${truncateMiddle(model.identity, identityRoom)}${suffix}` };
+	if (identityRoom >= 1)
+		return {
+			lead,
+			rest: `${truncateMiddle(model.identity, identityRoom)}${suffix}`,
+		};
 	const advisorWidth = visibleWidth(advisor);
 	if (advisor && advisorWidth <= room)
-		return { lead: thinking && visibleWidth(lead) + advisorWidth <= room ? lead : "", rest: advisor };
+		return {
+			lead: thinking && visibleWidth(lead) + advisorWidth <= room ? lead : "",
+			rest: advisor,
+		};
 	return thinking && visibleWidth(thinking) <= room ? { lead: thinking, rest: "" } : undefined;
 }
 

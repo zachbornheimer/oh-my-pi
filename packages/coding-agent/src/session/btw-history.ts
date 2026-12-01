@@ -15,7 +15,11 @@ export {
 	getBtwTurnKey,
 } from "./btw-history-model";
 
-const imageSchema = type({ type: "'image'", data: "string", mimeType: "string" });
+const imageSchema = type({
+	type: "'image'",
+	data: "string",
+	mimeType: "string",
+});
 const turnFields = {
 	question: "string",
 	"images?": imageSchema.array(),
@@ -48,7 +52,10 @@ function parseRecord(value: unknown): BtwHistoryRecord {
 
 function snapshotRecord(record: BtwHistoryRecord, recover = false): BtwHistoryRecord {
 	const snapshotTurn = (turn: BtwHistoryTurn): BtwHistoryTurn =>
-		Object.freeze({ ...turn, status: recover && turn.status === "running" ? "interrupted" : turn.status });
+		Object.freeze({
+			...turn,
+			status: recover && turn.status === "running" ? "interrupted" : turn.status,
+		});
 	return Object.freeze({
 		...record,
 		status: recover && record.status === "running" ? "interrupted" : record.status,
@@ -80,7 +87,10 @@ async function readRecord(filePath: string): Promise<StoredRecord | undefined> {
 		if (path.basename(filePath) !== recordFileName(record.id)) {
 			throw new Error("Record id does not match its filename");
 		}
-		return { record, revision: new Bun.CryptoHasher("sha256").update(bytes).digest("hex") };
+		return {
+			record,
+			revision: new Bun.CryptoHasher("sha256").update(bytes).digest("hex"),
+		};
 	} catch (error) {
 		if (isEnoent(error)) return undefined;
 		throw new Error(`Failed to read BTW history ${filePath}: ${toError(error).message}`, { cause: error });
@@ -95,7 +105,10 @@ async function readTitle(filePath: string): Promise<string | undefined> {
 		return await fs.readFile(filePath, "utf8");
 	} catch (error) {
 		if (!isEnoent(error)) {
-			logger.warn("Ignoring unreadable BTW history title", { path: filePath, error: toError(error).message });
+			logger.warn("Ignoring unreadable BTW history title", {
+				path: filePath,
+				error: toError(error).message,
+			});
 		}
 		return undefined;
 	}

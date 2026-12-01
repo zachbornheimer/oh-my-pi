@@ -12,7 +12,10 @@ function createRuntime() {
 		addToHistory,
 		runtime: {
 			ctx: {
-				composer: { setText, addToHistory } as unknown as InteractiveModeContext["composer"],
+				composer: {
+					setText,
+					addToHistory,
+				} as unknown as InteractiveModeContext["composer"],
 				handleOmfgCommand,
 			} as unknown as InteractiveModeContext,
 		},

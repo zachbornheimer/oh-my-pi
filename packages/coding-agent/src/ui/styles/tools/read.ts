@@ -35,7 +35,11 @@ function paintRead(node: UiNode, cx: PaintContext): Block {
 	if (phase === "call") {
 		return {
 			rows: wrap(
-				statusLine(theme, { glyph: statusIcon(cx, "pending"), title: "Read", description: display || "…" }),
+				statusLine(theme, {
+					glyph: statusIcon(cx, "pending"),
+					title: "Read",
+					description: display || "…",
+				}),
 				width,
 			),
 		};
@@ -43,8 +47,15 @@ function paintRead(node: UiNode, cx: PaintContext): Block {
 	if (phase === "error") {
 		return {
 			rows: frameRows(theme, width, {
-				head: statusLine(theme, { glyph: statusIcon(cx, "error"), title: display ? `Read ${display}` : "Read" }),
-				sections: [{ lines: displayLines(term?.error ?? "").map(line => theme.fg("error", line)) }],
+				head: statusLine(theme, {
+					glyph: statusIcon(cx, "error"),
+					title: display ? `Read ${display}` : "Read",
+				}),
+				sections: [
+					{
+						lines: displayLines(term?.error ?? "").map(line => theme.fg("error", line)),
+					},
+				],
 				border: "error",
 				bg: outcomeBg("error"),
 			}),
@@ -88,7 +99,13 @@ function paintRead(node: UiNode, cx: PaintContext): Block {
 		return {
 			rows: markdownCellRows(
 				cx,
-				{ title, status: "complete", expanded, rendered, ...(output ? { output } : {}) },
+				{
+					title,
+					status: "complete",
+					expanded,
+					rendered,
+					...(output ? { output } : {}),
+				},
 				width,
 			),
 		};

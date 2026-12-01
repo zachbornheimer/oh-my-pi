@@ -75,7 +75,11 @@ type Rule =
 	| "judgment"
 	| "fallback";
 
-const FALLBACK_CAUSE_RULES: Record<string, Rule> = { from: "identity", trigger: "enum", reason: "error" };
+const FALLBACK_CAUSE_RULES: Record<string, Rule> = {
+	from: "identity",
+	trigger: "enum",
+	reason: "error",
+};
 
 function fields(rule: Rule, keys: readonly string[]): Record<string, Rule> {
 	return Object.fromEntries(keys.map(key => [key, rule]));
@@ -1869,12 +1873,20 @@ export async function anonymizeSessionTranscripts(session: AnonymizeSessionInput
 		}
 	} catch (error) {
 		subagentError = error instanceof Error ? error.message : String(error);
-		logger.warn("Failed to collect subagent transcripts for anonymization", { error: subagentError });
+		logger.warn("Failed to collect subagent transcripts for anonymization", {
+			error: subagentError,
+		});
 	}
 	for (const [key, sub] of Object.entries(subSessions)) {
 		const member = memberFor(key);
 		files.push([member, toJsonl(sub.header, sub.entries)]);
 		if (sub.malformedRecords > 0) malformed.push([member, sub.malformedRecords]);
 	}
-	return { files, subagentCount: files.length - 1, subagentError, malformed, unreadable };
+	return {
+		files,
+		subagentCount: files.length - 1,
+		subagentError,
+		malformed,
+		unreadable,
+	};
 }

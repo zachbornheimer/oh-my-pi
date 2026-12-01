@@ -31,7 +31,11 @@ function customMessage(customType: string, attribution: "agent" | "user"): Custo
 	};
 }
 
-const COLLAB_IMAGE: ImageContent = { type: "image", data: "aGVsbG8=", mimeType: "image/png" };
+const COLLAB_IMAGE: ImageContent = {
+	type: "image",
+	data: "aGVsbG8=",
+	mimeType: "image/png",
+};
 const QUOTED_THINKING_READER = getBundledModel("openai", "gpt-5.2");
 
 /** A writable-collab peer's prompt (the web Inbox's first instruction) as `CollabHost` submits it. */
@@ -143,7 +147,11 @@ describe("convertToLlm", () => {
 		const messages: AgentMessage[] = [
 			abortedAssistant([
 				{ type: "text", text: "partial answer" },
-				{ type: "thinking", thinking: "complete reasoning", thinkingSignature: "sig" },
+				{
+					type: "thinking",
+					thinking: "complete reasoning",
+					thinkingSignature: "sig",
+				},
 			]),
 			interruptedThinkingContinuity(),
 		];
@@ -178,7 +186,12 @@ function settledAssistant(text: string): AssistantMessage {
 }
 
 function userMessage(text: string, timestamp: number): AgentMessage {
-	return { role: "user", content: text, attribution: "user", timestamp } as AgentMessage;
+	return {
+		role: "user",
+		content: text,
+		attribution: "user",
+		timestamp,
+	} as AgentMessage;
 }
 
 describe("convertMessagesForContextView", () => {
@@ -213,7 +226,11 @@ describe("convertMessagesForContextView", () => {
 	});
 
 	it("maps source indices across omitted messages and image-bearing splits", () => {
-		const image = { type: "image" as const, data: "aaaa", mimeType: "image/png" };
+		const image = {
+			type: "image" as const,
+			data: "aaaa",
+			mimeType: "image/png",
+		};
 		const messages: AgentMessage[] = [
 			userMessage("question", 1),
 			{
@@ -465,7 +482,12 @@ describe("buildReplanTitleContext", () => {
 
 	it("does not feed an autoloaded skill prompt into title context", () => {
 		const skill = customMessage(SKILL_PROMPT_MESSAGE_TYPE, "agent");
-		skill.details = { name: "atomic-commit", path: "/tmp/SKILL.md", lineCount: 1, args: "issues/07-manual-llm.md" };
+		skill.details = {
+			name: "atomic-commit",
+			path: "/tmp/SKILL.md",
+			lineCount: 1,
+			args: "issues/07-manual-llm.md",
+		};
 
 		expect(buildReplanTitleContext([skill])).toBe("");
 	});
@@ -517,7 +539,12 @@ describe("operatorTitleText", () => {
 		["a collab prompt with no text", collabPrompt([{ type: "text", text: "  " }, COLLAB_IMAGE]), undefined],
 		[
 			"a user message the agent sent",
-			{ role: "user", content: "request budget low", attribution: "agent", timestamp: 1 },
+			{
+				role: "user",
+				content: "request budget low",
+				attribution: "agent",
+				timestamp: 1,
+			},
 			undefined,
 		],
 	])("reads the title text of %s", (_case, message, expected) => {
@@ -556,7 +583,10 @@ describe("buildTitleDriftTurns", () => {
 		]);
 
 		expect(turns.map(turn => turn.text[0])).toEqual(["n", "r", "s"]);
-		expect(turns[0]).toEqual({ role: "user", text: "now draft the release notes" });
+		expect(turns[0]).toEqual({
+			role: "user",
+			text: "now draft the release notes",
+		});
 		expect(turns.reduce((chars, turn) => chars + turn.text.length, 0)).toBeLessThanOrEqual(3000);
 	});
 

@@ -164,7 +164,10 @@ async function handleTodoAppendCommand(restArgs: string, runtime: SlashCommandRu
 	const current = currentPhases(runtime);
 	const phaseName = tokens.length === 1 ? undefined : tokens[0];
 	const content = tokens.length === 1 ? tokens[0]! : tokens.slice(1).join(" ");
-	const next = current.map(phase => ({ ...phase, tasks: phase.tasks.slice() }));
+	const next = current.map(phase => ({
+		...phase,
+		tasks: phase.tasks.slice(),
+	}));
 	let targetPhase: TodoPhase;
 
 	if (phaseName) {

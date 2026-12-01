@@ -65,7 +65,9 @@ export class LeftoverProcessTracker {
 			hasAmpersand: fresh.some(proc => proc.kind === "&"),
 			hasNohup: fresh.some(proc => proc.kind === "nohup"),
 		});
-		logger.debug("Leftover processes: sending reminder", { pids: fresh.map(proc => proc.pid) });
+		logger.debug("Leftover processes: sending reminder", {
+			pids: fresh.map(proc => proc.pid),
+		});
 		const message: Message = {
 			role: "developer",
 			content: [{ type: "text", text }],

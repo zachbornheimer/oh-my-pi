@@ -42,7 +42,10 @@ const MAX_EDITOR_ROWS = 6;
 const GUTTER = 2;
 const RAIL_MIN_WIDTH = 64;
 const RAIL_MIN_BODY = 40;
-const HINT_KEYS: Readonly<Record<string, string>> = { pageUp: "PgUp", pageDown: "PgDn" };
+const HINT_KEYS: Readonly<Record<string, string>> = {
+	pageUp: "PgUp",
+	pageDown: "PgDn",
+};
 
 /** Status text on one line: controls blanked, spaces collapsed. */
 export function statusText(text: string): string {
@@ -320,7 +323,10 @@ function chooserRows(model: AnnotationReviewModel, width: number, maxRows: numbe
 }
 
 /** What the open note does and where it lands. */
-export function noteCaption(model: AnnotationReviewModel): { action: string; location: string } {
+export function noteCaption(model: AnnotationReviewModel): {
+	action: string;
+	location: string;
+} {
 	let location: string;
 	let action: string;
 	const editing = model.editingIndex !== undefined;
@@ -356,7 +362,10 @@ function editorRows(model: AnnotationReviewModel, width: number, rows: number, t
 		let start = offset;
 		for (const piece of pieces.length > 0 ? pieces : [""]) {
 			const end = start + piece.length;
-			out.push({ line: piece, caret: cursor >= start && cursor <= end ? cursor - start : -1 });
+			out.push({
+				line: piece,
+				caret: cursor >= start && cursor <= end ? cursor - start : -1,
+			});
 			start = end;
 		}
 		offset += line.length + 1;

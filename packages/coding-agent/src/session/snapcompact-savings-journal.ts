@@ -84,7 +84,9 @@ export function createSnapcompactSavingsRecorder(
 			}
 			await fs.appendFile(journalPath, `${lines.join("\n")}\n`);
 		} catch (err) {
-			logger.debug("snapcompact savings journal append failed", { err: String(err) });
+			logger.debug("snapcompact savings journal append failed", {
+				err: String(err),
+			});
 		}
 	};
 }

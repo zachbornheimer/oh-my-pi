@@ -45,7 +45,12 @@ export interface ExtensionListCallbacks {
 
 /** One row of the list. */
 export type ListRow =
-	| { readonly type: "master"; readonly providerId: string; readonly providerName: string; readonly enabled: boolean }
+	| {
+			readonly type: "master";
+			readonly providerId: string;
+			readonly providerName: string;
+			readonly enabled: boolean;
+	  }
 	| {
 			readonly type: "kind-header";
 			readonly kind: ExtensionKind;
@@ -163,7 +168,13 @@ export class ExtensionListModel {
 		for (const kind of KIND_ORDER) {
 			const items = byKind.get(kind);
 			if (!items?.length) continue;
-			rows.push({ type: "kind-header", kind, label: kindLabel(kind), icon: kindIcon(kind), count: items.length });
+			rows.push({
+				type: "kind-header",
+				kind,
+				label: kindLabel(kind),
+				icon: kindIcon(kind),
+				count: items.length,
+			});
 			for (const item of items) rows.push({ type: "extension", item });
 		}
 		return rows;
@@ -358,7 +369,10 @@ export class ExtensionListModel {
 	/** Live MCP health for an unshadowed discovered server. */
 	mcpSnapshot(ext: Extension, shadowed: boolean, off: boolean): MCPRuntimeSnapshot | undefined {
 		return ext.kind === "mcp" && isDiscoveredMcpServer(ext.raw) && !shadowed
-			? snapshotMcpRuntime(ext.raw, this.mcpSource, { enabled: !off, shadowed: false })
+			? snapshotMcpRuntime(ext.raw, this.mcpSource, {
+					enabled: !off,
+					shadowed: false,
+				})
 			: undefined;
 	}
 
@@ -506,6 +520,9 @@ export function editLine(
 			return { text: value, cursor: value.length };
 	}
 	if (text && !/[\u0000-\u001f\u007f]/.test(text))
-		return { text: value.slice(0, cursor) + text + value.slice(cursor), cursor: cursor + text.length };
+		return {
+			text: value.slice(0, cursor) + text + value.slice(cursor),
+			cursor: cursor + text.length,
+		};
 	return { text: value, cursor };
 }

@@ -53,8 +53,16 @@ export const cfgSessionWorktreeScope = register({
 		description:
 			"Choose whether the resume picker's current folder includes sessions from other repository worktrees",
 		options: [
-			{ value: "directory", label: "This Directory", description: "Only sessions saved for this directory" },
-			{ value: "repo", label: "Repository Worktrees", description: "Also include sessions from sibling worktrees" },
+			{
+				value: "directory",
+				label: "This Directory",
+				description: "Only sessions saved for this directory",
+			},
+			{
+				value: "repo",
+				label: "Repository Worktrees",
+				description: "Also include sessions from sibling worktrees",
+			},
 		],
 	},
 });
@@ -148,7 +156,11 @@ export const cfgPrewalkAuto = register({
 		description:
 			"Ask the native judge resolved through the 'judge' role whether each new top-level user task front-loads its hard reasoning. Needs a native judge; without one nothing is classified. Independent of Enable Prewalk.",
 		options: [
-			{ value: "off", label: "Off", description: "Never classify prompts for prewalk" },
+			{
+				value: "off",
+				label: "Off",
+				description: "Never classify prompts for prewalk",
+			},
 			{
 				value: "suggest",
 				label: "Suggest",
@@ -337,7 +349,10 @@ export const cfgModelLoopGuardEnabled = register({
 	type: "boolean",
 	default: true,
 	// Kill switch shared with pi-ai's stream-level guard (`utils/thinking-loop.ts`); only `1` disables.
-	env: { name: "PI_NO_THINKING_LOOP_GUARD", parse: raw => (raw === "1" ? false : undefined) },
+	env: {
+		name: "PI_NO_THINKING_LOOP_GUARD",
+		parse: raw => (raw === "1" ? false : undefined),
+	},
 	ui: {
 		tab: "model",
 		group: "Thinking",
@@ -425,8 +440,16 @@ export const cfgInlineToolDescriptors = register({
 				label: "Auto",
 				description: "Inline descriptors for Gemini models; keep them in tool schemas otherwise",
 			},
-			{ value: "on", label: "On", description: "Always inline descriptors in the system prompt" },
-			{ value: "off", label: "Off", description: "Keep descriptors in provider tool schemas only" },
+			{
+				value: "on",
+				label: "On",
+				description: "Always inline descriptors in the system prompt",
+			},
+			{
+				value: "off",
+				label: "Off",
+				description: "Keep descriptors in provider tool schemas only",
+			},
 		],
 	},
 });
@@ -561,7 +584,11 @@ export const cfgPersonality = register({
 				label: "Pragmatic",
 				description: "Direct, efficient engineer focused on clarity and rigor",
 			},
-			{ value: "none", label: "None", description: "Omit the personality block entirely" },
+			{
+				value: "none",
+				label: "None",
+				description: "Omit the personality block entirely",
+			},
 		],
 	},
 });
@@ -718,9 +745,21 @@ export const cfgTextVerbosity = register({
 		label: "Text Verbosity",
 		description: "OpenAI Responses and Codex response verbosity (low, medium, or high)",
 		options: [
-			{ value: "low", label: "Low", description: "Prefer concise responses (default)" },
-			{ value: "medium", label: "Medium", description: "Balance brevity and detail" },
-			{ value: "high", label: "High", description: "Prefer detailed responses" },
+			{
+				value: "low",
+				label: "Low",
+				description: "Prefer concise responses (default)",
+			},
+			{
+				value: "medium",
+				label: "Medium",
+				description: "Balance brevity and detail",
+			},
+			{
+				value: "high",
+				label: "High",
+				description: "Prefer detailed responses",
+			},
 		],
 	},
 });
@@ -787,7 +826,12 @@ export const cfgTierDevin = register({
 
 /** Per-family service tiers configured by the `tier.<family>` settings; the starting `/fast` state of a fresh session. */
 export const cfgTiers = combine(
-	{ openai: cfgTierOpenai, anthropic: cfgTierAnthropic, google: cfgTierGoogle, devin: cfgTierDevin },
+	{
+		openai: cfgTierOpenai,
+		anthropic: cfgTierAnthropic,
+		google: cfgTierGoogle,
+		devin: cfgTierDevin,
+	},
 	buildServiceTierByFamily,
 );
 
@@ -824,7 +868,11 @@ export const cfgTierAdvisor = register({
 });
 
 // Retries
-export const cfgRetryEnabled = register({ id: "retry.enabled", type: "boolean", default: true });
+export const cfgRetryEnabled = register({
+	id: "retry.enabled",
+	type: "boolean",
+	default: true,
+});
 
 export const cfgRetryMaxRetries = register({
 	id: "retry.maxRetries",
@@ -845,7 +893,11 @@ export const cfgRetryMaxRetries = register({
 	},
 });
 
-export const cfgRetryBaseDelayMs = register({ id: "retry.baseDelayMs", type: "number", default: 500 });
+export const cfgRetryBaseDelayMs = register({
+	id: "retry.baseDelayMs",
+	type: "number",
+	default: 500,
+});
 
 export const cfgRetryMaxDelayMs = register({
 	id: "retry.maxDelayMs",
@@ -898,7 +950,11 @@ export const cfgRetryFallbackOn = register({
 		label: "Fallback Trigger",
 		description: "Which failed requests may switch to a configured fallback model",
 		options: [
-			{ value: "any", label: "Any error", description: "Every provider error may switch models" },
+			{
+				value: "any",
+				label: "Any error",
+				description: "Every provider error may switch models",
+			},
 			{
 				value: "usage-limit",
 				label: "Usage limits only",
@@ -951,7 +1007,11 @@ export const cfgRetryUsageReservePct = register({
 			"Treat a coding-plan model as near its limit below this remaining percentage. Unknown or unmapped usage keeps the primary model.",
 		condition: "usageAwareFallbackEnabled",
 		options: [
-			{ value: "5", label: "5%", description: "Act only when nearly exhausted" },
+			{
+				value: "5",
+				label: "5%",
+				description: "Act only when nearly exhausted",
+			},
 			{ value: "10", label: "10%", description: "Balanced safety margin" },
 			{ value: "15", label: "15%", description: "Conservative" },
 			{ value: "20", label: "20%", description: "Early protection" },
@@ -1020,7 +1080,11 @@ export const cfgRetryFallbackRevertPolicy = register({
 				label: "Cooldown expiry",
 				description: "Return to the primary model after its suppression window ends",
 			},
-			{ value: "never", label: "Never", description: "Stay on the fallback model until manually changed" },
+			{
+				value: "never",
+				label: "Never",
+				description: "Stay on the fallback model until manually changed",
+			},
 		],
 	},
 });
@@ -1114,7 +1178,11 @@ export const cfgProvidersFireworksTier = register({
 		description:
 			'Serving path for Fireworks requests. Priority sends `service_tier: "priority"` for higher reliability during peak traffic at a higher price; Standard omits it. Fast (`-fast`) models ignore this — Fast is its own serving path.',
 		options: [
-			{ value: "standard", label: "Standard", description: "Default serving path (no service_tier)" },
+			{
+				value: "standard",
+				label: "Standard",
+				description: "Default serving path (no service_tier)",
+			},
 			{
 				value: "priority",
 				label: "Priority",
@@ -1175,8 +1243,16 @@ export const cfgProvidersAutoThinkingMaxEffort = register({
 			"Highest effort the `auto` classifier may resolve. `xhigh` keeps the classifier one tier below the top, so only an explicit `ultrathink` reaches `max`; `max` lets a turn the classifier judges exceptional bill the top tier on models that expose it.",
 		condition: "autoThinkingActive",
 		options: [
-			{ value: "xhigh", label: "xhigh", description: "Classifier stops at xhigh (default)" },
-			{ value: "max", label: "max", description: "Classifier may resolve max where the model supports it" },
+			{
+				value: "xhigh",
+				label: "xhigh",
+				description: "Classifier stops at xhigh (default)",
+			},
+			{
+				value: "max",
+				label: "max",
+				description: "Classifier may resolve max where the model supports it",
+			},
 		],
 	},
 });
@@ -1219,9 +1295,17 @@ export const cfgProvidersKimiApiFormat = register({
 		label: "Kimi API Format",
 		description: "API format for Kimi Code provider (auto follows live model metadata)",
 		options: [
-			{ value: "auto", label: "Auto", description: "Use the model's server-declared protocol" },
+			{
+				value: "auto",
+				label: "Auto",
+				description: "Use the model's server-declared protocol",
+			},
 			{ value: "openai", label: "OpenAI", description: "api.kimi.com" },
-			{ value: "anthropic", label: "Anthropic", description: "api.moonshot.ai" },
+			{
+				value: "anthropic",
+				label: "Anthropic",
+				description: "api.moonshot.ai",
+			},
 		],
 	},
 });
@@ -1238,8 +1322,16 @@ export const cfgProvidersOpenaiWebsockets = register({
 		description: "WebSocket policy for OpenAI Codex models only",
 		options: [
 			{ value: "auto", label: "Auto", description: "Use Codex model defaults" },
-			{ value: "off", label: "Off", description: "Disable WebSockets for OpenAI Codex models" },
-			{ value: "on", label: "On", description: "Force websockets for OpenAI Codex models" },
+			{
+				value: "off",
+				label: "Off",
+				description: "Disable WebSockets for OpenAI Codex models",
+			},
+			{
+				value: "on",
+				label: "On",
+				description: "Force websockets for OpenAI Codex models",
+			},
 		],
 	},
 });
@@ -1331,7 +1423,11 @@ export const cfgProvidersCacheRetention = register({
 				description:
 					"Longer TTL where supported (Anthropic/Bedrock 1h, OpenAI GPT-5.6+ Responses 12h); pricier writes, only warmed during active runs",
 			},
-			{ value: "none", label: "Off", description: "Disable prompt caching and cache-affinity routing" },
+			{
+				value: "none",
+				label: "Off",
+				description: "Disable prompt caching and cache-affinity routing",
+			},
 		],
 	},
 });
@@ -1382,7 +1478,11 @@ export const cfgProvidersCacheWarmingStrategy = register({
 				description:
 					"Refresh while the refresh spend stays within the cheaper buy-out, then compact large prompts or let the entry expire",
 			},
-			{ value: "keepalive", label: "Keep Alive", description: "Never compact; refresh until it stops paying" },
+			{
+				value: "keepalive",
+				label: "Keep Alive",
+				description: "Never compact; refresh until it stops paying",
+			},
 			{
 				value: "compact",
 				label: "Compact",
@@ -1443,7 +1543,11 @@ export const cfgProvidersStreamFirstEventTimeoutSeconds = register({
 		description:
 			"Seconds to wait for the first model stream event; -1 uses provider/env defaults, 0 disables the watchdog",
 		options: [
-			{ value: "-1", label: "Auto", description: "Use provider defaults and PI_* timeout env vars" },
+			{
+				value: "-1",
+				label: "Auto",
+				description: "Use provider defaults and PI_* timeout env vars",
+			},
 			{ value: "0", label: "Off", description: "Disable first-event timeout" },
 			{ value: "300", label: "5 minutes" },
 			{ value: "600", label: "10 minutes" },
@@ -1463,7 +1567,11 @@ export const cfgProvidersStreamIdleTimeoutSeconds = register({
 		description:
 			"Seconds a model stream may stay silent between events; -1 uses provider/env defaults, 0 disables the watchdog",
 		options: [
-			{ value: "-1", label: "Auto", description: "Use provider defaults and PI_* timeout env vars" },
+			{
+				value: "-1",
+				label: "Auto",
+				description: "Use provider defaults and PI_* timeout env vars",
+			},
 			{ value: "0", label: "Off", description: "Disable idle timeout" },
 			{ value: "300", label: "5 minutes" },
 			{ value: "600", label: "10 minutes" },
@@ -1484,10 +1592,26 @@ export const cfgProvidersOpenrouterVariant = register({
 		description:
 			"Default routing-variant suffix appended to OpenRouter model IDs (overridden when the selector already names a variant)",
 		options: [
-			{ value: "default", label: "Default", description: "No suffix; use OpenRouter's default routing" },
-			{ value: "nitro", label: ":nitro", description: "Prioritize throughput / lowest latency" },
-			{ value: "floor", label: ":floor", description: "Prioritize cheapest available provider" },
-			{ value: "online", label: ":online", description: "Enable OpenRouter's web-search plugin" },
+			{
+				value: "default",
+				label: "Default",
+				description: "No suffix; use OpenRouter's default routing",
+			},
+			{
+				value: "nitro",
+				label: ":nitro",
+				description: "Prioritize throughput / lowest latency",
+			},
+			{
+				value: "floor",
+				label: ":floor",
+				description: "Prioritize cheapest available provider",
+			},
+			{
+				value: "online",
+				label: ":online",
+				description: "Enable OpenRouter's web-search plugin",
+			},
 			{
 				value: "exacto",
 				label: ":exacto",
@@ -1513,10 +1637,26 @@ export const cfgProvidersFetch = register({
 				label: "Auto",
 				description: "Priority: local > parallel > firecrawl > jina",
 			},
-			{ value: "local", label: "Local", description: "In-process reader engine (always available)" },
-			{ value: "parallel", label: "Parallel", description: "Requires PARALLEL_API_KEY" },
-			{ value: "firecrawl", label: "Firecrawl", description: "Requires FIRECRAWL_API_KEY" },
-			{ value: "jina", label: "Jina", description: "Uses r.jina.ai reader (JINA_API_KEY optional)" },
+			{
+				value: "local",
+				label: "Local",
+				description: "In-process reader engine (always available)",
+			},
+			{
+				value: "parallel",
+				label: "Parallel",
+				description: "Requires PARALLEL_API_KEY",
+			},
+			{
+				value: "firecrawl",
+				label: "Firecrawl",
+				description: "Requires FIRECRAWL_API_KEY",
+			},
+			{
+				value: "jina",
+				label: "Jina",
+				description: "Uses r.jina.ai reader (JINA_API_KEY optional)",
+			},
 		],
 	},
 });
@@ -1554,9 +1694,21 @@ function resetWindowSetting<const Id extends string>(id: Id, label: string, desc
 			label,
 			description: `${description} unset asks before spending and never spends without a prompt; yes spends without asking; no never spends.`,
 			options: [
-				{ value: "unset", label: "Unset", description: "Ask before spending; never spend without a prompt." },
-				{ value: "yes", label: "Yes", description: "Spend eligible saved resets without asking." },
-				{ value: "no", label: "No", description: "Never spend saved resets for this window." },
+				{
+					value: "unset",
+					label: "Unset",
+					description: "Ask before spending; never spend without a prompt.",
+				},
+				{
+					value: "yes",
+					label: "Yes",
+					description: "Spend eligible saved resets without asking.",
+				},
+				{
+					value: "no",
+					label: "No",
+					description: "Never spend saved resets for this window.",
+				},
 			],
 		},
 	});
@@ -1713,7 +1865,10 @@ export const resetWindowSettings: Record<
 	"openai-codex" | "anthropic",
 	Partial<Record<ResetWindow, Setting<ResetAutoRedeemMode>>>
 > = {
-	"openai-codex": { "5h": cfgCodexResetsAutoRedeem5h, weekly: cfgCodexResetsAutoRedeemWeekly },
+	"openai-codex": {
+		"5h": cfgCodexResetsAutoRedeem5h,
+		weekly: cfgCodexResetsAutoRedeemWeekly,
+	},
 	anthropic: {
 		"5h": cfgClaudeResetsAutoRedeem5h,
 		weekly: cfgClaudeResetsAutoRedeemWeekly,
@@ -1745,24 +1900,60 @@ export const cfgProviderAppendOnlyContext = register({
 		description:
 			"Cache system prompt + tool specs and keep an append-only message log so provider prefix caches (DeepSeek, Xiaomi/SGLang, Anthropic) hit at maximum rate. Auto enables for known prefix-cache providers.",
 		options: [
-			{ value: "auto", label: "Auto", description: "Enable for known prefix-cache providers (recommended)" },
-			{ value: "on", label: "On", description: "Always enable append-only context" },
-			{ value: "off", label: "Off", description: "Disable append-only context" },
+			{
+				value: "auto",
+				label: "Auto",
+				description: "Enable for known prefix-cache providers (recommended)",
+			},
+			{
+				value: "on",
+				label: "On",
+				description: "Always enable append-only context",
+			},
+			{
+				value: "off",
+				label: "Off",
+				description: "Disable append-only context",
+			},
 		],
 	},
 });
 
-export const cfgThinkingBudgetsMinimal = register({ id: "thinkingBudgets.minimal", type: "number", default: 1024 });
+export const cfgThinkingBudgetsMinimal = register({
+	id: "thinkingBudgets.minimal",
+	type: "number",
+	default: 1024,
+});
 
-export const cfgThinkingBudgetsLow = register({ id: "thinkingBudgets.low", type: "number", default: 2048 });
+export const cfgThinkingBudgetsLow = register({
+	id: "thinkingBudgets.low",
+	type: "number",
+	default: 2048,
+});
 
-export const cfgThinkingBudgetsMedium = register({ id: "thinkingBudgets.medium", type: "number", default: 8192 });
+export const cfgThinkingBudgetsMedium = register({
+	id: "thinkingBudgets.medium",
+	type: "number",
+	default: 8192,
+});
 
-export const cfgThinkingBudgetsHigh = register({ id: "thinkingBudgets.high", type: "number", default: 16384 });
+export const cfgThinkingBudgetsHigh = register({
+	id: "thinkingBudgets.high",
+	type: "number",
+	default: 16384,
+});
 
-export const cfgThinkingBudgetsXhigh = register({ id: "thinkingBudgets.xhigh", type: "number", default: 32768 });
+export const cfgThinkingBudgetsXhigh = register({
+	id: "thinkingBudgets.xhigh",
+	type: "number",
+	default: 32768,
+});
 
-export const cfgThinkingBudgetsMax = register({ id: "thinkingBudgets.max", type: "number", default: 32768 });
+export const cfgThinkingBudgetsMax = register({
+	id: "thinkingBudgets.max",
+	type: "number",
+	default: 32768,
+});
 
 /** Token budget per thinking level (`thinkingBudgets.*`) on transports that accept reasoning token budgets. */
 export const cfgThinkingBudgets = combine({

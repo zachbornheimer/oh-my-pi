@@ -47,7 +47,13 @@ function paintSkill(node: UiNode, cx: PaintContext): Block {
 	const header = term.lines ? `${pill}  ${theme.fg("muted", term.lines)}` : pill;
 	const content: string[] = [...wrap(header, inner)];
 	if (term.leading && term.draft)
-		content.push("", ...bubbleMarkdown(theme, term.draft, inner, { chips: term.chips, hyperlinks: cx.hyperlinks }));
+		content.push(
+			"",
+			...bubbleMarkdown(theme, term.draft, inner, {
+				chips: term.chips,
+				hyperlinks: cx.hyperlinks,
+			}),
+		);
 	if (term.expanded && term.prompt) {
 		content.push("", theme.fg("muted", "prompt"), "", ...bubbleMarkdown(theme, term.prompt, inner, {}));
 	}

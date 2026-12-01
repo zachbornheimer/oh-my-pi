@@ -81,7 +81,9 @@ describe("BlobStore content-addressed writes", () => {
 			(file: fs.PathOrFileDescriptor, written: string | NodeJS.ArrayBufferView) => {
 				if (!Buffer.isBuffer(written)) throw new Error("blob writes stage raw bytes");
 				realWriteFileSync(file, written.subarray(0, 5));
-				throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" });
+				throw Object.assign(new Error("no space left on device"), {
+					code: "ENOSPC",
+				});
 			},
 		);
 		try {
@@ -99,7 +101,9 @@ describe("BlobStore content-addressed writes", () => {
 		// Filesystems without hardlinks (FAT/exFAT, some network shares) take the
 		// copy fallback; an existing complete copy must not be rewritten per put.
 		vi.spyOn(fs, "linkSync").mockImplementation(() => {
-			throw Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+			throw Object.assign(new Error("operation not permitted"), {
+				code: "EPERM",
+			});
 		});
 		try {
 			const { displayPath } = store.putSync(data, { extension: "png" });

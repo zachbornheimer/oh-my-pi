@@ -251,7 +251,11 @@ export interface HookEditorHandle {
 	attachImage(image: ImageContent, dims?: { readonly width: number; readonly height: number }): string | undefined;
 }
 
-export function HookEditor(props: HookEditorProps & { readonly ref?: (handle: HookEditorHandle) => void }): JSXNode {
+export function HookEditor(
+	props: HookEditorProps & {
+		readonly ref?: (handle: HookEditorHandle) => void;
+	},
+): JSXNode {
 	const options = props.options ?? {};
 	const prompt = options.promptStyle === true;
 	const question = options.question;
@@ -288,7 +292,10 @@ export function HookEditor(props: HookEditorProps & { readonly ref?: (handle: Ho
 		},
 		paste: value => {
 			const { text, cursor } = untrack(line);
-			edit({ text: text.slice(0, cursor) + value + text.slice(cursor), cursor: cursor + value.length });
+			edit({
+				text: text.slice(0, cursor) + value + text.slice(cursor),
+				cursor: cursor + value.length,
+			});
 		},
 		attachImage: (image, dims) => {
 			if (!options.acceptImages || !open) return undefined;
@@ -301,9 +308,14 @@ export function HookEditor(props: HookEditorProps & { readonly ref?: (handle: Ho
 	const value = (): { text: string; images: readonly ImageContent[] } => {
 		const text = untrack(line).text;
 		const attached = untrack(images);
-		const compacted = compactImageMarkers(text, attached.length, { byAppearance: true });
+		const compacted = compactImageMarkers(text, attached.length, {
+			byAppearance: true,
+		});
 		return compacted
-			? { text: compacted.text, images: compacted.keep.map(i => attached[i]!) }
+			? {
+					text: compacted.text,
+					images: compacted.keep.map(i => attached[i]!),
+				}
 			: { text, images: attached };
 	};
 	const submit = () => {
@@ -352,7 +364,10 @@ export function HookEditor(props: HookEditorProps & { readonly ref?: (handle: Ho
 				else if (matchesAnyKey(key, appExternalEditorKeys())) void external();
 				else if (key.id === "enter" && !prompt) {
 					const { text, cursor } = untrack(line);
-					edit({ text: `${text.slice(0, cursor)}\n${text.slice(cursor)}`, cursor: cursor + 1 });
+					edit({
+						text: `${text.slice(0, cursor)}\n${text.slice(cursor)}`,
+						cursor: cursor + 1,
+					});
 				} else return false;
 				return true;
 			}}

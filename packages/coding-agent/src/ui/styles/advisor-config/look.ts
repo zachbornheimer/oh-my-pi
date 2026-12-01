@@ -63,7 +63,11 @@ export type AdvisorScreenLook =
 			readonly cursor: number;
 			readonly preview: readonly AdvisorPreviewLine[];
 	  }
-	| { readonly k: "list"; readonly options: readonly AdvisorListOption[]; readonly cursor: number }
+	| {
+			readonly k: "list";
+			readonly options: readonly AdvisorListOption[];
+			readonly cursor: number;
+	  }
 	| { readonly k: "input"; readonly text: string; readonly cursor: number }
 	| {
 			readonly k: "models";
@@ -74,7 +78,12 @@ export type AdvisorScreenLook =
 			readonly selected: string | undefined;
 			readonly detail: string;
 	  }
-	| { readonly k: "editor"; readonly title: string; readonly text: string; readonly cursor: number };
+	| {
+			readonly k: "editor";
+			readonly title: string;
+			readonly text: string;
+			readonly cursor: number;
+	  };
 
 /** The look's term facts. */
 export type AdvisorLookTerm = {
@@ -116,7 +125,10 @@ function lookTerm(node: UiNode): AdvisorLookTerm {
 }
 
 function previewScroll(node: UiNode) {
-	return nodeState<PreviewScroll>(node, PREVIEW_SCROLL, () => ({ key: "", offset: 0 }));
+	return nodeState<PreviewScroll>(node, PREVIEW_SCROLL, () => ({
+		key: "",
+		offset: 0,
+	}));
 }
 
 /** The sidebar width at `width`, as the two-pane split sizes it. */
@@ -133,7 +145,10 @@ function border(theme: Theme, text: string): string {
 
 function titled(theme: Theme, title: string, room: number): { shown: string; width: number } {
 	const shown = truncate(` ${title} `, Math.max(0, room));
-	return { shown: theme.style("strong", theme.fg("accent", shown)), width: visibleWidth(shown) };
+	return {
+		shown: theme.style("strong", theme.fg("accent", shown)),
+		width: visibleWidth(shown),
+	};
 }
 
 function topRule(theme: Theme, width: number, title: string, split: number | undefined): string {
@@ -283,7 +298,13 @@ function layoutEditorText(text: string, width: number): TextRow[] {
 	for (let l = 0; l < lines.length; l++) {
 		const line = lines[l]!;
 		// Runs of blanks, runs of narrow non-blanks, and each wide grapheme alone.
-		const tokens: { start: number; end: number; width: number; blank: boolean; wide: boolean }[] = [];
+		const tokens: {
+			start: number;
+			end: number;
+			width: number;
+			blank: boolean;
+			wide: boolean;
+		}[] = [];
 		for (const { segment, index } of segmentGraphemes(line)) {
 			const cells = Bun.stringWidth(segment);
 			const blank = /^\s+$/.test(segment);
@@ -293,14 +314,25 @@ function layoutEditorText(text: string, width: number): TextRow[] {
 				previous.end = index + segment.length;
 				previous.width += cells;
 			} else {
-				tokens.push({ start: index, end: index + segment.length, width: cells, blank, wide });
+				tokens.push({
+					start: index,
+					end: index + segment.length,
+					width: cells,
+					blank,
+					wide,
+				});
 			}
 		}
 		let start = 0;
 		let rowWidth = 0;
 		let textEnd = 0;
 		const close = (end: number, next: number): void => {
-			rows.push({ start: offset + start, textEnd: offset + end, end: offset + next, last: false });
+			rows.push({
+				start: offset + start,
+				textEnd: offset + end,
+				end: offset + next,
+				last: false,
+			});
 			start = next;
 			rowWidth = 0;
 			textEnd = next;
@@ -405,7 +437,14 @@ function paintAdvisorConfig(node: UiNode, cx: PaintContext): Block {
 		case "list": {
 			left = selectList(theme, screen.options, screen.cursor, pane, Math.max(1, screen.options.length)).rows;
 			for (let i = 0; i < screen.options.length && i < body; i++)
-				hits.push({ row: 1 + i, col: 2, width: pane, height: 1, node, item: `row:${i}` });
+				hits.push({
+					row: 1 + i,
+					col: 2,
+					width: pane,
+					height: 1,
+					node,
+					item: `row:${i}`,
+				});
 			break;
 		}
 		case "input":
@@ -416,7 +455,15 @@ function paintAdvisorConfig(node: UiNode, cx: PaintContext): Block {
 			left = models.rows;
 			for (let i = 0; i < models.ids.length && i < body; i++) {
 				const id = models.ids[i];
-				if (id !== undefined) hits.push({ row: 1 + i, col: 2, width: pane, height: 1, node, item: `model:${id}` });
+				if (id !== undefined)
+					hits.push({
+						row: 1 + i,
+						col: 2,
+						width: pane,
+						height: 1,
+						node,
+						item: `model:${id}`,
+					});
 			}
 			break;
 		}
@@ -437,7 +484,14 @@ function paintAdvisorConfig(node: UiNode, cx: PaintContext): Block {
 		const bar = border(theme, theme.symbols.box.vertical);
 		for (let r = 0; r < body; r++)
 			rows.push(`${bar} ${padTo(left[r] ?? "", split)} ${bar} ${padTo(preview[r] ?? "", right)} ${bar}`);
-		hits.push({ row: 1, col: split + 5, width: right, height: body, node, item: "preview" });
+		hits.push({
+			row: 1,
+			col: split + 5,
+			width: right,
+			height: body,
+			node,
+			item: "preview",
+		});
 	}
 	rows.push(midRule(theme, width, split));
 	rows.push(frameRow(theme, truncate(theme.fg("dim", term.footer), Math.max(0, width - 4)), width));
@@ -450,7 +504,10 @@ function paintAdvisorConfig(node: UiNode, cx: PaintContext): Block {
 		),
 	);
 	// Never wider than the width (tiny widths cut the frame).
-	return { rows: rows.map(row => (visibleWidth(row) > width ? sliceColumns(row, 0, width) : row)), hits };
+	return {
+		rows: rows.map(row => (visibleWidth(row) > width ? sliceColumns(row, 0, width) : row)),
+		hits,
+	};
 }
 
 defineRolePainter("prefs", ADVISOR_CONFIG_ROLE, paintAdvisorConfig);
@@ -460,7 +517,13 @@ defineRoleWidget("prefs", ADVISOR_CONFIG_ROLE, {
 		const item = hit.item ?? "";
 		const wheel = mouse.button === "wheel-up" ? -1 : mouse.button === "wheel-down" ? 1 : 0;
 		const emit = (value: string): void =>
-			cx.emit({ type: "action", key: cx.keypath, act: ADVISOR_POINTER_ACT, value, mods: [] });
+			cx.emit({
+				type: "action",
+				key: cx.keypath,
+				act: ADVISOR_POINTER_ACT,
+				value,
+				mods: [],
+			});
 		if (item === "preview") {
 			if (wheel !== 0) {
 				const term = lookTerm(node);

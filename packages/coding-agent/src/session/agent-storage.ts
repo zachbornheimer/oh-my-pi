@@ -152,7 +152,13 @@ function normalizeModelPerfSample(modelKey: string, sample: ModelPerfSample): Mo
 		sample.ttftMs !== undefined && Number.isFinite(sample.ttftMs) && sample.ttftMs > 0 && sample.ttftMs < durationMs
 			? sample.ttftMs
 			: undefined;
-	return { modelKey, outputTokens, durationMs, ttftSamples: ttftMs !== undefined ? 1 : 0, ttftMs: ttftMs ?? 0 };
+	return {
+		modelKey,
+		outputTokens,
+		durationMs,
+		ttftSamples: ttftMs !== undefined ? 1 : 0,
+		ttftMs: ttftMs ?? 0,
+	};
 }
 
 /**
@@ -233,7 +239,9 @@ export class AgentStorage implements AgentStorageApi {
 	/** One backfill *check* per process; the persistent gate is the meta marker. */
 	#perfBackfillChecked = false;
 	/** Coalesces per-turn perf samples into one deferred transaction off the turn's hot path. */
-	#perfDrain = new AsyncDrain<ModelPerfInsert>(MODEL_PERF_FLUSH_DELAY_MS, { unref: true });
+	#perfDrain = new AsyncDrain<ModelPerfInsert>(MODEL_PERF_FLUSH_DELAY_MS, {
+		unref: true,
+	});
 	#closing = false;
 
 	private constructor(dbPath: string) {
@@ -279,7 +287,9 @@ export class AgentStorage implements AgentStorageApi {
 			const preserved = this.#preservedPath;
 			if (preserved) {
 				// Copy ciphertext and salts before publishing the recovered handle.
-				authStore = new SqliteAuthCredentialStore(db, { borrowConnection: true });
+				authStore = new SqliteAuthCredentialStore(db, {
+					borrowConnection: true,
+				});
 				authStore.salvageQuarantinedCredentials(preserved);
 			}
 			const connection: AgentConnection = {
@@ -426,7 +436,9 @@ CREATE TABLE settings (
 						logger.warn("AgentStorage legacy settings invalid shape");
 					}
 				} catch (error) {
-					logger.warn("AgentStorage failed to parse legacy settings", { error: String(error) });
+					logger.warn("AgentStorage failed to parse legacy settings", {
+						error: String(error),
+					});
 				}
 			}
 
@@ -603,7 +615,9 @@ FROM model_usage_legacy
 			try {
 				checkpointWal(connection.db);
 			} catch (error) {
-				logger.debug("AgentStorage: WAL checkpoint on close failed", { error: String(error) });
+				logger.debug("AgentStorage: WAL checkpoint on close failed", {
+					error: String(error),
+				});
 			}
 		}
 		try {
@@ -655,7 +669,10 @@ FROM model_usage_legacy
 			this.#connection.upsertModelUsage.run(modelKey);
 			this.#modelUsageCache = null;
 		} catch (error) {
-			logger.warn("AgentStorage failed to record model usage", { modelKey, error: String(error) });
+			logger.warn("AgentStorage failed to record model usage", {
+				modelKey,
+				error: String(error),
+			});
 		}
 	}
 
@@ -673,7 +690,9 @@ FROM model_usage_legacy
 			this.#modelUsageCache = rows.map(row => row.model_key);
 			return this.#modelUsageCache;
 		} catch (error) {
-			logger.warn("AgentStorage failed to get model usage order", { error: String(error) });
+			logger.warn("AgentStorage failed to get model usage order", {
+				error: String(error),
+			});
 			return [];
 		}
 	}
@@ -686,7 +705,11 @@ FROM model_usage_legacy
 		try {
 			this.#connection.usage[kind].upsert.run(name);
 		} catch (error) {
-			logger.warn("AgentStorage failed to record usage", { kind, name, error: String(error) });
+			logger.warn("AgentStorage failed to record usage", {
+				kind,
+				name,
+				error: String(error),
+			});
 		}
 	}
 
@@ -704,7 +727,10 @@ FROM model_usage_legacy
 			using claim = this.#db.prepare("INSERT OR IGNORE INTO notice_claims (key, expires_at_ms) VALUES (?, ?)");
 			return claim.run(key, expiresAtMs).changes > 0;
 		} catch (error) {
-			logger.warn("AgentStorage failed to claim notice", { key, error: String(error) });
+			logger.warn("AgentStorage failed to claim notice", {
+				key,
+				error: String(error),
+			});
 			return false;
 		}
 	}
@@ -715,12 +741,18 @@ FROM model_usage_legacy
 	 */
 	listUsage(kind: UsageKind): Record<string, number> {
 		try {
-			const rows = this.#connection.usage[kind].list.all() as Array<{ name: string; count: number }>;
+			const rows = this.#connection.usage[kind].list.all() as Array<{
+				name: string;
+				count: number;
+			}>;
 			const counts: Record<string, number> = {};
 			for (const row of rows) counts[row.name] = row.count;
 			return counts;
 		} catch (error) {
-			logger.warn("AgentStorage failed to list usage", { kind, error: String(error) });
+			logger.warn("AgentStorage failed to list usage", {
+				kind,
+				error: String(error),
+			});
 			return {};
 		}
 	}
@@ -755,7 +787,9 @@ FROM model_usage_legacy
 				for (const row of batch) this.#foldModelPerf(row);
 			})(rows);
 		} catch (error) {
-			logger.warn("AgentStorage failed to record model perf", { error: String(error) });
+			logger.warn("AgentStorage failed to record model perf", {
+				error: String(error),
+			});
 		}
 	}
 
@@ -785,7 +819,9 @@ FROM model_usage_legacy
 				});
 			}
 		} catch (error) {
-			logger.warn("AgentStorage failed to read model perf", { error: String(error) });
+			logger.warn("AgentStorage failed to read model perf", {
+				error: String(error),
+			});
 		}
 		return stats;
 	}
@@ -825,10 +861,14 @@ FROM model_usage_legacy
 					logger.info("AgentStorage imported model perf history from stats.db", { imported });
 				})
 				.catch(error => {
-					logger.warn("AgentStorage model perf backfill failed", { error: String(error) });
+					logger.warn("AgentStorage model perf backfill failed", {
+						error: String(error),
+					});
 				});
 		} catch (error) {
-			logger.warn("AgentStorage model perf backfill failed", { error: String(error) });
+			logger.warn("AgentStorage model perf backfill failed", {
+				error: String(error),
+			});
 		}
 	}
 
@@ -854,9 +894,11 @@ FROM model_usage_legacy
 			// Stats databases written before the served-tier column existed cannot
 			// separate a fast serving path's samples from standard ones; those rows
 			// import as standard-tier history.
-			const hasTier = (statsDb.prepare("PRAGMA table_info(messages)").all() as { name: string }[]).some(
-				column => column.name === "service_tier",
-			);
+			const hasTier = (
+				statsDb.prepare("PRAGMA table_info(messages)").all() as {
+					name: string;
+				}[]
+			).some(column => column.name === "service_tier");
 			using select = statsDb.prepare(
 				`SELECT rowid, timestamp, provider, model, output_tokens, duration, ttft${hasTier ? ", service_tier" : ""}
 FROM messages
@@ -891,7 +933,13 @@ LIMIT ?4`,
 					});
 					if (!normalized) continue;
 					if (!accum) {
-						accum = { samples: 0, outputTokens: 0, genMs: 0, ttftSamples: 0, ttftMs: 0 };
+						accum = {
+							samples: 0,
+							outputTokens: 0,
+							genMs: 0,
+							ttftSamples: 0,
+							ttftMs: 0,
+						};
 						sums.set(key, accum);
 					}
 					accum.samples += 1;
@@ -1000,7 +1048,9 @@ ON CONFLICT(model_key) DO UPDATE SET
 	 */
 	getCache(key: string): string | null {
 		try {
-			const row = this.#connection.getCache.get(key) as { value: string } | null;
+			const row = this.#connection.getCache.get(key) as {
+				value: string;
+			} | null;
 			return row?.value ?? null;
 		} catch {
 			return null;

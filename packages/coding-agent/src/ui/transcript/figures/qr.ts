@@ -377,7 +377,13 @@ export function encodeQr(text: string, level: QrLevel = "M"): QrSymbol {
 		}
 		applyMask(grid, best);
 		drawFormat(grid, LEVELS[level].format, best);
-		return { version, level, mask: best, size: grid.size, modules: grid.modules };
+		return {
+			version,
+			level,
+			mask: best,
+			size: grid.size,
+			modules: grid.modules,
+		};
 	}
 	throw new Error(`text too long for a QR symbol (${bytes.length} bytes)`);
 }

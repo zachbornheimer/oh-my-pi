@@ -429,7 +429,9 @@ type UsageLimitOutcome = {
 
 /** Request-time provider for the main Agent; not serialized into session history. */
 export const kUsageLimitRequestProvider = Symbol("usage-limit-request-provider");
-type IssuedProviderAssistantMessage = AssistantMessage & { [kUsageLimitRequestProvider]?: string };
+type IssuedProviderAssistantMessage = AssistantMessage & {
+	[kUsageLimitRequestProvider]?: string;
+};
 
 /** Owns terminal-stop recovery, automatic retries, and fallback routing. */
 export class TurnRecovery {
@@ -498,7 +500,12 @@ export class TurnRecovery {
 	#midStreamRefusalResampled = false;
 	/** Memoized bootstrap answer, for the window before anything has served. */
 	#bootstrapCache:
-		| { model: Model; level: ThinkingLevel | undefined; routed: boolean; value: ServingModel }
+		| {
+				model: Model;
+				level: ThinkingLevel | undefined;
+				routed: boolean;
+				value: ServingModel;
+		  }
 		| undefined;
 	/**
 	 * Fallback-chain warnings pushed to `configWarnings` by startup validation,
@@ -577,7 +584,12 @@ export class TurnRecovery {
 			isFallback: this.#fallbackRouted,
 			contextWindow: model.contextWindow,
 		};
-		this.#bootstrapCache = { model, level, routed: this.#fallbackRouted, value };
+		this.#bootstrapCache = {
+			model,
+			level,
+			routed: this.#fallbackRouted,
+			value,
+		};
 		return value;
 	}
 
@@ -867,7 +879,11 @@ export class TurnRecovery {
 	runRecoveryCompactionWithRollback(
 		reason: "overflow" | "incomplete",
 		message: AssistantMessage,
-		options: { autoContinue: boolean; triggerContextTokens?: number; excludeMediaMethods?: boolean },
+		options: {
+			autoContinue: boolean;
+			triggerContextTokens?: number;
+			excludeMediaMethods?: boolean;
+		},
 	): Promise<RecoveryCompactionResult> {
 		return this.#runRecoveryCompactionWithRollback(reason, message, options);
 	}
@@ -1007,7 +1023,10 @@ export class TurnRecovery {
 	 */
 	async #closeRetrySaga(
 		end: RetrySagaEnd,
-		record: { terminalTurn?: AssistantMessage; retryErrors?: RetryErrorCompletion },
+		record: {
+			terminalTurn?: AssistantMessage;
+			retryErrors?: RetryErrorCompletion;
+		},
 	): Promise<void> {
 		let retryErrors: RetryErrorUpdate[] | undefined;
 		try {
@@ -1082,7 +1101,11 @@ export class TurnRecovery {
 	async #recordPendingRetryError(
 		message: AssistantMessage,
 		id: number,
-		options: { switchedCredential: boolean; switchedModel: boolean; delayMs: number },
+		options: {
+			switchedCredential: boolean;
+			switchedModel: boolean;
+			delayMs: number;
+		},
 	): Promise<void> {
 		await this.persistTerminalEmptyErrorTurn(message);
 		const persistenceKey = sessionMessagePersistenceKey(message);
@@ -1454,7 +1477,11 @@ export class TurnRecovery {
 	async #runRecoveryCompactionWithRollback(
 		reason: "overflow" | "incomplete",
 		assistantMessage: AssistantMessage,
-		options: { autoContinue: boolean; triggerContextTokens?: number; excludeMediaMethods?: boolean },
+		options: {
+			autoContinue: boolean;
+			triggerContextTokens?: number;
+			excludeMediaMethods?: boolean;
+		},
 	): Promise<RecoveryCompactionResult> {
 		const compactionEntryBefore = getLatestCompactionEntry(this.#host.sessionManager.getBranch());
 		await this.dropPersistedAssistantTurn(assistantMessage);
@@ -1688,7 +1715,11 @@ export class TurnRecovery {
 		) {
 			return terminal();
 		}
-		return (await this.#handleRetryableError(message, { allowModelFallback: false })) ? "handled-retry" : terminal();
+		return (await this.#handleRetryableError(message, {
+			allowModelFallback: false,
+		}))
+			? "handled-retry"
+			: terminal();
 	}
 
 	/**
@@ -2095,7 +2126,9 @@ export class TurnRecovery {
 	 * subagent's own, possibly empty, chain) once the session is back on that role's model.
 	 */
 	#liveRetryRoleHint(currentModel: Model | null | undefined): string | undefined {
-		const role = this.#host.sessionManager?.getLastModelChangeRole?.({ skipEphemeral: true });
+		const role = this.#host.sessionManager?.getLastModelChangeRole?.({
+			skipEphemeral: true,
+		});
 		if (!role || !currentModel) return undefined;
 		const configured = this.#host.settings.getModelRole(role);
 		if (!configured) return undefined;
@@ -2210,7 +2243,10 @@ export class TurnRecovery {
 		}
 		if (!shouldFallback) {
 			// Auto thinking changes effort between turns, not the coding-plan quota.
-			this.#usageReserveApproval = { model: formatModelStringWithRouting(currentModel), sessionId };
+			this.#usageReserveApproval = {
+				model: formatModelStringWithRouting(currentModel),
+				sessionId,
+			};
 			return false;
 		}
 		this.#usageReserveApproval = undefined;
@@ -2240,7 +2276,10 @@ export class TurnRecovery {
 		return this.applyRetryFallbackCandidate(fallback.role, fallback.selector, currentSelector, {
 			apiKey: fallback.apiKey,
 			signal,
-			cause: { trigger: "missing-credential", reason: `no credential for ${currentModel.provider}` },
+			cause: {
+				trigger: "missing-credential",
+				reason: `no credential for ${currentModel.provider}`,
+			},
 		});
 	}
 
@@ -2355,7 +2394,12 @@ export class TurnRecovery {
 		role: string,
 		selector: RetryFallbackSelector,
 		currentSelector: string,
-		options: { pinFallback?: boolean; apiKey?: string; signal?: AbortSignal; cause: RetryFallbackCause },
+		options: {
+			pinFallback?: boolean;
+			apiKey?: string;
+			signal?: AbortSignal;
+			cause: RetryFallbackCause;
+		},
 	): Promise<boolean> {
 		const resolved = resolveModelOverride([selector.raw], this.#host.modelRegistry, this.#host.settings);
 		const candidate = resolved.model ?? this.#host.modelRegistry.find(selector.provider, selector.id);
@@ -2429,7 +2473,9 @@ export class TurnRecovery {
 			this.#activeRetryFallback.lastAppliedFallbackThinkingLevel = nextThinkingLevel;
 			this.#activeRetryFallback.pinned = this.#activeRetryFallback.pinned || options.pinFallback === true;
 		}
-		await this.#host.syncAfterModelChange(previousEditMode, { retryFallback: true });
+		await this.#host.syncAfterModelChange(previousEditMode, {
+			retryFallback: true,
+		});
 		await this.#host.emitSessionEvent({
 			type: "retry_fallback_applied",
 			from: currentSelector,
@@ -2737,7 +2783,9 @@ export class TurnRecovery {
 			fallback: { from: currentSelector, ...cause },
 		});
 		this.#host.settings.getStorage()?.recordModelUsage(baseSelector);
-		await this.#host.syncAfterModelChange(previousEditMode, { retryFallback: true });
+		await this.#host.syncAfterModelChange(previousEditMode, {
+			retryFallback: true,
+		});
 		await this.#host.emitSessionEvent({
 			type: "retry_fallback_applied",
 			from: currentSelector,
@@ -2844,7 +2892,11 @@ export class TurnRecovery {
 			// else would close it.
 			if (this.#retryPromise) {
 				await this.#closeRetrySaga(
-					{ success: false, attempt: this.#retryAttempt, finalError: message.errorMessage },
+					{
+						success: false,
+						attempt: this.#retryAttempt,
+						finalError: message.errorMessage,
+					},
 					{},
 				);
 			}
@@ -3371,7 +3423,11 @@ export class TurnRecovery {
 			// an announcement that never resolves.
 			if (this.#retryAttempt > 1) {
 				await this.#closeRetrySaga(
-					{ success: false, attempt: this.#retryAttempt - 1, finalError: terminalError },
+					{
+						success: false,
+						attempt: this.#retryAttempt - 1,
+						finalError: terminalError,
+					},
 					{ terminalTurn: message },
 				);
 			}
@@ -3392,7 +3448,11 @@ export class TurnRecovery {
 			// Same auto_retry_end backstop as the classifier-refusal branch above.
 			if (this.#retryAttempt > 1) {
 				await this.#closeRetrySaga(
-					{ success: false, attempt: this.#retryAttempt - 1, finalError: errorMessage },
+					{
+						success: false,
+						attempt: this.#retryAttempt - 1,
+						finalError: errorMessage,
+					},
 					{ terminalTurn: message },
 				);
 			}
@@ -3420,7 +3480,11 @@ export class TurnRecovery {
 			return false;
 		}
 
-		await this.#recordPendingRetryError(message, id, { switchedCredential, switchedModel, delayMs });
+		await this.#recordPendingRetryError(message, id, {
+			switchedCredential,
+			switchedModel,
+			delayMs,
+		});
 		// Quota resets elapse while the machine sleeps; capture the deadline before event delivery.
 		const usageResetDeadline = AIError.is(id, AIError.Flag.UsageLimit) ? Date.now() + delayMs : undefined;
 
@@ -3759,7 +3823,9 @@ export class TurnRecovery {
 			// A restored session already dropped the failed assistant turn (and its
 			// paired synthetic tool results) from provider context, so the persisted
 			// display transcript is the source of truth for a retryable failed tail.
-			const transcriptMessages = this.#host.sessionManager.buildSessionContext({ transcript: true }).messages;
+			const transcriptMessages = this.#host.sessionManager.buildSessionContext({
+				transcript: true,
+			}).messages;
 			if (retryableAssistantTurnEnd(transcriptMessages) === undefined) return false;
 			// The boundary is already gone from active context; when the intact
 			// failed batch is still the tail, replay the tools directly.

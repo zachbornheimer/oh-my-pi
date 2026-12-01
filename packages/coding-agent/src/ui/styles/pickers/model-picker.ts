@@ -70,7 +70,15 @@ function paintModelPicker(node: UiNode, cx: PaintContext) {
 	const hits: Hit[] = [sheetHit(node, width, rows.length)];
 	const top = 2 + MODEL_LIST_TOP;
 	view.rows.forEach((row, i) => {
-		if (row) hits.push({ row: top + i, col: 0, width, height: 1, node, item: row.selector });
+		if (row)
+			hits.push({
+				row: top + i,
+				col: 0,
+				width,
+				height: 1,
+				node,
+				item: row.selector,
+			});
 	});
 	return { rows, hits };
 }

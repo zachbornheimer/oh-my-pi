@@ -547,7 +547,10 @@ export class CacheWarmer {
 	 * {@link confirmedEntry} with the warming {@link status}, evaluating what changed in the conversation once
 	 * when the running warm-up keeps that same entry.
 	 */
-	get confirmedView(): { entry: ConfirmedPromptCacheEntry | undefined; warming: CacheWarmingStatus } {
+	get confirmedView(): {
+		entry: ConfirmedPromptCacheEntry | undefined;
+		warming: CacheWarmingStatus;
+	} {
 		const entry = this.#entry;
 		if (!entry) return { entry: undefined, warming: this.status };
 		const change = entry.change();
@@ -878,7 +881,10 @@ export class CacheWarmer {
 		if (!this.#validateRun(run)) return;
 		const extensionOverride = action !== decision.action;
 		if (action === "stop") {
-			this.#stop(extensionOverride ? "stopped by extension" : stopReason, { decision, extensionOverride });
+			this.#stop(extensionOverride ? "stopped by extension" : stopReason, {
+				decision,
+				extensionOverride,
+			});
 			return;
 		}
 		if (action === "compact") {
@@ -887,7 +893,11 @@ export class CacheWarmer {
 		}
 		// "warm" is only ever decided, or accepted from an extension, with a method.
 		if (decision.method) await this.#refresh(run, decision.method, extensionOverride);
-		else this.#stop("request cannot be replayed safely", { decision, extensionOverride });
+		else
+			this.#stop("request cannot be replayed safely", {
+				decision,
+				extensionOverride,
+			});
 	}
 
 	/**
@@ -957,7 +967,12 @@ export class CacheWarmer {
 					this.onWarmed(
 						message,
 						extensionOverride,
-						answered ? { sentAt, hit: message.usage.cacheRead > 0 && message.usage.cacheWrite === 0 } : undefined,
+						answered
+							? {
+									sentAt,
+									hit: message.usage.cacheRead > 0 && message.usage.cacheWrite === 0,
+								}
+							: undefined,
 					);
 					usage = message.usage;
 				}

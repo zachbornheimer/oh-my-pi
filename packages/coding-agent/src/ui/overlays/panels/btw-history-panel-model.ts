@@ -124,7 +124,11 @@ export function sameLocalDay(a: number | Date, b: number | Date): boolean {
 	return new Date(a).toDateString() === new Date(b).toDateString();
 }
 
-export const TIME_FORMAT = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+export const TIME_FORMAT = new Intl.DateTimeFormat("en", {
+	hour: "2-digit",
+	minute: "2-digit",
+	hourCycle: "h23",
+});
 export const DATE_FORMAT = new Intl.DateTimeFormat("en", {
 	month: "short",
 	day: "numeric",
@@ -133,8 +137,15 @@ export const DATE_FORMAT = new Intl.DateTimeFormat("en", {
 	minute: "2-digit",
 	hourCycle: "h23",
 });
-const DAY_FORMAT = new Intl.DateTimeFormat("en", { month: "short", day: "numeric" });
-const YEAR_DAY_FORMAT = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" });
+const DAY_FORMAT = new Intl.DateTimeFormat("en", {
+	month: "short",
+	day: "numeric",
+});
+const YEAR_DAY_FORMAT = new Intl.DateTimeFormat("en", {
+	month: "short",
+	day: "numeric",
+	year: "numeric",
+});
 
 /** A history row's stamp: the time for today's question, else its date (with the year when not this one). */
 export function listStamp(timestamp: number, now: number): string {
@@ -303,7 +314,12 @@ export class BtwHistoryModel implements DictationTarget {
 		const record = this.records[index];
 		if (!record || !this.canFollowUp(record)) return false;
 		this.#select(index);
-		this.composer = { recordId: record.id, draft: { text: "", cursor: 0 }, abort: new AbortController(), images: [] };
+		this.composer = {
+			recordId: record.id,
+			draft: { text: "", cursor: 0 },
+			abort: new AbortController(),
+			images: [],
+		};
 		this.focus = "answer";
 		this.#jumpToEnd();
 		this.touch();
@@ -407,7 +423,10 @@ export class BtwHistoryModel implements DictationTarget {
 		const draft = this.composer?.draft;
 		if (!draft || count <= 0) return;
 		const from = Math.max(0, draft.cursor - count);
-		this.setDraft({ text: draft.text.slice(0, from) + draft.text.slice(draft.cursor), cursor: from });
+		this.setDraft({
+			text: draft.text.slice(0, from) + draft.text.slice(draft.cursor),
+			cursor: from,
+		});
 	}
 
 	setCaretGlyph(glyph: string | undefined): void {
@@ -455,7 +474,9 @@ export class BtwHistoryModel implements DictationTarget {
 		this.touch();
 		let images: ImageContent[] | undefined;
 		if (composer.images.length > 0) {
-			const compacted = compactImageMarkers(question, composer.images.length, { byAppearance: true });
+			const compacted = compactImageMarkers(question, composer.images.length, {
+				byAppearance: true,
+			});
 			images = compacted ? compacted.keep.map(index => composer.images[index]!) : composer.images;
 			if (compacted) question = compacted.text.trim();
 		}

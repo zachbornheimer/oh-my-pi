@@ -28,7 +28,10 @@ export class ThinkingSpeedTracker {
 	/** Record one reading, clamped to {@link THINKING_SPEED_MAX}; non-finite or negative rates are ignored. */
 	observe(rate: number, now = performance.now()): void {
 		if (!Number.isFinite(rate) || rate < 0) return;
-		this.#readings.push({ time: now, rate: Math.min(rate, THINKING_SPEED_MAX) });
+		this.#readings.push({
+			time: now,
+			rate: Math.min(rate, THINKING_SPEED_MAX),
+		});
 		this.#prune(now);
 	}
 

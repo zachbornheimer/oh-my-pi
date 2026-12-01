@@ -290,7 +290,13 @@ export class ModelBrowserState {
 	readonly #emptyText: (() => string | undefined) | undefined;
 	#affinity: SearchAffinity = { models: new Map(), providers: new Map() };
 	readonly #searchIndex?: ModelSearchIndex;
-	#ranker: { source: readonly BrowserRow[]; affinity: SearchAffinity; ranker: ModelItemRanker } | undefined;
+	#ranker:
+		| {
+				source: readonly BrowserRow[];
+				affinity: SearchAffinity;
+				ranker: ModelItemRanker;
+		  }
+		| undefined;
 	/** When the earliest dated credit card of a listed model takes effect (the `free` search word follows it). */
 	#nextCreditChange = Number.POSITIVE_INFINITY;
 	/** The rows last sent whole as picker `items`, and the ids patched since. */
@@ -646,7 +652,11 @@ export class ModelBrowserState {
 	/** The detail line's facts after the name: badges, window, output, price, capabilities, speed, credits, blurb. */
 	detailFacts(
 		item: ModelBrowserItem,
-		options: { badges: boolean; description: boolean; symbol?: (key: string) => string },
+		options: {
+			badges: boolean;
+			description: boolean;
+			symbol?: (key: string) => string;
+		},
 	): string[] {
 		const model = item.model;
 		const facts: string[] = [];
@@ -703,7 +713,10 @@ export class ModelBrowserState {
 			...(intelligenceOf(model) !== undefined ? { intelligence: intelligenceOf(model) } : {}),
 			...(window > 0 ? { ctx: tokenCount(window) } : {}),
 			cost: formatCostPair(model),
-			perf: { tps: this.perfCell(item, "tps"), full: this.perfCell(item, "full") },
+			perf: {
+				tps: this.perfCell(item, "tps"),
+				full: this.perfCell(item, "full"),
+			},
 		};
 	}
 
@@ -738,10 +751,19 @@ export class ModelBrowserState {
 				? {
 						facts: [
 							selected.model.name,
-							...this.detailFacts(selected, { badges: true, description: true, symbol }),
+							...this.detailFacts(selected, {
+								badges: true,
+								description: true,
+								symbol,
+							}),
 						],
 						...(this.isOverContext(selected)
-							? { overContext: [tokenCount(this.#contextTokens), tokenCount(selected.model.contextWindow ?? 0)] }
+							? {
+									overContext: [
+										tokenCount(this.#contextTokens),
+										tokenCount(selected.model.contextWindow ?? 0),
+									],
+								}
 							: {}),
 						current: selected.selector === this.#current(),
 						roles: this.roleChips(selected.model),
@@ -803,7 +825,11 @@ export class ModelBrowserState {
 		if (speed) facts.speed = speed;
 		if (model.contextWindow) facts.ctx = model.contextWindow;
 		facts.price = pickerPrice(model);
-		const badges: { text: string; tone?: "accent" | "warning" | "success"; title?: string }[] = [];
+		const badges: {
+			text: string;
+			tone?: "accent" | "warning" | "success";
+			title?: string;
+		}[] = [];
 		if (overContext) {
 			badges.push({
 				text: `ctx>${tokenCount(model.contextWindow ?? 0)}`,
@@ -952,7 +978,11 @@ export class ModelBrowserState {
 				}
 			} else {
 				if (recent.length > 0 && rest.length > 0)
-					order.push({ group: "rest", label: grouping.rest, count: rest.length });
+					order.push({
+						group: "rest",
+						label: grouping.rest,
+						count: rest.length,
+					});
 				push(rest);
 			}
 		}

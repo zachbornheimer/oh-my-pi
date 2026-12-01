@@ -88,7 +88,12 @@ function imageFromUrl(value: unknown, detail: unknown): ImageContent | undefined
 	if (!match) return undefined;
 	const resolution =
 		detail === "auto" || detail === "low" || detail === "high" || detail === "original" ? detail : undefined;
-	return { type: "image", mimeType: match[1], data: match[2], detail: resolution };
+	return {
+		type: "image",
+		mimeType: match[1],
+		data: match[2],
+		detail: resolution,
+	};
 }
 
 function responseContent(value: unknown): Array<TextContent | ImageContent> {
@@ -286,7 +291,12 @@ function convertedResponseItem(
 		const name = type === "web_search_call" ? "web_search" : "tool_search";
 		toolNames.set(callId, name);
 		const input = type === "web_search_call" ? payload.action : payload.arguments;
-		const call: ToolCall = { type: "toolCall", id: callId, name, arguments: toolArguments(input) };
+		const call: ToolCall = {
+			type: "toolCall",
+			id: callId,
+			name,
+			arguments: toolArguments(input),
+		};
 		return { message: assistantMessage([call], timestamp, model, "toolUse") };
 	}
 	if (type === "tool_search_output") {
@@ -324,19 +334,28 @@ function convertedEvent(
 	if (type === "agent_message") {
 		const text = stringField(payload, "message");
 		if (!text || canonicalAssistantText.has(text)) return undefined;
-		return { message: assistantMessage([{ type: "text", text }], timestamp, model, "stop") };
+		return {
+			message: assistantMessage([{ type: "text", text }], timestamp, model, "stop"),
+		};
 	}
 	if (type === "agent_reasoning") {
 		const text = stringField(payload, "text");
 		if (!text || canonicalAssistantText.has(text)) return undefined;
-		return { message: assistantMessage([{ type: "thinking", thinking: text }], timestamp, model, "stop") };
+		return {
+			message: assistantMessage([{ type: "thinking", thinking: text }], timestamp, model, "stop"),
+		};
 	}
 	if (type === "dynamic_tool_call_request") {
 		const callId = stringField(payload, "callId") ?? stringField(payload, "call_id");
 		const name = stringField(payload, "tool");
 		if (!callId || !name || canonicalToolCalls.has(callId)) return undefined;
 		toolNames.set(callId, name);
-		const call: ToolCall = { type: "toolCall", id: callId, name, arguments: toolArguments(payload.arguments) };
+		const call: ToolCall = {
+			type: "toolCall",
+			id: callId,
+			name,
+			arguments: toolArguments(payload.arguments),
+		};
 		return { message: assistantMessage([call], timestamp, model, "toolUse") };
 	}
 	if (type === "dynamic_tool_call_response") {

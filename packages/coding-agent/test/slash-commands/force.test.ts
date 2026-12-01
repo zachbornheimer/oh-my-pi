@@ -14,7 +14,9 @@ function createRuntimeHarness(overrides?: { setForcedToolChoice?: (toolName: str
 
 	const ctx = {
 		composer: { setText } as unknown as InteractiveModeContext["composer"],
-		session: { setForcedToolChoice } as unknown as InteractiveModeContext["session"],
+		session: {
+			setForcedToolChoice,
+		} as unknown as InteractiveModeContext["session"],
 		showStatus,
 		showError,
 	} as unknown as InteractiveModeContext;
@@ -113,7 +115,10 @@ describe("/force slash command", () => {
 			maxTokens: 8_192,
 		}) satisfies Model<"ollama-chat">;
 
-		expect(buildNamedToolChoice("write", model)).toEqual({ type: "function", name: "write" });
+		expect(buildNamedToolChoice("write", model)).toEqual({
+			type: "function",
+			name: "write",
+		});
 	});
 
 	it("builds a named function choice for OpenRouter models", () => {
@@ -132,7 +137,10 @@ describe("/force slash command", () => {
 			maxTokens: 128_000,
 		}) satisfies Model<"openrouter">;
 
-		expect(buildNamedToolChoice("write", model)).toEqual({ type: "function", name: "write" });
+		expect(buildNamedToolChoice("write", model)).toEqual({
+			type: "function",
+			name: "write",
+		});
 	});
 
 	it("does not report a forced choice for an OpenRouter model that drops it", () => {

@@ -18,6 +18,7 @@ import {
 	type NonMessageTokenSource,
 } from "./context-usage";
 import type { ContextUsageBreakdown, SessionStats } from "./agent-session-types";
+import { paidRouteSpend } from "./paid-route-spend";
 import { getLatestCompactionEntry } from "./session-context";
 import type { SessionEntry } from "./session-entries";
 import type { SessionManager } from "./session-manager";
@@ -67,7 +68,10 @@ function isUsageWindowBoundary(entry: SessionEntry): boolean {
 }
 
 /** Model calls belonging to the same active transcript window as `agent.state.messages`. */
-function forEachActiveModelUsage(branch: readonly SessionEntry[], visit: (usage: Usage) => void): void {
+function forEachActiveModelUsage(
+	branch: readonly SessionEntry[],
+	visit: (usage: Usage, provider: string) => void,
+): void {
 	const latestCompaction = getLatestCompactionEntry(branch);
 	const compactionIndex = latestCompaction ? branch.lastIndexOf(latestCompaction) : -1;
 	let resetIndex = -1;
@@ -87,7 +91,7 @@ function forEachActiveModelUsage(branch: readonly SessionEntry[], visit: (usage:
 	}
 	for (let index = startIndex; index < branch.length; index++) {
 		const entry = branch[index];
-		if (entry.type === "model_usage") visit(entry.usage);
+		if (entry.type === "model_usage") visit(entry.usage, entry.provider);
 	}
 }
 
@@ -156,7 +160,14 @@ export class SessionStatsTracker {
 	 * needs the counters.
 	 */
 	getTokenTotals(): SessionStats["tokens"] {
-		const tokens = { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
+		const tokens = {
+			input: 0,
+			output: 0,
+			reasoning: 0,
+			cacheRead: 0,
+			cacheWrite: 0,
+			total: 0,
+		};
 		const addUsage = (usage: Usage): void => {
 			tokens.input += usage.input;
 			tokens.output += usage.output;
@@ -197,6 +208,7 @@ export class SessionStatsTracker {
 		let committedAcuCost = 0;
 		let hasCredits = false;
 		const routedModels: Record<string, number> = {};
+		const calls: { provider: string; usage: Usage }[] = [];
 		const editRejections: Record<string, number> = {};
 		const addUsage = (usage: Usage): void => {
 			totalInput += usage.input;
@@ -239,12 +251,17 @@ export class SessionStatsTracker {
 				const usage = message.usage;
 				if (!usage) continue;
 				addUsage(usage);
+				calls.push({ provider: message.provider, usage });
 				if (message.upstreamModel !== undefined) {
 					routedModels[message.upstreamModel] = (routedModels[message.upstreamModel] ?? 0) + 1;
 				}
 			}
 		}
-		forEachActiveModelUsage(this.#host.sessionManager.getBranchView(), addUsage);
+		forEachActiveModelUsage(this.#host.sessionManager.getBranchView(), (usage, provider) => {
+			addUsage(usage);
+			calls.push({ provider, usage });
+		});
+		const paidRoutes = paidRouteSpend(calls);
 		return {
 			sessionFile: this.#host.sessionManager.getSessionFile(),
 			sessionId: this.#host.sessionManager.getSessionId(),
@@ -273,6 +290,7 @@ export class SessionStatsTracker {
 					}
 				: undefined),
 			...(Object.keys(routedModels).length > 0 ? { routedModels } : undefined),
+			...(paidRoutes.calls > 0 ? { paidRoutes } : undefined),
 			...(Object.keys(editRejections).length > 0 ? { editRejections } : undefined),
 			contextUsage: this.getContextUsage(),
 		};
@@ -430,7 +448,11 @@ export class SessionStatsTracker {
 	 */
 	nonMessageSnapshot(): Required<NonMessageSnapshot> {
 		const pending = this.#pendingContextSnapshot;
-		if (pending) return { nonMessageTokens: pending.nonMessageTokens, toolSchemaTokens: pending.toolSchemaTokens };
+		if (pending)
+			return {
+				nonMessageTokens: pending.nonMessageTokens,
+				toolSchemaTokens: pending.toolSchemaTokens,
+			};
 		return this.#currentNonMessageSnapshot();
 	}
 
@@ -482,7 +504,11 @@ export class SessionStatsTracker {
 	/** Sets or clears the in-flight context snapshot. */
 	setPendingSnapshot(snapshot: Omit<PendingContextSnapshot, "epoch" | "toolSchemaTokens"> | undefined): void {
 		this.#pendingContextSnapshot = snapshot
-			? { ...snapshot, toolSchemaTokens: this.#currentToolSchemaTokens(), epoch: this.#compactionEpoch }
+			? {
+					...snapshot,
+					toolSchemaTokens: this.#currentToolSchemaTokens(),
+					epoch: this.#compactionEpoch,
+				}
 			: undefined;
 		this.#contextUsageRevision++;
 	}

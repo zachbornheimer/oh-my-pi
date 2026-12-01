@@ -176,7 +176,12 @@ export interface AgentHubHandle {
 	readonly persistedReady: Promise<void>;
 }
 
-const STATUS_SCOPES: readonly { id: StatusScope; label: string; icon: string; status?: AgentStatus }[] = [
+const STATUS_SCOPES: readonly {
+	id: StatusScope;
+	label: string;
+	icon: string;
+	status?: AgentStatus;
+}[] = [
 	{ id: "all", label: "All", icon: "list" },
 	{ id: "running", label: "Running", icon: "play", status: "running" },
 	{ id: "done", label: "Done", icon: "check", status: "idle" },
@@ -312,7 +317,12 @@ export function AgentHub<T extends AgentRecordLike>(
 	let tree: AgentTree<T> = projectAgentTree<T>([], () => false);
 	let treeMaxDepth = 0;
 	const childrenByParent = new Map<string, T[]>();
-	let statusCounts: Record<AgentStatus, number> = { running: 0, idle: 0, parked: 0, aborted: 0 };
+	let statusCounts: Record<AgentStatus, number> = {
+		running: 0,
+		idle: 0,
+		parked: 0,
+		aborted: 0,
+	};
 	let observedById = new Map<string, ObservableSession>();
 	let aggregate: AggregateMetrics = {
 		tokens: 0,
@@ -914,12 +924,19 @@ export function AgentHub<T extends AgentRecordLike>(
 		const badges: NonNullable<TspPickerItem["badges"]>[number][] = [];
 		const role = session?.progress?.modelRole ?? ref.history?.modelRole;
 		if (role && props.getRoleInfo)
-			badges.push({ text: roleBadge(role, props.getRoleInfo(role)).text, title: "Model role" });
+			badges.push({
+				text: roleBadge(role, props.getRoleInfo(role)).text,
+				title: "Model role",
+			});
 		if (ref.kind === "advisor") badges.push({ text: "read-only", tone: "warning" });
 		const unread = props.irc.unreadCount(ref.id);
 		if (unread > 0) badges.push({ text: `${unread} unread`, tone: "warning" });
 		if (viewMode === "roster" && ref.parentId && ref.parentId !== MAIN_AGENT_ID)
-			badges.push({ text: `↳ ${sanitizeDisplaySingleLine(ref.parentId)}`, tone: "muted", title: "Spawned by" });
+			badges.push({
+				text: `↳ ${sanitizeDisplaySingleLine(ref.parentId)}`,
+				tone: "muted",
+				title: "Spawned by",
+			});
 		const model = hubModel(ref, session);
 		let item: TspPickerItem = {
 			id: ref.id,
@@ -928,7 +945,12 @@ export function AgentHub<T extends AgentRecordLike>(
 			dot: STATUS_DOT[ref.status],
 			detail: task ? taskSummary(task) : undefined,
 			chips: model
-				? [{ text: model.fallback ? `fallback → ${model.text}` : model.text, dot: model.levelColor }]
+				? [
+						{
+							text: model.fallback ? `fallback → ${model.text}` : model.text,
+							dot: model.levelColor,
+						},
+					]
 				: undefined,
 			badges: badges.length > 0 ? badges.slice(0, 3) : undefined,
 		};
@@ -963,7 +985,11 @@ export function AgentHub<T extends AgentRecordLike>(
 	let agentItems: { rows: readonly T[]; epoch: number; items: TspPickerItem[] } | undefined;
 	const rosterItems = (at: number): TspPickerItem[] => {
 		if (agentItems?.rows !== rows || agentItems.epoch !== rosterEpoch)
-			agentItems = { rows, epoch: rosterEpoch, items: rows.map(ref => agentItem(ref, at)) };
+			agentItems = {
+				rows,
+				epoch: rosterEpoch,
+				items: rows.map(ref => agentItem(ref, at)),
+			};
 		return agentItems.items;
 	};
 
@@ -982,7 +1008,10 @@ export function AgentHub<T extends AgentRecordLike>(
 				);
 			facts.push({ k: "Current", v: value });
 		}
-		facts.push({ k: "Usage", v: metrics ? metricsText(metrics, SEP) : [span("usage —", "dim")] });
+		facts.push({
+			k: "Usage",
+			v: metrics ? metricsText(metrics, SEP) : [span("usage —", "dim")],
+		});
 		facts.push({
 			k: "Lineage",
 			v: `Spawned by ${sanitizeDisplaySingleLine(ref.parentId ?? MAIN_AGENT_ID)}${children.length > 0 ? `${SEP}${children.length} ${children.length === 1 ? "child" : "children"}` : ""}`,
@@ -990,9 +1019,15 @@ export function AgentHub<T extends AgentRecordLike>(
 		if (children.length > 0) {
 			const named = children.slice(0, NATIVE_CHILD_IDS).map(child => sanitizeDisplaySingleLine(child.id));
 			const more = children.length - named.length;
-			facts.push({ k: "Children", v: [span(`${named.join(", ")}${more > 0 ? `, … +${more}` : ""}`, "dim")] });
+			facts.push({
+				k: "Children",
+				v: [span(`${named.join(", ")}${more > 0 ? `, … +${more}` : ""}`, "dim")],
+			});
 		}
-		facts.push({ k: "Registered", v: [span(localDateTime(ref.createdAt), "dim")] });
+		facts.push({
+			k: "Registered",
+			v: [span(localDateTime(ref.createdAt), "dim")],
+		});
 		facts.push({
 			k: "Changes",
 			v: [
@@ -1008,12 +1043,26 @@ export function AgentHub<T extends AgentRecordLike>(
 		if (artifacts?.outputPath)
 			facts.push({
 				k: "Output",
-				v: [{ t: shortenPath(artifacts.outputPath), s: "path", href: `file://${artifacts.outputPath}` }],
+				v: [
+					{
+						t: shortenPath(artifacts.outputPath),
+						s: "path",
+						href: `file://${artifacts.outputPath}`,
+					},
+				],
 			});
-		if (artifacts?.patchPath) facts.push({ k: "Patch", v: [span(shortenPath(artifacts.patchPath), "path")] });
+		if (artifacts?.patchPath)
+			facts.push({
+				k: "Patch",
+				v: [span(shortenPath(artifacts.patchPath), "path")],
+			});
 		for (const nested of artifacts?.nestedPatchPaths ?? [])
 			facts.push({ k: "Nested patch", v: [span(shortenPath(nested), "path")] });
-		if (artifacts?.branchName) facts.push({ k: "Worktree branch", v: [span(artifacts.branchName, "code")] });
+		if (artifacts?.branchName)
+			facts.push({
+				k: "Worktree branch",
+				v: [span(artifacts.branchName, "code")],
+			});
 		return facts;
 	};
 
@@ -1095,7 +1144,10 @@ export function AgentHub<T extends AgentRecordLike>(
 		icon: ACTIVITY_KIND_ICON[row.kind],
 		dot: row.status === "pending" ? "pending" : undefined,
 		tone: row.status === "error" ? "error" : row.status === "aborted" ? "warning" : undefined,
-		facts: { agent: [span(sanitizeDisplaySingleLine(row.agentId), "mono")], at: activityClock(row.timestamp) },
+		facts: {
+			agent: [span(sanitizeDisplaySingleLine(row.agentId), "mono")],
+			at: activityClock(row.timestamp),
+		},
 		title: localDateTime(row.timestamp),
 	});
 
@@ -1149,7 +1201,11 @@ export function AgentHub<T extends AgentRecordLike>(
 						disabled: selected ? undefined : true,
 					},
 					{ id: "follow", label: "Follow", keys: ["space"], on: follow },
-					{ id: "agents", label: sanitizeDisplaySingleLine(activityScopeLabel(true)), keys: ["s"] },
+					{
+						id: "agents",
+						label: sanitizeDisplaySingleLine(activityScopeLabel(true)),
+						keys: ["s"],
+					},
 					{ id: "filter", label: "Search", keys: ["/"] },
 					closeAction(),
 				],
@@ -1204,7 +1260,12 @@ export function AgentHub<T extends AgentRecordLike>(
 					danger: true,
 					disabled: readOnly ?? (selected ? undefined : true),
 				},
-				{ id: "view", label: "By parent", keys: ["t"], on: viewMode === "tree" },
+				{
+					id: "view",
+					label: "By parent",
+					keys: ["t"],
+					on: viewMode === "tree",
+				},
 				{ id: "filter", label: "Filter", keys: ["/"] },
 				closeAction(),
 			],
@@ -1310,7 +1371,11 @@ export function AgentHub<T extends AgentRecordLike>(
 				rows: activityRows.map(activityLine),
 				selected: selectedActivity,
 			};
-			return { look: "omp.hub", role: "omp.hub", hub: { section: "activity", height, activity: view } };
+			return {
+				look: "omp.hub",
+				role: "omp.hub",
+				hub: { section: "activity", height, activity: view },
+			};
 		}
 		const selected = rows[selectedRow];
 		const view: HubAgentsView = {
@@ -1326,7 +1391,11 @@ export function AgentHub<T extends AgentRecordLike>(
 			narrowDetails,
 			detail: selected ? detailOf(selected, at) : undefined,
 		};
-		return { look: "omp.hub", role: "omp.hub", hub: { section: "agents", height, agents: view } };
+		return {
+			look: "omp.hub",
+			role: "omp.hub",
+			hub: { section: "agents", height, agents: view },
+		};
 	});
 
 	return (

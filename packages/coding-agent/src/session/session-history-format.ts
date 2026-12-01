@@ -296,14 +296,20 @@ function boundedFencedToolContext(
 			maxLines,
 		});
 		const bounded = truncated.truncated ? `${marker}\n${truncated.content}` : truncated.content;
-		return { content: bounded.replace(/^/gm, "    "), truncated: truncated.truncated === true };
+		return {
+			content: bounded.replace(/^/gm, "    "),
+			truncated: truncated.truncated === true,
+		};
 	}
 	const fenceBytes = Math.max(3, longestFence + 1) * 2 + language.length + 2;
 	const bounded = truncateMiddle(text, {
 		maxBytes: Math.max(1, EXPANDED_TOOL_IO_MAX_BYTES - fenceBytes),
 		maxLines,
 	});
-	return { content: fencedText(bounded.content, language), truncated: bounded.truncated === true };
+	return {
+		content: fencedText(bounded.content, language),
+		truncated: bounded.truncated === true,
+	};
 }
 
 function expandedAskDetails(

@@ -22,7 +22,11 @@ const ZERO_USAGE: Usage = {
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
-const HARMONY_MODEL = { provider: "openai", id: "gpt-5", name: "GPT-5" } as Model;
+const HARMONY_MODEL = {
+	provider: "openai",
+	id: "gpt-5",
+	name: "GPT-5",
+} as Model;
 
 describe("formatSessionDumpText tool parameters", () => {
 	it("renders arktype schemas as a TypeScript signature, not schema internals", () => {
@@ -143,7 +147,10 @@ describe("formatSessionDumpText markdown-headings transcript", () => {
 							type: "toolCall",
 							id: "c1",
 							name: "read",
-							arguments: { [INTENT_FIELD]: "Reading the file", path: "src/foo.ts" },
+							arguments: {
+								[INTENT_FIELD]: "Reading the file",
+								path: "src/foo.ts",
+							},
 						},
 					],
 					api: "mock",
@@ -263,7 +270,12 @@ printf 'done\\n'
 			messages: [
 				{
 					role: "assistant",
-					content: [{ type: "thinking", thinking: "<thinking>\nCheck the logs.\n</thinking>" }],
+					content: [
+						{
+							type: "thinking",
+							thinking: "<thinking>\nCheck the logs.\n</thinking>",
+						},
+					],
 					api: "mock",
 					provider: "mock",
 					model: "mock",
@@ -285,7 +297,12 @@ printf 'done\\n'
 					role: "assistant",
 					content: [
 						{ type: "thinking", thinking: "<thinking>\nfirst\n</thinking>" },
-						{ type: "toolCall", id: "c1", name: "read", arguments: { path: "f.ts" } },
+						{
+							type: "toolCall",
+							id: "c1",
+							name: "read",
+							arguments: { path: "f.ts" },
+						},
 						{ type: "thinking", thinking: "<thinking>\nsecond\n</thinking>" },
 					],
 					api: "mock",

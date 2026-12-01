@@ -36,7 +36,10 @@ describe("builtin commands and detached drafts", () => {
 	it.each(COMMANDS)("%s leaves a newer draft alone once its own draft was detached", async (submitted, ran) => {
 		const h = createHarness("newer draft");
 
-		await executeBuiltinSlashCommand(submitted, { ctx: h.ctx, draftDetached: true });
+		await executeBuiltinSlashCommand(submitted, {
+			ctx: h.ctx,
+			draftDetached: true,
+		});
 
 		ran(h);
 		expect(h.editorText()).toBe("newer draft");

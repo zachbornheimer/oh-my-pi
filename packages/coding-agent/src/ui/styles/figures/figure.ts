@@ -122,7 +122,9 @@ defineRolePainter("col", "omp.figures", (node, cx) => {
 	const blocks = node.children().map((child): Block => {
 		if (paddingX === 0 || child.kind !== "md" || propsOf<{ role: string }>(child).role !== undefined)
 			return cx.paint(child, cx.width);
-		return { rows: cx.paint(child, Math.max(1, cx.width - 2 * paddingX)).rows.map(row => pad + row) };
+		return {
+			rows: cx.paint(child, Math.max(1, cx.width - 2 * paddingX)).rows.map(row => pad + row),
+		};
 	});
 	return stack(blocks, 1);
 });

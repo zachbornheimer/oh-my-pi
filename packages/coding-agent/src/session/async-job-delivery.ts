@@ -170,7 +170,13 @@ export function buildTanResultMessages(
 			attribution: "agent",
 			details,
 		},
-		record: { customType: TAN_RESULT_MESSAGE_TYPE, content: record, display: false, attribution: "agent", details },
+		record: {
+			customType: TAN_RESULT_MESSAGE_TYPE,
+			content: record,
+			display: false,
+			attribution: "agent",
+			details,
+		},
 	};
 }
 

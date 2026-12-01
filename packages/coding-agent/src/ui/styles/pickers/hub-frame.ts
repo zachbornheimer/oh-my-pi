@@ -60,7 +60,11 @@ export function hubSidebarRows<E extends HubSidebarEntry>(
 	entries: readonly E[],
 	width: number,
 	rows: number,
-	selection: { readonly activeId: string; readonly focused: boolean; readonly scroll: number },
+	selection: {
+		readonly activeId: string;
+		readonly focused: boolean;
+		readonly scroll: number;
+	},
 	style: (entry: E, index: number) => HubSidebarStyle,
 ): string[] {
 	const out: string[] = [];

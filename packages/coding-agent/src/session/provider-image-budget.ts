@@ -30,7 +30,10 @@ const IMAGE_OMISSION: TextContent = {
 
 /** Says `count` images were dropped from a message that keeps other content. */
 function omittedImages(count: number): TextContent {
-	return { type: "text", text: `[${count} image${count === 1 ? "" : "s"} omitted: provider image limit]` };
+	return {
+		type: "text",
+		text: `[${count} image${count === 1 ? "" : "s"} omitted: provider image limit]`,
+	};
 }
 
 /**
@@ -344,7 +347,12 @@ function otherRequestBytes(context: Context, model: Model, metadataWire: boolean
 				metadata.screenshot.image_url === undefined
 					? metadata.screenshot
 					: { ...metadata.screenshot, image_url: "" };
-			return { ...message, details: undefined, content: [], providerMetadata: { ...metadata, screenshot } };
+			return {
+				...message,
+				details: undefined,
+				content: [],
+				providerMetadata: { ...metadata, screenshot },
+			};
 		}
 		const content = Array.isArray(message.content)
 			? measuredContent(message.content, stringArguments)
@@ -400,7 +408,13 @@ export function clampProviderContextImageBytes(context: Context, model: Model): 
 	const bodyLimit = resolveRequestBodyByteLimit(model, budgetedHost);
 	if (bodyLimit === undefined) {
 		if (inlineBytes <= byteBudget) return context;
-		return clampImages(context, { remainingDrops: 0, inlineBytes, byteBudget, model, metadataWire });
+		return clampImages(context, {
+			remainingDrops: 0,
+			inlineBytes,
+			byteBudget,
+			model,
+			metadataWire,
+		});
 	}
 	// Only what the other bytes leave of the body limit may hold images, whatever the image budget allows.
 	let imageRoom = bodyLimit - REQUEST_ENVELOPE_BYTES - otherRequestBytes(context, model, metadataWire);
@@ -456,7 +470,9 @@ export function capArchiveFrameBytes(context: Context, model: Model): Context {
  * real cost. `null` means the image decodes.
  */
 const IMAGE_DECODE_CACHE_MAX_ENTRIES = 512;
-const imageDecodeFailures = new LRUCache<string, string | null>({ max: IMAGE_DECODE_CACHE_MAX_ENTRIES });
+const imageDecodeFailures = new LRUCache<string, string | null>({
+	max: IMAGE_DECODE_CACHE_MAX_ENTRIES,
+});
 
 async function unreadableImageReason(image: ImageContent): Promise<string | null> {
 	const key = `${image.mimeType}:${image.data.length}:${String(Bun.hash(image.data))}`;
@@ -566,7 +582,10 @@ async function replaceUnreadableNativePart(part: unknown): Promise<Record<string
 	if (!image) return undefined;
 	const reason = await unreadableImageReason(image);
 	if (reason === null) return undefined;
-	return { type: "input_text", text: `[image omitted: undecodable ${image.mimeType} data (${reason})]` };
+	return {
+		type: "input_text",
+		text: `[image omitted: undecodable ${image.mimeType} data (${reason})]`,
+	};
 }
 
 /** `undefined` when the item needs no rewrite. */
@@ -646,7 +665,11 @@ async function dropUnreadableFromMessage(message: Message, model: Model): Promis
 				: undefined;
 			const providerPayload = await replaceUnreadableNativePayload(message.providerPayload);
 			if (!content && !providerPayload) return undefined;
-			return { ...message, ...(content ? { content } : {}), ...(providerPayload ? { providerPayload } : {}) };
+			return {
+				...message,
+				...(content ? { content } : {}),
+				...(providerPayload ? { providerPayload } : {}),
+			};
 		}
 		case "toolResult": {
 			const content = await replaceUnreadableContent(message.content, model);

@@ -95,7 +95,10 @@ function HistoryList(props: { readonly model: BtwHistoryModel }): JSXNode {
 				{model.records.map(record => {
 					const followUps = record.followUps?.length ?? 0;
 					const detail: TspSpan[] = [{ s: "mono", t: listStamp(record.createdAt, now) }];
-					if (followUps > 0) detail.push({ t: ` · ${followUps} follow-up${followUps === 1 ? "" : "s"}` });
+					if (followUps > 0)
+						detail.push({
+							t: ` · ${followUps} follow-up${followUps === 1 ? "" : "s"}`,
+						});
 					// The topic is markdown: its `code` reads as mono, without the backticks.
 					const label = sanitizeDisplayLine(topicLabel(record))
 						.split(/`([^`]+)`/)
@@ -186,7 +189,12 @@ function Composer(props: { readonly model: BtwHistoryModel; readonly composer: F
 			{composer.notice && (
 				<text
 					role="omp.btw.notice"
-					spans={[{ s: model.followUpPending ? "dim" : "warning", t: composer.notice }]}
+					spans={[
+						{
+							s: model.followUpPending ? "dim" : "warning",
+							t: composer.notice,
+						},
+					]}
 					wrap="word"
 				/>
 			)}
@@ -259,7 +267,11 @@ export function BtwHistoryPanel(props: { readonly model: BtwHistoryModel }): JSX
 					gap="none"
 					role={rowsRole("omp.btw.sheet")}
 					// The mic glyph moves alone (every animation frame), without rebuilding the sheet.
-					term={() => ({ model, rev: untrack(model.rev), caretGlyph: model.caretGlyph() })}
+					term={() => ({
+						model,
+						rev: untrack(model.rev),
+						caretGlyph: model.caretGlyph(),
+					})}
 					onKey={key => model.key(key)}
 					onPaste={paste => {
 						if (!model.composer) return false;

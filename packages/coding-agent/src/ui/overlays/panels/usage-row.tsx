@@ -43,7 +43,12 @@ function pad2(value: number): string {
 function stamp(ms: number, hour12: boolean | undefined): string {
 	const d = new Date(ms);
 	const time = hour12
-		? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12 })
+		? d.toLocaleTimeString([], {
+				hour: "2-digit",
+				minute: "2-digit",
+				second: "2-digit",
+				hour12,
+			})
 		: `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
 	return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${time}`;
 }
@@ -65,12 +70,20 @@ export function usageMetrics(props: UsageRowProps): UsageMetric[] {
 	const metrics: UsageMetric[] = [];
 	if (stamped(props)) metrics.push({ value: stamp(props.timestamp, false) });
 	if (props.turnElapsedMs !== undefined && props.turnElapsedMs > 0)
-		metrics.push({ value: `Δ ${formatDuration(Math.round(props.turnElapsedMs))}` });
-	metrics.push({ icon: "icon.input", value: formatNumber(usage.input + usage.cacheWrite) });
+		metrics.push({
+			value: `Δ ${formatDuration(Math.round(props.turnElapsedMs))}`,
+		});
+	metrics.push({
+		icon: "icon.input",
+		value: formatNumber(usage.input + usage.cacheWrite),
+	});
 	metrics.push({ icon: "icon.output", value: formatNumber(usage.output) });
 	if (usage.cacheRead > 0) metrics.push({ icon: "icon.cache", value: formatNumber(usage.cacheRead) });
 	if (props.ttftMs && props.ttftMs > 0)
-		metrics.push({ icon: "icon.time", value: `${(props.ttftMs / 1000).toFixed(1)}s` });
+		metrics.push({
+			icon: "icon.time",
+			value: `${(props.ttftMs / 1000).toFixed(1)}s`,
+		});
 	const rate = throughput(props);
 	if (rate !== undefined) metrics.push({ icon: "icon.throughput", value: `${rate.toFixed(1)}/s` });
 	return metrics;
@@ -86,7 +99,11 @@ export function UsageRow(props: UsageRowProps): JSXNode {
 		if (stamped(props)) {
 			parts.push(
 				hour12
-					? new Date(props.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12 })
+					? new Date(props.timestamp).toLocaleTimeString([], {
+							hour: "2-digit",
+							minute: "2-digit",
+							hour12,
+						})
 					: stamp(props.timestamp, false).slice(11, 16),
 			);
 		}

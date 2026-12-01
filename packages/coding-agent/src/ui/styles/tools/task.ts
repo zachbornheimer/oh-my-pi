@@ -58,7 +58,12 @@ function rowContext(cx: PaintContext, expanded: boolean, facts: Pick<TaskTerm, "
 /** A markdown section (context or brief), muted prose. */
 function markdownSection(theme: Theme, source: string, width: number): FrameSection | undefined {
 	if (!source) return undefined;
-	return { lines: renderMarkdown(source, Math.max(1, width - MARKDOWN_INSET), { theme, textStyle: "muted" }) };
+	return {
+		lines: renderMarkdown(source, Math.max(1, width - MARKDOWN_INSET), {
+			theme,
+			textStyle: "muted",
+		}),
+	};
 }
 
 type Outcome = "pending" | "success" | "warning" | "error";
@@ -83,7 +88,11 @@ function paintTask(node: UiNode, cx: PaintContext): Block {
 
 	if (facts.phase === "call") {
 		outcome = "pending";
-		head = statusLine(theme, { glyph: glyph("tool.task", "accent"), title: "Task", description: label });
+		head = statusLine(theme, {
+			glyph: glyph("tool.task", "accent"),
+			title: "Task",
+			description: label,
+		});
 		if (args?.isolated === true) head += `${theme.symbols.symbol("sep.dot")}isolated`;
 		if (!facts.hasResult) {
 			if (context) sections.push(context);
@@ -103,7 +112,11 @@ function paintTask(node: UiNode, cx: PaintContext): Block {
 		if (context) sections.push(context);
 		if (brief) sections.push(brief);
 		const text = shortenEmbeddedPaths(cleanText(facts.text ?? ""));
-		if (text) sections.push({ separator: true, lines: [theme.fg("dim", truncate(text, width))] });
+		if (text)
+			sections.push({
+				separator: true,
+				lines: [theme.fg("dim", truncate(text, width))],
+			});
 	} else {
 		const details: TaskToolDetails = facts.details;
 		const tally = runTally(details.results);
@@ -119,7 +132,11 @@ function paintTask(node: UiNode, cx: PaintContext): Block {
 				: tally.mergeFailed > 0
 					? glyph("status.warning", "warning")
 					: glyph("status.success", "success");
-		head = statusLine(theme, { glyph: headGlyph, title: "Task", meta: meta ? [meta] : undefined });
+		head = statusLine(theme, {
+			glyph: headGlyph,
+			title: "Task",
+			meta: meta ? [meta] : undefined,
+		});
 		// A live card's running agents: their rows focus the agent on click and band under the pointer.
 		const owners: (string | undefined)[] = [];
 		const lines = inkLines(agentLines(rows, details, tally, frameInner(width), facts.frozen ? undefined : owners));
@@ -127,7 +144,10 @@ function paintTask(node: UiNode, cx: PaintContext): Block {
 		if (brief) sections.push(brief);
 		if (lines.length === 0) {
 			const text = facts.text?.trim() ? facts.text : "No results";
-			sections.push({ separator: true, lines: [theme.fg("dim", truncate(text, width))] });
+			sections.push({
+				separator: true,
+				lines: [theme.fg("dim", truncate(text, width))],
+			});
 		} else {
 			for (const line of noticeLines(facts.text ?? "")) lines.push(theme.fg("dim", line));
 			sections.push({ separator: true, lines, tags: owners });
@@ -139,7 +159,14 @@ function paintTask(node: UiNode, cx: PaintContext): Block {
 			return { rows: painted, hits: agentHits(node, rowTags, width) };
 		}
 	}
-	return { rows: frameRows(theme, width, { head, sections, border, bg: outcomeBg(outcome) }) };
+	return {
+		rows: frameRows(theme, width, {
+			head,
+			sections,
+			border,
+			bg: outcomeBg(outcome),
+		}),
+	};
 }
 
 /** One hit per run of rows a running agent draws, naming it (`item`) and focusing it on click. */
@@ -150,7 +177,15 @@ function agentHits(node: UiNode, rowTags: readonly (string | undefined)[], width
 		let end = row + 1;
 		while (end < rowTags.length && rowTags[end] === id) end++;
 		if (id !== undefined)
-			hits.push({ row, col: 0, width, height: end - row, node, item: id, act: `${SUBAGENT_FOCUS_ACT}${id}` });
+			hits.push({
+				row,
+				col: 0,
+				width,
+				height: end - row,
+				node,
+				item: id,
+				act: `${SUBAGENT_FOCUS_ACT}${id}`,
+			});
 		row = end;
 	}
 	return hits;
@@ -167,7 +202,10 @@ interface NestedTerm {
 function paintNested(node: UiNode, cx: PaintContext): Block {
 	const facts = (node.props() as { term?: NestedTerm }).term;
 	if (!facts) return EMPTY_BLOCK;
-	const rows = rowContext(cx, facts.expanded, { nowMs: cx.now(), frozen: false });
+	const rows = rowContext(cx, facts.expanded, {
+		nowMs: cx.now(),
+		frozen: false,
+	});
 	const out: string[] = [];
 	for (const line of nestedResultLines(rows, facts.snapshots, Number.POSITIVE_INFINITY))
 		out.push(...wrap(ink(cx.theme, line), cx.width));

@@ -108,17 +108,35 @@ async function handleListCommand(runtime: SlashCommandRuntime): Promise<SlashCom
 			readSSHConfigFile(userPath),
 			readSSHConfigFile(projectPath),
 		]);
-		const entries: Array<{ name: string; host: string; user?: string; port?: number; scope: string }> = [];
+		const entries: Array<{
+			name: string;
+			host: string;
+			user?: string;
+			port?: number;
+			scope: string;
+		}> = [];
 		// Capability loader resolves project before user, so list project hosts
 		// first and let the user-scope loop skip duplicates. Otherwise a host
 		// shared between scopes shows up under "user" when the project entry
 		// is the one actually in effect.
 		for (const [name, config] of Object.entries(projectConfig.hosts ?? {})) {
-			entries.push({ name, host: config.host, user: config.username, port: config.port, scope: "project" });
+			entries.push({
+				name,
+				host: config.host,
+				user: config.username,
+				port: config.port,
+				scope: "project",
+			});
 		}
 		for (const [name, config] of Object.entries(userConfig.hosts ?? {})) {
 			if (!entries.some(entry => entry.name === name)) {
-				entries.push({ name, host: config.host, user: config.username, port: config.port, scope: "user" });
+				entries.push({
+					name,
+					host: config.host,
+					user: config.username,
+					port: config.port,
+					scope: "user",
+				});
 			}
 		}
 		if (entries.length === 0) {

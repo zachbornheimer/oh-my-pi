@@ -27,7 +27,9 @@ export interface ServedModelMismatch {
 export function detectServedModelMismatch(message: AssistantMessage): ServedModelMismatch | undefined {
 	const served = message.upstreamModel;
 	if (!served || served === message.model) return undefined;
-	const requested = classifyModel(message.provider, message.model, { lenient: true });
+	const requested = classifyModel(message.provider, message.model, {
+		lenient: true,
+	});
 	const actual = classifyModel(message.provider, served, { lenient: true });
 	if (requested.class === "unknown" || actual.class === "unknown") return undefined;
 	if (

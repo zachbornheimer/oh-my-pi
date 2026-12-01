@@ -31,7 +31,10 @@ export interface ToolViewState {
 
 /** A tool result as presenters receive it. */
 export interface ToolResult<TDetails = unknown> {
-	readonly content: readonly { readonly type: string; readonly text?: string }[];
+	readonly content: readonly {
+		readonly type: string;
+		readonly text?: string;
+	}[];
 	readonly details?: TDetails;
 	readonly isError?: boolean;
 }

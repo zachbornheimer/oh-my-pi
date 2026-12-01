@@ -48,7 +48,11 @@ const LOOKUP_TOOL = {
 	name: "lookup",
 	label: "Lookup",
 	description: "Look up a value",
-	parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
+	parameters: {
+		type: "object",
+		properties: { query: { type: "string" } },
+		required: ["query"],
+	},
 	execute: async () => ({ content: [], details: {} }),
 };
 
@@ -81,7 +85,10 @@ describe("AgentSession prompt-cache status", () => {
 				await refreshGate;
 				await options?.onPayload?.({});
 				await responseGate;
-				const message: AssistantMessage = { ...reply(model, refreshUsage), stopReason: refreshStopReason };
+				const message: AssistantMessage = {
+					...reply(model, refreshUsage),
+					stopReason: refreshStopReason,
+				};
 				return {
 					async *[Symbol.asyncIterator]() {
 						yield { type: "done" as const, reason: "stop" as const, message };
@@ -91,7 +98,14 @@ describe("AgentSession prompt-cache status", () => {
 			},
 		});
 		session = new AgentSession({
-			agent: new Agent({ initialState: { model: sessionModel, systemPrompt: ["Test"], tools: [], messages: [] } }),
+			agent: new Agent({
+				initialState: {
+					model: sessionModel,
+					systemPrompt: ["Test"],
+					tools: [],
+					messages: [],
+				},
+			}),
 			sessionManager: SessionManager.create(agentDir, agentDir),
 			settings,
 			cacheWarmer: warmer,
@@ -116,7 +130,10 @@ describe("AgentSession prompt-cache status", () => {
 	beforeEach(async () => {
 		vi.useFakeTimers();
 		tempDir = TempDir.createSync("@pi-prompt-cache-status-");
-		model = { ...getBundledModel("anthropic", "claude-sonnet-4-5"), promptCache: { short: 300 } } as Model;
+		model = {
+			...getBundledModel("anthropic", "claude-sonnet-4-5"),
+			promptCache: { short: 300 },
+		} as Model;
 		refreshUsage = usage({ cacheRead: 100_000 });
 		refreshStopReason = "stop";
 		refreshGate = undefined;
@@ -150,21 +167,33 @@ describe("AgentSession prompt-cache status", () => {
 			});
 		});
 
-		const user = () => session.agent.appendMessage({ role: "user", content: "question", timestamp: Date.now() });
+		const user = () =>
+			session.agent.appendMessage({
+				role: "user",
+				content: "question",
+				timestamp: Date.now(),
+			});
 		it.each([
 			{
 				name: "another model",
 				after: () => session.agent.setModel(getBundledModel("anthropic", "claude-opus-4-5") as Model),
 				expected: () => ({
 					state: "cold",
-					reason: { kind: "model", from: model.name, to: getBundledModel("anthropic", "claude-opus-4-5").name },
+					reason: {
+						kind: "model",
+						from: model.name,
+						to: getBundledModel("anthropic", "claude-opus-4-5").name,
+					},
 				}),
 			},
 			{
 				name: "another thinking level",
 				before: () => session.setThinkingLevel(ThinkingLevel.Low),
 				after: () => session.setThinkingLevel(ThinkingLevel.High),
-				expected: () => ({ state: "cold", reason: { kind: "thinking", from: "low", to: "high" } }),
+				expected: () => ({
+					state: "cold",
+					reason: { kind: "thinking", from: "low", to: "high" },
+				}),
 			},
 			...[
 				{ description: "Look up a value by key" },
@@ -220,7 +249,10 @@ describe("AgentSession prompt-cache status", () => {
 			expect(session.getPromptCacheStatus(sentAt + SHORT_TTL_MS)).toMatchObject({
 				state: "warm",
 				touchedAt: refreshedAt,
-				warming: { state: "scheduled", nextWarmAt: refreshedAt + REFRESH_DELAY_MS },
+				warming: {
+					state: "scheduled",
+					nextWarmAt: refreshedAt + REFRESH_DELAY_MS,
+				},
 			});
 			// The persisted outcome is what a reopened session counts from.
 			expect(session.sessionManager.getEntries().find(entry => entry.type === "model_usage")).toMatchObject({
@@ -254,7 +286,11 @@ describe("AgentSession prompt-cache status", () => {
 			session.setCacheWarmingMode("idle");
 			const refreshes = () =>
 				session.sessionManager.getEntries().flatMap(entry => (entry.type === "model_usage" ? [entry] : []));
-			session.agent.appendMessage({ role: "user", content: "question", timestamp: Date.now() });
+			session.agent.appendMessage({
+				role: "user",
+				content: "question",
+				timestamp: Date.now(),
+			});
 
 			// A paid error that still read part of the cache.
 			send();
@@ -314,7 +350,10 @@ describe("AgentSession prompt-cache status", () => {
 			sentAt = send();
 			vi.advanceTimersByTime(REFRESH_DELAY_MS);
 			await drain();
-			const expired = { state: "cold", reason: { kind: "expired", at: sentAt + SHORT_TTL_MS } };
+			const expired = {
+				state: "cold",
+				reason: { kind: "expired", at: sentAt + SHORT_TTL_MS },
+			};
 			expect(session.getPromptCacheStatus(sentAt + SHORT_TTL_MS)).toMatchObject({
 				...expired,
 				warming: { state: "scheduled" },
@@ -344,7 +383,11 @@ describe("AgentSession prompt-cache status", () => {
 
 		it("shows nothing for a model without a cache lifetime, another session's entry, or after /clear", async () => {
 			session.setCacheWarmingMode("off");
-			session.agent.appendMessage({ role: "user", content: "question", timestamp: Date.now() });
+			session.agent.appendMessage({
+				role: "user",
+				content: "question",
+				timestamp: Date.now(),
+			});
 			const sentAt = send();
 			session.sessionManager.appendMessage(reply(model, usage({ cacheWrite: 50_000 })));
 			expect(await session.resetSessionContext()).toBeDefined();
@@ -404,7 +447,11 @@ describe("AgentSession prompt-cache status", () => {
 					append(usage({ cacheWrite: 50_000, cttl: { ephemeral1h: 50_000 } }));
 					cfgProvidersCacheRetention.override(settings, "none");
 				},
-				expected: { state: "cold", tier: "long", reason: { kind: "retention" } },
+				expected: {
+					state: "cold",
+					tier: "long",
+					reason: { kind: "retention" },
+				},
 			},
 			{
 				// The served model is retagged on the reply; the entry is the requested one's.
@@ -414,7 +461,11 @@ describe("AgentSession prompt-cache status", () => {
 						...reply(model, usage({ cacheWrite: 50_000 })),
 						model: "claude-unlisted-fallback",
 						content: [
-							{ type: "fallback", from: { model: model.id }, to: { model: "claude-unlisted-fallback" } },
+							{
+								type: "fallback",
+								from: { model: model.id },
+								to: { model: "claude-unlisted-fallback" },
+							},
 							{ type: "text", text: "done" },
 						],
 					}),
@@ -456,19 +507,31 @@ describe("AgentSession prompt-cache status", () => {
 						stopReason: "stop",
 						...(cacheRefresh ? { cacheRefresh } : {}),
 					},
-					{ sessionId: session.sessionManager.getSessionId(), parentId: session.sessionManager.getLeafId() },
+					{
+						sessionId: session.sessionManager.getSessionId(),
+						parentId: session.sessionManager.getLeafId(),
+					},
 				);
 			// Sent at 90% of the lifetime, recorded once it completed seconds later.
 			vi.advanceTimersByTime(REFRESH_DELAY_MS + 5_000);
 			const refreshedAt = sentAt + REFRESH_DELAY_MS;
 			refresh(usage({ cacheRead: 50_000 }), { sentAt: refreshedAt, hit: true });
 			refresh(usage({ cacheWrite: 50_000 }));
-			expect(session.getPromptCacheStatus(Date.now())).toMatchObject({ state: "warm", touchedAt: refreshedAt });
+			expect(session.getPromptCacheStatus(Date.now())).toMatchObject({
+				state: "warm",
+				touchedAt: refreshedAt,
+			});
 
 			// A refresh that wrote the prefix again left it cached from its send.
 			const rewrittenAt = Date.now();
-			refresh(usage({ cacheWrite: 50_000 }), { sentAt: rewrittenAt, hit: false });
-			expect(session.getPromptCacheStatus(Date.now())).toMatchObject({ state: "warm", touchedAt: rewrittenAt });
+			refresh(usage({ cacheWrite: 50_000 }), {
+				sentAt: rewrittenAt,
+				hit: false,
+			});
+			expect(session.getPromptCacheStatus(Date.now())).toMatchObject({
+				state: "warm",
+				touchedAt: rewrittenAt,
+			});
 
 			refresh(usage({}), { sentAt: Date.now(), hit: false });
 			expect(session.getPromptCacheStatus(Date.now())).toMatchObject({

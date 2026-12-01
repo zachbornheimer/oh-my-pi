@@ -20,7 +20,9 @@ function paintCollabPrompt(node: UiNode, cx: PaintContext): Block {
 	const sender = termOf<CollabPromptTerm>(node).sender ?? "guest";
 	const head = ` ${theme.fg("accent", `\x1b[1m«${sender}»\x1b[22m ›`)}`;
 	const prompt = node.children().find(child => child.kind === "md");
-	return { rows: [truncate(head, cx.width), ...(prompt ? bubbleRows(cx, prompt, cx.width) : [])] };
+	return {
+		rows: [truncate(head, cx.width), ...(prompt ? bubbleRows(cx, prompt, cx.width) : [])],
+	};
 }
 
 const QR_OPEN = "\x1b[47m\x1b[30m";
@@ -40,7 +42,9 @@ function paintQrCode(node: UiNode, cx: PaintContext): Block {
 	if (cx.height === 0) return EMPTY_BLOCK;
 	const label = theme.fg("accent", "\x1b[4mJoin\x1b[24m");
 	const join = cx.hyperlinks ? `\x1b]8;;${url}\x07${label}\x1b]8;;\x07` : label;
-	return { rows: [truncate(`${join} ${theme.fg("warning", `QR code hidden: ${reason}.`)}`, cx.width, "")] };
+	return {
+		rows: [truncate(`${join} ${theme.fg("warning", `QR code hidden: ${reason}.`)}`, cx.width, "")],
+	};
 }
 
 defineRolePainter("card", "omp.user.collab", paintCollabPrompt);

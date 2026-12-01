@@ -40,7 +40,11 @@ export type TreeLookRow = {
 	readonly guides: readonly boolean[];
 	readonly active: boolean;
 	readonly label?: string;
-	readonly parts: readonly { readonly t: string; readonly s?: string; readonly strong?: boolean }[];
+	readonly parts: readonly {
+		readonly t: string;
+		readonly s?: string;
+		readonly strong?: boolean;
+	}[];
 };
 
 /** The look's term facts. */
@@ -163,7 +167,14 @@ function paintTree(node: UiNode, cx: PaintContext): Block {
 			// The band goes on before the cut so the ellipsis keeps it.
 			if (selected) line = theme.style("selectedBg", line);
 			line = truncate(line, rowWidth, theme.symbols.ellipsis);
-			hits.push({ row: head.length + 2 + body.length, col: 2, width: inner, height: 1, node, item: row.id });
+			hits.push({
+				row: head.length + 2 + body.length,
+				col: 2,
+				width: inner,
+				height: 1,
+				node,
+				item: row.id,
+			});
 			body.push(bar ? `${padTo(line, rowWidth)}${bar[i - start]}` : line);
 		}
 	}

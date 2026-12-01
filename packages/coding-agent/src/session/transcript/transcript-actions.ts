@@ -22,7 +22,11 @@ export type TranscriptAction =
 	/** Open the temporary model picker (`app.model.selectTemporary`). */
 	| { readonly act: "switch-model" }
 	/** Run a turn's hold-menu action on `message`. */
-	| { readonly act: "turn"; readonly turn: TurnAct; readonly message: TurnMessage }
+	| {
+			readonly act: "turn";
+			readonly turn: TurnAct;
+			readonly message: TurnMessage;
+	  }
 	/** Resume the session stored at `path` (a welcome card's recent session). */
 	| { readonly act: "resume"; readonly path: string }
 	/** Put `text` on the clipboard. */

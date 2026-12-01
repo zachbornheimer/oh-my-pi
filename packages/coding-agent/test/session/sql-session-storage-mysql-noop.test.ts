@@ -34,7 +34,10 @@ function mysqlResult(affectedRows: number, rows: unknown[] = []): SqlSessionStor
 }
 
 /** In-memory row store speaking just enough MySQL wire behavior for the test. */
-function mysqlFake(): { client: SqlSessionStorageClient; rows: Map<string, FakeRow> } {
+function mysqlFake(): {
+	client: SqlSessionStorageClient;
+	rows: Map<string, FakeRow>;
+} {
 	const rows = new Map<string, FakeRow>();
 	const client: SqlSessionStorageClient = {
 		options: { adapter: "mysql" },
@@ -72,7 +75,10 @@ function mysqlFake(): { client: SqlSessionStorageClient; rows: Map<string, FakeR
 					});
 					return mysqlResult(existing ? 2 : 1);
 				}
-				rows.set(path, { content: values[6] as string, mtimeMs: values[7] as number });
+				rows.set(path, {
+					content: values[6] as string,
+					mtimeMs: values[7] as number,
+				});
 				return mysqlResult(1);
 			}
 			if (sql.startsWith("UPDATE")) {

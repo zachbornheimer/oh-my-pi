@@ -46,7 +46,10 @@ function reply(opts: {
 	};
 }
 
-function credits(manager: SessionManager): { nano: number; unknownCalls: number } {
+function credits(manager: SessionManager): {
+	nano: number;
+	unknownCalls: number;
+} {
 	const stats = manager.getUsageStatistics();
 	return { nano: stats.aiuNano, unknownCalls: stats.aiuUnknownCalls };
 }
@@ -59,11 +62,23 @@ async function writeTranscript(file: string, lines: unknown[]): Promise<void> {
 const timestamp = new Date().toISOString();
 
 function header(id: string, cwd: string): Record<string, unknown> {
-	return { type: "session", version: CURRENT_SESSION_VERSION, id, timestamp, cwd };
+	return {
+		type: "session",
+		version: CURRENT_SESSION_VERSION,
+		id,
+		timestamp,
+		cwd,
+	};
 }
 
 function userEntry(id: string): Record<string, unknown> {
-	return { type: "message", id, parentId: null, timestamp, message: { role: "user", content: "hi", timestamp: 1 } };
+	return {
+		type: "message",
+		id,
+		parentId: null,
+		timestamp,
+		message: { role: "user", content: "hi", timestamp: 1 },
+	};
 }
 
 function replyEntry(id: string, parentId: string, message: AssistantMessage): Record<string, unknown> {
@@ -153,7 +168,14 @@ describe("resumed session AI credits", () => {
 		const model = getBundledModel("github-copilot", "claude-sonnet-4.5");
 		if (!model) throw new Error("Expected a bundled Copilot Claude model");
 		const session = new AgentSession({
-			agent: new Agent({ initialState: { model, systemPrompt: ["Test"], tools: [], messages: [] } }),
+			agent: new Agent({
+				initialState: {
+					model,
+					systemPrompt: ["Test"],
+					tools: [],
+					messages: [],
+				},
+			}),
 			sessionManager: await SessionManager.open(file),
 			settings: Settings.isolated({ "compaction.enabled": false }),
 			modelRegistry: new ModelRegistry(authStorage),
@@ -195,7 +217,10 @@ describe("resumed session AI credits", () => {
 
 		const session = await resume(file);
 		await session.hydratePersistedSubagents();
-		expect(session.getSessionStats().aiu).toEqual({ nano: 3_000_000_000, unknownCalls: 1 });
+		expect(session.getSessionStats().aiu).toEqual({
+			nano: 3_000_000_000,
+			unknownCalls: 1,
+		});
 	});
 
 	it("counts a root's persisted subagents again after switching away and back", async () => {

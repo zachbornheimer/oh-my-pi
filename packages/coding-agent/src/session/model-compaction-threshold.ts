@@ -53,7 +53,10 @@ export function describeModelCompactionPoint(scope: ScopeLike, model: Model): Mo
 
 /** A window size as the hub's one-line notices show it: `272K`, `1.05M`. */
 function formatWindow(tokens: number): string {
-	return tokens.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 2 });
+	return tokens.toLocaleString("en-US", {
+		notation: "compact",
+		maximumFractionDigits: 2,
+	});
 }
 
 /**
@@ -67,7 +70,13 @@ function formatWindow(tokens: number): string {
  */
 export type ModelCompactionTrigger =
 	| { kind: "fixed"; tokens: number; cappedFrom?: number }
-	| { kind: "scaled"; tokens: number; share: number; scaledFrom: number; fromBase: boolean };
+	| {
+			kind: "scaled";
+			tokens: number;
+			share: number;
+			scaledFrom: number;
+			fromBase: boolean;
+	  };
 
 function resolveTrigger(settings: CompactionSettings, window: number): ModelCompactionTrigger {
 	const tokens = resolveThresholdTokens(window, settings);
@@ -152,7 +161,12 @@ function planModelCompactionEntry(
 		if (fixed && tokens >= ceiling) error = `Must be below the ${formatWindow(ceiling)} ${max}window`;
 		if (!fixed && tokens > ceiling) error = `Must not exceed the ${formatWindow(ceiling)} ${max}window`;
 	}
-	return { settings: applied, window, opensExtended: entry !== undefined && opensExtended, error };
+	return {
+		settings: applied,
+		window,
+		opensExtended: entry !== undefined && opensExtended,
+		error,
+	};
 }
 
 /** A model entry in words, for the save message: `400,000-token base`, `fixed at 400,000 tokens`, `80% of the window`. */
@@ -207,10 +221,20 @@ export function planModelCompactionPoint(
 	model: Model,
 	input: string,
 	tiers: ContextWindowTiers | undefined,
-): { reset: boolean; window: number | undefined; trigger: ModelCompactionTrigger | undefined } | undefined {
+):
+	| {
+			reset: boolean;
+			window: number | undefined;
+			trigger: ModelCompactionTrigger | undefined;
+	  }
+	| undefined {
 	const planned = planInput(settings, model, input, tiers);
 	if (!planned) return undefined;
-	return { reset: planned.reset, window: planned.plan.window, trigger: planTrigger(planned.plan) };
+	return {
+		reset: planned.reset,
+		window: planned.plan.window,
+		trigger: planTrigger(planned.plan),
+	};
 }
 
 /**
@@ -246,7 +270,12 @@ export type ModelCompactionPointUpdate =
 			trigger: ModelCompactionTrigger | undefined;
 			summary: string | undefined;
 	  }
-	| { kind: "confirm"; message: string; extendedWindow: number; premiumFrom?: number };
+	| {
+			kind: "confirm";
+			message: string;
+			extendedWindow: number;
+			premiumFrom?: number;
+	  };
 
 /**
  * Persist `input` (see {@link parseCompactionPointInput}) as `model`'s own

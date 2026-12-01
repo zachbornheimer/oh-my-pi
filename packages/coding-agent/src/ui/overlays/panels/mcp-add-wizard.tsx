@@ -48,7 +48,9 @@ function StatusRow(props: { readonly status: WizardStatus }): JSXNode {
 	const text: { text?: string; spans?: TspSpan[] } =
 		typeof label === "string"
 			? { text: label }
-			: { spans: label.map((t, i): TspSpan => (i % 2 === 1 ? { s: "mono", t } : { t })) };
+			: {
+					spans: label.map((t, i): TspSpan => (i % 2 === 1 ? { s: "mono", t } : { t })),
+				};
 	if (status.state === "busy") {
 		return (
 			<row key={status.key} role="omp.mcpAdd.status" gap="sm" align="center">

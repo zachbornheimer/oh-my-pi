@@ -36,8 +36,14 @@ export const CONTEXT_PRESENTATION = {
 	"built-in-tools": { color: "warning", symbol: "context.content" },
 	"custom-tools": { color: "customMessageLabel", symbol: "context.content" },
 	"user-messages": { color: "accent", symbol: "context.messages" },
-	"assistant-messages": { color: "userMessageText", symbol: "context.messages" },
-	"assistant-thinking": { color: "customMessageLabel", symbol: "context.content" },
+	"assistant-messages": {
+		color: "userMessageText",
+		symbol: "context.messages",
+	},
+	"assistant-thinking": {
+		color: "customMessageLabel",
+		symbol: "context.content",
+	},
 	"tool-calls": { color: "warning", symbol: "context.content" },
 	"tool-output": { color: "muted", symbol: "context.messages" },
 	buffer: { color: "warning", symbol: "context.buffer" },
@@ -83,7 +89,10 @@ export function entryBodyRuns(entry: ContextViewEntry, limit = Number.POSITIVE_I
 		if (marker.start >= end) break;
 		runs.push({ t: safeContent(body.slice(cursor, marker.start)) });
 		cursor = Math.min(marker.end, end);
-		runs.push({ t: safeText(body.slice(marker.start, cursor)), s: CONTEXT_PRESENTATION[marker.category].color });
+		runs.push({
+			t: safeText(body.slice(marker.start, cursor)),
+			s: CONTEXT_PRESENTATION[marker.category].color,
+		});
 	}
 	runs.push({ t: safeContent(body.slice(cursor, end)) });
 	return runs;
@@ -158,7 +167,12 @@ export function entryMetadata(entry: ContextViewEntry, withGroup: boolean, hour1
 	const callId = entry.callId !== undefined ? safeText(entry.callId) : "";
 	if (callId) lines.push(callId);
 	if (entry.timestamp !== undefined)
-		lines.push(new Date(entry.timestamp).toLocaleString([], { ...TIMESTAMP_FORMAT, hour12 }));
+		lines.push(
+			new Date(entry.timestamp).toLocaleString([], {
+				...TIMESTAMP_FORMAT,
+				hour12,
+			}),
+		);
 	return lines;
 }
 
@@ -176,7 +190,12 @@ export type PreviewLine = readonly Run[];
  */
 export function entryPreview(
 	entry: ContextViewEntry,
-	options: { width: number; rows: number; sourceWidth: number; hour12?: boolean },
+	options: {
+		width: number;
+		rows: number;
+		sourceWidth: number;
+		hour12?: boolean;
+	},
 ): { lines: PreviewLine[]; complete: boolean } {
 	const { width, rows } = options;
 	const maxChars = Math.max(1, options.sourceWidth) * rows * 2;
@@ -185,7 +204,10 @@ export function entryPreview(
 	const body = entry.text.trimEnd();
 	const bodyLength = Math.min(body.length, Math.max(0, maxChars - metadataLength - (metadataLength ? 1 : 0)));
 	const parts = [
-		{ runs: [{ t: safeContent(metadata.slice(0, metadataLength)), s: "dim" }] as Run[], prefix: "" },
+		{
+			runs: [{ t: safeContent(metadata.slice(0, metadataLength)), s: "dim" }] as Run[],
+			prefix: "",
+		},
 		{ runs: entryBodyRuns(entry, bodyLength), prefix: "  " },
 	];
 	const lines: PreviewLine[] = [];
@@ -210,7 +232,10 @@ export function entryPreview(
 			if (wrapped.length > remaining) return { lines, complete: false };
 		}
 	}
-	return { lines, complete: metadataLength === metadata.length && bodyLength === body.length };
+	return {
+		lines,
+		complete: metadataLength === metadata.length && bodyLength === body.length,
+	};
 }
 
 // ─── Overview model ─────────────────────────────────────────────────────────
@@ -234,7 +259,11 @@ function allocateTokens(weights: readonly number[], total: number): number[] | u
 	if (!(sum > 0) || !Number.isFinite(sum)) return undefined;
 	const shares = weights.map((weight, index) => {
 		const exact = (total * weight) / sum;
-		return { index, tokens: Math.floor(exact), remainder: exact - Math.floor(exact) };
+		return {
+			index,
+			tokens: Math.floor(exact),
+			remainder: exact - Math.floor(exact),
+		};
 	});
 	const remaining = total - shares.reduce((value, share) => value + share.tokens, 0);
 	const ranked = shares.toSorted((a, b) => b.remainder - a.remainder || a.index - b.index);
@@ -300,8 +329,18 @@ function buildOverviewRows(
 		}
 	}
 	rows.push(
-		{ key: "buffer", id: "buffer", label: "Auto-Compact Buffer", tokens: data.breakdown.autoCompactBufferTokens },
-		{ key: "free", id: "free", label: "Free Space", tokens: data.breakdown.freeTokens },
+		{
+			key: "buffer",
+			id: "buffer",
+			label: "Auto-Compact Buffer",
+			tokens: data.breakdown.autoCompactBufferTokens,
+		},
+		{
+			key: "free",
+			id: "free",
+			label: "Free Space",
+			tokens: data.breakdown.freeTokens,
+		},
 	);
 	const window = data.breakdown.contextWindow;
 	const tokenWidth = Math.max(...rows.map(row => (row.tokens === undefined ? 1 : formatNumber(row.tokens).length)));
@@ -357,7 +396,11 @@ function snapcompactLines(data: ContextViewData): string[] {
 }
 
 /** Usage and compaction labels. */
-export function contextUsageSummary(data: ContextViewData): { used: string; detail: string; room: string } {
+export function contextUsageSummary(data: ContextViewData): {
+	used: string;
+	detail: string;
+	room: string;
+} {
 	const { contextWindow: window, usedTokens, freeTokens, thresholdTokens } = data.breakdown;
 	const room =
 		thresholdTokens === undefined
@@ -503,7 +546,11 @@ export class ContextViewerModel {
 			// Past the last selectable row only unselectable ones remain: reveal the legend's edge.
 			const target = delta > 0 ? this.rows.at(-1) : this.rows[0];
 			if (target)
-				this.edgeReveal = { key: target.key, at: delta > 0 ? "end" : "start", n: (this.edgeReveal?.n ?? 0) + 1 };
+				this.edgeReveal = {
+					key: target.key,
+					at: delta > 0 ? "end" : "start",
+					n: (this.edgeReveal?.n ?? 0) + 1,
+				};
 			return;
 		}
 		if (this.state === "category") {
@@ -586,7 +633,12 @@ function Overview(props: { readonly model: ContextViewerModel }): JSXNode {
 	const drawable = model.drawable;
 	const head: JSXNode[] = [];
 	if (drawable) {
-		const parts: { value: number; token?: string; label?: string; hatch?: boolean }[] = [];
+		const parts: {
+			value: number;
+			token?: string;
+			label?: string;
+			hatch?: boolean;
+		}[] = [];
 		for (const category of model.data.categories) {
 			const tokens = drawable.get(category)!;
 			if (tokens <= 0) continue;
@@ -678,9 +730,15 @@ function Overview(props: { readonly model: ContextViewerModel }): JSXNode {
 						<item
 							key={row.key}
 							label={[
-								{ s: presentation.color, t: `${row.child ? "  " : ""}${glyph} ` },
+								{
+									s: presentation.color,
+									t: `${row.child ? "  " : ""}${glyph} `,
+								},
 								selected
-									? { s: `${presentation.color} strong`, t: safeText(row.label) }
+									? {
+											s: `${presentation.color} strong`,
+											t: safeText(row.label),
+										}
 									: { t: safeText(row.label) },
 							]}
 							value={selected ? [{ s: presentation.color, t: usage }] : usage}
@@ -802,7 +860,10 @@ export function contextHead(model: ContextViewerModel): TspSpan[] {
 	const category = model.state === "overview" ? undefined : model.category;
 	return [
 		{ t: "Context", s: "strong" },
-		{ t: ` · ${category ? safeText(category.label) : model.modelLabel}`, s: "muted" },
+		{
+			t: ` · ${category ? safeText(category.label) : model.modelLabel}`,
+			s: "muted",
+		},
 	];
 }
 

@@ -139,9 +139,13 @@ export const modelScene: SetupScene = {
 			);
 		};
 		const actions = (): TspPickerAction[] => {
-			const skipAction = pickerAction("skip", "Skip", cancelKbd(), { end: true });
+			const skipAction = pickerAction("skip", "Skip", cancelKbd(), {
+				end: true,
+			});
 			if (retrying()) return [skipAction, pickerAction("retry", "Retry", confirmKbd(), { primary: true })];
-			const save = pickerAction("save", "Set as default", confirmKbd(), { primary: true });
+			const save = pickerAction("save", "Set as default", confirmKbd(), {
+				primary: true,
+			});
 			if (saving() !== undefined)
 				return [skipAction, { ...save, label: "Saving…", disabled: "Saving the default model" }];
 			return [skipAction, browser.selected() ? save : { ...save, disabled: "No model highlighted" }];

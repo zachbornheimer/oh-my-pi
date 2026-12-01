@@ -347,7 +347,10 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	};
 	const showError = (err: unknown): void =>
 		batch(() => {
-			message.set({ kind: "error", text: `Error: ${err instanceof Error ? err.message : String(err)}` });
+			message.set({
+				kind: "error",
+				text: `Error: ${err instanceof Error ? err.message : String(err)}`,
+			});
 			errorOpen.set(true);
 		});
 	const requestRename = (): void => {
@@ -506,7 +509,10 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			const title = session.title?.trim() ?? "";
 			const badges: NonNullable<TspPickerItem["badges"]>[number][] = [];
 			if (session.parentSessionPath)
-				badges.push({ text: "fork", title: `Forked from “${parentLabel(session.parentSessionPath)}”` });
+				badges.push({
+					text: "fork",
+					title: `Forked from “${parentLabel(session.parentSessionPath)}”`,
+				});
 			if (session.path === props.currentSessionPath) badges.push({ text: "current", tone: "accent" });
 			const when = pickerDate(session.modified.getTime());
 			const detail = cwd ? (session.cwd ? cwdSpans(session.cwd) : undefined) : title ? first : undefined;
@@ -515,7 +521,10 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 				id: session.path,
 				label: title || first || session.id,
 				...(detail ? { detail } : {}),
-				facts: { when: pickerAge(session.modified.getTime(), at), size: formatBytes(session.size) },
+				facts: {
+					when: pickerAge(session.modified.getTime(), at),
+					size: formatBytes(session.size),
+				},
 				...(dot ? { dot } : {}),
 				...(pins().has(session.id) ? { icon: "pin" } : {}),
 				...(badges.length > 0 ? { badges } : {}),
@@ -592,12 +601,21 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		const facts: { k: TspSpan[]; v: string | TspSpan[] }[] = [];
 		if (shown.cwd) facts.push({ k: [{ t: "Folder", s: "muted" }], v: cwdSpans(shown.cwd) });
 		if (shown.created && !Number.isNaN(shown.created.getTime()))
-			facts.push({ k: [{ t: "Created", s: "muted" }], v: pickerDate(shown.created.getTime()) });
-		facts.push({ k: [{ t: "Modified", s: "muted" }], v: pickerDate(shown.modified.getTime()) });
+			facts.push({
+				k: [{ t: "Created", s: "muted" }],
+				v: pickerDate(shown.created.getTime()),
+			});
+		facts.push({
+			k: [{ t: "Modified", s: "muted" }],
+			v: pickerDate(shown.modified.getTime()),
+		});
 		facts.push({ k: [{ t: "Size", s: "muted" }], v: formatBytes(shown.size) });
 		if (status) facts.push({ k: [{ t: "Status", s: "muted" }], v: [status] });
 		if (shown.parentSessionPath)
-			facts.push({ k: [{ t: "Forked from", s: "muted" }], v: parentLabel(shown.parentSessionPath) });
+			facts.push({
+				k: [{ t: "Forked from", s: "muted" }],
+				v: parentLabel(shown.parentSessionPath),
+			});
 		const first = shown.firstMessage.trim();
 		const rest = shown.allMessagesText.startsWith(shown.firstMessage)
 			? shown.allMessagesText.slice(shown.firstMessage.length).trim()

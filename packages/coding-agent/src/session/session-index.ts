@@ -136,7 +136,10 @@ export function recordSessionTitle(sessionId: string, title: string): void {
 	try {
 		index.upsertTitle.run(sessionId, title);
 	} catch (error) {
-		logger.debug("Session title index write failed", { sessionId, error: String(error) });
+		logger.debug("Session title index write failed", {
+			sessionId,
+			error: String(error),
+		});
 	}
 }
 
@@ -154,7 +157,10 @@ export function recordSessionTitles(titles: ReadonlyMap<string, string>): void {
 			for (const [sessionId, title] of titles) index.upsertTitle.run(sessionId, title);
 		})();
 	} catch (error) {
-		logger.debug("Session title index write failed", { count: titles.size, error: String(error) });
+		logger.debug("Session title index write failed", {
+			count: titles.size,
+			error: String(error),
+		});
 	}
 }
 
@@ -187,7 +193,10 @@ export function lookupSessionTitle(sessionId: string): string | undefined {
 		const row = index.selectTitle.get(sessionId) as { title: string } | null;
 		return row?.title ?? undefined;
 	} catch (error) {
-		logger.debug("Session title index read failed", { sessionId, error: String(error) });
+		logger.debug("Session title index read failed", {
+			sessionId,
+			error: String(error),
+		});
 		return undefined;
 	}
 }
@@ -202,7 +211,10 @@ export function recordSessionRecap(sessionId: string, cwd: string, recap: string
 	try {
 		index.insertRecap.run(sessionId, cwd, recap);
 	} catch (error) {
-		logger.debug("Session recap journal write failed", { sessionId, error: String(error) });
+		logger.debug("Session recap journal write failed", {
+			sessionId,
+			error: String(error),
+		});
 	}
 }
 
@@ -309,7 +321,10 @@ function readSalvageable<T extends object>(source: Database, table: string, colu
 	try {
 		return readSalvageableRows<T>(source, table, columns);
 	} catch (error) {
-		logger.warn("Session index salvage could not read table", { table, error: String(error) });
+		logger.warn("Session index salvage could not read table", {
+			table,
+			error: String(error),
+		});
 		return [];
 	}
 }

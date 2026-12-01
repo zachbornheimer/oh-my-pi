@@ -198,7 +198,10 @@ export class Shell {
 			...(options.reduceMotion ? { reduceMotion: options.reduceMotion } : {}),
 			...(options.screen ? { screen: options.screen } : {}),
 			copySelection: text =>
-				void copyToClipboard(text, { terminalOnly: !isClipboardTerminalLocal(), passthrough: true }),
+				void copyToClipboard(text, {
+					terminalOnly: !isClipboardTerminalLocal(),
+					passthrough: true,
+				}),
 			isPrompt: node => this.transcript.blockOf(node)?.prompt === true,
 			...(options.copyOnSelect ? { copyOnSelect: options.copyOnSelect } : {}),
 			...(options.wheelLines ? { wheelLines: options.wheelLines } : {}),

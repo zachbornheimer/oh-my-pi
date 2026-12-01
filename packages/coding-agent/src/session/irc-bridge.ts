@@ -144,8 +144,16 @@ export class IrcBridge {
 	 *  contract clear could wake the new transcript with a peer message belonging to the
 	 *  previous session. Pass the snapshot to `restorePending` to undo the clear
 	 *  if the transition is rolled back. */
-	clearPending(): { interrupts: AgentMessage[]; asides: AgentMessage[]; deferredWakes: AgentMessage[] } {
-		const snapshot = { interrupts: this.#interrupts, asides: this.#asides, deferredWakes: this.#deferredWakes };
+	clearPending(): {
+		interrupts: AgentMessage[];
+		asides: AgentMessage[];
+		deferredWakes: AgentMessage[];
+	} {
+		const snapshot = {
+			interrupts: this.#interrupts,
+			asides: this.#asides,
+			deferredWakes: this.#deferredWakes,
+		};
 		this.#interrupts = [];
 		this.#asides = [];
 		this.#deferredWakes = [];
@@ -279,7 +287,10 @@ export class IrcBridge {
 			if (fromParent && !peerMessage) {
 				const steer: AgentMessage = {
 					role: "user",
-					content: prompt.render(parentIrcSteerTemplate, { from: msg.from, message: envelopeBody }),
+					content: prompt.render(parentIrcSteerTemplate, {
+						from: msg.from,
+						message: envelopeBody,
+					}),
 					parentIrc: { from: msg.from, body: msg.body },
 					attribution: "agent",
 					timestamp: msg.ts,
@@ -316,8 +327,14 @@ export class IrcBridge {
 	/** Persists queued IRC records that missed their step-boundary injection. */
 	flushPending(): void {
 		for (const record of this.drainPending()) {
-			this.#host.agent.emitExternalEvent({ type: "message_start", message: record });
-			this.#host.agent.emitExternalEvent({ type: "message_end", message: record });
+			this.#host.agent.emitExternalEvent({
+				type: "message_start",
+				message: record,
+			});
+			this.#host.agent.emitExternalEvent({
+				type: "message_end",
+				message: record,
+			});
 		}
 	}
 }

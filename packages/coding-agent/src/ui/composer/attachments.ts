@@ -104,7 +104,11 @@ export function collapsesPaste(text: string): boolean {
 }
 
 /** Default chip glyphs (the unicode symbol preset). */
-const CHIP_GLYPHS: Record<ChipKind, string> = { image: "📷", video: "🎬", paste: "📄" };
+const CHIP_GLYPHS: Record<ChipKind, string> = {
+	image: "📷",
+	video: "🎬",
+	paste: "📄",
+};
 
 /** A chip label: the kind's glyph from `symbol` (a symbol-key lookup) and its number. */
 export function chipLabel(kind: ChipKind, n: number, symbol?: (key: string) => string): string {

@@ -167,7 +167,9 @@ export function buildMcpArgumentCompletions(
 				MCP_DISABLED_CONFIG_ELIGIBLE_SUBCOMMANDS[lowerSubcommand] === true,
 			);
 		} catch (error) {
-			logger.warn("MCP server-name autocomplete failed to read config", { error });
+			logger.warn("MCP server-name autocomplete failed to read config", {
+				error,
+			});
 			return null;
 		}
 		const matches: AutocompleteItem[] = serverNames
@@ -213,7 +215,10 @@ async function buildMcpRemoveCompletions(
 		.map(name =>
 			projectNameSet.has(name)
 				? { value: `${rawSubcommand} ${name} `, label: name }
-				: { value: `${rawSubcommand} ${name} --scope user `, label: `${name} (user)` },
+				: {
+						value: `${rawSubcommand} ${name} --scope user `,
+						label: `${name} (user)`,
+					},
 		)
 		.sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" }));
 	return matches.length > 0 ? matches : null;
@@ -296,7 +301,11 @@ export function buildModelSelectorCompletions(
 				if (!configured) continue;
 				const alias = formatModelRoleAlias(role);
 				if (!alias.toLowerCase().includes(lower)) continue;
-				matches.push({ value: `${alias}${suffix} `, label: alias, description: configured });
+				matches.push({
+					value: `${alias}${suffix} `,
+					label: alias,
+					description: configured,
+				});
 			}
 		} else {
 			rankModels ??= createModelMentionSource({
@@ -309,7 +318,11 @@ export function buildModelSelectorCompletions(
 			// Later keystrokes list whatever a retry of failed provider discovery recovers.
 			void rankModels.retryDiscovery?.();
 			for (const { selector, model } of rankModels(query)) {
-				matches.push({ value: `${selector}${suffix} `, label: selector, description: model.name });
+				matches.push({
+					value: `${selector}${suffix} `,
+					label: selector,
+					description: model.name,
+				});
 			}
 		}
 		return matches.length > 0 ? matches : null;

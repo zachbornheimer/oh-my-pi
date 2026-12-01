@@ -69,6 +69,8 @@ async function persist(sink: ApprovalRecordSink, append: () => Promise<void>): P
 		await append();
 		await sink.flush();
 	} catch (error) {
-		logger.warn("Failed to persist a tool approval record", { error: String(error) });
+		logger.warn("Failed to persist a tool approval record", {
+			error: String(error),
+		});
 	}
 }

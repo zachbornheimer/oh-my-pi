@@ -23,7 +23,9 @@ describe("loadSessionFile path errors", () => {
 		const file = path.join(dir.path(), "plain-file.txt");
 		await Bun.write(file, "not a directory");
 		const sessionPath = path.join(file, "sub", "session.jsonl");
-		await expect(loadSessionFile(sessionPath)).rejects.toMatchObject({ code: "ENOTDIR" });
+		await expect(loadSessionFile(sessionPath)).rejects.toMatchObject({
+			code: "ENOTDIR",
+		});
 		await expect(loadSessionFile(sessionPath, undefined, { throwIfMissing: true })).rejects.toMatchObject({
 			code: "ENOTDIR",
 		});

@@ -36,12 +36,28 @@ interface ThemeItem {
 }
 
 const CURATED: readonly ThemeItem[] = [
-	{ value: "auto", label: "Match terminal", detail: "Titanium in dark terminals, Light in light terminals" },
+	{
+		value: "auto",
+		label: "Match terminal",
+		detail: "Titanium in dark terminals, Light in light terminals",
+	},
 	{ value: "theme:titanium", label: "Titanium", detail: "Default dark theme" },
 	{ value: "theme:light", label: "Light", detail: "Default light theme" },
-	{ value: "colorblind", label: "Colorblind colors", detail: "Adjust red/green contrast" },
-	{ value: "ansi", label: "ANSI-safe", detail: "ASCII glyphs with the dark terminal theme" },
-	{ value: "browse", label: "Browse all…", detail: "Show every built-in and custom theme" },
+	{
+		value: "colorblind",
+		label: "Colorblind colors",
+		detail: "Adjust red/green contrast",
+	},
+	{
+		value: "ansi",
+		label: "ANSI-safe",
+		detail: "ASCII glyphs with the dark terminal theme",
+	},
+	{
+		value: "browse",
+		label: "Browse all…",
+		detail: "Show every built-in and custom theme",
+	},
 ];
 
 /** Rows of the full theme list before it scrolls (and type-to-search turns on). */
@@ -270,7 +286,10 @@ function ThemePreview(): JSXNode {
 			<input prompt={[{ s: "accent", t: ">" }]} readonly text={PREVIEW_PROMPT} cursor={PREVIEW_PROMPT.length} />
 			<text
 				spans={() => [
-					{ s: "dim", t: `${keyLabel("enter")} send · ${keyLabel("shift+enter")} newline · / commands` },
+					{
+						s: "dim",
+						t: `${keyLabel("enter")} send · ${keyLabel("shift+enter")} newline · / commands`,
+					},
 				]}
 			/>
 		</col>
@@ -338,7 +357,10 @@ export const themeScene: SetupScene = {
 											key="status"
 											wrap="none"
 											spans={() => [
-												{ s: "muted", t: model.query() ? `Search: ${model.query()}` : "Type to search" },
+												{
+													s: "muted",
+													t: model.query() ? `Search: ${model.query()}` : "Type to search",
+												},
 											]}
 										/>
 									) : null

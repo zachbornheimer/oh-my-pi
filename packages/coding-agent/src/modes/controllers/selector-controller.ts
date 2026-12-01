@@ -520,6 +520,7 @@ export class SelectorController {
 		const dashboard = new UsageDashboardModel({
 			...data,
 			sessionAiu,
+			paidRoutes: this.ctx.session.getSessionStats().paidRoutes,
 			renderDetail: (width, { reports: current, unavailableAccounts }) =>
 				renderUsageReports(
 					current,

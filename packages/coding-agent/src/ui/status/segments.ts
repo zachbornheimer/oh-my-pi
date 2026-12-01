@@ -52,7 +52,11 @@ export function effectiveStatusSettings(settings: StatusLineSettings): Effective
 /** A terminal-clocked readout a native `seg` carries as a child instead of text. */
 export type SegMotion =
 	| { readonly kind: "rate"; readonly value: number; readonly unit: string }
-	| { readonly kind: "elapsed"; readonly age: number; readonly stopped?: number };
+	| {
+			readonly kind: "elapsed";
+			readonly age: number;
+			readonly stopped?: number;
+	  };
 
 /** One visible segment. */
 export interface SegView {
@@ -80,7 +84,12 @@ const span = (t: string, s?: string): TspSpan => (s ? { t, s } : { t });
 
 function view(input: SegInput, spans: TspSpan[], pieces: LookPiece[], icon?: string, tone?: TspTone): SegView {
 	const look: SegLook = input.accent ? { pieces, title: input.accent } : { pieces };
-	return { spans, look, ...(icon !== undefined ? { icon } : {}), ...(tone !== undefined ? { tone } : {}) };
+	return {
+		spans,
+		look,
+		...(icon !== undefined ? { icon } : {}),
+		...(tone !== undefined ? { tone } : {}),
+	};
 }
 
 /** Native token of session-accented text. */
@@ -141,7 +150,12 @@ function modelLabel(facts: StatusFacts, options: StatusLineSegmentOptions["model
 	return options.maxLength !== undefined ? truncateToWidth(label, options.maxLength) : label;
 }
 
-const ADVISOR_COLORS = { error: "error", quota_exhausted: "warning", running: "success", idle: "dim" } as const;
+const ADVISOR_COLORS = {
+	error: "error",
+	quota_exhausted: "warning",
+	running: "success",
+	idle: "dim",
+} as const;
 
 function piSeg(input: SegInput): SegView {
 	const { facts } = input;
@@ -163,7 +177,10 @@ function piSeg(input: SegInput): SegView {
 		brand: working ? facts.turnStartedAt! : null,
 		s: working ? lookAccent(input, "accent") : "dim",
 		...(facts.brandEdgeAt !== undefined
-			? { fadeFrom: working ? "dim" : lookAccent(input, "accent"), fadeAt: facts.brandEdgeAt }
+			? {
+					fadeFrom: working ? "dim" : lookAccent(input, "accent"),
+					fadeAt: facts.brandEdgeAt,
+				}
 			: {}),
 		...(facts.awaitingAnswer ? { awaiting: true } : {}),
 		...(profile ? { profile } : {}),
@@ -195,7 +212,11 @@ function modelSeg(input: SegInput): SegView {
 	const pieces: LookPiece[] = [];
 	if (thinking.length > 0 && compact) {
 		const resolved = facts.autoThinking ? facts.autoResolvedLevel : undefined;
-		pieces.push({ ...thinking[0], lead: true, space: resolved ? "none" : "after" });
+		pieces.push({
+			...thinking[0],
+			lead: true,
+			space: resolved ? "none" : "after",
+		});
 		if (resolved) {
 			pieces.push({
 				icon: resolved === "off" ? "status.disabled" : `thinking.${resolved}`,
@@ -299,9 +320,21 @@ function modeSeg(input: SegInput): SegView | null {
 		const status = goal.status ?? (goal.paused ? "paused" : "active");
 		const looks: Record<string, { icon: string[]; native: string; color: string }> = {
 			active: { icon: ["goal"], native: "goal", color: "accent" },
-			paused: { icon: ["pause", "status.pending"], native: "pause", color: "warning" },
-			complete: { icon: ["status.success"], native: "success", color: "success" },
-			"budget-limited": { icon: ["status.warning"], native: "warning", color: "warning" },
+			paused: {
+				icon: ["pause", "status.pending"],
+				native: "pause",
+				color: "warning",
+			},
+			complete: {
+				icon: ["status.success"],
+				native: "success",
+				color: "success",
+			},
+			"budget-limited": {
+				icon: ["status.warning"],
+				native: "warning",
+				color: "warning",
+			},
 			dropped: { icon: ["status.aborted"], native: "aborted", color: "dim" },
 		};
 		const goalLook = looks[status] ?? looks.active!;
@@ -387,7 +420,11 @@ function pathSeg(input: SegInput): SegView {
 		);
 		return { ...out, look: { ...out.look, truncate: "start" } };
 	}
-	const shown = displayCwd(facts.cwd, { home: facts.home, strip, abbreviate: opts.abbreviate !== false });
+	const shown = displayCwd(facts.cwd, {
+		home: facts.home,
+		strip,
+		abbreviate: opts.abbreviate !== false,
+	});
 	const repo = facts.activeRepoRoot !== undefined ? ` ↳ ${facts.activeRepoRoot}` : "";
 	const spans = pathSpans(opts.maxLength !== undefined ? clampStart(shown.text, opts.maxLength) : shown.text);
 	if (repo) spans.push(span(repo, "statusLinePath dim"));
@@ -462,7 +499,10 @@ function statSeg(input: SegInput, value: number, icon: string, color: string): S
 }
 
 /** The session's own spend and its subagent tree's, as the cost segment bills them. */
-function sessionSpend(facts: SegInput["facts"]): { own: number; subagents: number } {
+function sessionSpend(facts: SegInput["facts"]): {
+	own: number;
+	subagents: number;
+} {
 	return {
 		own: Math.max(0, facts.usage.cost - (facts.usage.subagentCost ?? 0)),
 		subagents: Math.max(facts.subagentTreeCost ?? 0, facts.usage.subagentCost ?? 0),
@@ -474,7 +514,10 @@ function sessionSpend(facts: SegInput["facts"]): { own: number; subagents: numbe
  * (the session and its subagents bill as the session does, an advisor as itself). Hosts with
  * little room (Tern's phone) show one total from these rather than the cost segment's text.
  */
-export function spendTotals(facts: SegInput["facts"]): { paid: number; subscription: number } {
+export function spendTotals(facts: SegInput["facts"]): {
+	paid: number;
+	subscription: number;
+} {
 	const { own, subagents } = sessionSpend(facts);
 	const totals = { paid: 0, subscription: 0 };
 	totals[facts.usingSubscription ? "subscription" : "paid"] += own + subagents;
@@ -514,8 +557,16 @@ function contextSeg(input: SegInput): SegView {
 	if (facts.autoCompact) {
 		const speculation = facts.speculation ?? "idle";
 		const lit = speculation !== "idle";
-		pieces.push({ icon: "auto", s: lit ? lookAccent(input, "accent") : color, space: "before", bare: true });
-		const auto: TspSpan = { t: ` ${glyph(input, "icon.auto")}`, s: lit ? nativeAccent(input, "accent") : color };
+		pieces.push({
+			icon: "auto",
+			s: lit ? lookAccent(input, "accent") : color,
+			space: "before",
+			bare: true,
+		});
+		const auto: TspSpan = {
+			t: ` ${glyph(input, "icon.auto")}`,
+			s: lit ? nativeAccent(input, "accent") : color,
+		};
 		spans.push(speculation === "running" ? { ...auto, fx: "pulse" } : auto);
 	}
 	return view(input, spans, pieces, "context", contextTone(level));
@@ -598,7 +649,10 @@ function usageSeg(input: SegInput): SegView | null {
 		}
 		spans.push(...group);
 		for (const part of group)
-			pieces.push({ t: part.t, s: part.s === "accent" ? lookAccent(input, "accent") : part.s });
+			pieces.push({
+				t: part.t,
+				s: part.s === "accent" ? lookAccent(input, "accent") : part.s,
+			});
 	}
 	return view(input, spans, pieces, "time");
 }
@@ -611,7 +665,13 @@ function vimSeg(input: SegInput): SegView | null {
 	if (vim.display === "none") {
 		return vim.pending ? view(input, [span(vim.pending, "muted")], [{ t: vim.pending, s: "muted" }]) : null;
 	}
-	const labels = { insert: "INSERT", normal: "NORMAL", visual: "VISUAL", "visual-line": "V-LINE", replace: "REPLACE" };
+	const labels = {
+		insert: "INSERT",
+		normal: "NORMAL",
+		visual: "VISUAL",
+		"visual-line": "V-LINE",
+		replace: "REPLACE",
+	};
 	const icons = {
 		insert: "vimInsert",
 		normal: "vimNormal",
@@ -723,7 +783,11 @@ export function segmentView(
 				{ t: text, s: "statusLineOutput" },
 			];
 			// The terminal eases the readout between updates.
-			const motion: SegMotion = { kind: "rate", value: Number(rate.toFixed(1)), unit: "tok/s" };
+			const motion: SegMotion = {
+				kind: "rate",
+				value: Number(rate.toFixed(1)),
+				unit: "tok/s",
+			};
 			return { ...view(input, [], pieces, "throughput"), motion };
 		}
 		case "cost":
@@ -751,7 +815,10 @@ export function segmentView(
 			const motion: SegMotion = running
 				? { kind: "elapsed", age: facts.activeMs }
 				: { kind: "elapsed", age: facts.activeMs, stopped: facts.activeMs };
-			return { ...view(input, [], [{ icon: "time" }, { t: text }], "time"), motion };
+			return {
+				...view(input, [], [{ icon: "time" }, { t: text }], "time"),
+				motion,
+			};
 		}
 		case "time": {
 			const text = clock(facts.now, settings.segmentOptions.time);
@@ -800,7 +867,13 @@ export function segmentView(
 						warm ? undefined : "warning",
 					),
 				],
-				[{ icon: warm ? "cacheWarm" : "cacheCold", s: warm ? "dim" : "warning", space: "none" }],
+				[
+					{
+						icon: warm ? "cacheWarm" : "cacheCold",
+						s: warm ? "dim" : "warning",
+						space: "none",
+					},
+				],
 				undefined,
 				warm ? undefined : "warning",
 			);

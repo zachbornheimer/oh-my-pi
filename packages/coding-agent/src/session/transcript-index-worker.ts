@@ -41,7 +41,11 @@ function handle(data: unknown): void {
 			syncTranscriptIndex(message.target).then(
 				result => send({ type: "synced", id: message.id, result }),
 				error =>
-					send({ type: "error", id: message.id, error: error instanceof Error ? error.message : String(error) }),
+					send({
+						type: "error",
+						id: message.id,
+						error: error instanceof Error ? error.message : String(error),
+					}),
 			);
 			return;
 	}

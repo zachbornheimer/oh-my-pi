@@ -70,7 +70,10 @@ export function HotkeysSheet(props: HotkeysSheetProps): JSXNode {
 						]}
 						rows={group.rows.map((row, rowIndex) => ({
 							id: String(rowIndex),
-							cells: { keys: keySpans(row.keys), action: actionSpans(row.action) },
+							cells: {
+								keys: keySpans(row.keys),
+								action: actionSpans(row.action),
+							},
 						}))}
 					/>
 				</section>

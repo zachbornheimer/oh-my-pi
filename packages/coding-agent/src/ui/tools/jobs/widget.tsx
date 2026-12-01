@@ -73,7 +73,12 @@ const TILE_BARS = 3;
 /** Cells of a stage a tile's body shows. */
 const TILE_LEAD_CELLS = 120;
 const DEFAULT_TONE: TspTone = "accent";
-const TILE_GLYPH: Record<JobTileStatus, string> = { running: "●", completed: "✓", failed: "✕", cancelled: "■" };
+const TILE_GLYPH: Record<JobTileStatus, string> = {
+	running: "●",
+	completed: "✓",
+	failed: "✕",
+	cancelled: "■",
+};
 export const TILE_TONE: Record<JobTileStatus, TspTone> = {
 	running: "accent",
 	completed: "success",
@@ -118,7 +123,11 @@ function headlineGlance(view: JobWidgetView): JobWidgetGlance | undefined {
 	const text = headline ? plainLine(headline.text) : "";
 	if (!headline || !text) return undefined;
 	const label = headline.label ? plainLine(headline.label) : "";
-	return { text, ...(label ? { label } : {}), ...(headline.trend ? { trend: headline.trend } : {}) };
+	return {
+		text,
+		...(label ? { label } : {}),
+		...(headline.trend ? { trend: headline.trend } : {}),
+	};
 }
 
 /** What one glance reads: the headline (its meter's `140/190` when it restates the numerator), else the first spark's or meter's figure. */
@@ -148,7 +157,11 @@ export function statSpans(block: JobWidgetStatBlock): TspSpan[] {
 		if (index > 0) spans.push({ s: "dim", t: " · " });
 		spans.push({ s: "dim", t: `${plainLine(item.label)} ` });
 		spans.push(item.tone ? { s: toneColor(item.tone), t: plainLine(item.text) } : { t: plainLine(item.text) });
-		if (item.trend) spans.push({ s: toneColor(item.trend.tone), t: ` ${plainLine(item.trend.text)}` });
+		if (item.trend)
+			spans.push({
+				s: toneColor(item.trend.tone),
+				t: ` ${plainLine(item.trend.text)}`,
+			});
 	});
 	return spans;
 }
@@ -157,7 +170,11 @@ export function statSpans(block: JobWidgetStatBlock): TspSpan[] {
 function sparkChart(block: JobWidgetSparkBlock) {
 	const marks = (block.marks ?? []).map((mark): TspChartMark => {
 		const title = plainLine(mark.label);
-		return { value: mark.value, ...(mark.tone ? { tone: mark.tone } : {}), ...(title ? { title } : {}) };
+		return {
+			value: mark.value,
+			...(mark.tone ? { tone: mark.tone } : {}),
+			...(title ? { title } : {}),
+		};
 	});
 	return {
 		kind: "bars" as const,
@@ -223,7 +240,12 @@ function WidgetHead(props: { readonly view: JobWidgetView }): JSXNode {
 						...(headline.label ? [{ s: "muted", t: `${headline.label} ` }] : []),
 						{ s: "num strong", t: headline.text },
 						...(headline.trend
-							? [{ s: toneColor(headline.trend.tone), t: ` ${plainLine(headline.trend.text)}` }]
+							? [
+									{
+										s: toneColor(headline.trend.tone),
+										t: ` ${plainLine(headline.trend.text)}`,
+									},
+								]
 							: []),
 					]}
 					wrap="none"
@@ -380,7 +402,11 @@ function figureSpans(glance: JobWidgetGlance): TspSpan[] {
 	if (label) spans.push({ s: "dim", t: `${label} ` });
 	spans.push({ t: value });
 	if (unit) spans.push({ s: "dim", t: ` ${unit}` });
-	if (glance.trend) spans.push({ s: toneColor(glance.trend.tone), t: ` ${plainLine(glance.trend.text)}` });
+	if (glance.trend)
+		spans.push({
+			s: toneColor(glance.trend.tone),
+			t: ` ${plainLine(glance.trend.text)}`,
+		});
 	return spans;
 }
 
@@ -463,9 +489,17 @@ function tileNotes(tile: JobTile, view: JobWidgetView | undefined, lead: boolean
 	const notes: { role: string; spans: TspSpan[]; wrap: "none" | "word" }[] = [];
 	for (const block of view?.blocks ?? []) {
 		if (block.kind === "stat" && block.items.length > 0)
-			notes.push({ role: "omp.job.tile.stats", spans: statSpans(block), wrap: "none" });
+			notes.push({
+				role: "omp.job.tile.stats",
+				spans: statSpans(block),
+				wrap: "none",
+			});
 		else if (block.kind === "text" && plainLine(block.text) && plainLine(block.text) !== stage)
-			notes.push({ role: "omp.job.tile.note", spans: [{ s: "dim", t: plainLine(block.text) }], wrap: "none" });
+			notes.push({
+				role: "omp.job.tile.note",
+				spans: [{ s: "dim", t: plainLine(block.text) }],
+				wrap: "none",
+			});
 	}
 	if (stage || failed) {
 		const spans: TspSpan[] = [];

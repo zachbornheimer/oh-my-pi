@@ -17,17 +17,30 @@ export function lineAt(text: string): LineState {
 /** A terminal's `edit` event applied to a field; undefined when it is stale (its `len` is not the field's). */
 export function applyTextEdit(line: LineState, edit: TextEdit): LineState | undefined {
 	if (edit.len !== line.text.length) return undefined;
-	return { text: `${line.text.slice(0, edit.from)}${edit.text}${line.text.slice(edit.to)}`, cursor: edit.cursor };
+	return {
+		text: `${line.text.slice(0, edit.from)}${edit.text}${line.text.slice(edit.to)}`,
+		cursor: edit.cursor,
+	};
 }
 
 /** The logical line holding `cursor`, and the caret's offset in it. */
-export function caretLine(value: LineState): { line: number; column: number; start: number; end: number } {
+export function caretLine(value: LineState): {
+	line: number;
+	column: number;
+	start: number;
+	end: number;
+} {
 	let start = 0;
 	let line = 0;
 	for (;;) {
 		const end = value.text.indexOf("\n", start);
 		if (end < 0 || value.cursor <= end) {
-			return { line, column: value.cursor - start, start, end: end < 0 ? value.text.length : end };
+			return {
+				line,
+				column: value.cursor - start,
+				start,
+				end: end < 0 ? value.text.length : end,
+			};
 		}
 		start = end + 1;
 		line++;
@@ -45,11 +58,17 @@ export function editMultiline(value: LineState, key: KeyEvent): LineState | unde
 	switch (key.id) {
 		case "enter":
 		case "shift+enter":
-			return { text: `${text.slice(0, cursor)}\n${text.slice(cursor)}`, cursor: cursor + 1 };
+			return {
+				text: `${text.slice(0, cursor)}\n${text.slice(cursor)}`,
+				cursor: cursor + 1,
+			};
 		case "up": {
 			if (at.start === 0) return value;
 			const prevStart = text.lastIndexOf("\n", at.start - 2) + 1;
-			return { text, cursor: prevStart + Math.min(at.column, at.start - 1 - prevStart) };
+			return {
+				text,
+				cursor: prevStart + Math.min(at.column, at.start - 1 - prevStart),
+			};
 		}
 		case "down": {
 			if (at.end >= text.length) return value;
@@ -66,7 +85,10 @@ export function editMultiline(value: LineState, key: KeyEvent): LineState | unde
 			break;
 		case "backspace":
 			if (at.column === 0 && cursor > 0)
-				return { text: text.slice(0, cursor - 1) + text.slice(cursor), cursor: cursor - 1 };
+				return {
+					text: text.slice(0, cursor - 1) + text.slice(cursor),
+					cursor: cursor - 1,
+				};
 			break;
 		case "delete":
 			if (cursor === at.end && cursor < text.length)
@@ -76,5 +98,8 @@ export function editMultiline(value: LineState, key: KeyEvent): LineState | unde
 	const line = text.slice(at.start, at.end);
 	const edited = editLine({ text: line, cursor: at.column }, key);
 	if (!edited) return undefined;
-	return { text: `${text.slice(0, at.start)}${edited.text}${text.slice(at.end)}`, cursor: at.start + edited.cursor };
+	return {
+		text: `${text.slice(0, at.start)}${edited.text}${text.slice(at.end)}`,
+		cursor: at.start + edited.cursor,
+	};
 }

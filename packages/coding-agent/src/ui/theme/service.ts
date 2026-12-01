@@ -94,7 +94,10 @@ let followed: ThemeCapabilities | undefined;
 
 function publish(theme: ResolvedTheme, cause: ThemeChangeCause): void {
 	setCurrentTheme(theme);
-	const change: ThemeChange = { cause, ephemeral: cause === "preview" || cause === "terminal" };
+	const change: ThemeChange = {
+		cause,
+		ephemeral: cause === "preview" || cause === "terminal",
+	};
 	for (const listener of listeners) listener(change);
 }
 
@@ -178,7 +181,10 @@ export async function applyTerminalCapabilities(capabilities: ThemeCapabilities)
 /** The terminal reported its background as dark or light (color support unchanged). */
 export async function setTerminalAppearance(appearance: "dark" | "light"): Promise<boolean> {
 	ensureTheme();
-	return await applyTerminalCapabilities({ ...followed!, dark: appearance === "dark" });
+	return await applyTerminalCapabilities({
+		...followed!,
+		dark: appearance === "dark",
+	});
 }
 
 /** Switch to `name` and leave auto mode. On failure the built-in `dark` theme is applied. */
@@ -299,7 +305,11 @@ function exportColorsOf(json: ThemeJson): ThemeExportColors {
 			return typeof value === "string" ? value : hexOf(value);
 		}
 	};
-	return { pageBg: resolve(section.pageBg), cardBg: resolve(section.cardBg), infoBg: resolve(section.infoBg) };
+	return {
+		pageBg: resolve(section.pageBg),
+		cardBg: resolve(section.cardBg),
+		infoBg: resolve(section.infoBg),
+	};
 }
 
 /**

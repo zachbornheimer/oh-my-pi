@@ -45,7 +45,10 @@ export interface ExtensionDashboardOptions {
 	readonly runtime: ExtensionDashboardRuntime;
 	readonly terminal: {
 		readonly theme: Accessor<Theme>;
-		readonly size: Accessor<{ readonly columns: number; readonly rows: number }>;
+		readonly size: Accessor<{
+			readonly columns: number;
+			readonly rows: number;
+		}>;
 	};
 	readonly toolSource?: ToolRuntimeSource;
 	/** The key that expands the inspector (default `ctrl+o`). */
@@ -144,7 +147,12 @@ export class ExtensionDashboardModel {
 			const all = tab.id === "all";
 			let label = tab.count > 0 ? `${tab.label} (${tab.count})` : tab.label;
 			if (!tab.enabled && !all) label = `${disabled} ${label}`;
-			return { id: tab.id, label, short: tab.label, muted: tab.count === 0 && tab.enabled && !all };
+			return {
+				id: tab.id,
+				label,
+				short: tab.label,
+				muted: tab.count === 0 && tab.enabled && !all,
+			};
 		});
 	}
 
@@ -248,14 +256,22 @@ export class ExtensionDashboardModel {
 		try {
 			await this.runtime.persistMcpToggle(name, enabled, writable);
 		} catch (error) {
-			logger.warn("Failed to persist MCP toggle", { name, enabled, error: String(error) });
+			logger.warn("Failed to persist MCP toggle", {
+				name,
+				enabled,
+				error: String(error),
+			});
 			await this.#reload();
 			return;
 		}
 		try {
 			await this.runtime.applyMcpToggle(name, enabled);
 		} catch (error) {
-			logger.warn("Failed to apply MCP toggle to live manager", { name, enabled, error: String(error) });
+			logger.warn("Failed to apply MCP toggle to live manager", {
+				name,
+				enabled,
+				error: String(error),
+			});
 		}
 		// A legacy `mcp:<name>` disable flag must not outlive a re-enable.
 		const stored = this.runtime.getDisabledExtensions().slice();
@@ -355,7 +371,10 @@ export class ExtensionDashboardModel {
 		const nav = selectKeyId(id);
 		const page = nav === "pageUp" ? -1 : nav === "pageDown" ? 1 : 0;
 		if (page !== 0) {
-			this.nativeScroll = { by: page < 0 ? "page-up" : "page-down", n: (this.nativeScroll?.n ?? 0) + 1 };
+			this.nativeScroll = {
+				by: page < 0 ? "page-up" : "page-down",
+				n: (this.nativeScroll?.n ?? 0) + 1,
+			};
 			if (this.#pageInspector(page)) {
 				this.touch();
 				return;

@@ -175,7 +175,12 @@ export function planAdvisorUsageLimitWait(args: {
 	requestedBlockedUntilMs?: number;
 	priorBlockedUntilMs?: number;
 	priorBlockedUntilTimed?: boolean;
-	retry: { enabled: boolean; baseDelayMs: number; maxDelayMs: number; maxRetries: number };
+	retry: {
+		enabled: boolean;
+		baseDelayMs: number;
+		maxDelayMs: number;
+		maxRetries: number;
+	};
 	attempt: number;
 	nowMs: number;
 }): number | undefined {
@@ -749,9 +754,15 @@ export class SessionAdvisors {
 					advisor.pendingCoveredTurn = this.#advisorPrimaryTurnsCompleted;
 				}
 				try {
-					advisor.runtime.onTurnEnd(messages, { willContinue, dispatch: scheduled });
+					advisor.runtime.onTurnEnd(messages, {
+						willContinue,
+						dispatch: scheduled,
+					});
 				} catch (error) {
-					logger.warn("advisor onTurnEnd threw; delta dropped", { advisor: advisor.name, err: String(error) });
+					logger.warn("advisor onTurnEnd threw; delta dropped", {
+						advisor: advisor.name,
+						err: String(error),
+					});
 				}
 			}
 			if (!scheduledAdvisors) return;
@@ -1177,7 +1188,10 @@ export class SessionAdvisors {
 			// Per-advisor toggle: skip disabled advisors but keep them in the
 			// status map so they show `○` rather than disappearing.
 			if (config.enabled === false) {
-				this.#advisorStatuses.set(slug, { name: config.name, status: "paused" });
+				this.#advisorStatuses.set(slug, {
+					name: config.name,
+					status: "paused",
+				});
 				continue;
 			}
 			// Roster entries default to every-turn review; the roster-less default
@@ -1219,7 +1233,10 @@ export class SessionAdvisors {
 				autoThinking = resolved.thinkingLevel === AUTO_THINKING;
 				thinkingLevel = concreteThinkingLevel(resolved.thinkingLevel);
 				if (!model) {
-					this.#advisorStatuses.set(slug, { name: config.name, status: "no_model" });
+					this.#advisorStatuses.set(slug, {
+						name: config.name,
+						status: "no_model",
+					});
 					if (emitWarnings) {
 						this.#host.emitNotice(
 							"warning",
@@ -1232,7 +1249,10 @@ export class SessionAdvisors {
 			} else {
 				const sel = resolveAdvisorRoleSelection(this.#host.settings, this.#host.modelRegistry.getAvailable());
 				if (!sel) {
-					this.#advisorStatuses.set(slug, { name: config.name, status: "no_model" });
+					this.#advisorStatuses.set(slug, {
+						name: config.name,
+						status: "no_model",
+					});
 					if (emitWarnings) {
 						logger.debug("advisor enabled but no model assigned to the 'advisor' role; advisor inactive", {
 							advisor: config.name,
@@ -1395,7 +1415,11 @@ export class SessionAdvisors {
 				emissionGuard,
 			);
 
-			const systemPrompt = [prompt.render(advisorSystemPrompt, { max_notes_per_update: budgetPerUpdate })];
+			const systemPrompt = [
+				prompt.render(advisorSystemPrompt, {
+					max_notes_per_update: budgetPerUpdate,
+				}),
+			];
 			if (this.#advisorContextPrompt) systemPrompt.push(this.#advisorContextPrompt);
 			if (this.#advisorMemoryPrompt) systemPrompt.push(this.#advisorMemoryPrompt);
 			if (this.#advisorWatchdogPrompt) systemPrompt.push(this.#advisorWatchdogPrompt);
@@ -1517,7 +1541,10 @@ export class SessionAdvisors {
 					});
 				}
 				if (requestModel.api === "google-generative-ai" || requestModel.api === "google-vertex") {
-					return baseAdvisorStreamFn(requestModel, context, { ...options, acceptEmptyResponse: true });
+					return baseAdvisorStreamFn(requestModel, context, {
+						...options,
+						acceptEmptyResponse: true,
+					});
 				}
 				return baseAdvisorStreamFn(requestModel, context, options);
 			};
@@ -1693,7 +1720,9 @@ export class SessionAdvisors {
 						await descriptions.prepare(messages, describeFor, signal);
 					} catch (err) {
 						// An aborted review leaves undescribed images as `[image]`; the next batch describes them.
-						logger.debug("advisor image descriptions not prepared", { err: String(err) });
+						logger.debug("advisor image descriptions not prepared", {
+							err: String(err),
+						});
 					}
 				},
 				withImageDescriptions: message => this.#host.imageDescriptions?.withDescriptions(message) ?? message,
@@ -1736,7 +1765,10 @@ export class SessionAdvisors {
 					this.#resetRecoveryBudgets(advisorRef);
 				},
 				notifyFailure: error => {
-					this.#advisorStatuses.set(slug, { name: advisorName, status: "error" });
+					this.#advisorStatuses.set(slug, {
+						name: advisorName,
+						status: "error",
+					});
 					const message = error instanceof Error ? error.message : String(error);
 					this.#host.emitNotice(
 						"warning",
@@ -1745,7 +1777,10 @@ export class SessionAdvisors {
 					);
 				},
 				notifyQuotaExhausted: () => {
-					this.#advisorStatuses.set(slug, { name: advisorName, status: "quota_exhausted" });
+					this.#advisorStatuses.set(slug, {
+						name: advisorName,
+						status: "quota_exhausted",
+					});
 					this.#host.emitNotice(
 						"warning",
 						`Advisor "${advisorName}" quota exhausted — pausing until reset.`,
@@ -1759,9 +1794,11 @@ export class SessionAdvisors {
 					// completions — including the quota/halt latches, which can land
 					// after the agent_end repaint — close the eye without waiting for
 					// an unrelated event.
-					void this.#host
-						.emitSessionEvent({ type: "advisor_yielded" })
-						.catch(err => logger.debug("advisor yield notification failed", { err: String(err) }));
+					void this.#host.emitSessionEvent({ type: "advisor_yielded" }).catch(err =>
+						logger.debug("advisor yield notification failed", {
+							err: String(err),
+						}),
+					);
 				},
 			});
 
@@ -1894,7 +1931,11 @@ export class SessionAdvisors {
 			interruptImmuneTurnActive: this.#isAdvisorInterruptImmuneTurnActive(),
 		});
 		if (channel === "aside") {
-			this.#host.yieldQueue.enqueue("advisor", { note, severity, advisor: source });
+			this.#host.yieldQueue.enqueue("advisor", {
+				note,
+				severity,
+				advisor: source,
+			});
 			return;
 		}
 		this.#deliverAdvisorBatch(notes, formatAdvisorBatchContent(notes), channel === "steer", advisor);
@@ -1928,7 +1969,9 @@ export class SessionAdvisors {
 			this.#advisorBoundaryGuidanceLastTurn === undefined ||
 			this.#advisorPrimaryTurnsCompleted - this.#advisorBoundaryGuidanceLastTurn >= ADVISOR_BOUNDARY_GUIDANCE_TURNS;
 		if (showGuidance) this.#advisorBoundaryGuidanceLastTurn = this.#advisorPrimaryTurnsCompleted;
-		const batch = formatAdvisorBatchContent(notes, { currentTurn: this.#advisorPrimaryTurnsCompleted });
+		const batch = formatAdvisorBatchContent(notes, {
+			currentTurn: this.#advisorPrimaryTurnsCompleted,
+		});
 		const content = showGuidance ? `${ADVISOR_BOUNDARY_GUIDANCE}\n${batch}` : batch;
 		this.#deliverAdvisorBatch(
 			notes,
@@ -1992,14 +2035,22 @@ export class SessionAdvisors {
 				// still running or queued, so none can re-raise what is being fixed;
 				// each advisor that lost one reviews at the continuation's end instead.
 				if (!this.#host.agent.state.isStreaming || this.#terminalUnwindActive) {
-					this.#advisorContinuation = { userMessage: lastPrimaryUserMessage(this.#host.agent.state.messages) };
+					this.#advisorContinuation = {
+						userMessage: lastPrimaryUserMessage(this.#host.agent.state.messages),
+					};
 					for (const advisor of this.#advisors) {
 						if (advisor.runtime.supersede(advisor === producer)) advisor.reviewOwed = true;
 					}
 				}
 				void this.#host
 					.sendCustomMessage(
-						{ customType: "advisor", content, display: true, attribution: "agent", details },
+						{
+							customType: "advisor",
+							content,
+							display: true,
+							attribution: "agent",
+							details,
+						},
 						{ deliverAs: "steer", triggerTurn: true },
 					)
 					.catch(err => logger.debug("advisor delivery failed", { err: String(err) }));
@@ -2399,7 +2450,12 @@ export class SessionAdvisors {
 	 */
 	async #waitOutAdvisorProviderBlock(
 		advisor: ActiveAdvisor,
-		retry: { enabled: boolean; baseDelayMs: number; maxDelayMs: number; maxRetries: number },
+		retry: {
+			enabled: boolean;
+			baseDelayMs: number;
+			maxDelayMs: number;
+			maxRetries: number;
+		},
 		latchesOnDecline: boolean,
 		timing: {
 			retryAtMs?: number;
@@ -2524,7 +2580,9 @@ export class SessionAdvisors {
 		if (contextWindow <= 0) return false;
 
 		const messages = agent.state.messages;
-		const storedConversationTokens = agent.tokenizer.countMessages(messages, { excludeEncryptedReasoning: true });
+		const storedConversationTokens = agent.tokenizer.countMessages(messages, {
+			excludeEncryptedReasoning: true,
+		});
 		// Provider usage (including cache reads and generated output) is the
 		// trustworthy anchor for accumulated context. Add only the trailing incoming
 		// delta to that arm. Floor it by a full local estimate — fixed advisor system
@@ -2682,7 +2740,10 @@ export class SessionAdvisors {
 			const candidatePreparation =
 				candidate.provider === advisorModel.provider && isOpenAiRemoteCompactionApi(advisorModel.api)
 					? preparation
-					: { ...preparation, settings: { ...compactionSettings, remoteEnabled: false } };
+					: {
+							...preparation,
+							settings: { ...compactionSettings, remoteEnabled: false },
+						};
 
 			// The advisor overflow-compaction one-shot bypasses the advisor `Agent`,
 			// so its installed metadata resolver never runs. Emit the same
@@ -2746,7 +2807,9 @@ export class SessionAdvisors {
 					lastError ?? new Error("No compaction model can preserve advisor native history"),
 				);
 			}
-			logger.warn("Advisor compaction failed, falling back to re-prime", { error: String(lastError) });
+			logger.warn("Advisor compaction failed, falling back to re-prime", {
+				error: String(lastError),
+			});
 			return true;
 		}
 
@@ -2883,7 +2946,10 @@ export class SessionAdvisors {
 		if (abandoned.length > 0 || !cardEventsCaughtUp) {
 			logger.warn("advisor shutdown drain incomplete; disposal will abandon reviews or cards", {
 				timeoutMs,
-				advisors: abandoned.map(advisor => ({ name: advisor.name, backlog: advisor.runtime.backlog })),
+				advisors: abandoned.map(advisor => ({
+					name: advisor.name,
+					backlog: advisor.runtime.backlog,
+				})),
 				pendingAdvisorCards: this.#pendingAdvisorCardEvents.size,
 			});
 			return false;
@@ -3027,12 +3093,21 @@ export class SessionAdvisors {
 	 * configured flag and each advisor's status, yield and pause state, and review backlog.
 	 * Avoids re-tokenizing the advisor transcript on every render frame.
 	 */
-	getAdvisorStatusOverview(): { configured: boolean; advisors: AdvisorStatusOverviewEntry[] } {
+	getAdvisorStatusOverview(): {
+		configured: boolean;
+		advisors: AdvisorStatusOverviewEntry[];
+	} {
 		// Override stale map entries with live runtime status: failureNotified/quotaExhausted
 		// clear on reset() but #advisorStatuses lags until the next build.
 		const liveStatusBySlug = new Map<
 			string,
-			{ status: AdvisorRuntimeStatus; yielded: boolean; canReview: boolean; backlog: number; isPaused: boolean }
+			{
+				status: AdvisorRuntimeStatus;
+				yielded: boolean;
+				canReview: boolean;
+				backlog: number;
+				isPaused: boolean;
+			}
 		>();
 		for (const a of this.#advisors) {
 			liveStatusBySlug.set(a.slug, {
@@ -3102,7 +3177,14 @@ export class SessionAdvisors {
 					status: entry.status,
 					contextWindow: 0,
 					contextTokens: 0,
-					tokens: { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+					tokens: {
+						input: 0,
+						output: 0,
+						reasoning: 0,
+						cacheRead: 0,
+						cacheWrite: 0,
+						total: 0,
+					},
 					cost: this.#advisorCosts.get(slug) ?? 0,
 					messages: { user: 0, assistant: 0, total: 0 },
 				});
@@ -3116,13 +3198,27 @@ export class SessionAdvisors {
 				active,
 				contextWindow: 0,
 				contextTokens: 0,
-				tokens: { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+				tokens: {
+					input: 0,
+					output: 0,
+					reasoning: 0,
+					cacheRead: 0,
+					cacheWrite: 0,
+					total: 0,
+				},
 				cost,
 				messages: { user: 0, assistant: 0, total: 0 },
 				advisors: roster,
 			};
 		}
-		const tokens = { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
+		const tokens = {
+			input: 0,
+			output: 0,
+			reasoning: 0,
+			cacheRead: 0,
+			cacheWrite: 0,
+			total: 0,
+		};
 		const messages = { user: 0, assistant: 0, total: 0 };
 		let contextTokens = 0;
 		for (const a of liveAdvisors) {
@@ -3188,7 +3284,14 @@ export class SessionAdvisors {
 			model,
 			contextWindow: model.contextWindow ?? 0,
 			contextTokens,
-			tokens: { input, output, reasoning, cacheRead, cacheWrite, total: totalTokens },
+			tokens: {
+				input,
+				output,
+				reasoning,
+				cacheRead,
+				cacheWrite,
+				total: totalTokens,
+			},
 			cost: this.#advisorCosts.get(advisor.slug) ?? 0,
 			messages: { user, assistant, total: messages.length },
 			sessionId: advisor.agent.sessionId,

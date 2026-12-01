@@ -57,19 +57,46 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 		acpDescription: "Manage plugins from marketplaces",
 		acpInputHint: "<subcommand>",
 		subcommands: [
-			{ name: "add", description: "Add a marketplace source", usage: "<source>" },
-			{ name: "remove", description: "Remove a marketplace source", usage: "<name>" },
-			{ name: "update", description: "Update marketplace catalog(s)", usage: "[name]" },
+			{
+				name: "add",
+				description: "Add a marketplace source",
+				usage: "<source>",
+			},
+			{
+				name: "remove",
+				description: "Remove a marketplace source",
+				usage: "<name>",
+			},
+			{
+				name: "update",
+				description: "Update marketplace catalog(s)",
+				usage: "[name]",
+			},
 			{ name: "list", description: "List configured marketplaces" },
-			{ name: "discover", description: "Browse available plugins", usage: "[marketplace]" },
+			{
+				name: "discover",
+				description: "Browse available plugins",
+				usage: "[marketplace]",
+			},
 			{
 				name: "install",
 				description: "Install a plugin (interactive browser if no args)",
 				usage: "[--force] [name@marketplace]",
 			},
-			{ name: "uninstall", description: "Uninstall a plugin (selector if no args)", usage: "[name@marketplace]" },
-			{ name: "installed", description: "List installed marketplace plugins" },
-			{ name: "upgrade", description: "Upgrade outdated plugins", usage: "[name@marketplace]" },
+			{
+				name: "uninstall",
+				description: "Uninstall a plugin (selector if no args)",
+				usage: "[name@marketplace]",
+			},
+			{
+				name: "installed",
+				description: "List installed marketplace plugins",
+			},
+			{
+				name: "upgrade",
+				description: "Upgrade outdated plugins",
+				usage: "[name@marketplace]",
+			},
 			{ name: "help", description: "Show usage guide" },
 		],
 		allowArgs: true,
@@ -184,7 +211,10 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 						const atIndex = parsed.installSpec.lastIndexOf("@");
 						const pluginName = parsed.installSpec.slice(0, atIndex);
 						const marketplace = parsed.installSpec.slice(atIndex + 1);
-						await manager.installPlugin(pluginName, marketplace, { force: parsed.force, scope: parsed.scope });
+						await manager.installPlugin(pluginName, marketplace, {
+							force: parsed.force,
+							scope: parsed.scope,
+						});
 						await runtime.reloadPlugins();
 						await runtime.output(`Installed ${pluginName} from ${marketplace}`);
 						return commandConsumed();
@@ -339,7 +369,10 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 						const atIdx = parsed.installSpec.lastIndexOf("@");
 						const name = parsed.installSpec.slice(0, atIdx);
 						const marketplace = parsed.installSpec.slice(atIdx + 1);
-						await mgr.installPlugin(name, marketplace, { force: parsed.force, scope: parsed.scope });
+						await mgr.installPlugin(name, marketplace, {
+							force: parsed.force,
+							scope: parsed.scope,
+						});
 						runtime.ctx.showStatus(`Installed ${name} from ${marketplace}`);
 						break;
 					}
@@ -447,9 +480,20 @@ export const BUILTIN_MARKETPLACE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec>
 		acpDescription: "Manage plugins",
 		acpInputHint: "[list|enable|disable]",
 		subcommands: [
-			{ name: "list", description: "List all installed plugins (npm + marketplace)" },
-			{ name: "enable", description: "Enable an installed plugin", usage: "<plugin>" },
-			{ name: "disable", description: "Disable an installed plugin", usage: "<plugin>" },
+			{
+				name: "list",
+				description: "List all installed plugins (npm + marketplace)",
+			},
+			{
+				name: "enable",
+				description: "Enable an installed plugin",
+				usage: "<plugin>",
+			},
+			{
+				name: "disable",
+				description: "Disable an installed plugin",
+				usage: "<plugin>",
+			},
 		],
 		allowArgs: true,
 		handle: async (command, runtime) => {

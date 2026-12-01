@@ -157,7 +157,13 @@ function jobItem(paint: WaitPaint, job: JobSnapshot, term: WaitTermJobs, rowWidt
 		]
 			.filter(Boolean)
 			.join(" ");
-		rows.push(...jobTileRows(theme, jobTile(job, live), rowWidth, { lead: prefix, meta, full: expanded }));
+		rows.push(
+			...jobTileRows(theme, jobTile(job, live), rowWidth, {
+				lead: prefix,
+				meta,
+				full: expanded,
+			}),
+		);
 	} else {
 		const id = truncate(oneLine(job.id), Math.max(0, rowWidth - visibleWidth(`${icon} ${type} ${durationText}`)));
 		const label = rowLabel(job);
@@ -279,7 +285,13 @@ function compactRows(paint: WaitPaint, term: WaitTermJobs, sorted: readonly JobS
 			.filter(Boolean)
 			.join(" ");
 		const lead = `${jobIcon(paint, "running", live)} ${badge(theme, job.type, STATUS_COLOR[job.status])} `;
-		rows.push(...jobTileRows(theme, jobTile(job, live), width, { lead, meta, full: false }));
+		rows.push(
+			...jobTileRows(theme, jobTile(job, live), width, {
+				lead,
+				meta,
+				full: false,
+			}),
+		);
 	}
 	const quiet = running - shownWidgets.length;
 	if (quiet > 0 && (settled.length > 0 || shownWidgets.length < widgetJobs.length))
@@ -302,7 +314,11 @@ function jobsRows(paint: WaitPaint, term: WaitTermJobs): string[] {
 		cx,
 		counts.failed > 0 ? "warning" : counts.running > 0 || agents.length > 0 ? "info" : "success",
 	);
-	const header = statusLine(theme, { glyph, title: waitTitle(jobs, agents), meta });
+	const header = statusLine(theme, {
+		glyph,
+		title: waitTitle(jobs, agents),
+		meta,
+	});
 	const rootMeta = term.meta;
 	// A root capture failure shows only when no row owns it (or the report itself failed).
 	const aggregate =

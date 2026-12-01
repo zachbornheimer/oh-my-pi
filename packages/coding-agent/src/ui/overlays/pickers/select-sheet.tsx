@@ -80,7 +80,9 @@ export function SelectSheet(props: SelectSheetProps): JSXNode {
 	);
 	const has = (id: string): boolean => items().some(item => item.id === id);
 	const actions = [
-		pickerAction("confirm", props.confirmLabel ?? "Select", confirmKbd(), { primary: true }),
+		pickerAction("confirm", props.confirmLabel ?? "Select", confirmKbd(), {
+			primary: true,
+		}),
 		closeAction(),
 	];
 	return (

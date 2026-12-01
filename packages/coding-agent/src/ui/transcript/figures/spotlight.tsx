@@ -25,7 +25,12 @@ const SHOOTING_STAR = "\u{f1742}";
 const SHOOTING_STAR_TOKENS = 10_000;
 
 /** Tones of the reasons that show a line. */
-const SHOWN: Readonly<Record<string, TspTone>> = { a: "accent", s: "neutral", n: "user", c: "info" };
+const SHOWN: Readonly<Record<string, TspTone>> = {
+	a: "accent",
+	s: "neutral",
+	n: "user",
+	c: "info",
+};
 /** Bar tones, the most notable first (`muted`: a line hidden for no notable reason). */
 const BAR_TONES: readonly TspTone[] = ["error", "accent", "user", "info", "neutral", "muted"];
 
@@ -94,10 +99,18 @@ function heatCard(original: SpotlightOriginal, heldBack: boolean): TspPropNode {
 function noticeSpans(spotlight: SpotlightDetails, saving: number): TspSpan[] {
 	if (spotlight.holdout || spotlight.gated) {
 		const why = spotlight.gated ? "kept whole for editing" : "held out";
-		return [{ t: `spotlight: ${why} · would save ${formatNumber(Math.max(0, saving))} toks` }];
+		return [
+			{
+				t: `spotlight: ${why} · would save ${formatNumber(Math.max(0, saving))} toks`,
+			},
+		];
 	}
 	return [
-		{ t: saving > SHOOTING_STAR_TOKENS ? SHOOTING_STAR : STAR, s: "icon", fx: "pulse" },
+		{
+			t: saving > SHOOTING_STAR_TOKENS ? SHOOTING_STAR : STAR,
+			s: "icon",
+			fx: "pulse",
+		},
 		{
 			t:
 				saving > 0

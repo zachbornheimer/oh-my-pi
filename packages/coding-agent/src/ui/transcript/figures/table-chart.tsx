@@ -39,7 +39,10 @@ export function tableChartSvg(markdown: string): string | undefined {
 
 /** See the module docs. */
 export function TableChart(
-	props: { readonly markdown: Reactive<string>; readonly inline?: boolean } & FigureOptions,
+	props: {
+		readonly markdown: Reactive<string>;
+		readonly inline?: boolean;
+	} & FigureOptions,
 ): JSXNode {
 	const source = computed(() => tableChartSvg(read(props.markdown)));
 	return (

@@ -90,11 +90,41 @@ export const TRANSCRIPT_LEVELS: readonly (TranscriptDetail | "auto")[] = ["auto"
  * into runs of names; prompts to one line, thinking gone.
  */
 const AUTO_LADDER: readonly TranscriptDetails[] = [
-	{ user: "full", assistant: "full", thinking: "full", call: "full", result: "full" },
-	{ user: "normal", assistant: "normal", thinking: "normal", call: "normal", result: "brief" },
-	{ user: "normal", assistant: "normal", thinking: "brief", call: "normal", result: "omit" },
-	{ user: "normal", assistant: "brief", thinking: "brief", call: "brief", result: "omit" },
-	{ user: "brief", assistant: "brief", thinking: "omit", call: "brief", result: "omit" },
+	{
+		user: "full",
+		assistant: "full",
+		thinking: "full",
+		call: "full",
+		result: "full",
+	},
+	{
+		user: "normal",
+		assistant: "normal",
+		thinking: "normal",
+		call: "normal",
+		result: "brief",
+	},
+	{
+		user: "normal",
+		assistant: "normal",
+		thinking: "brief",
+		call: "normal",
+		result: "omit",
+	},
+	{
+		user: "normal",
+		assistant: "brief",
+		thinking: "brief",
+		call: "brief",
+		result: "omit",
+	},
+	{
+		user: "brief",
+		assistant: "brief",
+		thinking: "omit",
+		call: "brief",
+		result: "omit",
+	},
 ];
 
 /** Characters a `brief` text keeps. */
@@ -305,7 +335,14 @@ class TurnBuilder {
 		const result = { at, text, isError };
 		const item = callId ? this.#calls.get(callId) : undefined;
 		if (item && !item.result) item.result = result;
-		else this.#add({ kind: "call", at, tool: tool ?? "tool", args: undefined, result });
+		else
+			this.#add({
+				kind: "call",
+				at,
+				tool: tool ?? "tool",
+				args: undefined,
+				result,
+			});
 	}
 
 	#add(item: Item): void {
@@ -325,7 +362,13 @@ function renderTurns(all: readonly Turn[], options: TranscriptViewOptions): Tran
 	const ladder = ladderOf(options.detail);
 	let records = 0;
 	for (const turn of turns) for (const item of turn.items) records += itemRecords(item);
-	const view: TranscriptView = { turns: prompts, records, omitted: 0, detail: ladder[0], text: "" };
+	const view: TranscriptView = {
+		turns: prompts,
+		records,
+		omitted: 0,
+		detail: ladder[0],
+		text: "",
+	};
 	if (turns.length === 0) {
 		view.text =
 			all.length === 0
@@ -424,7 +467,11 @@ function* blocksOf(turns: readonly Turn[], detail: TranscriptDetails, clock: Clo
 			if (item.kind === "note") yield { text: cut(item.text, "brief"), records: 1, prompt: undefined };
 			else if (item.kind === "user") yield promptBlock(turn, item, detail.user, clock);
 			else if (level !== undefined)
-				yield { text: `${item.kind}: ${textBody(item, level)}`, records: 1, prompt: undefined };
+				yield {
+					text: `${item.kind}: ${textBody(item, level)}`,
+					records: 1,
+					prompt: undefined,
+				};
 		}
 		if (run.length > 0) yield* runBlocks(run, detail.call);
 	}
@@ -461,12 +508,20 @@ function* runBlocks(run: readonly CallItem[], level: TranscriptDetail): Generato
 		for (const [tool, calls] of Map.groupBy(run, call => call.tool)) {
 			tokens.push(calls.length === 1 ? callLine(calls[0], "brief") : `${tool} ×${calls.length} ${outcomeOf(calls)}`);
 		}
-		yield { text: `calls: ${tokens.join(", ")}`, records: recordsOf(run), prompt: undefined };
+		yield {
+			text: `calls: ${tokens.join(", ")}`,
+			records: recordsOf(run),
+			prompt: undefined,
+		};
 		return;
 	}
 	for (const stretch of stretchesOf(run)) {
 		yield stretch.length === 1
-			? { text: `call ${callLine(stretch[0], "normal")}`, records: recordsOf(stretch), prompt: undefined }
+			? {
+					text: `call ${callLine(stretch[0], "normal")}`,
+					records: recordsOf(stretch),
+					prompt: undefined,
+				}
 			: lookupBlock(stretch);
 	}
 }
@@ -496,7 +551,11 @@ function lookupBlock(stretch: readonly CallItem[]): Block {
 		const targets = lookupTargets(tool, calls);
 		lines.push(`call ${tool}${count}${targets ? `: ${targets}` : ""} · ${outcomeOf(calls)}`);
 	}
-	return { text: lines.join("\n"), records: recordsOf(stretch), prompt: undefined };
+	return {
+		text: lines.join("\n"),
+		records: recordsOf(stretch),
+		prompt: undefined,
+	};
 }
 
 /** What `calls` of one lookup tool looked up, each once: a tree of paths, or quoted patterns and queries. */

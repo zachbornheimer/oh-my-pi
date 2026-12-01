@@ -260,7 +260,11 @@ export function PlanReview(props: { readonly model: PlanReviewModel }): JSXNode 
 						{ keys: [keysOf(model.cancelKey)], label: "cancel" },
 					];
 					if (model.editing) out.push({ keys: [], label: "empty deletes" });
-					if (model.externalEditorLabel) out.push({ keys: [], label: `${model.externalEditorLabel} editor` });
+					if (model.externalEditorLabel)
+						out.push({
+							keys: [],
+							label: `${model.externalEditorLabel} editor`,
+						});
 					return out;
 				}}
 			/>

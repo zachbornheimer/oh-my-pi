@@ -200,7 +200,10 @@ export class TodoTracker {
 		const message: AgentMessage = {
 			role: "custom",
 			customType: EAGER_TODO_PRELUDE_MESSAGE_TYPE,
-			content: prompt.render(eagerTodoPrompt, { ...this.#buildEagerPreludeContext(), forced: mode === "always" }),
+			content: prompt.render(eagerTodoPrompt, {
+				...this.#buildEagerPreludeContext(),
+				forced: mode === "always",
+			}),
 			display: false,
 			attribution: "agent",
 			timestamp: Date.now(),
@@ -269,7 +272,9 @@ export class TodoTracker {
 		}
 		const remindersMax = cfgTodoRemindersMax.get(this.#host.settings);
 		if (this.#reminderCount >= remindersMax) {
-			logger.debug("Todo completion: max reminders reached", { count: this.#reminderCount });
+			logger.debug("Todo completion: max reminders reached", {
+				count: this.#reminderCount,
+			});
 			return false;
 		}
 		const phases = this.phases;
@@ -384,10 +389,16 @@ export class TodoTracker {
 		};
 	}
 
-	#buildEagerPreludeContext(): { toolRefs: Record<string, string>; taskBatch: boolean } {
+	#buildEagerPreludeContext(): {
+		toolRefs: Record<string, string>;
+		taskBatch: boolean;
+	} {
 		const registry = this.#host.toolRegistry();
 		return {
-			toolRefs: { task: toolWireName(registry, "task"), todo: toolWireName(registry, "todo") },
+			toolRefs: {
+				task: toolWireName(registry, "task"),
+				todo: toolWireName(registry, "todo"),
+			},
 			taskBatch: cfgTaskBatch.get(this.#host.settings),
 		};
 	}
@@ -395,7 +406,10 @@ export class TodoTracker {
 	#clonePhases(phases: TodoPhase[]): TodoPhase[] {
 		return phases.map(phase => ({
 			name: phase.name,
-			tasks: phase.tasks.map(task => ({ content: task.content, status: task.status })),
+			tasks: phase.tasks.map(task => ({
+				content: task.content,
+				status: task.status,
+			})),
 		}));
 	}
 }

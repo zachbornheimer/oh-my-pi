@@ -32,7 +32,10 @@ const MAX_DESC_ROWS = 2;
 
 /** Markdown text as rows in one text color. */
 function markdownRows(theme: Theme, text: string, width: number, style: string): string[] {
-	return renderMarkdown(text, Math.max(1, width), { theme, textStyle: style }).map(row => row.replace(/ +$/, ""));
+	return renderMarkdown(text, Math.max(1, width), {
+		theme,
+		textStyle: style,
+	}).map(row => row.replace(/ +$/, ""));
 }
 
 /** A preview: fenced code highlighted, the rest markdown. */
@@ -258,7 +261,9 @@ defineRolePainter("col", "omp.ask.card", (node: UiNode, cx): Block => {
 		const hint = theme.fg("dim", ` · ${show} show · ${bindingGlyph("tui.select.cancel", "escape")} composer`);
 		const room = Math.max(1, cx.width - visibleWidth(label) - visibleWidth(more) - visibleWidth(hint) - 1);
 		const summary = truncate(inlineText(model.questions[model.current]?.question ?? ""), room, "…");
-		return { rows: [truncate(`${label} ${theme.fg("muted", summary)}${more}${hint}`, cx.width, "…")] };
+		return {
+			rows: [truncate(`${label} ${theme.fg("muted", summary)}${more}${hint}`, cx.width, "…")],
+		};
 	}
 	const terminalRows = model.options.terminalRows?.() ?? 40;
 	const skip = model.options.skipNotice?.();

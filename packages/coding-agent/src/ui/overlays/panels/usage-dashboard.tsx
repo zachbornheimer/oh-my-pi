@@ -15,6 +15,7 @@ import { formatDuration } from "@oh-my-pi/pi-utils";
 import type { TspSpan, TspTableColumn, TspText, TspTone } from "@oh-my-pi/pi-wire";
 import { sanitizeDisplayLine } from "../../../extensibility/inventory/display-text";
 import { formatAiuCredits } from "../../../session/aiu-billing";
+import { formatPaidRouteSpend } from "../../../session/paid-route-spend";
 import {
 	collapseSharedUsageReports,
 	formatLimitTitle,
@@ -281,7 +282,12 @@ function QuotaWindow(props: { readonly model: UsageDashboardModel; readonly row:
 			{row.fraction === undefined ? (
 				<text
 					role="omp.usage.amount"
-					spans={[{ s: pressureTone(row.status) ?? "muted", t: amountText(row.amount, row.status, true) }]}
+					spans={[
+						{
+							s: pressureTone(row.status) ?? "muted",
+							t: amountText(row.amount, row.status, true),
+						},
+					]}
 					truncate="end"
 				/>
 			) : (
@@ -297,7 +303,12 @@ function QuotaWindow(props: { readonly model: UsageDashboardModel; readonly row:
 					row.pace && row.paceLabel && (
 						<text
 							role="omp.usage.pace"
-							spans={[{ s: row.pace.emptyBeforeReset ? "warning" : "dim", t: row.paceLabel }]}
+							spans={[
+								{
+									s: row.pace.emptyBeforeReset ? "warning" : "dim",
+									t: row.paceLabel,
+								},
+							]}
 							title={paceTitle(row.pace)}
 						/>
 					),
@@ -529,8 +540,27 @@ function Overview(props: { readonly model: UsageDashboardModel }): JSXNode {
 			/>
 		</row>
 	) : null;
+	const paidRoutes = model.options.paidRoutes;
+	const paidRoutesSummary = paidRoutes ? (
+		<row key="paid-routes" role="omp.usage.paid-routes" wrap>
+			<StatTile
+				id="paid-routes"
+				label="Paid routes"
+				value={[{ s: "warning", t: formatCost(paidRoutes.cost) }]}
+				sub={dim(`${paidRoutes.calls.toLocaleString()} call${paidRoutes.calls === 1 ? "" : "s"} this session`)}
+				title={formatPaidRouteSpend(paidRoutes)}
+			/>
+		</row>
+	) : null;
 	const quiet = calendar !== undefined && calendar.totalCost <= 0 && calendar.totalRequests <= 0;
-	if (framed.length === 0 && quiet && !model.activityError && !model.syncError && sessionAiu === undefined) {
+	if (
+		framed.length === 0 &&
+		quiet &&
+		!model.activityError &&
+		!model.syncError &&
+		sessionAiu === undefined &&
+		paidRoutes === undefined
+	) {
 		return (
 			<col key="empty" role="omp.usage.empty" gap="sm" align="center">
 				<icon key="icon" name="gauge" />
@@ -569,6 +599,7 @@ function Overview(props: { readonly model: UsageDashboardModel }): JSXNode {
 				)}
 			</SectionHead>
 			{sessionAiuSummary}
+			{paidRoutesSummary}
 			{framed.map(card => (
 				<Provider model={model} card={card} />
 			))}
@@ -613,7 +644,11 @@ function DetailReport(props: { readonly model: UsageDashboardModel; readonly car
 	const unavailable = card.unavailableAccounts;
 	const facts: { k: TspText; v: TspText }[] = [];
 	const notes = [...new Set(reports.flatMap(report => report.notes ?? []))];
-	if (notes.length > 0) facts.push({ k: [{ s: "muted", t: "Notes" }], v: sanitizeDisplayLine(notes.join(" • ")) });
+	if (notes.length > 0)
+		facts.push({
+			k: [{ s: "muted", t: "Notes" }],
+			v: sanitizeDisplayLine(notes.join(" • ")),
+		});
 	for (const [index, report] of reports.entries()) {
 		const resets = summarizeUsageResetCredits(report.resetCredits, nowMs);
 		if (!resets || resets.bankedCount <= 0) continue;
@@ -634,10 +669,18 @@ function DetailReport(props: { readonly model: UsageDashboardModel; readonly car
 			});
 		}
 		if (resets.redeemableCount === 0 && resets.unavailableReason)
-			value.push({ s: "muted", t: ` · unavailable: ${sanitizeDisplayLine(resets.unavailableReason)}` });
+			value.push({
+				s: "muted",
+				t: ` · unavailable: ${sanitizeDisplayLine(resets.unavailableReason)}`,
+			});
 		const first = report.limits[0];
 		facts.push({
-			k: [{ s: "muted", t: `Resets · ${accountLabel(report, first?.scope.projectId, index)}` }],
+			k: [
+				{
+					s: "muted",
+					t: `Resets · ${accountLabel(report, first?.scope.projectId, index)}`,
+				},
+			],
 			v: value,
 		});
 	}
@@ -654,7 +697,11 @@ function DetailReport(props: { readonly model: UsageDashboardModel; readonly car
 					!windowLabel ||
 					windowLabel.toLowerCase() === "quota window" ||
 					label.toLowerCase().includes(windowLabel.toLowerCase());
-				bucket = { label, window: named ? undefined : sanitizeDisplayLine(windowLabel), rows: [] };
+				bucket = {
+					label,
+					window: named ? undefined : sanitizeDisplayLine(windowLabel),
+					rows: [],
+				};
 				buckets.set(key, bucket);
 			}
 			const fraction = resolveUsedFraction(limit);

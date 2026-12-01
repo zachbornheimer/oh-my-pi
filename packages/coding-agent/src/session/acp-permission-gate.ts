@@ -67,7 +67,13 @@ export function getPermissionIntent(
 		const from = stringProperty(input, "oldPath") ?? stringProperty(input, "path") ?? stringProperty(input, "from");
 		const to =
 			stringProperty(input, "newPath") ?? stringProperty(input, "to") ?? stringProperty(input, "destination");
-		if (from && to) return { toolName, title: `Move ${from} to ${to}`, paths: [from, to], cacheKey: toolName };
+		if (from && to)
+			return {
+				toolName,
+				title: `Move ${from} to ${to}`,
+				paths: [from, to],
+				cacheKey: toolName,
+			};
 		return {
 			toolName,
 			title: from ? `Move ${from}` : toolName,

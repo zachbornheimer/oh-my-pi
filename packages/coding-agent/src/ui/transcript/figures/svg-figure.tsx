@@ -55,14 +55,24 @@ export interface FigureOptions {
 /** Rasters of one SVG source as it streams in. Create inside a component (it follows its options reactively). */
 export class SvgRaster {
 	readonly #options: FigureOptions;
-	readonly #state: Signal<RasterState> = signal<RasterState>({ status: "pending" });
+	readonly #state: Signal<RasterState> = signal<RasterState>({
+		status: "pending",
+	});
 	readonly #source: Signal<string> = signal("");
 	/** The final source waits for its raster (or for failing to draw). */
 	readonly #awaiting: Signal<boolean> = signal(false);
 	#final = false;
 	#generation = 0;
 	/** What the last landed raster was drawn from, and whether its room cut its height. */
-	#drawn: { source: string; cell: FigureCell; theme: Theme; rows: number; cut: boolean } | undefined;
+	#drawn:
+		| {
+				source: string;
+				cell: FigureCell;
+				theme: Theme;
+				rows: number;
+				cut: boolean;
+		  }
+		| undefined;
 
 	constructor(options: FigureOptions = {}) {
 		this.#options = options;
@@ -132,7 +142,13 @@ export class SvgRaster {
 					const raster = await rasterizeFigure(prepareSvg(svg, figurePalette(theme)), cell, maxRows);
 					if (generation !== this.#generation) return;
 					const rows = Math.ceil(raster.h / cell.h);
-					this.#drawn = { source, cell, theme, rows, cut: maxRows !== undefined && rows >= maxRows };
+					this.#drawn = {
+						source,
+						cell,
+						theme,
+						rows,
+						cut: maxRows !== undefined && rows >= maxRows,
+					};
 					this.#state.set({ status: "ready", raster });
 					this.#awaiting.set(false);
 				} catch {

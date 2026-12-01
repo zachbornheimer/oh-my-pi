@@ -50,7 +50,10 @@ export function CollabQrCode(props: {
 	readonly dark?: Reactive<boolean>;
 }): JSXNode {
 	const symbol = encodeQr(props.url, "M");
-	const term: CollabQrTerm = { url: props.url, rows: qrHalfBlocks(symbol, "dark") };
+	const term: CollabQrTerm = {
+		url: props.url,
+		rows: qrHalfBlocks(symbol, "dark"),
+	};
 	const native = computed(() =>
 		qrHalfBlocks(symbol, (props.dark === undefined ? currentTheme().dark : read(props.dark)) ? "light" : "dark").join(
 			"\n",
@@ -58,7 +61,16 @@ export function CollabQrCode(props: {
 	);
 	return (
 		<col role="omp.collab.qrcode" term={term}>
-			<text spans={[{ t: props.url.replace(/^https?:\/\//, ""), s: "accent link", href: props.url }]} wrap="none" />
+			<text
+				spans={[
+					{
+						t: props.url.replace(/^https?:\/\//, ""),
+						s: "accent link",
+						href: props.url,
+					},
+				]}
+				wrap="none"
+			/>
 			<code text={native} lang="text" wrap={false} />
 		</col>
 	);

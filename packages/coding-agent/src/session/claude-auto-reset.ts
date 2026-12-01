@@ -299,10 +299,16 @@ function skipForEpisode(
 export function planClaudeResetRedemptions(input: ClaudeResetPlanInput): ClaudeResetPlan {
 	const skipped: ClaudeResetSkip[] = [];
 	if (!resetWindowsEnabled(input.settings.modes)) {
-		return { actions: [], skipped: [{ accountKey: "*", rule: "account", reason: "disabled" }] };
+		return {
+			actions: [],
+			skipped: [{ accountKey: "*", rule: "account", reason: "disabled" }],
+		};
 	}
 	if (input.trigger === "blocked" && input.provider !== CLAUDE_PROVIDER) {
-		return { actions: [], skipped: [{ accountKey: "*", rule: "blocked-account", reason: "wrong-provider" }] };
+		return {
+			actions: [],
+			skipped: [{ accountKey: "*", rule: "blocked-account", reason: "wrong-provider" }],
+		};
 	}
 
 	const snapshots: ClaudeAccountSnapshot[] = [];
@@ -381,7 +387,9 @@ export function planClaudeResetRedemptions(input: ClaudeResetPlanInput): ClaudeR
 		// than accidentally treating an unrelated current model as authoritative.
 		const limits =
 			input.trigger === "blocked"
-				? (claudeRankingStrategy.scopeLimitsForReserve?.(report, { modelId: input.modelId }) ?? report.limits)
+				? (claudeRankingStrategy.scopeLimitsForReserve?.(report, {
+						modelId: input.modelId,
+					}) ?? report.limits)
 				: report.limits;
 		const baseLabel = status.email ?? status.accountId ?? status.orgId ?? accountKey;
 		const organizationLabel = status.orgName ?? status.orgId;
@@ -419,7 +427,11 @@ export function planClaudeResetRedemptions(input: ClaudeResetPlanInput): ClaudeR
 		const candidates: RestoreCandidate[] = [];
 		for (const snapshot of snapshots) {
 			const skip = (reason: ClaudeResetSkipReason) =>
-				skipped.push({ accountKey: snapshot.accountKey, rule: "blocked-account", reason });
+				skipped.push({
+					accountKey: snapshot.accountKey,
+					rule: "blocked-account",
+					reason,
+				});
 			// Restoring an account the session may not use cannot unblock it.
 			if (input.permitsCredential && !input.permitsCredential(snapshot.target.credentialId)) {
 				skip("outside-account-pool");
@@ -507,7 +519,14 @@ export function planClaudeResetRedemptions(input: ClaudeResetPlanInput): ClaudeR
 				skip(episodeSkip);
 				continue;
 			}
-			candidates.push({ snapshot, blockers, remainingMs, unblockAtMs, window, approved: mode === "yes" });
+			candidates.push({
+				snapshot,
+				blockers,
+				remainingMs,
+				unblockAtMs,
+				window,
+				approved: mode === "yes",
+			});
 		}
 		candidates.sort((left, right) => {
 			if (left.approved !== right.approved) return left.approved ? -1 : 1;
@@ -549,7 +568,11 @@ export function planClaudeResetRedemptions(input: ClaudeResetPlanInput): ClaudeR
 	for (const snapshot of snapshots) {
 		if (snapshot.accountKey === restore?.accountKey) continue;
 		const skip = (reason: ClaudeResetSkipReason) =>
-			skipped.push({ accountKey: snapshot.accountKey, rule: "expiring-credit", reason });
+			skipped.push({
+				accountKey: snapshot.accountKey,
+				rule: "expiring-credit",
+				reason,
+			});
 		const expiresAtMs = creditExpiryMs(snapshot.credit);
 		const imminent =
 			expiresAtMs !== undefined &&
@@ -617,7 +640,9 @@ export function planClaudeResetRedemptions(input: ClaudeResetPlanInput): ClaudeR
 			snapshot.credit.remainingCount ?? 0,
 			expiresAtMs,
 		);
-		const episodeSkip = skipForEpisode(input, snapshot.accountKey, attemptKey, { imminent });
+		const episodeSkip = skipForEpisode(input, snapshot.accountKey, attemptKey, {
+			imminent,
+		});
 		if (episodeSkip) {
 			skip(episodeSkip);
 			continue;

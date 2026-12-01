@@ -389,7 +389,11 @@ export class Transcript {
 			for (const node of untrack(native)) this.#host?.redescribe(node);
 		};
 		const build = (): JSXNode => {
-			holds = { owner: getOwner(), pending: signal<readonly Accessor<boolean>[]>([]), requested: false };
+			holds = {
+				owner: getOwner(),
+				pending: signal<readonly Accessor<boolean>[]>([]),
+				requested: false,
+			};
 			return provide(SettleHolds, hold, () => provide(SettledRevision, revise, factory));
 		};
 		// A self-spaced block keeps its blank rows; any other has them trimmed (the separator spaces it).
@@ -473,9 +477,22 @@ function paintBlock(node: UiNode, cx: PaintContext): Block {
 	const shift = bare ? 1 : 0;
 	return {
 		rows: rows.slice(start, end),
-		...(painted.cursor ? { cursor: { row: painted.cursor.row - start, col: painted.cursor.col + shift } } : {}),
+		...(painted.cursor
+			? {
+					cursor: {
+						row: painted.cursor.row - start,
+						col: painted.cursor.col + shift,
+					},
+				}
+			: {}),
 		...(painted.hits
-			? { hits: painted.hits.map(hit => ({ ...hit, row: hit.row - start, col: hit.col + shift })) }
+			? {
+					hits: painted.hits.map(hit => ({
+						...hit,
+						row: hit.row - start,
+						col: hit.col + shift,
+					})),
+				}
 			: {}),
 		...(painted.stable !== undefined ? { stable: Math.max(0, painted.stable - start) } : {}),
 	};

@@ -336,7 +336,11 @@ export function planInlineSwaps(input: InlinePlanInput): InlineSwapPlan {
 			if (candidate.textTokens < MIN_TOOL_RESULT_TOKENS) continue;
 			if (candidate.frames === 0 || candidate.imagesThrough + frames + candidate.frames > imageLimit) continue;
 			if (!passesSavingsGate(candidate.frames, input.shape, candidate.textTokens)) continue;
-			toolResults.push({ id: candidate.id, textTokens: candidate.textTokens, frames: candidate.frames });
+			toolResults.push({
+				id: candidate.id,
+				textTokens: candidate.textTokens,
+				frames: candidate.frames,
+			});
 			frames += candidate.frames;
 		}
 	}
@@ -345,7 +349,10 @@ export function planInlineSwaps(input: InlinePlanInput): InlineSwapPlan {
 	// tool result) can push the request over the cap. Give back the newest
 	// swaps first: reverting them to text keeps every real image, whereas the
 	// downstream clamp would drop the oldest ones.
-	const retracted: InlineSwapPlan["retracted"] = { toolResults: [], systemPrompt: undefined };
+	const retracted: InlineSwapPlan["retracted"] = {
+		toolResults: [],
+		systemPrompt: undefined,
+	};
 	while (input.existingImages + frames > imageLimit) {
 		const swap = toolResults.pop();
 		if (!swap) break;
@@ -380,7 +387,12 @@ function stampCapRetractions(
 		plan,
 		scan,
 		imageLimit,
-	}: { original: readonly Message[]; plan: InlineSwapPlan; scan: InlineContextScan; imageLimit: number },
+	}: {
+		original: readonly Message[];
+		plan: InlineSwapPlan;
+		scan: InlineContextScan;
+		imageLimit: number;
+	},
 ): boolean {
 	if (plan.retracted.toolResults.length === 0 && !plan.retracted.systemPrompt) return false;
 	const toolResultIndex = new Map(scan.toolResults.map(built => [built.candidate.id, built.index]));
@@ -425,7 +437,10 @@ function stampCapRetractions(
 		const rewriteAt = original[by].timestamp;
 		const message = messages[index];
 		if (message.role === "toolResult") {
-			messages[index] = { ...message, prunedAt: Math.max(message.prunedAt ?? rewriteAt, rewriteAt) };
+			messages[index] = {
+				...message,
+				prunedAt: Math.max(message.prunedAt ?? rewriteAt, rewriteAt),
+			};
 			stamped = true;
 		} else if (message.role === "user") {
 			messages[index] = {
@@ -866,7 +881,15 @@ export class SnapcompactInlineTransformer {
 			}
 		}
 
-		if (stampCapRetractions(messages, { original: context.messages, plan, scan, imageLimit })) changed = true;
+		if (
+			stampCapRetractions(messages, {
+				original: context.messages,
+				plan,
+				scan,
+				imageLimit,
+			})
+		)
+			changed = true;
 
 		if (!changed) return context;
 		return { ...context, systemPrompt, messages };

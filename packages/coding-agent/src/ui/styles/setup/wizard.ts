@@ -29,7 +29,11 @@ export type SceneFrameTerm = {
 	/** Key hints on the last row. */
 	readonly footer: string;
 	/** The splash dissolving into the frame: from when, for how long, and when the splash started. */
-	readonly dissolve: { readonly from: number; readonly ms: number; readonly splashStart: number };
+	readonly dissolve: {
+		readonly from: number;
+		readonly ms: number;
+		readonly splashStart: number;
+	};
 };
 
 /** Terminal facts of the outro: when it began and how long it lasts. */
@@ -67,7 +71,10 @@ function bodyRows(cx: PaintContext, body: UiNode): { rows: string[]; hits: Hit[]
 	const block = cx.paint(body, layout);
 	const indent = " ".repeat(BODY_INDENT);
 	const rows = block.rows.map(row => (row === "" ? "" : `${indent}${truncate(row, room)}`));
-	const hits = (block.hits ?? []).map(hit => ({ ...hit, col: hit.col + BODY_INDENT }));
+	const hits = (block.hits ?? []).map(hit => ({
+		...hit,
+		col: hit.col + BODY_INDENT,
+	}));
 	return { rows, hits };
 }
 
@@ -90,9 +97,15 @@ function paintScene(node: UiNode, cx: PaintContext): Block {
 	if (elapsed >= 0 && elapsed < ms) {
 		const splash = splashRows(cx.theme, cx.width, height, cx.now() - splashStart);
 		const shown = Math.floor((elapsed / ms) * height);
-		return { rows: rows.map((row, y) => (y < shown ? row : splash[y]!)), hits: frameHits };
+		return {
+			rows: rows.map((row, y) => (y < shown ? row : splash[y]!)),
+			hits: frameHits,
+		};
 	}
-	return { rows, hits: [{ row: 0, col: 0, width: cx.width, height, node }, ...frameHits] };
+	return {
+		rows,
+		hits: [{ row: 0, col: 0, width: cx.width, height, node }, ...frameHits],
+	};
 }
 
 defineRolePainter("col", "omp.setup.scene", paintScene);
@@ -126,7 +139,10 @@ function paintOutro(node: UiNode, cx: PaintContext): Block {
 		const at = y - top;
 		rows.push(at >= 0 && at < content.length ? content[at]! : starRow(theme, y, width, t, 11));
 	}
-	return { rows, hits: [{ row: 0, col: 0, width, height, node, act: "continue" }] };
+	return {
+		rows,
+		hits: [{ row: 0, col: 0, width, height, node, act: "continue" }],
+	};
 }
 
 defineRolePainter("col", "omp.setup.outro", paintOutro);

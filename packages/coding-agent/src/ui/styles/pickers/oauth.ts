@@ -39,7 +39,10 @@ export type OAuthLookTerm = PickerTerm & {
 	readonly sources: Readonly<Record<string, string>>;
 	readonly unavailable: readonly string[];
 	/** The search line: `null` shows `Type to search`, a line shows the query and caret; absent: no line. */
-	readonly searchLine?: { readonly text: string; readonly cursor: number } | null;
+	readonly searchLine?: {
+		readonly text: string;
+		readonly cursor: number;
+	} | null;
 	/** The empty copy when no provider shows. */
 	readonly empty?: string;
 	/** Why the last activation did not pick (a warning under a blank row). */
@@ -96,7 +99,14 @@ function paintOAuth(node: UiNode, cx: PaintContext): Block {
 			if (id === hover) line = theme.style("selectedBg", line);
 		}
 		line = truncate(line, rowWidth, theme.symbols.ellipsis);
-		hits.push({ row: body.length + 1, col: 2, width: inner, height: 1, node, item: id });
+		hits.push({
+			row: body.length + 1,
+			col: 2,
+			width: inner,
+			height: 1,
+			node,
+			item: id,
+		});
 		body.push(bar ? `${padTo(line, rowWidth)}${bar[i - start]}` : line);
 	}
 	if (term.searchLine !== undefined) {

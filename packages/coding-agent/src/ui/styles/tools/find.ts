@@ -124,4 +124,9 @@ function paintFind(node: UiNode, cx: PaintContext): Block {
 	return { rows, heading };
 }
 
-defineToolLook("find", { paint: paintFind, margin: true, inset: true, animated: true });
+defineToolLook("find", {
+	paint: paintFind,
+	margin: true,
+	inset: true,
+	animated: true,
+});

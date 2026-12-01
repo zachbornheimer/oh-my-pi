@@ -49,10 +49,15 @@ export interface ResetUsageTarget {
 export function parseResetUsageTarget(arg: string, command: string): ResetUsageTarget | { error: string } {
 	const text = arg.trim();
 	const slash = text.indexOf("/");
-	if (slash <= 0) return { error: `Choose an account with \`${command} <provider>/<credential id>\`.` };
+	if (slash <= 0)
+		return {
+			error: `Choose an account with \`${command} <provider>/<credential id>\`.`,
+		};
 	const provider = normalizeResetProvider(text.slice(0, slash));
 	if (!provider) {
-		return { error: `Unknown reset provider "${oneLine(text.slice(0, slash))}". Use anthropic or openai-codex.` };
+		return {
+			error: `Unknown reset provider "${oneLine(text.slice(0, slash))}". Use anthropic or openai-codex.`,
+		};
 	}
 	return {
 		provider,
@@ -81,7 +86,9 @@ export function resolveResetUsageTarget(
 		return credentialId !== undefined && candidate.target.credentialId === credentialId;
 	});
 	if (!account) {
-		return { error: `No stored account matches "${oneLine(arg.trim())}". List choices with \`${command}\`.` };
+		return {
+			error: `No stored account matches "${oneLine(arg.trim())}". List choices with \`${command}\`.`,
+		};
 	}
 	if (account.error) {
 		return {

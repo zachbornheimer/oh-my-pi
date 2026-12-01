@@ -19,7 +19,10 @@ export function activeKeyStyle(): KeyStyle {
 
 /** One key as `theme`'s symbol preset draws it, for painters handed a theme (`alt+up` → `⌥↑` on macOS). */
 export function keyLabel(theme: Theme, key: string): string {
-	return formatKey(key, { preset: theme.symbols.preset, platform: keyHintPlatform() });
+	return formatKey(key, {
+		preset: theme.symbols.preset,
+		platform: keyHintPlatform(),
+	});
 }
 
 /** The primary tool expansion key in `theme`'s symbol preset. */

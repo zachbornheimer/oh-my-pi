@@ -50,7 +50,12 @@ describe("demoteInterruptedThinking", () => {
 		expect(
 			demoteContent([
 				{ type: "thinking", thinking: "Do not demote" },
-				{ type: "toolCall", id: "call-1", name: "read", arguments: { path: "file.ts" } },
+				{
+					type: "toolCall",
+					id: "call-1",
+					name: "read",
+					arguments: { path: "file.ts" },
+				},
 			]),
 		).toBeUndefined();
 	});
@@ -74,7 +79,11 @@ describe("demoteInterruptedThinking", () => {
 		expect(
 			demoteContent([
 				{ type: "text", text: "Visible answer." },
-				{ type: "thinking", thinking: "Complete signed reasoning", thinkingSignature: "sig" },
+				{
+					type: "thinking",
+					thinking: "Complete signed reasoning",
+					thinkingSignature: "sig",
+				},
 			]),
 		).toBeUndefined();
 	});
@@ -82,12 +91,22 @@ describe("demoteInterruptedThinking", () => {
 	it("demotes only the unsigned tail and keeps an earlier signed thinking block", () => {
 		expect(
 			demoteContent([
-				{ type: "thinking", thinking: "Complete signed reasoning", thinkingSignature: "sig" },
+				{
+					type: "thinking",
+					thinking: "Complete signed reasoning",
+					thinkingSignature: "sig",
+				},
 				{ type: "thinking", thinking: "Interrupted unsigned tail" },
 			]),
 		).toEqual({
 			reasoning: "Interrupted unsigned tail",
-			strippedContent: [{ type: "thinking", thinking: "Complete signed reasoning", thinkingSignature: "sig" }],
+			strippedContent: [
+				{
+					type: "thinking",
+					thinking: "Complete signed reasoning",
+					thinkingSignature: "sig",
+				},
+			],
 			blockCount: 1,
 		});
 	});

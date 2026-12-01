@@ -41,14 +41,21 @@ export function beginBtwTurn(
 	// A cancelled/failed transport may still be unwinding. Start a fresh
 	// lineage after that boundary, while successful follow-ups share one.
 	const transportEpoch = (history?.findLastIndex(item => item.status !== "complete") ?? -1) + 1;
-	return { record, history, conversationKey: `btw:${record.id}:${transportEpoch}` };
+	return {
+		record,
+		history,
+		conversationKey: `btw:${record.id}:${transportEpoch}`,
+	};
 }
 
 /** Patch the record's latest turn (the last follow-up, else the record itself). */
 export function patchLatestBtwTurn(record: BtwHistoryRecord, patch: Partial<BtwHistoryTurn>): BtwHistoryRecord {
 	const followUps = record.followUps;
 	if (followUps?.length) {
-		return { ...record, followUps: [...followUps.slice(0, -1), { ...followUps[followUps.length - 1]!, ...patch }] };
+		return {
+			...record,
+			followUps: [...followUps.slice(0, -1), { ...followUps[followUps.length - 1]!, ...patch }],
+		};
 	}
 	return { ...record, ...patch };
 }
@@ -78,7 +85,13 @@ export function runBtwTurn(
 		history.push({
 			role: "user",
 			content: [
-				{ type: "text", text: prompt.render(btwUserPrompt, { question: turn.question, inject: args.inject }) },
+				{
+					type: "text",
+					text: prompt.render(btwUserPrompt, {
+						question: turn.question,
+						inject: args.inject,
+					}),
+				},
 				...(turn.images ?? []),
 			],
 			attribution: "agent",
@@ -106,7 +119,10 @@ export function runBtwTurn(
 		});
 	}
 	return session.runEphemeralTurn({
-		promptText: prompt.render(btwUserPrompt, { question: args.question, inject: args.inject }),
+		promptText: prompt.render(btwUserPrompt, {
+			question: args.question,
+			inject: args.inject,
+		}),
 		promptImages: args.images,
 		history,
 		conversationKey: args.conversationKey,

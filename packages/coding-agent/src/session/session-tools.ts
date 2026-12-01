@@ -172,7 +172,11 @@ export interface SessionToolsHost {
 /** Registry delta applied by the SDK's settings-gated tool reconcile. */
 export interface SettingsGatedToolDelta {
 	/** Newly registered names: `builtIn` marks built-in factory provenance, `activate` joins the enabled set. */
-	readonly added: readonly { readonly name: string; readonly builtIn: boolean; readonly activate: boolean }[];
+	readonly added: readonly {
+		readonly name: string;
+		readonly builtIn: boolean;
+		readonly activate: boolean;
+	}[];
 	/** Names whose registry entries were removed. */
 	readonly removed: readonly string[];
 	/** Tool command state after following `tools.commands`; undefined while mounting is off. */
@@ -477,7 +481,13 @@ export class SessionTools {
 	 * session manager's memoized view only grows in place, so a later read of
 	 * the same array scans just the appended entries.
 	 */
-	#recordedDigestScan: { branch: readonly SessionEntry[]; scanned: number; digest: string | undefined } | undefined;
+	#recordedDigestScan:
+		| {
+				branch: readonly SessionEntry[];
+				scanned: number;
+				digest: string | undefined;
+		  }
+		| undefined;
 	/** {@link currentPromptDigest} for the base prompt array it hashed. */
 	#currentPromptDigest: { base: readonly string[]; digest: string } | undefined;
 	/**
@@ -787,7 +797,10 @@ export class SessionTools {
 	}
 
 	/** A fresh discovery of this session's skills, with the skills settings it ran under. */
-	async #discoverSkills(): Promise<{ discovered: LoadSkillsResult; skillsSettings: SkillsSettings }> {
+	async #discoverSkills(): Promise<{
+		discovered: LoadSkillsResult;
+		skillsSettings: SkillsSettings;
+	}> {
 		const skillsSettings = cfgSkills.get(this.#host.settings);
 		const discovered = await loadSkills({
 			...skillsSettings,
@@ -1088,11 +1101,20 @@ export class SessionTools {
 				scope: "temporary",
 				origin: "top-level",
 			};
-			const info: ToolInfo = { name, description: tool.description, parameters: tool.parameters, sourceInfo };
+			const info: ToolInfo = {
+				name,
+				description: tool.description,
+				parameters: tool.parameters,
+				sourceInfo,
+			};
 			// MCP-backed tools (MCPTool and its adapters) carry the
 			// server, original name and read-only annotation; expose them so
 			// extensions can act on the hint the runtime already keeps.
-			const mcp = tool as { mcpServerName?: unknown; mcpToolName?: unknown; mcpReadOnlyHint?: unknown };
+			const mcp = tool as {
+				mcpServerName?: unknown;
+				mcpToolName?: unknown;
+				mcpReadOnlyHint?: unknown;
+			};
 			if (typeof mcp.mcpServerName === "string") info.mcpServerName = mcp.mcpServerName;
 			if (typeof mcp.mcpToolName === "string") info.mcpToolName = mcp.mcpToolName;
 			if (typeof mcp.mcpReadOnlyHint === "boolean") info.mcpReadOnlyHint = mcp.mcpReadOnlyHint;
@@ -1311,7 +1333,12 @@ export class SessionTools {
 							? stringProperty(args, "command")
 							: undefined;
 					const commandContent = command
-						? [{ type: "content" as const, content: { type: "text" as const, text: `$ ${command}` } }]
+						? [
+								{
+									type: "content" as const,
+									content: { type: "text" as const, text: `$ ${command}` },
+								},
+							]
 						: undefined;
 					// Short-circuit on persisted decisions.
 					const persisted = cacheable ? this.#acpPermissionDecisions.get(permissionIntent.cacheKey) : undefined;
@@ -1887,7 +1914,10 @@ export class SessionTools {
 		addedNames: readonly string[],
 		removedNames: readonly string[],
 	): { added: Set<string>; removed: Set<string> } | undefined {
-		const next = pending ?? { added: new Set<string>(), removed: new Set<string>() };
+		const next = pending ?? {
+			added: new Set<string>(),
+			removed: new Set<string>(),
+		};
 		for (const name of addedNames) {
 			if (!next.removed.delete(name)) next.added.add(name);
 		}
@@ -2133,9 +2163,16 @@ export class SessionTools {
 					return prelude && text ? [{ name: prelude.name, guide: text }] : [];
 				});
 				if (expected.length !== details.names.length) continue;
-				const content = prompt.render(evalPreludeGuidePrompt, { guides: expected });
+				const content = prompt.render(evalPreludeGuidePrompt, {
+					guides: expected,
+				});
 				if (message.content !== content) continue;
-				this.#evalPreludeGuideHits.set(definition.name, { index, message, content, guide });
+				this.#evalPreludeGuideHits.set(definition.name, {
+					index,
+					message,
+					content,
+					guide,
+				});
 				found = true;
 				break;
 			}
@@ -2191,7 +2228,10 @@ export class SessionTools {
 			role: "custom",
 			customType: SESSION_AGENT_NOTICE_TYPE,
 			content: prompt.render(sessionAgentNoticePrompt, {
-				added: added.map(agent => ({ name: agent.name, description: agent.description })),
+				added: added.map(agent => ({
+					name: agent.name,
+					description: agent.description,
+				})),
 				removed,
 			}),
 			details: { added: added.map(agent => agent.name), removed },
@@ -2234,7 +2274,10 @@ export class SessionTools {
 			customType: SKILL_NOTICE_MESSAGE_TYPE,
 			content: prompt.render(skillNoticePrompt, { added, updated, removed }),
 			details: {
-				announced: [...added, ...updated].map(({ name, description }) => ({ name, description })),
+				announced: [...added, ...updated].map(({ name, description }) => ({
+					name,
+					description,
+				})),
 				removed,
 			},
 			attribution: "agent",
@@ -2353,7 +2396,10 @@ export class SessionTools {
 		const summaries = new Map(
 			this.#toolCommands ? toolCommandEntries(this.#toolCommands).map(entry => [entry.name, entry.summary]) : [],
 		);
-		const added = addedNames.map(name => ({ name, summary: summaries.get(name) ?? "" }));
+		const added = addedNames.map(name => ({
+			name,
+			summary: summaries.get(name) ?? "",
+		}));
 		const removed = removedNames.map(name => ({ name }));
 		const docs = this.#toolCommands
 			? toolCommandDocsFor(
@@ -2367,7 +2413,11 @@ export class SessionTools {
 			notice: {
 				role: "custom",
 				customType: TOOL_COMMAND_MOUNT_NOTICE_MESSAGE_TYPE,
-				content: prompt.render(toolCommandMountNoticePrompt, { added, removed, docs }),
+				content: prompt.render(toolCommandMountNoticePrompt, {
+					added,
+					removed,
+					docs,
+				}),
 				details: { added: addedNames, removed: removedNames },
 				attribution: "agent",
 				display: false,
@@ -2569,7 +2619,11 @@ export class SessionTools {
 	 * transcript keeps its prompt while the roster change rides its notices.
 	 * Unrelated selections and MCP/extension tools are preserved.
 	 */
-	reconcileBuiltinTools({ refreshPrompt = true }: { refreshPrompt?: boolean } = {}): Promise<void> {
+	reconcileBuiltinTools({
+		refreshPrompt = true,
+	}: {
+		refreshPrompt?: boolean;
+	} = {}): Promise<void> {
 		return this.runToolRegistryMutation(async () => {
 			const reconcile = this.#reconcileSettingsGatedTools;
 			if (!reconcile || this.#host.isDisposed()) return;

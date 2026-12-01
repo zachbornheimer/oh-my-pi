@@ -82,7 +82,10 @@ export function journalCompletion(
 	options: CompletionJournalOptions,
 ): CompletionJournal | undefined {
 	if (!isModelUsageLedger(manager)) return undefined;
-	const owner = { sessionId: manager.getSessionId(), parentId: manager.getLeafId() };
+	const owner = {
+		sessionId: manager.getSessionId(),
+		parentId: manager.getLeafId(),
+	};
 	return (message, prompt) => {
 		try {
 			manager.appendModelUsage(
@@ -102,7 +105,10 @@ export function journalCompletion(
 				owner,
 			);
 		} catch (error) {
-			logger.debug("model usage journal failed", { purpose: options.purpose, error: String(error) });
+			logger.debug("model usage journal failed", {
+				purpose: options.purpose,
+				error: String(error),
+			});
 		}
 	};
 }

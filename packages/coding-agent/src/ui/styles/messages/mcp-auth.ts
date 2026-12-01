@@ -64,7 +64,9 @@ export function mcpAuthLinkRows(theme: Theme, term: McpAuthLinkTerm, width: numb
 function paintAuthLink(node: UiNode, cx: PaintContext): Block {
 	const term = termOf<McpAuthLinkTerm>(node);
 	if (!term.url) return { rows: [] };
-	return { rows: mcpAuthLinkRows(cx.theme, { url: term.url, launchUrl: term.launchUrl }, cx.width, cx.hyperlinks) };
+	return {
+		rows: mcpAuthLinkRows(cx.theme, { url: term.url, launchUrl: term.launchUrl }, cx.width, cx.hyperlinks),
+	};
 }
 
 defineRolePainter("col", "omp.mcp.auth-link", paintAuthLink);

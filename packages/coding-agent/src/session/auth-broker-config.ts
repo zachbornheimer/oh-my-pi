@@ -287,7 +287,9 @@ export function createAuthStorageSettingsSync(
 		try {
 			await Promise.all(added.map(provider => modelRegistry.refreshProvider(provider, "online")));
 		} catch (error) {
-			logger.warn("Model list refresh after unpausing a provider failed", { error: String(error) });
+			logger.warn("Model list refresh after unpausing a provider failed", {
+				error: String(error),
+			});
 		}
 	};
 

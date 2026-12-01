@@ -187,14 +187,21 @@ function jobGlancePieces(view: JobWidgetView): LookPiece[] {
 	const glance = jobWidgetGlance(view);
 	if (glance) {
 		pieces.push({ t: " " }, { t: glance.text, s: "strong" });
-		if (glance.trend) pieces.push({ t: ` ${plainLine(glance.trend.text)}`, s: toneColor(glance.trend.tone) });
+		if (glance.trend)
+			pieces.push({
+				t: ` ${plainLine(glance.trend.text)}`,
+				s: toneColor(glance.trend.tone),
+			});
 	}
 	const spark = view.blocks.find((block): block is JobWidgetSparkBlock => block.kind === "spark");
 	if (spark && spark.values.length > 0) {
 		const values = spark.values.slice(-JOB_GLANCE_SPARK_CELLS);
 		pieces.push(
 			{ t: " " },
-			{ t: sparkline(values, { min: spark.min, max: spark.max }), s: toneColor(spark.tone ?? "accent") },
+			{
+				t: sparkline(values, { min: spark.min, max: spark.max }),
+				s: toneColor(spark.tone ?? "accent"),
+			},
 		);
 	}
 	return pieces;
@@ -263,7 +270,9 @@ export function createStatusLine(props: StatusLineProps): {
 				}}
 				role="omp.status"
 				transparent={() => props.settings().transparent === true}
-				term={(): StatusBarLook => ({ groups: props.placement().bar === "left" ? "left" : "both" })}
+				term={(): StatusBarLook => ({
+					groups: props.placement().bar === "left" ? "left" : "both",
+				})}
 			>
 				<For each={keys}>
 					{key => {
@@ -297,18 +306,28 @@ export function createStatusLine(props: StatusLineProps): {
 						role="omp.status.hook"
 						text={() => sanitizeStatusText(status())}
 						wrap="none"
-						term={(): StatusHookLook => ({ ansi: sanitizeHookStatusText(status()) })}
+						term={(): StatusHookLook => ({
+							ansi: sanitizeHookStatusText(status()),
+						})}
 					/>
 				)}
 			</Index>
 		</col>
 	);
-	return { panel, chrome, preview: attachment => (attachment ? tops[attachment] : bottoms.full) };
+	return {
+		panel,
+		chrome,
+		preview: attachment => (attachment ? tops[attachment] : bottoms.full),
+	};
 }
 
 /** Where the standalone bar goes for a composer `shape` (its top chrome takes the status through `composerStatus`). */
 export function shapePlacement(shape: ComposerShape, autocomplete: boolean): StatusPlacement {
-	return { bar: shape.bottomBar ?? "none", gap: shape.bottomBarGap === true, autocomplete };
+	return {
+		bar: shape.bottomBar ?? "none",
+		gap: shape.bottomBarGap === true,
+		autocomplete,
+	};
 }
 
 export function StatusLine(props: StatusLineProps): JSXNode {

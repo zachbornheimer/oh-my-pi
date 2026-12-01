@@ -38,7 +38,11 @@ describe("resume picker title index", () => {
 
 	async function createSession(title?: string): Promise<string> {
 		const session = SessionManager.create(cwd);
-		session.appendMessage({ role: "user", content: `prompt for ${title ?? "untitled"}`, timestamp: 1 });
+		session.appendMessage({
+			role: "user",
+			content: `prompt for ${title ?? "untitled"}`,
+			timestamp: 1,
+		});
 		if (title) await session.setSessionName(title, "user");
 		session.appendMessage(makeAssistantMessage());
 		await session.flush();
@@ -65,7 +69,14 @@ describe("resume picker title index", () => {
 		fs.mkdirSync(sessionDir, { recursive: true });
 		const id = Bun.randomUUIDv7();
 		const legacy = path.join(sessionDir, `2024-01-01T00-00-00-000Z_${id}.jsonl`);
-		const header = { type: "session", version: 4, id, timestamp: "2024-01-01T00:00:00.000Z", cwd, title: "Legacy" };
+		const header = {
+			type: "session",
+			version: 4,
+			id,
+			timestamp: "2024-01-01T00:00:00.000Z",
+			cwd,
+			title: "Legacy",
+		};
 		fs.writeFileSync(legacy, `${JSON.stringify(header)}\n`);
 
 		// Nothing indexed: the first listing waits for the full scan.

@@ -103,7 +103,11 @@ function paintBash(node: UiNode, cx: PaintContext): Block {
 			: outcome === "success"
 				? theme.fg("accent", theme.symbols.symbol("tool.bash"))
 				: statusIcon(cx, outcome === "running" ? "pending" : outcome === "warning" ? "warning" : "error");
-		const line: StatusLine = { glyph, title, ...(term.intent ? { description: term.intent } : {}) };
+		const line: StatusLine = {
+			glyph,
+			title,
+			...(term.intent ? { description: term.intent } : {}),
+		};
 		header = statusLine(theme, line);
 	} else if (term.intent) header = statusLine(theme, { title: term.intent, titleColor: "muted" });
 
@@ -126,7 +130,13 @@ function paintBash(node: UiNode, cx: PaintContext): Block {
 			frameRows(
 				theme,
 				width,
-				{ head: header, sections: [command], foot, border: "accent", bg: "toolPendingBg" },
+				{
+					head: header,
+					sections: [command],
+					foot,
+					border: "accent",
+					bg: "toolPendingBg",
+				},
 				tags,
 			),
 		);

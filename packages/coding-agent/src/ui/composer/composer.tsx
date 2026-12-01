@@ -118,7 +118,10 @@ export interface ComposerState {
 	 * Natively a chip stands in for the sigil and the composer's role names the mode
 	 * (`omp.editor.<kind>`; btw's is `omp.editor.btw-ask`).
 	 */
-	readonly shell?: { readonly kind: "bash" | "python" | "btw"; readonly excluded?: boolean };
+	readonly shell?: {
+		readonly kind: "bash" | "python" | "btw";
+		readonly excluded?: boolean;
+	};
 	/** Drafts go to the `/btw` note the user clicked, as its follow-ups: role `omp.editor.btw`, a `btw` chip that leads back to the chat. */
 	readonly btw?: boolean;
 	/**
@@ -174,7 +177,10 @@ export interface ComposerDecoration {
 	 * Terminal-only gradient over the range's characters: `stops` (`#rrggbb`) swept across them,
 	 * cycling once per `periodMs` on the terminal clock (still without it).
 	 */
-	readonly gradient?: { readonly stops: readonly string[]; readonly periodMs?: number };
+	readonly gradient?: {
+		readonly stops: readonly string[];
+		readonly periodMs?: number;
+	};
 	readonly fx?: TspEffect;
 	/** Terminal-only text drawn in place of the range (see {@link EditorTermRange.label}); Tern draws the range. */
 	readonly label?: string;
@@ -540,7 +546,10 @@ export class Composer {
 
 	/** Undo the last change. */
 	undo(): void {
-		const last = this.#history.undo({ text: this.#text(), cursor: this.#cursor() });
+		const last = this.#history.undo({
+			text: this.#text(),
+			cursor: this.#cursor(),
+		});
 		if (!last) return;
 		this.#typingAt = -1;
 		this.#closeCompletion();
@@ -625,7 +634,13 @@ export class Composer {
 		const label = this.chipLabel("paste", n);
 		this.#atoms.set([
 			...this.#atoms(),
-			{ label, kind: "paste", n, expansion, ...(expansion !== content ? { content } : {}) },
+			{
+				label,
+				kind: "paste",
+				n,
+				expansion,
+				...(expansion !== content ? { content } : {}),
+			},
 		]);
 		this.#insert(`${label} `);
 	}
@@ -652,7 +667,13 @@ export class Composer {
 		const n = Number(/#(\d+)/.exec(label)?.[1] ?? 0);
 		this.#atoms.set([
 			...this.#atoms.peek(),
-			{ label, kind: options?.kind ?? "paste", n, expansion, image: options?.image },
+			{
+				label,
+				kind: options?.kind ?? "paste",
+				n,
+				expansion,
+				image: options?.image,
+			},
 		]);
 	}
 
@@ -696,7 +717,10 @@ export class Composer {
 						this.#counts[chipKind] = Math.max(this.#counts[chipKind], n);
 						// The chip stands for the marker alone: a legacy `attachment://N` after it goes.
 						const marker = match.replace(/ attachment:\/\/\d+$/, "");
-						this.#registerAtom(label, marker, { kind: chipKind, image: this.pendingImages[n - 1] });
+						this.#registerAtom(label, marker, {
+							kind: chipKind,
+							image: this.pendingImages[n - 1],
+						});
 						return label;
 					});
 		return this.#atomizeText(chips, Number.POSITIVE_INFINITY).text;
@@ -921,7 +945,11 @@ export class Composer {
 		if (index < 0) return false;
 		this.#closeCompletion();
 		this.#predictionPopup = true;
-		this.#completion.set({ items: choices.map(value => ({ value, label: value })), prefix: "", selected: index });
+		this.#completion.set({
+			items: choices.map(value => ({ value, label: value })),
+			prefix: "",
+			selected: index,
+		});
 		return true;
 	}
 
@@ -948,7 +976,11 @@ export class Composer {
 		if (end !== -1 && end !== cursor) return undefined;
 		if (end === -1 && cursor !== text.length) return undefined;
 		const before = text.slice(0, cursor).split("\n");
-		return { lines: text.split("\n"), line: before.length - 1, col: before.at(-1)!.length };
+		return {
+			lines: text.split("\n"),
+			line: before.length - 1,
+			col: before.at(-1)!.length,
+		};
 	}
 
 	/** Insert the shown word completion; Tab adds a space after it. */
@@ -1586,7 +1618,10 @@ export class Composer {
 		const oneToken = body.startsWith('"') || !/\s/.test(body);
 		if (oneToken && draft.slice(0, live.from) === palette.prefix.slice(0, shown.from))
 			return { typed: live.typed, range: [start + live.from, cursor] };
-		return { typed: shown.typed, range: [start + shown.from, start + palette.prefix.length] };
+		return {
+			typed: shown.typed,
+			range: [start + shown.from, start + palette.prefix.length],
+		};
 	}
 
 	/**
@@ -1630,7 +1665,9 @@ export class Composer {
 			try {
 				replacement = provider.trySyncInlineReplace(at.before);
 			} catch (error) {
-				logger.debug("Autocomplete inline replacement failed", { error: String(error) });
+				logger.debug("Autocomplete inline replacement failed", {
+					error: String(error),
+				});
 			}
 			if (
 				replacement &&
@@ -1653,7 +1690,13 @@ export class Composer {
 			if (token === previous.prefix + insert) {
 				const query = token.toLowerCase();
 				const items = previous.items.filter(item => subsequenceMatch(query, item.value.toLowerCase()));
-				if (items.length) this.#completion.set({ items, prefix: token, selected: 0, revision: this.#revision });
+				if (items.length)
+					this.#completion.set({
+						items,
+						prefix: token,
+						selected: 0,
+						revision: this.#revision,
+					});
 			}
 		}
 		if (force && at.before && !/\s$/.test(at.before)) void this.#complete(false, at, true);
@@ -1699,7 +1742,12 @@ export class Composer {
 		// next Enter into a file pick (#20681). Tab still completes it explicitly.
 		if (event.paste) this.#closeCompletion();
 		else this.#afterEdit(event.text, event.from < event.to, force, previous);
-		this.#notifyEdit({ from: event.from, to: event.to, insert: event.text, typed });
+		this.#notifyEdit({
+			from: event.from,
+			to: event.to,
+			insert: event.text,
+			typed,
+		});
 	}
 
 	#notifyEdit(edit: ComposerEdit): void {
@@ -1814,7 +1862,11 @@ export class Composer {
 					const idx = Math.max(0, ladder.indexOf(active));
 					const delta = key.id === "shift+right" ? 1 : -1;
 					const nextEffort = ladder[Math.max(0, Math.min(ladder.length - 1, idx + delta))]!;
-					this.#completion.set({ ...open, effortOverride: nextEffort, chosen: true });
+					this.#completion.set({
+						...open,
+						effortOverride: nextEffort,
+						chosen: true,
+					});
 					return true;
 				}
 			}
@@ -1841,7 +1893,12 @@ export class Composer {
 				}
 				return false;
 			}
-			this.#completion.set({ ...open, selected, chosen: true, effortOverride: undefined });
+			this.#completion.set({
+				...open,
+				selected,
+				chosen: true,
+				effortOverride: undefined,
+			});
 			return true;
 		}
 		if (submit && key.raw !== "\n") {
@@ -2030,7 +2087,11 @@ export class Composer {
 		if (items.length === 0 || from < 0 || to <= from || to > this.#text().length) return;
 		this.#closeCompletion();
 		this.#replacing = { from, to, original: this.#text().slice(from, to) };
-		this.#completion.set({ items: items.map(value => ({ value, label: value })), prefix: "", selected: 0 });
+		this.#completion.set({
+			items: items.map(value => ({ value, label: value })),
+			prefix: "",
+			selected: 0,
+		});
 	}
 
 	/** Decorate the draft with `decorator`'s ranges; returns its removal. */
@@ -2070,7 +2131,11 @@ export class Composer {
 			const out: TspEditorDecoration[] = ranges.map(({ from, to, atom }) =>
 				atom.kind === "image" && atom.image
 					? { from, to, s: "accent strong", blob: draftImageBlob(atom.image) }
-					: { from, to, s: (atom.kind === "token" && atom.s) || "accent strong" },
+					: {
+							from,
+							to,
+							s: (atom.kind === "token" && atom.s) || "accent strong",
+						},
 			);
 			for (const d of extra)
 				out.push(d.fx ? { from: d.from, to: d.to, s: d.s, fx: d.fx } : { from: d.from, to: d.to, s: d.s });
@@ -2085,11 +2150,24 @@ export class Composer {
 			const out: EditorTermRange[] = ranges.map(({ from, to, atom }) => {
 				if (atom.kind === "token") {
 					const href = atom.link && chipHref(atom.link.path, atom.link.line);
-					return { from, to, s: atom.s ?? "accent strong", whole: true, ...(href ? { href } : {}) };
+					return {
+						from,
+						to,
+						s: atom.s ?? "accent strong",
+						whole: true,
+						...(href ? { href } : {}),
+					};
 				}
 				// An image chip links to its file where the terminal draws links.
 				const href = chipHref(this.imageLink(atom));
-				return { from, to, s: "strong", fg: chipColor(atom.kind, atom.n), whole: true, ...(href ? { href } : {}) };
+				return {
+					from,
+					to,
+					s: "strong",
+					fg: chipColor(atom.kind, atom.n),
+					whole: true,
+					...(href ? { href } : {}),
+				};
 			});
 			for (const d of extra) {
 				if (d.gradient && d.gradient.stops.length > 0) out.push(...gradientRanges(text, d, d.gradient));
@@ -2275,7 +2353,10 @@ export class Composer {
 								detail: selectedItem.modelEffort.provider,
 								steps: [
 									{ id: AUTO_THINKING, label: "default" },
-									...selectedItem.modelEffort.supported.map(step => ({ id: step, label: step })),
+									...selectedItem.modelEffort.supported.map(step => ({
+										id: step,
+										label: step,
+									})),
 								],
 								value: activeEffort ?? AUTO_THINKING,
 								keys: ["shift", "left", "right"],
@@ -2293,7 +2374,11 @@ export class Composer {
 								);
 								if (override !== AUTO_THINKING) {
 									const dot = thinkingDotToken(override);
-									baseChips.push({ text: override, on: true, ...(dot ? { dot } : {}) });
+									baseChips.push({
+										text: override,
+										on: true,
+										...(dot ? { dot } : {}),
+									});
 								}
 								return { ...row, chips: baseChips };
 							})
@@ -2304,9 +2389,15 @@ export class Composer {
 				for (const item of mentionItems) {
 					if (!item.icon) continue;
 					const tone = item.pickerItem.dot ?? item.pickerItem.tone;
-					glyphs[item.pickerItem.id] = { t: plainLine(item.icon), s: tone ?? MENTION_STYLES[item.category].color };
+					glyphs[item.pickerItem.id] = {
+						t: plainLine(item.icon),
+						s: tone ?? MENTION_STYLES[item.category].color,
+					};
 				}
-				const mentionTerm: MentionPopupTerm = { maxLines: this.#autocompleteMaxVisible(), glyphs };
+				const mentionTerm: MentionPopupTerm = {
+					maxLines: this.#autocompleteMaxVisible(),
+					glyphs,
+				};
 				const scopeLabel = palette.scopes.find(scope => scope.id === palette.scope)?.label;
 				const typed = this.#mentionQuery(open, palette);
 
@@ -2342,7 +2433,12 @@ export class Composer {
 							// Single-clicking an unselected model row highlights it so the effort slider can be dragged;
 							// clicking again (activate) or clicking any non-model row inserts immediately.
 							if (target.modelEffort && idx !== open.selected) {
-								this.#completion.set({ ...open, selected: idx, chosen: true, effortOverride: undefined });
+								this.#completion.set({
+									...open,
+									selected: idx,
+									chosen: true,
+									effortOverride: undefined,
+								});
 								return;
 							}
 							this.#accept(open, "complete", idx);
@@ -2363,7 +2459,11 @@ export class Composer {
 							}
 							if (act === "level" && event.value !== undefined) {
 								const nextEffort = event.value as Effort | "auto";
-								this.#completion.set({ ...open, effortOverride: nextEffort, chosen: true });
+								this.#completion.set({
+									...open,
+									effortOverride: nextEffort,
+									chosen: true,
+								});
 								return;
 							}
 							// A click on a scope of the bar enters it; on the active one, leaves it.
@@ -2486,7 +2586,10 @@ export class Composer {
 					if (act === "submit") {
 						if (!this.#options.dictating?.()) this.submit();
 					} else if (!this.#actionHandlers.some(handler => handler(act, event.value))) {
-						logger.debug("Unhandled composer action", { action: act, key: event.key });
+						logger.debug("Unhandled composer action", {
+							action: act,
+							key: event.key,
+						});
 					}
 				}}
 			>
@@ -2539,7 +2642,13 @@ function gradientRanges(
 		at += char.length;
 		out.push(
 			periodMs
-				? { from, to: at, s: decoration.s, fg: stop(0), fgAt: now => stop((now % periodMs) / periodMs) }
+				? {
+						from,
+						to: at,
+						s: decoration.s,
+						fg: stop(0),
+						fgAt: now => stop((now % periodMs) / periodMs),
+					}
 				: { from, to: at, s: decoration.s, fg: stop(0) },
 		);
 	});

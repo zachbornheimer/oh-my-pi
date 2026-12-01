@@ -81,7 +81,11 @@ function detailsAnswers(details: AskDetails | undefined): FormAnswer[] | undefin
 		if (!isRecord(entry)) continue;
 		const { name, question, answer } = entry;
 		if (typeof question !== "string" || typeof answer !== "string") continue;
-		answers.push({ name: typeof name === "string" ? name : "", question, answer });
+		answers.push({
+			name: typeof name === "string" ? name : "",
+			question,
+			answer,
+		});
 	}
 	return answers;
 }
@@ -112,7 +116,12 @@ function answerShown(answer: FormAnswer, passwords: ReadonlySet<string>): string
 
 function askHead(question: string | undefined, meta?: string): ToolHead {
 	const first = question ? oneLine(question) : "";
-	return { title: "Ask", ...(first ? { target: first } : {}), targetKind: "text", ...(meta ? { meta: [meta] } : {}) };
+	return {
+		title: "Ask",
+		...(first ? { target: first } : {}),
+		targetKind: "text",
+		...(meta ? { meta: [meta] } : {}),
+	};
 }
 
 function namedQuestions(form: HtmlForm | undefined): string[] {

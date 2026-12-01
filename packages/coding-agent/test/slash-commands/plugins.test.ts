@@ -20,7 +20,12 @@ import { removeWithRetries } from "@oh-my-pi/pi-utils";
 
 // A session refreshes skills with its own effective roots, never the process-wide CLI injection
 // (`--no-extensions` in an earlier in-process `runRootCommand` leaves it at explicit-only).
-const ROOTS: EffectiveExtensionRoots = { explicit: [], mode: "merge", configured: [], configuredLevel: "user" };
+const ROOTS: EffectiveExtensionRoots = {
+	explicit: [],
+	mode: "merge",
+	configured: [],
+	configuredLevel: "user",
+};
 
 function makeContext(cwd: string, refreshSkills: () => Promise<void>) {
 	const ctx = {
@@ -83,7 +88,9 @@ describe("/plugins live enable and disable", () => {
 			lockPath,
 			JSON.stringify({
 				version: 1,
-				plugins: { example: { version: "1.0.0", enabled: false, enabledFeatures: null } },
+				plugins: {
+					example: { version: "1.0.0", enabled: false, enabledFeatures: null },
+				},
 			}),
 		);
 
@@ -105,7 +112,9 @@ describe("/plugins live enable and disable", () => {
 			lockPath,
 			JSON.stringify({
 				version: 1,
-				plugins: { [name]: { version: "1.0.0", enabled: false, enabledFeatures: null } },
+				plugins: {
+					[name]: { version: "1.0.0", enabled: false, enabledFeatures: null },
+				},
 			}),
 		);
 		await Bun.write(
@@ -141,7 +150,11 @@ describe("/plugins list in the TUI", () => {
 			{ name: "plugin-c", version: "0.8.2", enabled: false },
 		] as never);
 		spyOn(MarketplaceManager.prototype, "listInstalledPlugins").mockResolvedValue([
-			{ id: "foo@some-marketplace", scope: "user", entries: [{ version: "1.3.0" }] },
+			{
+				id: "foo@some-marketplace",
+				scope: "user",
+				entries: [{ version: "1.3.0" }],
+			},
 		] as never);
 		const showStatus = vi.fn((_message: string) => {});
 		const reports: { title: string; rows: string[] }[] = [];

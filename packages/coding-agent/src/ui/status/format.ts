@@ -14,7 +14,11 @@ import { type AiuTotals, formatAiuCredits } from "../../session/aiu-billing";
 export type ContextLevel = "normal" | "warning" | "purple" | "error";
 
 /** Level thresholds: a level starts at its percent or its token count, whichever comes first. */
-const CONTEXT_LEVELS: readonly { level: ContextLevel; percent: number; tokens: number }[] = [
+const CONTEXT_LEVELS: readonly {
+	level: ContextLevel;
+	percent: number;
+	tokens: number;
+}[] = [
 	{ level: "error", percent: 90, tokens: 500_000 },
 	{ level: "purple", percent: 70, tokens: 270_000 },
 	{ level: "warning", percent: 50, tokens: 150_000 },
@@ -65,7 +69,10 @@ export interface Billing {
 	readonly pricingPeriod?: "peak" | "off-peak";
 	/** Subagent-tree spend, shown `(+…)` after the session's own. */
 	readonly subagentCost?: number;
-	readonly advisor?: { readonly cost: number; readonly usingSubscription: boolean };
+	readonly advisor?: {
+		readonly cost: number;
+		readonly usingSubscription: boolean;
+	};
 	/** Server-reported AI credits of the session and its tree, a separate meter from `cost`; `+` marks a lower bound. */
 	readonly aiu?: AiuTotals;
 }

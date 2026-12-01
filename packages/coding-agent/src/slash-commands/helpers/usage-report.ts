@@ -3,6 +3,7 @@ import { DEFAULT_USAGE_RESERVE_PCT } from "@oh-my-pi/pi-ai/auth-storage";
 import { sanitizeText } from "@oh-my-pi/pi-utils";
 import type { OAuthAccountIdentity } from "../../session/auth-storage";
 import { type AiuTotals, formatAiuCredits } from "../../session/aiu-billing";
+import { formatPaidRouteSpend } from "../../session/paid-route-spend";
 import { cfgRetryUsageReservePct } from "../../session/settings";
 import { collapseSharedUsageReports, summarizeUsageResetCredits } from "../../session/usage-display";
 import type { SlashCommandRuntime } from "../types";
@@ -173,7 +174,9 @@ function renderUsageReports(
  * session-manager tallies.
  */
 export async function buildUsageReportText(runtime: SlashCommandRuntime): Promise<string> {
-	const sessionAiuLines = formatSessionAiuLines(runtime.session.getSessionStats().aiu);
+	const sessionStats = runtime.session.getSessionStats();
+	const paidRouteLine = sessionStats.paidRoutes && formatPaidRouteSpend(sessionStats.paidRoutes);
+	const sessionAiuLines = [...formatSessionAiuLines(sessionStats.aiu), ...(paidRouteLine ? [paidRouteLine] : [])];
 	const provider = runtime.session as SlashCommandRuntime["session"] & {
 		fetchUsageReports?: () => Promise<UsageReport[] | null>;
 		getUsageReportingModelSelectors?: (reports: readonly UsageReport[]) => string[];

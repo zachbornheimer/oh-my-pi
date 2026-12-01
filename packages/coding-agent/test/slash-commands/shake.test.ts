@@ -15,7 +15,10 @@ function acpRuntime() {
 		tokensFreed: 100,
 	}));
 	const output = vi.fn();
-	const runtime = { session: { shake }, output } as unknown as SlashCommandRuntime;
+	const runtime = {
+		session: { shake },
+		output,
+	} as unknown as SlashCommandRuntime;
 	return { shake, output, runtime };
 }
 
@@ -81,8 +84,16 @@ describe("/shake dispatch (TUI)", () => {
 });
 describe("CommandController /shake", () => {
 	it.each([
-		{ thinkingBlocksDropped: 2, interruptedThinkingNotesDropped: 0, description: "2 thinking blocks" },
-		{ thinkingBlocksDropped: 0, interruptedThinkingNotesDropped: 1, description: "1 interrupted-thinking note" },
+		{
+			thinkingBlocksDropped: 2,
+			interruptedThinkingNotesDropped: 0,
+			description: "2 thinking blocks",
+		},
+		{
+			thinkingBlocksDropped: 0,
+			interruptedThinkingNotesDropped: 1,
+			description: "1 interrupted-thinking note",
+		},
 	])("reports $description and rebuilds the transcript", async ({ description, ...counts }) => {
 		const rebuildChatFromMessages = vi.fn();
 		const refresh = vi.fn();

@@ -121,9 +121,11 @@ export class BashRunner {
 			// pattern) would otherwise poison that cache for every later command.
 			const shellEnv =
 				options?.useUserShell === true
-					? extensionRunner
-							?.getRegisteredTool("bash")
-							?.definition.shellEnv?.({ command, cwd, env: { ...this.#host.settings.getShellConfig().env } })
+					? extensionRunner?.getRegisteredTool("bash")?.definition.shellEnv?.({
+							command,
+							cwd,
+							env: { ...this.#host.settings.getShellConfig().env },
+						})
 					: undefined;
 
 			const abortController = new AbortController();
@@ -142,7 +144,10 @@ export class BashRunner {
 					onMinimizedSave: originalText => this.#saveOriginalArtifact(target, originalText),
 					env: {
 						...shellEnv,
-						...sessionShellEnv({ id: target.sessionId, file: this.#host.sessionManager.getSessionFile() }),
+						...sessionShellEnv({
+							id: target.sessionId,
+							file: this.#host.sessionManager.getSessionFile(),
+						}),
 					},
 					useUserShell: options?.useUserShell,
 					pty: options?.pty,
@@ -176,7 +181,9 @@ export class BashRunner {
 			return;
 		}
 		void this.#appendOwnedMessage(target, message).catch(error => {
-			logger.error("Failed to record bash result in its owning session", { error: String(error) });
+			logger.error("Failed to record bash result in its owning session", {
+				error: String(error),
+			});
 		});
 	}
 
@@ -228,7 +235,9 @@ export class BashRunner {
 		let detachedManager: SessionManager | undefined;
 		let resolveOld: ((destination: BashAppendDestination) => void) | undefined;
 		if (oldTarget.refs > 0) {
-			detachedManager = this.#host.sessionManager.cloneCurrentSession({ persist: options?.persistDetached });
+			detachedManager = this.#host.sessionManager.cloneCurrentSession({
+				persist: options?.persistDetached,
+			});
 			const pendingOld = Promise.withResolvers<BashAppendDestination>();
 			oldTarget.destination = undefined;
 			oldTarget.pending = pendingOld.promise;
@@ -260,7 +269,10 @@ export class BashRunner {
 	/** Resolves destinations opened by beginSessionTransition. */
 	finishSessionTransition(transition: BashSessionTransition, success: boolean): void {
 		const manager = this.#host.sessionManager;
-		const currentDestination: BashAppendDestination = { kind: "current", manager };
+		const currentDestination: BashAppendDestination = {
+			kind: "current",
+			manager,
+		};
 		let oldDestination: BashAppendDestination = currentDestination;
 		if (success && transition.resolveOld) {
 			const currentFile = manager.getSessionFile();
@@ -276,7 +288,10 @@ export class BashRunner {
 						? currentDestination
 						: { kind: "branch", manager, parentId: transition.oldLeafId };
 			} else if (transition.detachedManager) {
-				oldDestination = { kind: "detached", manager: transition.detachedManager };
+				oldDestination = {
+					kind: "detached",
+					manager: transition.detachedManager,
+				};
 			}
 		}
 		if (transition.resolveOld) {
@@ -295,7 +310,9 @@ export class BashRunner {
 		}
 		if (transition.detachedManager && (oldDestination.kind !== "detached" || transition.oldTarget.refs === 0)) {
 			void transition.detachedManager.close().catch(error => {
-				logger.warn("Failed to close detached bash session writer", { error: String(error) });
+				logger.warn("Failed to close detached bash session writer", {
+					error: String(error),
+				});
 			});
 		}
 	}

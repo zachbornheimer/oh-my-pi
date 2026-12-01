@@ -12,7 +12,10 @@ function acpRuntime() {
 	const compact = vi.fn(async (_instructions?: string, _options?: CompactOptions) => {});
 	const getContextUsage = vi.fn(() => undefined);
 	const output = vi.fn();
-	const runtime = { session: { compact, getContextUsage }, output } as unknown as SlashCommandRuntime;
+	const runtime = {
+		session: { compact, getContextUsage },
+		output,
+	} as unknown as SlashCommandRuntime;
 	return { compact, output, runtime };
 }
 
@@ -58,7 +61,9 @@ describe("/compact dispatch (ACP)", () => {
 	it("splits a mode from its focus instructions", async () => {
 		const h = acpRuntime();
 		await executeAcpBuiltinSlashCommand("/compact soft focus on the parser", h.runtime);
-		expect(h.compact).toHaveBeenCalledWith("focus on the parser", { mode: "soft" });
+		expect(h.compact).toHaveBeenCalledWith("focus on the parser", {
+			mode: "soft",
+		});
 	});
 
 	it("treats a non-mode argument as plain focus instructions (backward compatible)", async () => {
@@ -103,7 +108,9 @@ describe("/compact dispatch (ACP)", () => {
 	it("stays silent when compaction is cancelled by a user interrupt", async () => {
 		const h = acpRuntime();
 		h.compact.mockImplementation(async () => {
-			throw new CompactionCancelledError(undefined, { cause: USER_INTERRUPT_LABEL });
+			throw new CompactionCancelledError(undefined, {
+				cause: USER_INTERRUPT_LABEL,
+			});
 		});
 		const backgroundTasks: Promise<void>[] = [];
 		h.runtime.runCommandInBackground = task => {

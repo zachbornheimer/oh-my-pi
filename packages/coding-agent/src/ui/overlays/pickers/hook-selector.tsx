@@ -275,13 +275,24 @@ export function HookSelector(props: HookSelectorProps): JSXNode {
 				props.selectionMarker && index < markable
 					? { kind: props.selectionMarker, checked: checked.has(index) }
 					: undefined;
-			return { label: option.label, description: option.description, disabled: disabled.has(index), marker };
+			return {
+				label: option.label,
+				description: option.description,
+				disabled: disabled.has(index),
+				marker,
+			};
 		});
 		return {
 			look: "omp.hook",
 			title: heading$(),
 			details,
-			slider: slider ? { caption: slider.caption, segments: slider.segments, index: sliderIndex() } : undefined,
+			slider: slider
+				? {
+						caption: slider.caption,
+						segments: slider.segments,
+						index: sliderIndex(),
+					}
+				: undefined,
 			outline: props.outline ?? false,
 			options: lookOptions,
 			cursor: cursor(),
@@ -362,7 +373,10 @@ export function HookSelector(props: HookSelectorProps): JSXNode {
 			{slider && (
 				<tabs
 					key="slider"
-					items={slider.segments.map((segment, i) => ({ id: String(i), label: stripEscapes(segment.label) }))}
+					items={slider.segments.map((segment, i) => ({
+						id: String(i),
+						label: stripEscapes(segment.label),
+					}))}
 					active={() => String(sliderIndex())}
 					onSelect={id => {
 						const target = Number(id);

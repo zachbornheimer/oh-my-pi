@@ -79,7 +79,11 @@ export function wordQuery(query: string): WordQuery | undefined {
 			// The newest `longest` tokens: a hit is a phrase ending at the newest one.
 			const recent: PlacedToken[] = [];
 			for (const run of text.matchAll(TOKEN)) {
-				recent.push({ token: foldToken(run[0]), start: run.index, end: run.index + run[0].length });
+				recent.push({
+					token: foldToken(run[0]),
+					start: run.index,
+					end: run.index + run[0].length,
+				});
 				if (recent.length > longest) recent.shift();
 				for (const phrase of folded) {
 					const first = recent.length - phrase.length;
@@ -91,7 +95,10 @@ export function wordQuery(query: string): WordQuery | undefined {
 						)
 					)
 						continue;
-					return { start: recent[first].start, end: recent[recent.length - 1].end };
+					return {
+						start: recent[first].start,
+						end: recent[recent.length - 1].end,
+					};
 				}
 			}
 			return undefined;

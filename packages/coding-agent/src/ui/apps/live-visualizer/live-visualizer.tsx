@@ -66,7 +66,13 @@ export function LiveVisualizer(props: LiveVisualizerProps): JSXNode {
 		<card
 			role="omp.app.live"
 			tone={() => PHASE_TONES[model.phase()]}
-			term={() => ({ phase: model.phase(), frame: model.frame(), energy: energy() }) satisfies LiveCardTerm}
+			term={() =>
+				({
+					phase: model.phase(),
+					frame: model.frame(),
+					energy: energy(),
+				}) satisfies LiveCardTerm
+			}
 			onKey={onKey}
 			onAction={onAction}
 		>

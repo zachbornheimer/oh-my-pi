@@ -75,14 +75,25 @@ export type AgentsHubBody =
 
 /** What the footer shows. */
 export type AgentsHubFooter =
-	| { readonly kind: "hints"; readonly hints: readonly { readonly keys: readonly string[]; readonly label: string }[] }
+	| {
+			readonly kind: "hints";
+			readonly hints: readonly {
+				readonly keys: readonly string[];
+				readonly label: string;
+			}[];
+	  }
 	| {
 			readonly kind: "chips";
 			readonly prefix: readonly TspSpan[];
 			readonly chips: readonly (readonly TspSpan[])[];
 			readonly index: number;
 	  }
-	| { readonly kind: "pattern"; readonly label: string; readonly text: string; readonly cursor: number };
+	| {
+			readonly kind: "pattern";
+			readonly label: string;
+			readonly text: string;
+			readonly cursor: number;
+	  };
 
 /** The hub's term facts. */
 export type AgentsHubTerm = PickerTerm & {
@@ -353,12 +364,22 @@ function paintAgentsHub(node: UiNode, cx: PaintContext): Block {
 	term.sidebar.forEach((entry, index) => {
 		const row = index - scroll;
 		if (entry.kind !== "separator" && row >= 0 && row < contentRows)
-			hits.push({ row: 1 + row, col: 2, width: geometry.sidebar, height: 1, node, item: `scope:${entry.id}` });
+			hits.push({
+				row: 1 + row,
+				col: 2,
+				width: geometry.sidebar,
+				height: 1,
+				node,
+				item: `scope:${entry.id}`,
+			});
 	});
 	const footer = footerRow(theme, term.footer, width - 4);
 	for (const chip of footer.chips) hits.push({ ...chip, row: contentRows + 2, node });
 	const rows = hubFrameRows(theme, width, "Agents", sidebar, body.slice(0, contentRows), footer.row, geometry.sidebar);
-	return { rows, hits: [{ row: 0, col: 0, width, height: rows.length, node }, ...hits] };
+	return {
+		rows,
+		hits: [{ row: 0, col: 0, width, height: rows.length, node }, ...hits],
+	};
 }
 
 /**
@@ -398,7 +419,11 @@ const widget: Widget = {
 		else if (item.startsWith("row:") && list) {
 			const id = item.slice(4);
 			const selected = list.rows[list.selected]?.id === id;
-			cx.emit({ type: selected ? "activate" : "select", key: "split/body/agents", item: id });
+			cx.emit({
+				type: selected ? "activate" : "select",
+				key: "split/body/agents",
+				item: id,
+			});
 		}
 		return true;
 	},

@@ -28,6 +28,7 @@ import {
 	type UsageResetSummary,
 } from "../../../session/usage-display";
 import type { AiuTotals } from "../../../session/aiu-billing";
+import type { PaidRouteSpend } from "../../../session/paid-route-spend";
 import { listKeyId } from "../../../config/keybindings/matchers";
 import { DEFAULT_USAGE_RESERVE_PCT } from "@oh-my-pi/pi-ai/auth-storage";
 
@@ -268,7 +269,10 @@ export function buildProviderCards(
 			resetCredits,
 			...(daybreak.length > 0 ? { daybreakAccounts: daybreak } : {}),
 		};
-		cards.push({ card, fullest: Math.max(-1, ...windows.map(window => window.fraction ?? -1)) });
+		cards.push({
+			card,
+			fullest: Math.max(-1, ...windows.map(window => window.fraction ?? -1)),
+		});
 	}
 	cards.sort((a, b) => (a.fullest !== b.fullest ? b.fullest - a.fullest : a.card.name.localeCompare(b.card.name)));
 	return cards.map(entry => entry.card);
@@ -380,7 +384,11 @@ export function activityFigures(points: readonly DailyActivityPoint[], calendar:
 	for (let back = MONTH_DAYS - 1; back >= 0; back--) {
 		const date = addDays(calendar.today, -back);
 		const point = byDay.get(localIso(date));
-		month.push({ date, cost: point?.cost ?? 0, requests: point?.requests ?? 0 });
+		month.push({
+			date,
+			cost: point?.cost ?? 0,
+			requests: point?.requests ?? 0,
+		});
 	}
 	let busiest: ActivityDay | undefined;
 	let activeDays = 0;
@@ -408,8 +416,13 @@ export function activityFigures(points: readonly DailyActivityPoint[], calendar:
 	};
 }
 
-const WHOLE_DOLLARS = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
-export const COMPACT_COUNT = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+const WHOLE_DOLLARS = new Intl.NumberFormat("en-US", {
+	maximumFractionDigits: 0,
+});
+export const COMPACT_COUNT = new Intl.NumberFormat("en-US", {
+	notation: "compact",
+	maximumFractionDigits: 1,
+});
 
 /** `$1,234 · 5.6K requests`. */
 export function activityTotals(calendar: Calendar): string {
@@ -464,6 +477,8 @@ export type UsageView = "overview" | "detail";
 export interface UsageDashboardData {
 	readonly reports: UsageReport[];
 	readonly sessionAiu?: AiuTotals;
+	/** This session's calls on pay-per-token routes; absent when it made none. */
+	readonly paidRoutes?: PaidRouteSpend;
 	readonly unavailableAccounts?: readonly UnavailableUsageAccount[];
 }
 
@@ -512,7 +527,10 @@ export class UsageDashboardModel {
 	readonly loaded: Promise<void>;
 
 	constructor(readonly options: UsageDashboardOptions) {
-		this.data = { reports: options.reports, unavailableAccounts: options.unavailableAccounts };
+		this.data = {
+			reports: options.reports,
+			unavailableAccounts: options.unavailableAccounts,
+		};
 		this.nowMs = this.now();
 		this.cards = this.#buildCards(this.data);
 		this.loaded = this.#load();
@@ -565,7 +583,10 @@ export class UsageDashboardModel {
 
 	detailLines(width: number): string[] {
 		if (this.#detail?.width !== width) {
-			this.#detail = { width, lines: this.options.renderDetail(width, this.data).split("\n") };
+			this.#detail = {
+				width,
+				lines: this.options.renderDetail(width, this.data).split("\n"),
+			};
 		}
 		return this.#detail.lines;
 	}

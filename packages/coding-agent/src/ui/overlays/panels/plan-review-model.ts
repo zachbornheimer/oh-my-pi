@@ -39,7 +39,10 @@ export type { PlanReviewAnnotationState, PlanReviewOverlayChoice };
 export interface PlanReviewSlider {
 	readonly caption?: string;
 	readonly index: number;
-	readonly segments: readonly { readonly label: string; readonly detail?: string }[];
+	readonly segments: readonly {
+		readonly label: string;
+		readonly detail?: string;
+	}[];
 	onChange?(index: number): void;
 }
 
@@ -114,7 +117,13 @@ export interface NoteRef {
 }
 
 /** What a new note is on: a body row or a whole section (`row` null). */
-export type NoteTarget = BodyAnchor | { readonly sectionIndex: number; readonly row: null; readonly context: null };
+export type NoteTarget =
+	| BodyAnchor
+	| {
+			readonly sectionIndex: number;
+			readonly row: null;
+			readonly context: null;
+	  };
 
 /** A comment as the native document shows it. */
 export interface DocComment {
@@ -299,7 +308,10 @@ export class PlanReviewModel {
 	// ─── Sections ───────────────────────────────────────────────────────────
 
 	#setSections(plan: string): void {
-		this.sections = parsePlanSections(plan).map(section => ({ ...section, annotations: [] }));
+		this.sections = parsePlanSections(plan).map(section => ({
+			...section,
+			annotations: [],
+		}));
 		this.#rebuildToc();
 		this.tocCursor = Math.min(this.tocCursor, Math.max(0, this.toc.length - 1));
 	}
@@ -384,7 +396,12 @@ export class PlanReviewModel {
 				let at = anchor.at;
 				if (title && at >= title.start)
 					at = at < title.start + title.line.length ? title.start : at - title.line.length;
-				comments.push({ id: annotation.id, quote: anchor.quote, at, note: annotation.note });
+				comments.push({
+					id: annotation.id,
+					quote: anchor.quote,
+					at,
+					note: annotation.note,
+				});
 			}
 		});
 		return comments;
@@ -430,7 +447,12 @@ export class PlanReviewModel {
 		this.sections.forEach((section, index) => {
 			for (const annotation of section.annotations) {
 				annotations.push({
-					section: { index, title: section.title, path: paths[index]!, contentHash: this.#hash(section) },
+					section: {
+						index,
+						title: section.title,
+						path: paths[index]!,
+						contentHash: this.#hash(section),
+					},
 					target: { ...annotation.target },
 					note: annotation.note,
 				});
@@ -485,7 +507,12 @@ export class PlanReviewModel {
 			const section = this.sections[index]!;
 			const target = entry.target;
 			if (target.kind === "section") {
-				if (section.level >= 1) section.annotations.push({ id: this.#newId(), note, target: { kind: "section" } });
+				if (section.level >= 1)
+					section.annotations.push({
+						id: this.#newId(),
+						note,
+						target: { kind: "section" },
+					});
 				continue;
 			}
 			if (target.kind === "quote") {
@@ -499,7 +526,11 @@ export class PlanReviewModel {
 				this.sections[owner]!.annotations.push({
 					id: this.#newId(),
 					note,
-					target: { kind: "quote", quote: target.quote, at: found - starts[owner]! },
+					target: {
+						kind: "quote",
+						quote: target.quote,
+						at: found - starts[owner]!,
+					},
 				});
 				continue;
 			}
@@ -514,7 +545,12 @@ export class PlanReviewModel {
 			section.annotations.push({
 				id: this.#newId(),
 				note,
-				target: { kind: "line", row, context: contexts[row]!.text, contextTruncated: contexts[row]!.truncated },
+				target: {
+					kind: "line",
+					row,
+					context: contexts[row]!.text,
+					contextTruncated: contexts[row]!.truncated,
+				},
 			});
 		}
 	}
@@ -524,7 +560,10 @@ export class PlanReviewModel {
 		this.#undo.push({
 			text: this.content(),
 			annotations: this.sections.map(section =>
-				section.annotations.map(annotation => ({ ...annotation, target: { ...annotation.target } })),
+				section.annotations.map(annotation => ({
+					...annotation,
+					target: { ...annotation.target },
+				})),
 			),
 			deleted: [...this.deleted],
 		});
@@ -601,7 +640,10 @@ export class PlanReviewModel {
 				const found = untouched ? map(oldAt) : nearestOccurrence(next, target.quote, map(oldAt));
 				const at = found >= 0 ? found : Math.min(map(oldAt), next.length);
 				const owner = sectionAt(starts, at);
-				this.sections[owner]?.annotations.push({ ...annotation, target: { ...target, at: at - starts[owner]! } });
+				this.sections[owner]?.annotations.push({
+					...annotation,
+					target: { ...target, at: at - starts[owner]! },
+				});
 				continue;
 			}
 			const mappedStart = map(oldStarts[index]!);
@@ -1118,7 +1160,12 @@ export class PlanReviewModel {
 			target:
 				target.row === null
 					? { kind: "section" }
-					: { kind: "line", row: target.row, context: target.context, contextTruncated: target.contextTruncated },
+					: {
+							kind: "line",
+							row: target.row,
+							context: target.context,
+							contextTruncated: target.contextTruncated,
+						},
 		});
 		this.#feedbackChanged();
 	}
@@ -1132,14 +1179,20 @@ export class PlanReviewModel {
 		for (const candidate of anchors) {
 			if (candidate.sectionIndex !== anchor.sectionIndex || seen.has(candidate.row)) continue;
 			seen.add(candidate.row);
-			contexts.push({ text: candidate.context, truncated: candidate.contextTruncated });
+			contexts.push({
+				text: candidate.context,
+				truncated: candidate.contextTruncated,
+			});
 		}
 		const row =
 			target.kind === "quote"
 				? quoteRow(contexts, target.quote)
 				: resolveLineRow(
 						target.row,
-						{ text: target.context, truncated: target.contextTruncated === true },
+						{
+							text: target.context,
+							truncated: target.contextTruncated === true,
+						},
 						contexts,
 					);
 		return row === anchor.row;
@@ -1151,7 +1204,10 @@ export class PlanReviewModel {
 			const sectionIndex = this.toc[this.tocCursor];
 			const section = sectionIndex === undefined ? undefined : this.sections[sectionIndex];
 			if (!section || sectionIndex === undefined) return [];
-			return section.annotations.map((_, annotationIndex) => ({ sectionIndex, annotationIndex }));
+			return section.annotations.map((_, annotationIndex) => ({
+				sectionIndex,
+				annotationIndex,
+			}));
 		}
 		if (this.focus !== "body") return [];
 		const frame = this.reference();

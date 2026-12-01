@@ -79,7 +79,11 @@ function entryItem(entry: FileEntry, tree: boolean): JSXNode {
 			: [{ s: "dim", t: file.path.slice(0, slash + 1) }, { t: file.path.slice(slash + 1) }];
 	const stats: TspSpan[] = [];
 	if (file.additions) stats.push({ s: "ins num", t: `+${file.additions}` });
-	if (file.deletions) stats.push({ s: "del num", t: `${stats.length > 0 ? " " : ""}−${file.deletions}` });
+	if (file.deletions)
+		stats.push({
+			s: "del num",
+			t: `${stats.length > 0 ? " " : ""}−${file.deletions}`,
+		});
 	return (
 		<item
 			key={key}
@@ -348,7 +352,12 @@ function HeadView(props: {
 	if (head.parents.length > 0) {
 		facts.push({
 			k: head.parents.length === 1 ? "parent" : "parents",
-			v: [{ s: "mono accent", t: head.parents.map(sha => sha.slice(0, 8)).join(" ") }],
+			v: [
+				{
+					s: "mono accent",
+					t: head.parents.map(sha => sha.slice(0, 8)).join(" "),
+				},
+			],
 		});
 	}
 	const out: JSXNode[] = [
@@ -405,7 +414,10 @@ function ChangesHead(props: { readonly model: SidebarModel; readonly onInteract?
 			<row gap="xs" align="center" role="omp.app.git.title">
 				<text
 					spans={() => [
-						{ s: "strong", t: plural(model.state.unstaged.length + model.state.staged.length, "change") },
+						{
+							s: "strong",
+							t: plural(model.state.unstaged.length + model.state.staged.length, "change"),
+						},
 					]}
 				/>
 				{() =>

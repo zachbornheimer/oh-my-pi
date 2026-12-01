@@ -114,7 +114,11 @@ function uniquePaths(paths: readonly string[]): string[] {
 }
 function titleUpdateForIndex(entry: IndexEntry): SessionTitleUpdate | undefined {
 	if (!entry.titleUpdatedAt) return undefined;
-	return { title: entry.title, source: entry.titleSource, updatedAt: entry.titleUpdatedAt };
+	return {
+		title: entry.title,
+		source: entry.titleSource,
+		updatedAt: entry.titleUpdatedAt,
+	};
 }
 
 export class IndexedSessionStorage implements SessionStorage {
@@ -164,7 +168,11 @@ export class IndexedSessionStorage implements SessionStorage {
 		this.#index.clear();
 		for (const row of rows) {
 			const title = row.titleUpdatedAt
-				? { title: row.title, source: row.titleSource, updatedAt: row.titleUpdatedAt }
+				? {
+						title: row.title,
+						source: row.titleSource,
+						updatedAt: row.titleUpdatedAt,
+					}
 				: null;
 			this.#setIndex(row.path, row.size, row.mtimeMs, title);
 		}
@@ -384,7 +392,11 @@ export class IndexedSessionStorage implements SessionStorage {
 		const dstPrevious = this.#index.get(dst);
 		this.#index.delete(src);
 		this.#index.set(dst, { ...entry });
-		this.#pushFrame(src, { mtimeMs: entry.mtimeMs, previous: entry, removal: true });
+		this.#pushFrame(src, {
+			mtimeMs: entry.mtimeMs,
+			previous: entry,
+			removal: true,
+		});
 		this.#pushFrame(dst, { mtimeMs: entry.mtimeMs, previous: dstPrevious });
 		try {
 			await this.#enqueuePaths([src, dst], () => this.#backend.move(src, dst, entry.mtimeMs), { trackDrain: false });
@@ -402,9 +414,15 @@ export class IndexedSessionStorage implements SessionStorage {
 		const previous = this.#index.get(path);
 		if (!previous) throw enoent(path);
 		this.#index.delete(path);
-		this.#pushFrame(path, { mtimeMs: previous.mtimeMs, previous, removal: true });
+		this.#pushFrame(path, {
+			mtimeMs: previous.mtimeMs,
+			previous,
+			removal: true,
+		});
 		try {
-			await this.#enqueuePath(path, () => this.#backend.remove([path]), { trackDrain: false });
+			await this.#enqueuePath(path, () => this.#backend.remove([path]), {
+				trackDrain: false,
+			});
 			this.#dropFrame(path, previous.mtimeMs);
 		} catch (err) {
 			this.#failFrame(path, previous.mtimeMs);
@@ -444,11 +462,17 @@ export class IndexedSessionStorage implements SessionStorage {
 			this.#index.delete(path);
 		}
 		for (const [path, entry] of previous) {
-			this.#pushFrame(path, { mtimeMs: sessionEntry.mtimeMs, previous: entry, removal: true });
+			this.#pushFrame(path, {
+				mtimeMs: sessionEntry.mtimeMs,
+				previous: entry,
+				removal: true,
+			});
 		}
 
 		try {
-			await this.#enqueuePaths(paths, () => this.#backend.remove(paths), { trackDrain: false });
+			await this.#enqueuePaths(paths, () => this.#backend.remove(paths), {
+				trackDrain: false,
+			});
 			for (const [path] of previous) this.#dropFrame(path, sessionEntry.mtimeMs);
 		} catch (err) {
 			for (const [path] of previous) this.#failFrame(path, sessionEntry.mtimeMs);

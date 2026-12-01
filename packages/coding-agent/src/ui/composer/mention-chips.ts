@@ -46,7 +46,10 @@ export interface MentionChipHost {
 	readonly sessionTitle?: (id: string) => string | undefined;
 }
 
-function stripTrailingPunctuation(token: string): { core: string; suffix: string } {
+function stripTrailingPunctuation(token: string): {
+	core: string;
+	suffix: string;
+} {
 	let end = token.length;
 	while (end > 0 && ".,;:!?".includes(token[end - 1]!)) end--;
 	return { core: token.slice(0, end), suffix: token.slice(end) };
@@ -81,7 +84,10 @@ function formatMentionChip(
 		const localLabel = host.localAgentLabel
 			? host.localAgentLabel(first)
 			: AgentRegistry.global().get(first)?.displayName;
-		return { label: `${symbols.symbol("mention.agent")} ${localLabel || first}`, style: AGENT_CHIP_STYLE };
+		return {
+			label: `${symbols.symbol("mention.agent")} ${localLabel || first}`,
+			style: AGENT_CHIP_STYLE,
+		};
 	}
 
 	if (url.startsWith("session://")) {
@@ -100,14 +106,21 @@ function formatMentionChip(
 	if (url === "git://diff" || url.startsWith("git://diff/")) {
 		const target = url.slice("git://diff".length).replace(/^\//, "");
 		const label = !target ? "uncommitted" : target === "staged" || target === "unstaged" ? target : `vs ${target}`;
-		return { label: `${symbols.symbol("mention.diff")} ${label}`, style: GIT_CHIP_STYLE };
+		return {
+			label: `${symbols.symbol("mention.diff")} ${label}`,
+			style: GIT_CHIP_STYLE,
+		};
 	}
 	if (url.startsWith("mcp://")) {
 		const uri = url.slice("mcp://".length);
 		if (!uri) return undefined;
 		const tail = uri.replace(/\/+$/, "").split("/").pop() || uri;
 		const glyph = symbols.symbol("mention.mcp");
-		return { label: `${glyph} ${tail}`, fallbackLabel: `${glyph} ${uri}`, style: MCP_CHIP_STYLE };
+		return {
+			label: `${glyph} ${tail}`,
+			fallbackLabel: `${glyph} ${uri}`,
+			style: MCP_CHIP_STYLE,
+		};
 	}
 	if (url.startsWith("ssh://")) {
 		const rest = url.slice("ssh://".length);
@@ -127,27 +140,42 @@ function formatMentionChip(
 	if (url.startsWith("git://branch/")) {
 		const branch = url.slice("git://branch/".length);
 		if (!branch) return undefined;
-		return { label: `${symbols.symbol("mention.branch")} ${branch}`, style: GIT_CHIP_STYLE };
+		return {
+			label: `${symbols.symbol("mention.branch")} ${branch}`,
+			style: GIT_CHIP_STYLE,
+		};
 	}
 	if (url.startsWith("git://commit/")) {
 		const sha = url.slice("git://commit/".length);
 		if (!sha) return undefined;
-		return { label: `${symbols.symbol("mention.commit")} ${sha.slice(0, 7)}`, style: GIT_CHIP_STYLE };
+		return {
+			label: `${symbols.symbol("mention.commit")} ${sha.slice(0, 7)}`,
+			style: GIT_CHIP_STYLE,
+		};
 	}
 	if (url.startsWith("git://tag/")) {
 		const tag = url.slice("git://tag/".length);
 		if (!tag) return undefined;
-		return { label: `${symbols.symbol("mention.tag")} ${tag}`, style: GIT_CHIP_STYLE };
+		return {
+			label: `${symbols.symbol("mention.tag")} ${tag}`,
+			style: GIT_CHIP_STYLE,
+		};
 	}
 	if (url.startsWith("pr://")) {
 		const num = url.slice("pr://".length);
 		if (!/^[1-9]\d*$/.test(num)) return undefined;
-		return { label: `${symbols.symbol("mention.pr")} #${num}`, style: FORGE_CHIP_STYLE };
+		return {
+			label: `${symbols.symbol("mention.pr")} #${num}`,
+			style: FORGE_CHIP_STYLE,
+		};
 	}
 	if (url.startsWith("issue://")) {
 		const num = url.slice("issue://".length);
 		if (!/^[1-9]\d*$/.test(num)) return undefined;
-		return { label: `${symbols.symbol("mention.issue")} #${num}`, style: FORGE_CHIP_STYLE };
+		return {
+			label: `${symbols.symbol("mention.issue")} #${num}`,
+			style: FORGE_CHIP_STYLE,
+		};
 	}
 	return undefined;
 }

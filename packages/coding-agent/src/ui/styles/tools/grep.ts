@@ -128,7 +128,10 @@ function paintGrep(node: UiNode, cx: PaintContext): Block {
 	}
 	if (shownMatches < total)
 		items.push(moreItem(theme, total - shownMatches, total - shownMatches === 1 ? "match" : "matches"));
-	return { rows: [...rows, ...treeRows(theme, items, cx.width), ...noteRows], heading };
+	return {
+		rows: [...rows, ...treeRows(theme, items, cx.width), ...noteRows],
+		heading,
+	};
 }
 
 defineToolLook("grep", { paint: paintGrep, margin: true, inset: true });

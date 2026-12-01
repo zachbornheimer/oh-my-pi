@@ -100,7 +100,11 @@ export function AdvisorMessage(props: {
 			collapsible={collapsible}
 			collapsed={() => (collapsible ? !expanded() : undefined)}
 			preview={collapsible ? "auto" : undefined}
-			term={() => ({ notes, expanded: expanded(), collapsedLines: read(props.collapsedLines) })}
+			term={() => ({
+				notes,
+				expanded: expanded(),
+				collapsedLines: read(props.collapsedLines),
+			})}
 			onToggle={toggle}
 		>
 			<row key="head" gap="sm" align="center" role="omp.advisor.head">

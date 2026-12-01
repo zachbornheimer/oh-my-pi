@@ -37,8 +37,13 @@ export function isRemainingOnlyAbsoluteAmount(limit: UsageLimit): boolean {
 	);
 }
 
-const compactAmount = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
-const fractionalAmount = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 2 });
+const compactAmount = new Intl.NumberFormat("en-US", {
+	notation: "compact",
+	maximumFractionDigits: 1,
+});
+const fractionalAmount = new Intl.NumberFormat("en-US", {
+	maximumSignificantDigits: 2,
+});
 
 function formatQuantity(value: number, unit: UsageLimit["amount"]["unit"], suffix: string): string {
 	if (unit === "usd") return `$${value.toFixed(2)} ${suffix}`;

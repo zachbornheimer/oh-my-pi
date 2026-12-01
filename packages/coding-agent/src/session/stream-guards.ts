@@ -121,13 +121,22 @@ export class StreamingEditGuard {
 				file.error.length > 0 &&
 				!file.error.startsWith(NO_CHANGES_PREVIEW_PREFIX),
 		);
-		if (failed) this.#abortPatch({ toolCallId: event.toolCallId, filePath: failed.path, error: failed.error });
+		if (failed)
+			this.#abortPatch({
+				toolCallId: event.toolCallId,
+				filePath: failed.path,
+				error: failed.error,
+			});
 	}
 
 	#abortPatch(opts: { toolCallId: string; filePath: string; error: string }): void {
 		const { toolCallId, filePath, error } = opts;
 		this.#abortTriggered = true;
-		logger.warn("Streaming edit aborted due to patch preview failure", { toolCallId, path: filePath, error });
+		logger.warn("Streaming edit aborted due to patch preview failure", {
+			toolCallId,
+			path: filePath,
+			error,
+		});
 		const diagnostic = `${STREAMING_EDIT_ABORT_REASON} for ${filePath}: ${error}`;
 		this.#host.agent.abort(
 			createToolScopedAbortReason(
@@ -173,7 +182,9 @@ export class StreamingEditGuard {
 			await this.#host.agent.waitForIdle();
 			if (signal.aborted || this.#host.isDisposed()) return;
 			if (this.#host.promptGeneration() !== generation || this.#host.promptSequence() !== sequence) return;
-			const content = prompt.render(streamingEditRecoveryTemplate, { diagnostic });
+			const content = prompt.render(streamingEditRecoveryTemplate, {
+				diagnostic,
+			});
 			this.#host.agent.appendMessage({
 				role: "custom",
 				customType: STREAMING_EDIT_RECOVERY_TYPE,
@@ -191,7 +202,9 @@ export class StreamingEditGuard {
 			try {
 				await this.#host.agent.continue();
 			} catch (error) {
-				logger.warn("streaming edit recovery continue failed", { error: String(error) });
+				logger.warn("streaming edit recovery continue failed", {
+					error: String(error),
+				});
 			}
 		});
 	}
@@ -328,7 +341,9 @@ export class LoopGuards {
 					message.role === "assistant" && message.timestamp === targetTimestamp,
 			);
 			if (aborted) this.#host.discardAssistantTurn(aborted);
-			const content = prompt.render(geminiToolReminderTemplate, { count: headerCount });
+			const content = prompt.render(geminiToolReminderTemplate, {
+				count: headerCount,
+			});
 			const details = { headers: headerCount };
 			this.#host.agent.appendMessage({
 				role: "custom",
@@ -349,7 +364,9 @@ export class LoopGuards {
 			try {
 				await this.#host.agent.continue();
 			} catch (error) {
-				logger.warn("gemini tool-call reminder continue failed", { error: String(error) });
+				logger.warn("gemini tool-call reminder continue failed", {
+					error: String(error),
+				});
 			}
 		});
 	}

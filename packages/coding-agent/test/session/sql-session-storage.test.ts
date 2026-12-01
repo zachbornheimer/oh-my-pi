@@ -11,7 +11,10 @@ import { serializeTitleSlot } from "@oh-my-pi/pi-coding-agent/session/session-ti
 import { SqlSessionStorage, type SqlSessionStorageClient } from "@oh-my-pi/pi-coding-agent/session/sql-session-storage";
 import { SQL } from "bun";
 
-async function createSqlite(): Promise<{ client: InstanceType<typeof SQL>; storage: SqlSessionStorage }> {
+async function createSqlite(): Promise<{
+	client: InstanceType<typeof SQL>;
+	storage: SqlSessionStorage;
+}> {
 	const client = new SQL("sqlite::memory:");
 	const storage = await SqlSessionStorage.create({ client });
 	return { client, storage };
@@ -59,7 +62,10 @@ describe("SqlSessionStorage (SQLite backend)", () => {
 			},
 		};
 
-		const storage = await SqlSessionStorage.create({ client: wrapped, createTable: false });
+		const storage = await SqlSessionStorage.create({
+			client: wrapped,
+			createTable: false,
+		});
 		expect(storage.statSync("/sessions/p/huge.jsonl").size).toBe(10);
 
 		const warmup = queries.find(query => query.startsWith("SELECT path"));
@@ -239,7 +245,9 @@ describe("SqlSessionStorage (SQLite backend)", () => {
 		await storage.writeText(destination, "destination\n");
 		await client.unsafe(`DELETE FROM omp_session_files WHERE path = ?`, [source]);
 
-		await expect(storage.rename(source, destination)).rejects.toMatchObject({ code: "ENOENT" });
+		await expect(storage.rename(source, destination)).rejects.toMatchObject({
+			code: "ENOENT",
+		});
 
 		expect(await storage.readText(destination)).toBe("destination\n");
 		const rows = (await client.unsafe(`SELECT path, content FROM omp_session_files`)) as Array<{
@@ -301,7 +309,11 @@ describe("SqlSessionStorage (SQLite backend)", () => {
 			`${serializeTitleSlot({ title: "Old", source: "auto", updatedAt: "t1" })}${header}`,
 		);
 
-		await storage.updateSessionTitle(sessionPath, { title: "New", source: "user", updatedAt: "t2" });
+		await storage.updateSessionTitle(sessionPath, {
+			title: "New",
+			source: "user",
+			updatedAt: "t2",
+		});
 
 		expect(JSON.parse((await storage.readText(sessionPath)).split("\n")[0])).toMatchObject({
 			type: "title",
@@ -358,7 +370,10 @@ describe("SqlSessionStorage (SQLite backend)", () => {
 
 	it("custom table name is honored", async () => {
 		const client = new SQL("sqlite::memory:");
-		const storage = await SqlSessionStorage.create({ client, table: "agent_sessions" });
+		const storage = await SqlSessionStorage.create({
+			client,
+			table: "agent_sessions",
+		});
 		await storage.writeText("/sessions/p/x.jsonl", "hello\n");
 		const rows = (await client.unsafe(`SELECT path, content FROM agent_sessions`)) as Array<{
 			path: string;
@@ -405,7 +420,10 @@ describe("SqlSessionStorage (SQLite backend)", () => {
 		await client.unsafe(
 			`CREATE TABLE omp_session_files (path TEXT PRIMARY KEY, content TEXT NOT NULL, mtime_ms INTEGER NOT NULL, title TEXT, title_source TEXT, title_updated_at TEXT)`,
 		);
-		const storage = await SqlSessionStorage.create({ client, createTable: false });
+		const storage = await SqlSessionStorage.create({
+			client,
+			createTable: false,
+		});
 		await storage.writeText("/s/x.jsonl", "ok");
 		expect(await storage.readText("/s/x.jsonl")).toBe("ok");
 		await client.end();
@@ -533,7 +551,10 @@ describe("SqlSessionStorage (dialect-specific SQL)", () => {
 				return callback(client);
 			},
 		};
-		const storage = await SqlSessionStorage.create({ client, adapter: "postgres" });
+		const storage = await SqlSessionStorage.create({
+			client,
+			adapter: "postgres",
+		});
 		expect(storage.adapter).toBe("postgres");
 	});
 });

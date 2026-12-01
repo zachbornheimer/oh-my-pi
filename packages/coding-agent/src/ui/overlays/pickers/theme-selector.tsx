@@ -18,7 +18,12 @@ export interface ThemeSelectorProps {
 
 /** A theme as a picker row: its name and a swatch mark (the native sheet checks the current theme). */
 export function themeItem(name: string): TspPickerItem {
-	return { id: name, label: name, detail: "", mark: { text: name.slice(0, 2), seed: name } };
+	return {
+		id: name,
+		label: name,
+		detail: "",
+		mark: { text: name.slice(0, 2), seed: name },
+	};
 }
 
 export function ThemeSelector(props: ThemeSelectorProps): JSXNode {
@@ -37,7 +42,9 @@ export function ThemeSelector(props: ThemeSelectorProps): JSXNode {
 				title: "Theme",
 				hint: null,
 				search: false,
-				labels: { [props.current]: { label: props.current, detail: "(current)" } },
+				labels: {
+					[props.current]: { label: props.current, detail: "(current)" },
+				},
 			}}
 			onPick={props.onSelect}
 			onCancel={props.onCancel}

@@ -55,15 +55,27 @@ function countLabel(account: ResetUsageAccount, now: number): string {
 /** The picker row of an account: provider mark, identity, its resets as a fact, unusable ones disabled with the reason. */
 function pickerItem(account: ResetUsageAccount, now: number): TspPickerItem {
 	const redeemable = account.redeemableCount > 0;
-	const detail: TspSpan[] = [{ t: `${oneLine(account.providerLabel)} · #${account.target.credentialId}` }];
+	const detail: TspSpan[] = [
+		{
+			t: `${oneLine(account.providerLabel)} · #${account.target.credentialId}`,
+		},
+	];
 	const reason = account.error ?? (redeemable ? undefined : (account.unavailableReason ?? "no resets usable now"));
-	if (reason) detail.push({ t: ` · ${oneLine(reason)}`, s: account.error ? "error" : "warning" });
+	if (reason)
+		detail.push({
+			t: ` · ${oneLine(reason)}`,
+			s: account.error ? "error" : "warning",
+		});
 	let resets: TspSpan;
 	if (account.error) resets = { t: "unavailable", s: "error" };
 	else if (!redeemable) resets = { t: `${account.availableCount} saved`, s: "dim" };
 	else if (account.redeemableCount === account.availableCount)
 		resets = { t: `${account.redeemableCount} usable`, s: "success" };
-	else resets = { t: `${account.redeemableCount} of ${account.availableCount} usable`, s: "success" };
+	else
+		resets = {
+			t: `${account.redeemableCount} of ${account.availableCount} usable`,
+			s: "success",
+		};
 	const facts: Record<string, TspSpan[]> = { resets: [resets] };
 	const expiry = account.expiresAt ? Date.parse(account.expiresAt) : Number.NaN;
 	if (!Number.isNaN(expiry)) {
@@ -85,18 +97,27 @@ function pickerItem(account: ResetUsageAccount, now: number): TspPickerItem {
 function terminalRow(account: ResetUsageAccount, now: number): TspSpan[] {
 	const redeemable = account.redeemableCount > 0;
 	const spans: TspSpan[] = [
-		{ t: `[${oneLine(account.providerLabel)} · #${account.target.credentialId}] `, s: "muted" },
+		{
+			t: `[${oneLine(account.providerLabel)} · #${account.target.credentialId}] `,
+			s: "muted",
+		},
 		// Unusable accounts stay dim even when selected; the selection colors the rest.
 		redeemable ? { t: oneLine(account.label) } : { t: oneLine(account.label), s: "dim" },
 	];
 	if (account.active) spans.push({ t: " (active)", s: "muted" });
 	spans.push({ t: "  ", s: "text" });
-	spans.push({ t: countLabel(account, now), s: account.error ? "error" : redeemable ? "success" : "dim" });
+	spans.push({
+		t: countLabel(account, now),
+		s: account.error ? "error" : redeemable ? "success" : "dim",
+	});
 	return spans;
 }
 
 /** What a reset of `account` spends and covers, without key instructions. */
-function confirmationNotes(account: ResetUsageAccount): { subject: string; notes: string[] } {
+function confirmationNotes(account: ResetUsageAccount): {
+	subject: string;
+	notes: string[];
+} {
 	const subject = account.credit?.title ? `“${account.credit.title}”` : "1 saved reset";
 	const notes: string[] = [];
 	if (account.credit?.program === "juniper_tide") {
@@ -201,7 +222,11 @@ export function ResetUsageSelector(props: ResetUsageSelectorProps): JSXNode {
 		const account = byKey.get(pending() ?? "");
 		if (!account) return null;
 		const { subject } = confirmationNotes(account);
-		return { text: `Spend ${subject} on ${oneLine(account.label)}?`, act: "confirm", label: "Spend" };
+		return {
+			text: `Spend ${subject} on ${oneLine(account.label)}?`,
+			act: "confirm",
+			label: "Spend",
+		};
 	};
 	const subtitle = (): TspPickerProps["subtitle"] => {
 		const message = status();

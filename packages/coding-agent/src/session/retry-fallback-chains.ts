@@ -146,7 +146,10 @@ export function parseRetryFallbackWildcard(
 	const template = key.slice(0, -2);
 	const slash = template.indexOf("/");
 	if (slash < 0 || isKnownProvider(template)) return { provider: template, idPrefix: undefined };
-	return { provider: template.slice(0, slash), idPrefix: template.slice(slash + 1) };
+	return {
+		provider: template.slice(0, slash),
+		idPrefix: template.slice(slash + 1),
+	};
 }
 
 /** Formats a concrete model and thinking level as a fallback selector. */
@@ -315,7 +318,9 @@ export function validateRetryFallbackChains(
 		const resolvesForKindRole = (selectorStr: string, pool: Model[] | undefined): boolean =>
 			pool !== undefined &&
 			kindRole !== undefined &&
-			resolveModelRoleValue(selectorStr, pool.filter(kindRole.accepts), { settings }).model !== undefined;
+			resolveModelRoleValue(selectorStr, pool.filter(kindRole.accepts), {
+				settings,
+			}).model !== undefined;
 		for (const selectorStr of chain) {
 			if (typeof selectorStr !== "string") {
 				report(`Fallback chain for ${keyKind} '${key}' contains a non-string selector.`);

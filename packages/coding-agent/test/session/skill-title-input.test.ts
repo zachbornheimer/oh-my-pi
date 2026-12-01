@@ -17,9 +17,12 @@ describe("skillPromptTitleInput", () => {
 	});
 
 	it("reconstructs /skill:name args when the chip was stripped", () => {
-		expect(skillPromptTitleInput({ name: "implement", args: "issues/07-manual-llm.md 创建临时工作树实现" })).toBe(
-			"/skill:implement issues/07-manual-llm.md 创建临时工作树实现",
-		);
+		expect(
+			skillPromptTitleInput({
+				name: "implement",
+				args: "issues/07-manual-llm.md 创建临时工作树实现",
+			}),
+		).toBe("/skill:implement issues/07-manual-llm.md 创建临时工作树实现");
 	});
 });
 

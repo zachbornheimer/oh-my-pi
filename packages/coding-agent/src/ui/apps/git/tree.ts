@@ -69,7 +69,11 @@ export function treeEntries(
 			let merged = child;
 			while (merged.files.length === 0 && merged.folders.size === 1) {
 				const only = merged.folders.values().next().value!;
-				merged = { name: `${merged.name}/${only.name}`, folders: only.folders, files: only.files };
+				merged = {
+					name: `${merged.name}/${only.name}`,
+					folders: only.folders,
+					files: only.files,
+				};
 			}
 			return merged;
 		});
@@ -78,7 +82,13 @@ export function treeEntries(
 			const path = `${prefix}${child.name}`;
 			const key = `${section}:${path}`;
 			const isCollapsed = collapsed.has(key);
-			out.push({ kind: "dir", key, name: child.name, depth, collapsed: isCollapsed });
+			out.push({
+				kind: "dir",
+				key,
+				name: child.name,
+				depth,
+				collapsed: isCollapsed,
+			});
 			if (!isCollapsed) walk(child, `${path}/`, depth + 1);
 		}
 		for (const file of folder.files) out.push({ kind: "file", key: fileKey(file), file, depth });

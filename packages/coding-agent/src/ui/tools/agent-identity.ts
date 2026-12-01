@@ -114,7 +114,11 @@ function derivedHex(
 	}
 	const c = Math.max(CHROMA.min, Math.min(CHROMA.max, fractionOfCusp * cusp.c));
 	if (surface === undefined) {
-		return oklchToHex({ l: Math.max(DARK_LIGHTNESS.min, Math.min(DARK_LIGHTNESS.max, lightness)), c, h: hue });
+		return oklchToHex({
+			l: Math.max(DARK_LIGHTNESS.min, Math.min(DARK_LIGHTNESS.max, lightness)),
+			c,
+			h: hue,
+		});
 	}
 	const cap = Math.max(0, (surface + 0.05) / MIN_CONTRAST - 0.05);
 	const luminanceAt = (l: number): number => relativeLuminance(oklchToHex({ l, c, h: hue })) ?? 0;

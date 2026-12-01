@@ -88,10 +88,17 @@ function targetsOf(entries: readonly TranscriptEntryLike[]): Target[] {
 		if (!message) continue;
 		const previous = targets.at(-1);
 		if (message.role === "toolResult" && previous) {
-			targets[targets.length - 1] = { ...previous, entries: [...previous.entries, entry] };
+			targets[targets.length - 1] = {
+				...previous,
+				entries: [...previous.entries, entry],
+			};
 			continue;
 		}
-		targets.push({ turnId: entry.id, isUserTurn: isUserRequestEntry(entry), entries: [entry] });
+		targets.push({
+			turnId: entry.id,
+			isUserTurn: isUserRequestEntry(entry),
+			entries: [entry],
+		});
 	}
 	return targets;
 }
@@ -184,7 +191,12 @@ function markdownBlocks(text: string, entry: TranscriptEntryLike): CopyBlock[] {
 				continue;
 			}
 			if (top && token.type === "blockquote") {
-				blocks.push({ label: "quote", content: (token.text ?? "").replace(/\n+$/, ""), entry, kind: "quote" });
+				blocks.push({
+					label: "quote",
+					content: (token.text ?? "").replace(/\n+$/, ""),
+					entry,
+					kind: "quote",
+				});
 				walk(token.tokens, false);
 				continue;
 			}
@@ -238,12 +250,27 @@ export function collectBlocks(target: Target): CopyBlock[] {
 			if (message.isError !== true && replyCalls.has(message.toolCallId)) continue;
 			for (const reply of toolResultReplies(message.details)) blocks.push(...markdownBlocks(reply, entry));
 			const text = toolResultText(entry);
-			if (text) blocks.push({ label: `${message.toolName} result`, content: text, entry });
+			if (text)
+				blocks.push({
+					label: `${message.toolName} result`,
+					content: text,
+					entry,
+				});
 		} else if (message.role === "bashExecution") {
-			blocks.push({ label: "command", content: message.command, entry, language: "bash" });
+			blocks.push({
+				label: "command",
+				content: message.command,
+				entry,
+				language: "bash",
+			});
 			if (message.output.trim()) blocks.push({ label: "output", content: message.output, entry });
 		} else if (message.role === "pythonExecution") {
-			blocks.push({ label: "eval code", content: message.code, entry, language: "python" });
+			blocks.push({
+				label: "eval code",
+				content: message.code,
+				entry,
+				language: "python",
+			});
 			if (message.output.trim()) blocks.push({ label: "output", content: message.output, entry });
 		}
 	}
@@ -256,7 +283,10 @@ export function targetCopy(target: Target, blocks: readonly CopyBlock[]): { cont
 	const message = transcriptEntryMessage(entry);
 	switch (message?.role) {
 		case "user":
-			return { content: textContent(message.content as never, "\n"), label: "user message" };
+			return {
+				content: textContent(message.content as never, "\n"),
+				label: "user message",
+			};
 		case "assistant": {
 			const text = turnProse(target);
 			if (text) return { content: text, label: "assistant message" };
@@ -292,12 +322,19 @@ export function targetCopy(target: Target, blocks: readonly CopyBlock[]): { cont
 			break;
 		}
 	}
-	return { content: blocks.map(block => block.content).join("\n\n"), label: "turn content" };
+	return {
+		content: blocks.map(block => block.content).join("\n\n"),
+		label: "turn content",
+	};
 }
 
 /** Everything a turn (`entries`: its entry and folded tool results) says, lowercased: its text, commands and tool output. */
 export function turnSearchText(entries: readonly TranscriptEntryLike[]): string {
-	const target: Target = { turnId: entries[0]?.id ?? "", isUserTurn: false, entries };
+	const target: Target = {
+		turnId: entries[0]?.id ?? "",
+		isUserTurn: false,
+		entries,
+	};
 	const blocks = collectBlocks(target);
 	return [targetCopy(target, blocks).content, ...blocks.map(block => block.content)].join("\n").toLowerCase();
 }
@@ -329,7 +366,12 @@ function timelineItem(target: Target): TspPickerItem {
 						.trim()
 				: id;
 		const at = entryTime(entry);
-		return { id, label: label || "(empty)", node: "user", ...(at ? { facts: { at } } : {}) };
+		return {
+			id,
+			label: label || "(empty)",
+			node: "user",
+			...(at ? { facts: { at } } : {}),
+		};
 	}
 	if (message?.role === "assistant") {
 		const calls = message.content.filter(part => part.type === "toolCall") as {
@@ -338,7 +380,11 @@ function timelineItem(target: Target): TspPickerItem {
 		}[];
 		const prose = assistantText(entry);
 		if (prose || calls.length === 0)
-			return { id, label: firstLine(prose) || calls.map(c => c.name).join(", ") || "thinking", node: "assistant" };
+			return {
+				id,
+				label: firstLine(prose) || calls.map(c => c.name).join(", ") || "thinking",
+				node: "assistant",
+			};
 		return {
 			id,
 			label: calls.map(call => toolCallLabel(call.name, call.arguments)).join(" · "),
@@ -347,7 +393,12 @@ function timelineItem(target: Target): TspPickerItem {
 		};
 	}
 	if (message?.role === "toolResult")
-		return { id, label: `${message.toolName} result`, node: "tool", role: `omp.tool.${message.toolName}` };
+		return {
+			id,
+			label: `${message.toolName} result`,
+			node: "tool",
+			role: `omp.tool.${message.toolName}`,
+		};
 	return { id, label: id, node: "marker" };
 }
 
@@ -381,7 +432,14 @@ function blockBody(block: CopyBlock): JSXNode {
 	return (
 		<col gap="xs">
 			<code text={lines.slice(0, PREVIEW_BLOCK_LINES).join("\n")} lang={block.language} wrap={true} />
-			<text spans={[{ t: `… +${lines.length - PREVIEW_BLOCK_LINES} more lines`, s: "dim" }]} />
+			<text
+				spans={[
+					{
+						t: `… +${lines.length - PREVIEW_BLOCK_LINES} more lines`,
+						s: "dim",
+					},
+				]}
+			/>
 		</col>
 	);
 }
@@ -394,7 +452,14 @@ function terminalBlockBody(block: CopyBlock): JSXNode {
 		<>
 			<code text={lines.slice(0, TERMINAL_BLOCK_LINES).join("\n")} lang={block.language} wrap={true} />
 			{lines.length > TERMINAL_BLOCK_LINES && (
-				<text spans={[{ t: `… +${lines.length - TERMINAL_BLOCK_LINES} more lines`, s: "dim" }]} />
+				<text
+					spans={[
+						{
+							t: `… +${lines.length - TERMINAL_BLOCK_LINES} more lines`,
+							s: "dim",
+						},
+					]}
+				/>
 			)}
 		</>
 	);

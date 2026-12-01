@@ -138,7 +138,10 @@ export class CleanseRun implements CleanseStatusBoard {
 				? [
 						{ s: "warning", t: "● " },
 						{ t: `${check.label} ` },
-						{ s: "warning", t: `${issues} ${issues === 1 ? "issue" : "issues"}` },
+						{
+							s: "warning",
+							t: `${issues} ${issues === 1 ? "issue" : "issues"}`,
+						},
 					]
 				: [{ s: "success", t: "✓ " }, { t: `${check.label} ` }, { s: "success", t: "clean" }];
 		verdict.push({ s: "dim", t: ` · ${shortDuration(durationMs)}` });
@@ -149,8 +152,20 @@ export class CleanseRun implements CleanseStatusBoard {
 	}
 	agentStarted(name: string, assignment: CleanseAssignment): void {
 		if (this.#closed) return;
-		const repair = this.repair$() ?? { startedAt: this.now(), lanes: [], finished: 0, tokens: 0, cost: 0 };
-		repair.lanes.push({ name, assignment, startedAt: this.now(), tokens: 0, cost: 0 });
+		const repair = this.repair$() ?? {
+			startedAt: this.now(),
+			lanes: [],
+			finished: 0,
+			tokens: 0,
+			cost: 0,
+		};
+		repair.lanes.push({
+			name,
+			assignment,
+			startedAt: this.now(),
+			tokens: 0,
+			cost: 0,
+		});
 		this.repair$.set({ ...repair });
 	}
 	agentProgress(name: string, progress: AgentProgress): void {
@@ -315,7 +330,9 @@ export function CleansePanel(props: CleansePanelProps): JSXNode {
 			role="omp.overlay.cleanse"
 			gap="sm"
 			tone={() => ending()?.tone}
-			term={{ title: `/cleanse${request?.trim() ? ` ${request.replace(/\s+/g, " ").trim()}` : ""}` }}
+			term={{
+				title: `/cleanse${request?.trim() ? ` ${request.replace(/\s+/g, " ").trim()}` : ""}`,
+			}}
 			onKey={key => {
 				if (!matchesAppInterrupt(key)) return false;
 				if (run.ending$()) props.onDismiss?.();
@@ -344,7 +361,12 @@ export function CleansePanel(props: CleansePanelProps): JSXNode {
 				return (
 					<row key="footer" align="center" gap="md" wrap>
 						<text
-							spans={[{ s: end.tone, t: `${currentTheme().symbols.symbol(`status.${end.tone}`)} ${end.label}` }]}
+							spans={[
+								{
+									s: end.tone,
+									t: `${currentTheme().symbols.symbol(`status.${end.tone}`)} ${end.label}`,
+								},
+							]}
 						/>
 						<Hints hints={[{ keys: interruptKbd(), label: "dismiss" }]} />
 					</row>

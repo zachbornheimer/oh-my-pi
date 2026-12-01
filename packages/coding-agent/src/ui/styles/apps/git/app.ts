@@ -81,7 +81,11 @@ class ChromeRow {
 	}
 
 	shifted(by: number): ChromeHit[] {
-		return this.hits.map(hit => ({ ...hit, from: hit.from + by, to: hit.to + by }));
+		return this.hits.map(hit => ({
+			...hit,
+			from: hit.from + by,
+			to: hit.to + by,
+		}));
 	}
 }
 
@@ -211,7 +215,10 @@ function paint(node: UiNode, cx: PaintContext) {
 	if (!app) return { rows: [] };
 	const height = Math.max(10, cx.height ?? 30);
 	const rows = paintGitApp(app, cx.theme, cx.width, height, cx.images);
-	return { rows, hits: [{ row: 0, col: 0, width: cx.width, height: rows.length, node }] };
+	return {
+		rows,
+		hits: [{ row: 0, col: 0, width: cx.width, height: rows.length, node }],
+	};
 }
 
 const widget = {

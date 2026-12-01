@@ -36,7 +36,10 @@ function selectBlock(
 		options.findIndex(option => option.key() === props.selected),
 	);
 	const first = windowStart(options.length, selected, budget);
-	return { rows, items: options.slice(first, first + budget).map(option => option.key()) };
+	return {
+		rows,
+		items: options.slice(first, first + budget).map(option => option.key()),
+	};
 }
 
 function paintPanel(node: UiNode, cx: PaintContext): Block {
@@ -56,7 +59,14 @@ function paintPanel(node: UiNode, cx: PaintContext): Block {
 		block.rows.forEach((row, index) => {
 			const item = block.items[index];
 			if (list && item !== undefined) {
-				hits.push({ row: rows.length, col: 2, width: inner, height: 1, node: list, item });
+				hits.push({
+					row: rows.length,
+					col: 2,
+					width: inner,
+					height: 1,
+					node: list,
+					item,
+				});
 			}
 			rows.push(boxRow(theme, width, row));
 		});

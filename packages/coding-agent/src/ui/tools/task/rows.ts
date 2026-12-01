@@ -333,7 +333,10 @@ function jsonTreeLines(cx: RowContext, value: unknown): { lines: Line[]; truncat
 	const lines: Line[] = [];
 	let truncated = false;
 	if (value === null || typeof value !== "object") {
-		return { lines: [[seg(scalarText(value, TREE_MAX_SCALAR), SCALAR_COLOR(value))]], truncated };
+		return {
+			lines: [[seg(scalarText(value, TREE_MAX_SCALAR), SCALAR_COLOR(value))]],
+			truncated,
+		};
 	}
 	const walk = (container: object, depth: number, gutter: Line): void => {
 		const entries = Object.entries(container);
@@ -812,7 +815,11 @@ export function progressRows(
 	const row: Seg[] = [...lead, ...model];
 	const nameSeg: Seg = frozen
 		? seg(shownId, descriptionShown ? "dim strong" : "dim")
-		: { t: shownId, s: descriptionShown ? "strong" : undefined, agent: progress.id };
+		: {
+				t: shownId,
+				s: descriptionShown ? "strong" : undefined,
+				agent: progress.id,
+			};
 	row.push(nameSeg);
 	if (descriptionShown) row.push(seg(":", nameColor), seg(" "), seg(description!, nameColor));
 	row.push(...badges);
@@ -972,7 +979,13 @@ function nestedLines(
 
 /** Count of live rows folded above the visible ones, with the tool expansion hint. */
 function hiddenProgressLine(cx: RowContext, hidden: readonly AgentProgress[]): Line {
-	const counts = { completed: 0, running: 0, pending: 0, failed: 0, aborted: 0 };
+	const counts = {
+		completed: 0,
+		running: 0,
+		pending: 0,
+		failed: 0,
+		aborted: 0,
+	};
 	for (const p of hidden) counts[p.status]++;
 	const parts: Seg[] = [];
 	if (counts.completed > 0) parts.push(seg(`${counts.completed} done`, "dim"));

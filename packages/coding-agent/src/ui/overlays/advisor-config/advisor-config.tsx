@@ -112,7 +112,12 @@ type Screen =
 	| { readonly k: "list"; readonly cursor: number }
 	| { readonly k: "detail"; readonly index: number; readonly cursor: number }
 	| { readonly k: "name"; readonly index: number; readonly line: LineState }
-	| { readonly k: "model"; readonly index: number; readonly query: LineState; readonly selected: string | undefined }
+	| {
+			readonly k: "model";
+			readonly index: number;
+			readonly query: LineState;
+			readonly selected: string | undefined;
+	  }
 	| {
 			readonly k: "thinking";
 			readonly index: number;
@@ -120,15 +125,40 @@ type Screen =
 			readonly efforts: readonly string[];
 			readonly cursor: number;
 	  }
-	| { readonly k: "review-mode"; readonly index: number; readonly cursor: number }
-	| { readonly k: "review-interval"; readonly index: number; readonly line: LineState }
-	| { readonly k: "sync-backlog"; readonly index: number; readonly cursor: number }
-	| { readonly k: "tools"; readonly index: number; readonly selected: readonly string[]; readonly cursor: number }
-	| { readonly k: "instructions"; readonly index: number; readonly text: string; readonly cursor: number };
+	| {
+			readonly k: "review-mode";
+			readonly index: number;
+			readonly cursor: number;
+	  }
+	| {
+			readonly k: "review-interval";
+			readonly index: number;
+			readonly line: LineState;
+	  }
+	| {
+			readonly k: "sync-backlog";
+			readonly index: number;
+			readonly cursor: number;
+	  }
+	| {
+			readonly k: "tools";
+			readonly index: number;
+			readonly selected: readonly string[];
+			readonly cursor: number;
+	  }
+	| {
+			readonly k: "instructions";
+			readonly index: number;
+			readonly text: string;
+			readonly cursor: number;
+	  };
 
 type ListScreen = Extract<
 	Screen,
-	{ cursor: number; k: "list" | "detail" | "thinking" | "review-mode" | "sync-backlog" | "tools" }
+	{
+		cursor: number;
+		k: "list" | "detail" | "thinking" | "review-mode" | "sync-backlog" | "tools";
+	}
 >;
 
 /** A list screen's option: its value, the terminal label and description. */
@@ -167,7 +197,10 @@ function editText(state: LineState, key: KeyEvent): LineState | undefined {
 		case "enter":
 		case "shift+enter":
 		case "alt+enter":
-			return { text: `${text.slice(0, cursor)}\n${text.slice(cursor)}`, cursor: cursor + 1 };
+			return {
+				text: `${text.slice(0, cursor)}\n${text.slice(cursor)}`,
+				cursor: cursor + 1,
+			};
 		case "home":
 		case "ctrl+a":
 			return { text, cursor: lineBounds(text, cursor).start };
@@ -181,7 +214,10 @@ function editText(state: LineState, key: KeyEvent): LineState | undefined {
 			if (key.id === "up") {
 				if (start === 0) return { text, cursor: 0 };
 				const previous = lineBounds(text, start - 1);
-				return { text, cursor: Math.min(previous.start + column, previous.end) };
+				return {
+					text,
+					cursor: Math.min(previous.start + column, previous.end),
+				};
 			}
 			const { end } = lineBounds(text, cursor);
 			if (end >= text.length) return { text, cursor: text.length };
@@ -266,8 +302,16 @@ export function AdvisorConfigOverlay(props: AdvisorConfigOverlayProps): JSXNode 
 		}));
 		items.push(
 			{ value: "add", label: "+ Add advisor" },
-			{ value: "shared", label: "Shared instructions", description: previewLineOrNone(doc().instructions) },
-			{ value: "scope", label: `Scope: ${scope()}`, description: `→ ${otherScope()}` },
+			{
+				value: "shared",
+				label: "Shared instructions",
+				description: previewLineOrNone(doc().instructions),
+			},
+			{
+				value: "scope",
+				label: `Scope: ${scope()}`,
+				description: `→ ${otherScope()}`,
+			},
 			{ value: "save", label: "Save & apply" },
 			{ value: "close", label: "Close" },
 		);
@@ -277,16 +321,44 @@ export function AdvisorConfigOverlay(props: AdvisorConfigOverlayProps): JSXNode 
 	const detailItems = (advisor: AdvisorConfig): Item[] => {
 		const items: Item[] = [
 			{ value: "name", label: "Name", description: advisor.name },
-			{ value: "toggleEnabled", label: "Enabled", description: advisor.enabled === false ? "○ off" : "● on" },
+			{
+				value: "toggleEnabled",
+				label: "Enabled",
+				description: advisor.enabled === false ? "○ off" : "● on",
+			},
 			{ value: "model", label: "Model", description: modelLabel(advisor) },
-			{ value: "reviewMode", label: "Review mode", description: advisor.reviewMode ?? "turn" },
-			{ value: "reviewInterval", label: "Review interval", description: String(advisor.reviewInterval ?? 1) },
-			{ value: "syncBacklog", label: "Sync backlog", description: syncBacklogLabel(advisor) },
+			{
+				value: "reviewMode",
+				label: "Review mode",
+				description: advisor.reviewMode ?? "turn",
+			},
+			{
+				value: "reviewInterval",
+				label: "Review interval",
+				description: String(advisor.reviewInterval ?? 1),
+			},
+			{
+				value: "syncBacklog",
+				label: "Sync backlog",
+				description: syncBacklogLabel(advisor),
+			},
 		];
-		if (advisor.model?.trim()) items.push({ value: "resetModel", label: "Reset model to advisor-role default" });
+		if (advisor.model?.trim())
+			items.push({
+				value: "resetModel",
+				label: "Reset model to advisor-role default",
+			});
 		items.push(
-			{ value: "tools", label: "Tools", description: formatAdvisorTools(advisor.tools) },
-			{ value: "instructions", label: "Instructions", description: previewLineOrNone(advisor.instructions) },
+			{
+				value: "tools",
+				label: "Tools",
+				description: formatAdvisorTools(advisor.tools),
+			},
+			{
+				value: "instructions",
+				label: "Instructions",
+				description: previewLineOrNone(advisor.instructions),
+			},
 			{ value: "delete", label: "Delete this advisor" },
 			{ value: "back", label: "Back" },
 		);
@@ -440,7 +512,11 @@ export function AdvisorConfigOverlay(props: AdvisorConfigOverlayProps): JSXNode 
 	const listSelect = async (value: string): Promise<void> => {
 		switch (value) {
 			case "add":
-				edit(current => current.advisors.push({ name: `Advisor ${current.advisors.length + 1}` }));
+				edit(current =>
+					current.advisors.push({
+						name: `Advisor ${current.advisors.length + 1}`,
+					}),
+				);
 				showDetail(untrack(advisors).length - 1);
 				return;
 			case "shared":
@@ -500,7 +576,12 @@ export function AdvisorConfigOverlay(props: AdvisorConfigOverlayProps): JSXNode 
 				showDetail(index);
 				return;
 			case "name":
-				if (advisor) setScreen({ k: "name", index, line: { text: advisor.name, cursor: advisor.name.length } });
+				if (advisor)
+					setScreen({
+						k: "name",
+						index,
+						line: { text: advisor.name, cursor: advisor.name.length },
+					});
 				return;
 			case "model":
 				showModelPicker(index);
@@ -514,7 +595,11 @@ export function AdvisorConfigOverlay(props: AdvisorConfigOverlayProps): JSXNode 
 			case "reviewInterval": {
 				if (!advisor) return showList();
 				const text = String(advisor.reviewInterval ?? 1);
-				setScreen({ k: "review-interval", index, line: { text, cursor: text.length } });
+				setScreen({
+					k: "review-interval",
+					index,
+					line: { text, cursor: text.length },
+				});
 				return;
 			}
 			case "syncBacklog": {
@@ -526,7 +611,12 @@ export function AdvisorConfigOverlay(props: AdvisorConfigOverlayProps): JSXNode 
 			}
 			case "tools":
 				if (!advisor) return;
-				setScreen({ k: "tools", index, selected: [...(advisor.tools ?? deps.defaultToolNames)], cursor: 0 });
+				setScreen({
+					k: "tools",
+					index,
+					selected: [...(advisor.tools ?? deps.defaultToolNames)],
+					cursor: 0,
+				});
 				return;
 			case "resetModel":
 				if (!advisor) return;
@@ -687,7 +777,11 @@ export function AdvisorConfigOverlay(props: AdvisorConfigOverlayProps): JSXNode 
 	const setQuery = (current: Extract<Screen, { k: "model" }>, query: LineState): void => {
 		const visible = untrack(() => visibleModels(query.text));
 		const keep = visible.some(entry => entry.selector === current.selected);
-		screen.set({ ...current, query, selected: keep ? current.selected : visible[0]?.selector });
+		screen.set({
+			...current,
+			query,
+			selected: keep ? current.selected : visible[0]?.selector,
+		});
 	};
 
 	const runExternalEditor = (current: Extract<Screen, { k: "instructions" }>): void => {
@@ -969,7 +1063,10 @@ export function AdvisorConfigOverlay(props: AdvisorConfigOverlayProps): JSXNode 
 		const current = untrack(screen);
 		const apply = (text: string): LineState | undefined =>
 			event.len === text.length
-				? { text: text.slice(0, event.from) + event.text + text.slice(event.to), cursor: event.cursor }
+				? {
+						text: text.slice(0, event.from) + event.text + text.slice(event.to),
+						cursor: event.cursor,
+					}
 				: undefined;
 		if (current.k === "instructions") {
 			const next = apply(current.text);
@@ -996,7 +1093,12 @@ export function AdvisorConfigOverlay(props: AdvisorConfigOverlayProps): JSXNode 
 			icon: "advisor",
 			group: "Advisors",
 		}));
-		out.push({ id: "shared", label: "Shared instructions", icon: "doc", group: "All advisors" });
+		out.push({
+			id: "shared",
+			label: "Shared instructions",
+			icon: "doc",
+			group: "All advisors",
+		});
 		return out;
 	});
 
@@ -1026,7 +1128,11 @@ export function AdvisorConfigOverlay(props: AdvisorConfigOverlayProps): JSXNode 
 					hint: "Run this advisor alongside the session.",
 					control: { k: "switch", on: advisor.enabled !== false },
 				},
-				{ id: "name", label: "Name", control: { k: "text", value: advisor.name } },
+				{
+					id: "name",
+					label: "Name",
+					control: { k: "text", value: advisor.name },
+				},
 				{
 					id: "model",
 					label: "Model",
@@ -1043,7 +1149,10 @@ export function AdvisorConfigOverlay(props: AdvisorConfigOverlayProps): JSXNode 
 					control: {
 						k: "choice",
 						value: advisor.reviewMode ?? "turn",
-						options: ADVISOR_REVIEW_MODES.map(mode => ({ value: mode, label: mode })),
+						options: ADVISOR_REVIEW_MODES.map(mode => ({
+							value: mode,
+							label: mode,
+						})),
 						style: "segmented",
 					},
 				},
@@ -1052,7 +1161,12 @@ export function AdvisorConfigOverlay(props: AdvisorConfigOverlayProps): JSXNode 
 					label: "Review interval",
 					hint: "Review every Nth eligible update; skipped updates join the next review.",
 					changed: advisor.reviewInterval !== undefined ? true : undefined,
-					control: { k: "number", value: advisor.reviewInterval ?? 1, min: 1, step: 1 },
+					control: {
+						k: "number",
+						value: advisor.reviewInterval ?? 1,
+						min: 1,
+						step: 1,
+					},
 				},
 				{
 					id: "syncBacklog",
@@ -1080,7 +1194,10 @@ export function AdvisorConfigOverlay(props: AdvisorConfigOverlayProps): JSXNode 
 					control: {
 						k: "multi",
 						values: advisor.tools ?? [...deps.defaultToolNames],
-						options: deps.availableToolNames.map(name => ({ value: name, label: name })),
+						options: deps.availableToolNames.map(name => ({
+							value: name,
+							label: name,
+						})),
 					},
 				},
 				{
@@ -1089,7 +1206,11 @@ export function AdvisorConfigOverlay(props: AdvisorConfigOverlayProps): JSXNode 
 					hint: previewLineOrNone(advisor.instructions),
 					control: { k: "action", label: "Edit…", act: "edit" },
 				},
-				{ id: "delete", label: "Delete this advisor", control: { k: "action", label: "Delete", act: "delete" } },
+				{
+					id: "delete",
+					label: "Delete this advisor",
+					control: { k: "action", label: "Delete", act: "delete" },
+				},
 			];
 			out.push({ id: "advisor", title: advisor.name || "Advisor", rows });
 		} else {
@@ -1303,9 +1424,17 @@ export function AdvisorConfigOverlay(props: AdvisorConfigOverlayProps): JSXNode 
 				preview: preview(current.cursor),
 			};
 		} else if (isListScreen(current)) {
-			look = { k: "list", options: options(itemsOf(current)), cursor: current.cursor };
+			look = {
+				k: "list",
+				options: options(itemsOf(current)),
+				cursor: current.cursor,
+			};
 		} else if (current.k === "name" || current.k === "review-interval") {
-			look = { k: "input", text: current.line.text, cursor: current.line.cursor };
+			look = {
+				k: "input",
+				text: current.line.text,
+				cursor: current.line.cursor,
+			};
 		} else if (current.k === "model") {
 			look = modelLook(current);
 		} else {
@@ -1357,16 +1486,31 @@ export function AdvisorConfigOverlay(props: AdvisorConfigOverlayProps): JSXNode 
 					noun: "levels",
 					current: level === undefined ? [] : [level],
 					items: items.map(item => {
-						if (!item.value) return { id: "", label: "Model default", detail: "No level; the provider decides." };
+						if (!item.value)
+							return {
+								id: "",
+								label: "Model default",
+								detail: "No level; the provider decides.",
+							};
 						const parsed = parseThinkingLevel(item.value);
 						return {
 							id: item.value,
 							label: item.label,
 							detail: parsed ? getThinkingLevelMetadata(parsed).description : undefined,
-							chips: [{ text: "", dot: `thinking${item.value.charAt(0).toUpperCase()}${item.value.slice(1)}` }],
+							chips: [
+								{
+									text: "",
+									dot: `thinking${item.value.charAt(0).toUpperCase()}${item.value.slice(1)}`,
+								},
+							],
 						};
 					}),
-					actions: [pickerAction("confirm", "Use level", confirmKbd(), { primary: true }), closeAction()],
+					actions: [
+						pickerAction("confirm", "Use level", confirmKbd(), {
+							primary: true,
+						}),
+						closeAction(),
+					],
 				};
 				break;
 			}
@@ -1377,7 +1521,11 @@ export function AdvisorConfigOverlay(props: AdvisorConfigOverlayProps): JSXNode 
 					icon: "review",
 					noun: "modes",
 					current: [advisor?.reviewMode ?? "turn"],
-					items: items.map(item => ({ id: item.value, label: item.value, detail: item.description })),
+					items: items.map(item => ({
+						id: item.value,
+						label: item.value,
+						detail: item.description,
+					})),
 					actions: select,
 				};
 				break;
@@ -1388,7 +1536,11 @@ export function AdvisorConfigOverlay(props: AdvisorConfigOverlayProps): JSXNode 
 					icon: "time",
 					noun: "policies",
 					current: [advisor?.syncBacklog ?? SYNC_BACKLOG_INHERIT],
-					items: items.map(item => ({ id: item.value, label: item.value, detail: item.description })),
+					items: items.map(item => ({
+						id: item.value,
+						label: item.value,
+						detail: item.description,
+					})),
 					actions: select,
 				};
 				break;
@@ -1404,7 +1556,10 @@ export function AdvisorConfigOverlay(props: AdvisorConfigOverlayProps): JSXNode 
 						.map(item => ({ id: item.value, label: item.value })),
 					actions: [
 						pickerAction("confirm", "Toggle", confirmKbd()),
-						pickerAction("apply", "Apply", cancelKbd(), { primary: true, end: true }),
+						pickerAction("apply", "Apply", cancelKbd(), {
+							primary: true,
+							end: true,
+						}),
 					],
 				};
 				break;
@@ -1436,7 +1591,11 @@ export function AdvisorConfigOverlay(props: AdvisorConfigOverlayProps): JSXNode 
 			order.push({ count: recent.length, group: "recent", label: "Recent" }, ...recent.map(e => e.selector));
 		if (rest.length > 0)
 			order.push(
-				{ count: rest.length, group: "rest", label: query.trim() ? "Matches" : "All" },
+				{
+					count: rest.length,
+					group: "rest",
+					label: query.trim() ? "Matches" : "All",
+				},
 				...rest.map(e => e.selector),
 			);
 		let hits: Record<string, [number, number][]> | undefined;
@@ -1469,7 +1628,10 @@ export function AdvisorConfigOverlay(props: AdvisorConfigOverlayProps): JSXNode 
 						seed: entry.provider,
 						text: entry.provider.charAt(0).toUpperCase() + entry.provider.slice(1, 2),
 					},
-					facts: { ctx: entry.model.contextWindow ?? 0, price: modelPrice(entry.model, "·") },
+					facts: {
+						ctx: entry.model.contextWindow ?? 0,
+						price: modelPrice(entry.model, "·"),
+					},
 				}))}
 				order={order}
 				columns={MODEL_COLUMNS}
@@ -1481,7 +1643,9 @@ export function AdvisorConfigOverlay(props: AdvisorConfigOverlayProps): JSXNode 
 				total={catalogue.length}
 				empty="No models available"
 				actions={[
-					pickerAction("use", "Use for advisor", confirmKbd(), { primary: true }),
+					pickerAction("use", "Use for advisor", confirmKbd(), {
+						primary: true,
+					}),
 					query.length > 0 ? closeAction("Clear search") : closeAction(),
 				]}
 				onEvent={onPickerEvent}
@@ -1490,8 +1654,14 @@ export function AdvisorConfigOverlay(props: AdvisorConfigOverlayProps): JSXNode 
 					<kv
 						layout="inline"
 						items={[
-							{ k: "ctx", v: formatCompactCount(selected.model.contextWindow ?? 0) },
-							{ k: "out", v: formatCompactCount(selected.model.maxTokens ?? 0) },
+							{
+								k: "ctx",
+								v: formatCompactCount(selected.model.contextWindow ?? 0),
+							},
+							{
+								k: "out",
+								v: formatCompactCount(selected.model.maxTokens ?? 0),
+							},
 							{ k: "price", v: `${modelPrice(selected.model, "/")} per M` },
 							{ k: "reasoning", v: selected.model.reasoning ? "yes" : "no" },
 						]}
@@ -1517,7 +1687,12 @@ export function AdvisorConfigOverlay(props: AdvisorConfigOverlayProps): JSXNode 
 				head={`Review interval · ${advisorName(current.index, "this advisor")}`}
 			>
 				<text
-					spans={[{ t: "Review every Nth eligible update; skipped updates join the next review.", s: "muted" }]}
+					spans={[
+						{
+							t: "Review every Nth eligible update; skipped updates join the next review.",
+							s: "muted",
+						},
+					]}
 					wrap="word"
 				/>
 				<input

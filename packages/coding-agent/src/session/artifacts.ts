@@ -41,7 +41,10 @@ export async function writeArtifact(path: string, content: string): Promise<numb
 	} catch (error) {
 		// Best-effort cleanup: the write or publication error is the one to report.
 		await fs.rm(tempPath, { force: true }).catch(cleanupError => {
-			logger.warn("Failed to remove staged artifact", { tempPath, error: toError(cleanupError).message });
+			logger.warn("Failed to remove staged artifact", {
+				tempPath,
+				error: toError(cleanupError).message,
+			});
 		});
 		throw error;
 	}

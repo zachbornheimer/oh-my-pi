@@ -63,7 +63,11 @@ function noteRows(theme: Theme, note: AdvisorNote, width: number): string[] {
 
 function paintAdvisor(node: UiNode, cx: PaintContext): Block {
 	const theme = cx.theme;
-	const term = termOf<{ notes: readonly AdvisorNote[]; expanded: boolean; collapsedLines?: number }>(node);
+	const term = termOf<{
+		notes: readonly AdvisorNote[];
+		expanded: boolean;
+		collapsedLines?: number;
+	}>(node);
 	const notes = term.notes ?? [];
 	const inner = Math.max(1, cx.width - 2);
 	const blockers = notes.filter(note => note.severity === "blocker").length;

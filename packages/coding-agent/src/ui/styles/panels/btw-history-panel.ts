@@ -211,7 +211,10 @@ function hints(theme: Theme, model: BtwHistoryModel, inner: number): string {
 }
 
 defineRolePainter("col", "omp.btw.sheet", (node, cx): Block => {
-	const { model, caretGlyph } = termOf<{ model: BtwHistoryModel; caretGlyph?: string }>(node);
+	const { model, caretGlyph } = termOf<{
+		model: BtwHistoryModel;
+		caretGlyph?: string;
+	}>(node);
 	const theme = cx.theme;
 	const width = Math.max(0, Math.floor(cx.width));
 	const height = model ? Math.max(0, Math.floor(model.options.terminalRows())) : 0;
@@ -281,7 +284,14 @@ defineRolePainter("col", "omp.btw.sheet", (node, cx): Block => {
 			else lines.push(frameRow((model.focus === "list" ? list[row] : detail?.[row]) ?? ""));
 		}
 		if (wide) {
-			hits.push({ row: bodyTop, col: 0, width: listWidth + 3, height: bodyHeight, node, item: "list" });
+			hits.push({
+				row: bodyTop,
+				col: 0,
+				width: listWidth + 3,
+				height: bodyHeight,
+				node,
+				item: "list",
+			});
 			hits.push({
 				row: bodyTop,
 				col: listWidth + 3,
@@ -290,12 +300,27 @@ defineRolePainter("col", "omp.btw.sheet", (node, cx): Block => {
 				node,
 				item: "answer",
 			});
-		} else hits.push({ row: bodyTop, col: 0, width, height: bodyHeight, node, item: model.focus });
+		} else
+			hits.push({
+				row: bodyTop,
+				col: 0,
+				width,
+				height: bodyHeight,
+				node,
+				item: model.focus,
+			});
 	} else {
 		if (height >= 3) lines.push(truncate(focusLabel(theme, model, model.focus), width));
 		const body = model.focus === "list" ? listRows(theme, model, inner, bodyHeight) : (detail ?? []);
 		for (let row = 0; row < bodyHeight; row++) lines.push(body[row] ?? "");
-		hits.push({ row: bodyTop, col: 0, width, height: bodyHeight, node, item: model.focus });
+		hits.push({
+			row: bodyTop,
+			col: 0,
+			width,
+			height: bodyHeight,
+			node,
+			item: model.focus,
+		});
 	}
 	for (const line of composerLines) lines.push(framed ? frameRow(line) : line);
 	if (framed) {
@@ -304,7 +329,10 @@ defineRolePainter("col", "omp.btw.sheet", (node, cx): Block => {
 		for (const line of actionLines) lines.push(frameRow(line));
 		lines.push(border(`${box.bottomLeft}${box.horizontal.repeat(Math.max(0, width - 2))}${box.bottomRight}`));
 	} else if (height >= 3) lines.push(actionLines[0] ?? "");
-	return { rows: lines.slice(0, height).map(line => truncate(line, width)), hits };
+	return {
+		rows: lines.slice(0, height).map(line => truncate(line, width)),
+		hits,
+	};
 });
 
 defineRoleWidget("col", "omp.btw.sheet", {

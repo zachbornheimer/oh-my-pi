@@ -159,7 +159,11 @@ export class SetupWizardModel {
 }
 
 /** The wizard; its root fills the screen. */
-export function SetupWizard(props: SetupWizardProps & { readonly ref?: (model: SetupWizardModel) => void }): JSXNode {
+export function SetupWizard(
+	props: SetupWizardProps & {
+		readonly ref?: (model: SetupWizardModel) => void;
+	},
+): JSXNode {
 	const model = new SetupWizardModel(props);
 	props.ref?.(model);
 	effect(() => {
@@ -259,7 +263,11 @@ function SceneFrame(props: {
 			subtitle: current.subtitle || undefined,
 			step: `Setup step ${model.index() + 1} of ${model.scenes.length}`,
 			footer: props.footer(),
-			dissolve: { from: model.dissolveFrom(), ms: DISSOLVE_MS, splashStart: model.start },
+			dissolve: {
+				from: model.dissolveFrom(),
+				ms: DISSOLVE_MS,
+				splashStart: model.start,
+			},
 		};
 	};
 	return (
@@ -368,7 +376,10 @@ export function wizardFocus(root: UiNode): UiNode {
 /** "You're all set": the default model, a progress bar, then the hand-off. */
 function Outro(props: { readonly model: SetupWizardModel; readonly host: SetupHost }): JSXNode {
 	const current = props.host.getModels().current;
-	const term = (): OutroTerm => ({ at: props.model.outroAt() ?? 0, ms: OUTRO_MS });
+	const term = (): OutroTerm => ({
+		at: props.model.outroAt() ?? 0,
+		ms: OUTRO_MS,
+	});
 	return (
 		<col key="outro" role="omp.setup.outro" grow={1} align="center" actions={{ click: "continue" }} term={term}>
 			<spacer key="top" grow={1} />

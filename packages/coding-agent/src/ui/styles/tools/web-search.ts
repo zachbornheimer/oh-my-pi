@@ -130,7 +130,9 @@ function paintWebSearch(node: UiNode, cx: PaintContext): Block {
 			lines: [`${theme.fg("muted", "Query:")} ${replaceTabs(term.query ?? "")}`],
 		});
 		if (term.answer) {
-			let answer = renderMarkdown(term.answer, Math.max(1, inner), { theme }).map(row => row.trimEnd());
+			let answer = renderMarkdown(term.answer, Math.max(1, inner), {
+				theme,
+			}).map(row => row.trimEnd());
 			const max = term.maxAnswerLines;
 			if (!expanded && max !== undefined && answer.length > max) {
 				const hidden = answer.length - max;
@@ -144,7 +146,10 @@ function paintWebSearch(node: UiNode, cx: PaintContext): Block {
 			if (hidden > 0) lines.push(moreItems(theme, hidden, "line"));
 			sections.push({ label: "Answer", lines });
 		}
-		sections.push({ label: "Sources", lines: sourceRows(cx, term.sources ?? [], inner, { expanded }) });
+		sections.push({
+			label: "Sources",
+			lines: sourceRows(cx, term.sources ?? [], inner, { expanded }),
+		});
 		const meta: string[] = [];
 		if (term.providerLine) meta.push(`${theme.fg("muted", "Provider:")} ${term.providerLine}`);
 		if (term.usage) meta.push(`${theme.fg("muted", "Usage:")} ${term.usage}`);

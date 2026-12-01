@@ -165,10 +165,24 @@ interface Item {
 }
 
 type Editing =
-	| { readonly kind: "menu"; readonly row: string; readonly option: string; readonly before: string }
-	| { readonly kind: "text"; readonly row: string; readonly line: LineState; readonly error?: string }
+	| {
+			readonly kind: "menu";
+			readonly row: string;
+			readonly option: string;
+			readonly before: string;
+	  }
+	| {
+			readonly kind: "text";
+			readonly row: string;
+			readonly line: LineState;
+			readonly error?: string;
+	  }
 	| { readonly kind: "multi"; readonly row: string; readonly option: string }
-	| { readonly kind: "limits"; readonly row: string; readonly editor: ProviderLimitsEditor };
+	| {
+			readonly kind: "limits";
+			readonly row: string;
+			readonly editor: ProviderLimitsEditor;
+	  };
 
 function isChanged(def: SettingDef, value: unknown): boolean {
 	const fallback: unknown = def.defaultValue;
@@ -289,10 +303,17 @@ export function SettingsWindow(props: {
 	const submenuOptions = (def: SettingDef & { type: "submenu" }): readonly SubmenuOption[] => {
 		if (def.path === "defaultThinkingLevel")
 			return [AUTO_THINKING, ...context.availableThinkingLevels].map(
-				level => def.options.find(option => option.value === level) ?? { value: level, label: level },
+				level =>
+					def.options.find(option => option.value === level) ?? {
+						value: level,
+						label: level,
+					},
 			);
 		if (def.path === "theme.dark" || def.path === "theme.light")
-			return context.availableThemes.map(name => ({ value: name, label: name }));
+			return context.availableThemes.map(name => ({
+				value: name,
+				label: name,
+			}));
 		// Every registered composer shape (built-ins and extension shapes), by its own copy.
 		if (def.path === "composer.shape")
 			return composerShapeIds().map(id => {
@@ -380,13 +401,20 @@ export function SettingsWindow(props: {
 		};
 		switch (def.type) {
 			case "boolean":
-				return { ...base, shown: value ? "true" : "false", cycle: ["true", "false"] };
+				return {
+					...base,
+					shown: value ? "true" : "false",
+					cycle: ["true", "false"],
+				};
 			case "enum":
 				return { ...base, shown: String(value ?? ""), cycle: [...def.values] };
 			case "submenu":
 				return { ...base, shown: submenuValue(def.path, value) };
 			case "text":
-				return { ...base, shown: def.secret ? (value ? "••••••••" : "") : textValue(value) };
+				return {
+					...base,
+					shown: def.secret ? (value ? "••••••••" : "") : textValue(value),
+				};
 			case "providerLimits":
 				return { ...base, shown: limitsValue(value) };
 			case "multiselect":
@@ -401,7 +429,12 @@ export function SettingsWindow(props: {
 			const item = toItem(def);
 			if (!item) continue;
 			if (def.group && def.group !== group) {
-				items.push({ id: `__heading:${def.group}`, label: def.group, heading: true, shown: "" });
+				items.push({
+					id: `__heading:${def.group}`,
+					label: def.group,
+					heading: true,
+					shown: "",
+				});
 				group = def.group;
 			}
 			items.push(item);
@@ -411,7 +444,12 @@ export function SettingsWindow(props: {
 
 	/** Search results grouped by page, best page first. */
 	const searchItems = (text: string): { items: Item[]; counts: Map<SettingTab, number> } => {
-		const results: { tab: SettingTab; items: Item[]; best: number; order: number }[] = [];
+		const results: {
+			tab: SettingTab;
+			items: Item[];
+			best: number;
+			order: number;
+		}[] = [];
 		const counts = new Map<SettingTab, number>();
 		SETTING_TABS.forEach((id, order) => {
 			const candidates: Item[] = [];
@@ -422,13 +460,23 @@ export function SettingsWindow(props: {
 			const ranked = fuzzyRank(candidates, text, searchText);
 			counts.set(id, ranked.length);
 			if (ranked.length > 0)
-				results.push({ tab: id, items: ranked.map(r => r.item), best: ranked[0]!.score, order });
+				results.push({
+					tab: id,
+					items: ranked.map(r => r.item),
+					best: ranked[0]!.score,
+					order,
+				});
 		});
 		results.sort((a, b) => a.best - b.best || a.order - b.order);
 		const items: Item[] = [];
 		for (const result of results) {
 			const page = SETTINGS_PAGES[result.tab];
-			items.push({ id: `__tab:${result.tab}`, label: page.label, heading: true, shown: "" });
+			items.push({
+				id: `__tab:${result.tab}`,
+				label: page.label,
+				heading: true,
+				shown: "",
+			});
 			items.push(...result.items);
 		}
 		return { items, counts };
@@ -534,11 +582,17 @@ export function SettingsWindow(props: {
 	const cancelPreview = (path: string, before: string): void => {
 		if (path === "theme.dark" || path === "theme.light") void callbacks.onThemePreview?.(before);
 		else if (path === "statusLine.separator")
-			callbacks.onStatusLinePreview?.({ separator: settings.get("statusLine.separator") });
+			callbacks.onStatusLinePreview?.({
+				separator: settings.get("statusLine.separator"),
+			});
 		else if (path === "statusLine.contextLine")
-			callbacks.onStatusLinePreview?.({ contextLine: settings.get("statusLine.contextLine") });
+			callbacks.onStatusLinePreview?.({
+				contextLine: settings.get("statusLine.contextLine"),
+			});
 		else if (path === "statusLine.preset")
-			callbacks.onStatusLinePreview?.({ preset: settings.get("statusLine.preset") });
+			callbacks.onStatusLinePreview?.({
+				preset: settings.get("statusLine.preset"),
+			});
 	};
 
 	// ── Writes ──────────────────────────────────────────────────────────
@@ -649,7 +703,12 @@ export function SettingsWindow(props: {
 			case "boolean":
 				return;
 			case "enum":
-				editing.set({ kind: "menu", row: id, option: item.shown, before: item.shown });
+				editing.set({
+					kind: "menu",
+					row: id,
+					option: item.shown,
+					before: item.shown,
+				});
 				return;
 			case "submenu":
 				editing.set({
@@ -661,11 +720,19 @@ export function SettingsWindow(props: {
 				return;
 			case "text": {
 				const text = textValue(settings.get(def.path));
-				editing.set({ kind: "text", row: id, line: { text, cursor: text.length } });
+				editing.set({
+					kind: "text",
+					row: id,
+					line: { text, cursor: text.length },
+				});
 				return;
 			}
 			case "multiselect":
-				editing.set({ kind: "multi", row: id, option: def.options[0]?.value ?? "" });
+				editing.set({
+					kind: "multi",
+					row: id,
+					option: def.options[0]?.value ?? "",
+				});
 				return;
 			case "providerLimits":
 				editing.set({
@@ -700,7 +767,10 @@ export function SettingsWindow(props: {
 			if (value === "") settings.unset(def.path);
 			else setValue(def.path, value);
 		} catch (error) {
-			editing.set({ ...open, error: error instanceof Error ? error.message : String(error) });
+			editing.set({
+				...open,
+				error: error instanceof Error ? error.message : String(error),
+			});
 			return;
 		}
 		callbacks.onChange(def.path, settings.get(def.path));
@@ -1046,7 +1116,11 @@ export function SettingsWindow(props: {
 					open = editing();
 				}
 				if (open?.kind !== "text") return;
-				submitText({ ...open, line: { text: value, cursor: value.length }, error: undefined });
+				submitText({
+					...open,
+					line: { text: value, cursor: value.length },
+					error: undefined,
+				});
 				return;
 			}
 			case "multiselect": {
@@ -1074,9 +1148,19 @@ export function SettingsWindow(props: {
 	const pages = computed((): TspPrefsProps["pages"] => {
 		const out: TspPrefsProps["pages"][number][] = SETTING_TABS.map(id => {
 			const changed = changedCount(id);
-			return { id, label: SETTINGS_PAGES[id].label, icon: id, changed: changed > 0 ? changed : undefined };
+			return {
+				id,
+				label: SETTINGS_PAGES[id].label,
+				icon: id,
+				changed: changed > 0 ? changed : undefined,
+			};
 		});
-		out.push({ id: PLUGINS_PAGE, label: "Installed", icon: "plugins", group: "Plugins" });
+		out.push({
+			id: PLUGINS_PAGE,
+			label: "Installed",
+			icon: "plugins",
+			group: "Plugins",
+		});
 		return out;
 	});
 
@@ -1087,7 +1171,11 @@ export function SettingsWindow(props: {
 			case "boolean":
 				return { k: "switch", on: value === true };
 			case "enum":
-				return { k: "choice", value: item.shown, options: def.values.map(v => ({ value: v, label: v })) };
+				return {
+					k: "choice",
+					value: item.shown,
+					options: def.values.map(v => ({ value: v, label: v })),
+				};
 			case "submenu": {
 				const labels = numberSteps(def);
 				if (labels) {
@@ -1147,7 +1235,12 @@ export function SettingsWindow(props: {
 
 	const sections = computed((): TspPrefsSection[] => {
 		live();
-		const out: { id: string; title: string; page?: string; rows: TspPrefsRow[] }[] = [];
+		const out: {
+			id: string;
+			title: string;
+			page?: string;
+			rows: TspPrefsRow[];
+		}[] = [];
 		for (const item of items()) {
 			if (item.heading) continue;
 			const row = prefsRow(item);

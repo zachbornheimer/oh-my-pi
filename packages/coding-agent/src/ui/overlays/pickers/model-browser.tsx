@@ -52,7 +52,10 @@ export function roleChipSpans(current: boolean, roles: readonly RoleChip[]): Tsp
 		spans.push(
 			role.auto
 				? { s: "dim", t: `${glyph("status.shadowed")} ${role.label}` }
-				: { s: role.color ?? "muted", t: `${glyph("status.enabled")} ${role.label}` },
+				: {
+						s: role.color ?? "muted",
+						t: `${glyph("status.enabled")} ${role.label}`,
+					},
 		);
 		const level = thinkingGlyph(role.level);
 		if (level) spans.push({ s: "dim", t: ` ${level}` });
@@ -110,7 +113,12 @@ function detailChildren(browser: ModelBrowserState): JSXNode[] {
 			{model.isRecommended ? <badge text="recommended" tone="success" /> : null}
 		</row>,
 		<text
-			spans={[{ s: "muted", t: browser.detailFacts(selected, { badges: false, description: false }).join(" · ") }]}
+			spans={[
+				{
+					s: "muted",
+					t: browser.detailFacts(selected, { badges: false, description: false }).join(" · "),
+				},
+			]}
 			wrap="word"
 		/>,
 	];

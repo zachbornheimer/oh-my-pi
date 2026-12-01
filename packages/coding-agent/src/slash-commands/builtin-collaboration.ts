@@ -86,8 +86,15 @@ export const BUILTIN_COLLABORATION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpe
 			{ name: "on", description: "Enable the advisor" },
 			{ name: "off", description: "Disable the advisor" },
 			{ name: "status", description: "Show advisor status" },
-			{ name: "dump", description: "Copy the advisor's transcript to clipboard", usage: "[raw]" },
-			{ name: "configure", description: "Open the advisor configuration editor (TUI)" },
+			{
+				name: "dump",
+				description: "Copy the advisor's transcript to clipboard",
+				usage: "[raw]",
+			},
+			{
+				name: "configure",
+				description: "Open the advisor configuration editor (TUI)",
+			},
 		],
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime => {
@@ -131,7 +138,9 @@ export const BUILTIN_COLLABORATION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpe
 			}
 			if (verb === "dump") {
 				const isRaw = rest.toLowerCase() === "raw";
-				const text = runtime.session.formatAdvisorHistoryAsText({ compact: !isRaw });
+				const text = runtime.session.formatAdvisorHistoryAsText({
+					compact: !isRaw,
+				});
 				await runtime.output(text ?? "Advisor is not active for this session.");
 				return commandConsumed();
 			}
@@ -342,8 +351,14 @@ export const BUILTIN_COLLABORATION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpe
 		description: "Share this session live via a relay",
 		inlineHint: "[start|view|list|stop|status] [relayUrl]",
 		subcommands: [
-			{ name: "view", description: "Share a read-only link (guests can watch, not prompt)" },
-			{ name: "list", description: "List active local Collab hosts (no links; use `omp collab link`)" },
+			{
+				name: "view",
+				description: "Share a read-only link (guests can watch, not prompt)",
+			},
+			{
+				name: "list",
+				description: "List active local Collab hosts (no links; use `omp collab link`)",
+			},
 			{ name: "status", description: "Show link + participants" },
 			{ name: "stop", description: "Stop sharing" },
 		],
@@ -458,7 +473,10 @@ export const BUILTIN_COLLABORATION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpe
 			const existing = ctx.collabController.host;
 			let host: CollabHost;
 			try {
-				host = await ctx.collabController.start({ access, relay: knownStartVerb ? rest : args });
+				host = await ctx.collabController.start({
+					access,
+					relay: knownStartVerb ? rest : args,
+				});
 			} catch (err) {
 				ctx.showError(`Failed to start collab session: ${errorMessage(err)}`);
 				return;

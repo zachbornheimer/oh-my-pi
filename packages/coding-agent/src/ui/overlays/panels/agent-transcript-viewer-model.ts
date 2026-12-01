@@ -78,9 +78,9 @@ export interface AgentTranscriptViewerDeps {
 	};
 	/** Revive+prompt path of messageable local agents (lazy). */
 	readonly lifecycle?: () => {
-		ensureLive(
-			id: string,
-		): Promise<{ prompt(text: string, options: { streamingBehavior: "steer" }): Promise<unknown> }>;
+		ensureLive(id: string): Promise<{
+			prompt(text: string, options: { streamingBehavior: "steer" }): Promise<unknown>;
+		}>;
 	};
 	/** Terminal rows (the viewer fills the screen). */
 	readonly terminalRows: () => number;
@@ -134,7 +134,12 @@ export type ViewerBlock =
 			readonly usage: TurnUsageSummary | undefined;
 	  }
 	| { readonly kind: "tool"; readonly id: string; readonly call: ToolCall }
-	| { readonly kind: "compaction"; readonly id: string; readonly summary: string; readonly tokensBefore: number }
+	| {
+			readonly kind: "compaction";
+			readonly id: string;
+			readonly summary: string;
+			readonly tokensBefore: number;
+	  }
 	| { readonly kind: "branch"; readonly id: string; readonly summary: string };
 
 const POLL_MS = 250;
@@ -255,7 +260,10 @@ export class AgentTranscriptViewerModel {
 		const ref = this.ref();
 		const progress = this.progress();
 		// A running agent's time advances every poll: compare it as the stats row shows it, so the row redraws only when that text changes.
-		const shown = progress && { ...progress, durationMs: formatDuration(progress.durationMs) };
+		const shown = progress && {
+			...progress,
+			durationMs: formatDuration(progress.durationMs),
+		};
 		return JSON.stringify([ref?.status, ref?.kind, ref?.parentId, ref?.sessionFile, shown]);
 	}
 
@@ -279,7 +287,10 @@ export class AgentTranscriptViewerModel {
 		const session = this.deps.observers?.getSession(this.deps.agentId);
 		const progress = session?.progress;
 		if (!progress || session.status !== "active" || session.progressAt === undefined) return progress;
-		return { ...progress, durationMs: progress.durationMs + Math.max(0, Date.now() - session.progressAt) };
+		return {
+			...progress,
+			durationMs: progress.durationMs + Math.max(0, Date.now() - session.progressAt),
+		};
 	}
 
 	/** What the body says while there are no messages. */
@@ -376,7 +387,9 @@ export class AgentTranscriptViewerModel {
 				.catch((error: unknown) => {
 					// The state stays: the next poll retries.
 					this.#loading = false;
-					logger.debug("transcript viewer: read failed", { error: String(error) });
+					logger.debug("transcript viewer: read failed", {
+						error: String(error),
+					});
 				});
 			return;
 		}
@@ -418,12 +431,20 @@ export class AgentTranscriptViewerModel {
 				bytes: readRange(this.deps.transcript.fs, file, offset, Math.min(SENTINEL_BYTES, stat.size - offset)),
 			}));
 		} catch (error) {
-			logger.debug("transcript viewer: tail read failed", { error: String(error) });
+			logger.debug("transcript viewer: tail read failed", {
+				error: String(error),
+			});
 			this.#loadFull(file, stat, allowAsync);
 			return;
 		}
 		const { complete, pending } = splitComplete(state.pending + chunk);
-		this.#local = { ...state, size: stat.size, mtimeMs: stat.mtimeMs, pending, sentinels };
+		this.#local = {
+			...state,
+			size: stat.size,
+			mtimeMs: stat.mtimeMs,
+			pending,
+			sentinels,
+		};
 		const previousModel = this.model;
 		const parsed = complete ? this.#messages(this.deps.transcript.parseEntries(complete)) : [];
 		if (parsed.length > 0) this.#append(parsed);
@@ -477,7 +498,10 @@ export class AgentTranscriptViewerModel {
 			})
 			.catch((error: unknown) => {
 				if (token === this.#remoteToken) this.#remoteInFlight = false;
-				logger.warn("transcript viewer: remote fetch failed", { id: this.deps.agentId, error: String(error) });
+				logger.warn("transcript viewer: remote fetch failed", {
+					id: this.deps.agentId,
+					error: String(error),
+				});
 			});
 	}
 
@@ -555,9 +579,15 @@ export class AgentTranscriptViewerModel {
 						});
 						const settings = this.deps.settings;
 						if (settings && part.name === "edit") {
-							const model = formatModelString({ provider: message.provider, id: message.model });
+							const model = formatModelString({
+								provider: message.provider,
+								id: message.model,
+							});
 							call.setRenderContext({
-								editMode: resolveEditToolMode({ settings, getActiveModelString: () => model }),
+								editMode: resolveEditToolMode({
+									settings,
+									getActiveModelString: () => model,
+								}),
 							});
 						}
 						call.setArgsComplete();
@@ -571,7 +601,11 @@ export class AgentTranscriptViewerModel {
 					const call = this.#tools.get(message.toolCallId);
 					if (!call) break;
 					call.updateResult(
-						{ content: message.content, details: message.details, isError: message.isError } as ToolCallResult,
+						{
+							content: message.content,
+							details: message.details,
+							isError: message.isError,
+						} as ToolCallResult,
 						false,
 					);
 					call.seal();
@@ -586,7 +620,11 @@ export class AgentTranscriptViewerModel {
 					});
 					break;
 				case "branchSummary":
-					added.push({ kind: "branch", id: entry.id, summary: message.summary });
+					added.push({
+						kind: "branch",
+						id: entry.id,
+						summary: message.summary,
+					});
 					break;
 			}
 		}

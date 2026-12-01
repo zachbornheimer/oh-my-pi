@@ -9,7 +9,9 @@ import { renderAsciiBar } from "../../modes/view-model/chrome/format";
  */
 export function buildContextReportText(runtime: SlashCommandRuntime): string {
 	try {
-		const breakdown = computeSessionContextBreakdown(runtime.session, { snapcompactSavings: true });
+		const breakdown = computeSessionContextBreakdown(runtime.session, {
+			snapcompactSavings: true,
+		});
 		if (breakdown.contextWindow <= 0) {
 			return "Context usage is unavailable: no model is selected for this session.";
 		}

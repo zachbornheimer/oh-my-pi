@@ -160,7 +160,11 @@ const OP_TITLES: Readonly<Record<string, string>> = {
 	run_watch: "Run Watch",
 };
 
-const WORD_TITLES: Readonly<Record<string, string>> = { pr: "PR", prs: "PRs", ci: "CI" };
+const WORD_TITLES: Readonly<Record<string, string>> = {
+	pr: "PR",
+	prs: "PRs",
+	ci: "CI",
+};
 
 const STATE_TONE: Readonly<Record<GithubState, TspTone>> = {
 	success: "success",
@@ -303,7 +307,11 @@ function termFailedLog(entry: GithubFailedLog): GithubTermFailedLog {
 	const jobName = replaceTabs(sanitizeText(entry.jobName));
 	if (!entry.available || !entry.tail) {
 		const reason = entry.unavailableReason ? sanitizeDisplayWarning(entry.unavailableReason) : "";
-		return { jobName, context, unavailable: `log tail unavailable${reason ? `: ${reason}` : ""}` };
+		return {
+			jobName,
+			context,
+			unavailable: `log tail unavailable${reason ? `: ${reason}` : ""}`,
+		};
 	}
 	const tail = replaceTabs(sanitizeText(entry.tail))
 		.split("\n")

@@ -48,6 +48,12 @@ export function paintViewerFrame(theme: Theme, layout: ViewerFrameLayout, width:
 }
 
 defineRolePainter("canvas", FRAME_ROLE, (node: UiNode, cx) => {
-	const frame = (node.props() as { term?: { frame?: { layout(width: number): ViewerFrameLayout } } }).term?.frame;
-	return { rows: frame ? paintViewerFrame(cx.theme, frame.layout(cx.width), cx.width) : [] };
+	const frame = (
+		node.props() as {
+			term?: { frame?: { layout(width: number): ViewerFrameLayout } };
+		}
+	).term?.frame;
+	return {
+		rows: frame ? paintViewerFrame(cx.theme, frame.layout(cx.width), cx.width) : [],
+	};
 });

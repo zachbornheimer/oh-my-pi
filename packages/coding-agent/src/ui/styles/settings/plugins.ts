@@ -31,7 +31,10 @@ export type PanelBlock =
 	/** A select list (cursor, label column, muted detail). */
 	| {
 			readonly k: "select";
-			readonly options: readonly { readonly label: readonly TspSpan[]; readonly detail?: readonly TspSpan[] }[];
+			readonly options: readonly {
+				readonly label: readonly TspSpan[];
+				readonly detail?: readonly TspSpan[];
+			}[];
 			readonly selected: number;
 			readonly max: number;
 			readonly column?: { readonly min: number; readonly max: number };
@@ -49,7 +52,12 @@ export type PanelBlock =
 			readonly query: string;
 	  }
 	/** A single-line text field. */
-	| { readonly k: "input"; readonly text: string; readonly cursor: number; readonly mask?: boolean }
+	| {
+			readonly k: "input";
+			readonly text: string;
+			readonly cursor: number;
+			readonly mask?: boolean;
+	  }
 	/** A child node painted in place (an open editor panel), padded to `height` rows. */
 	| { readonly k: "node"; readonly node: UiNode; readonly height?: number };
 

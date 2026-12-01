@@ -191,7 +191,10 @@ export async function executeBuiltinSlashCommand(
 				ctx.showStatus(text);
 			},
 			report: (title: string, text: string) => {
-				ctx.showCommandReport({ title, body: () => reportTextView(text.trim()) });
+				ctx.showCommandReport({
+					title,
+					body: () => reportTextView(text.trim()),
+				});
 			},
 			refreshCommands: () => ctx.refreshSlashCommandState(),
 			reloadPlugins: () => reloadTuiPluginState(ctx),

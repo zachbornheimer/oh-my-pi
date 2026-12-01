@@ -182,11 +182,26 @@ const STEP_PHASE: Readonly<Record<WizardStepId, number>> = {
 const TRANSPORTS: readonly TransportType[] = ["stdio", "http", "sse"];
 export const TRANSPORT_CHOICES: Readonly<Record<TransportType, { icon: string; label: string; description: string }>> =
 	{
-		stdio: { icon: "terminal", label: "Local command", description: "omp starts it on this machine" },
-		http: { icon: "globe", label: "Remote server", description: "Streamable HTTP endpoint" },
-		sse: { icon: "broadcast", label: "Server-sent events", description: "Older HTTP servers" },
+		stdio: {
+			icon: "terminal",
+			label: "Local command",
+			description: "omp starts it on this machine",
+		},
+		http: {
+			icon: "globe",
+			label: "Remote server",
+			description: "Streamable HTTP endpoint",
+		},
+		sse: {
+			icon: "broadcast",
+			label: "Server-sent events",
+			description: "Older HTTP servers",
+		},
 	};
-export const SCOPE_LABELS: Readonly<Record<MCPAddScope, string>> = { user: "Every project", project: "This project" };
+export const SCOPE_LABELS: Readonly<Record<MCPAddScope, string>> = {
+	user: "Every project",
+	project: "This project",
+};
 
 /** A span of terminal-face text in a theme color (undefined: default). */
 export type Tone = "accent" | "success" | "warning" | "error" | "muted";
@@ -240,7 +255,11 @@ export type WizardStep =
 			readonly lead: string;
 			/** Terminal lines above the choices (replace the lead there). */
 			readonly intro?: readonly AsyncLine[];
-			readonly failure?: { readonly message: string; readonly tip?: string; readonly cancelled: boolean };
+			readonly failure?: {
+				readonly message: string;
+				readonly tip?: string;
+				readonly cancelled: boolean;
+			};
 			readonly choices: readonly WizardChoice[];
 			readonly escape: string;
 	  }
@@ -258,7 +277,11 @@ export type WizardStep =
 			readonly error?: string;
 			readonly back: string;
 	  }
-	| { readonly kind: "confirm"; readonly phase: number; readonly title: string };
+	| {
+			readonly kind: "confirm";
+			readonly phase: number;
+			readonly title: string;
+	  };
 
 interface WizardState {
 	name: string;
@@ -351,7 +374,12 @@ export class MCPAddWizardModel {
 	readonly cancelKey: string;
 	readonly configPathLabel: (scope: MCPAddScope) => string;
 	#validationError: string | null = null;
-	#failure: { cancelled: boolean; message: string; display: string; tip?: string } | null = null;
+	#failure: {
+		cancelled: boolean;
+		message: string;
+		display: string;
+		tip?: string;
+	} | null = null;
 	/** Bumped when a test starts and on every step back: a test settling later is stale. */
 	#attempt = 0;
 	#oauthAbort: AbortController | null = null;
@@ -404,13 +432,23 @@ export class MCPAddWizardModel {
 	): WizardStep {
 		this.field = { text: options.initial, cursor: options.initial.length };
 		const { initial: _initial, ...rest } = options;
-		return { kind: "input", phase: STEP_PHASE[this.step], ...rest, secret: options.secret === true };
+		return {
+			kind: "input",
+			phase: STEP_PHASE[this.step],
+			...rest,
+			secret: options.secret === true,
+		};
 	}
 
 	#choice(
 		options: Omit<Extract<WizardStep, { kind: "choice" }>, "kind" | "phase" | "tone"> & { tone?: Tone },
 	): WizardStep {
-		return { kind: "choice", phase: STEP_PHASE[this.step], tone: options.tone ?? "accent", ...options } as WizardStep;
+		return {
+			kind: "choice",
+			phase: STEP_PHASE[this.step],
+			tone: options.tone ?? "accent",
+			...options,
+		} as WizardStep;
 	}
 
 	#mount(): WizardStep {
@@ -432,7 +470,10 @@ export class MCPAddWizardModel {
 				return this.#choice({
 					title: "How does omp reach it?",
 					lead: `Pick how ${s.name} talks to omp.`,
-					choices: TRANSPORTS.map(transport => ({ ...TRANSPORT_CHOICES[transport], tag: transport })),
+					choices: TRANSPORTS.map(transport => ({
+						...TRANSPORT_CHOICES[transport],
+						tag: transport,
+					})),
 					escape: "go back",
 				});
 			case "command":
@@ -468,8 +509,16 @@ export class MCPAddWizardModel {
 					title: "How does it authenticate?",
 					lead: `${s.name} needs credentials before omp can use it.`,
 					choices: [
-						{ icon: "log-in", label: "Sign in with OAuth", description: "Opens your browser" },
-						{ icon: "key", label: "API key or token", description: "Paste it, or run a command that prints it" },
+						{
+							icon: "log-in",
+							label: "Sign in with OAuth",
+							description: "Opens your browser",
+						},
+						{
+							icon: "key",
+							label: "API key or token",
+							description: "Paste it, or run a command that prints it",
+						},
 					],
 					escape: "go back",
 				});
@@ -491,8 +540,16 @@ export class MCPAddWizardModel {
 					intro,
 					failure: failure ? { message: failure.message, tip: failure.tip, cancelled } : undefined,
 					choices: [
-						{ icon: "repeat", label: "Try again", description: "Opens the browser again" },
-						{ icon: "sliders", label: "Edit OAuth settings", description: "Endpoints, client and scopes" },
+						{
+							icon: "repeat",
+							label: "Try again",
+							description: "Opens the browser again",
+						},
+						{
+							icon: "sliders",
+							label: "Edit OAuth settings",
+							description: "Endpoints, client and scopes",
+						},
 					],
 					escape: "go back",
 				});
@@ -555,8 +612,16 @@ export class MCPAddWizardModel {
 					title: "Where does the key go?",
 					lead: "How the server expects to receive it.",
 					choices: [
-						{ icon: "terminal", label: "Environment variable", description: "Set when the server starts" },
-						{ icon: "globe", label: "HTTP header", description: "Sent with every request" },
+						{
+							icon: "terminal",
+							label: "Environment variable",
+							description: "Set when the server starts",
+						},
+						{
+							icon: "globe",
+							label: "HTTP header",
+							description: "Sent with every request",
+						},
 					],
 					escape: "go back",
 				});
@@ -610,13 +675,30 @@ export class MCPAddWizardModel {
 			},
 		];
 		if (transport === "stdio") {
-			rows.push({ key: "Command", value: s.command, native: [{ s: "mono", t: s.command }] });
-			if (s.args) rows.push({ key: "Arguments", value: s.args, native: [{ s: "mono", t: s.args }] });
+			rows.push({
+				key: "Command",
+				value: s.command,
+				native: [{ s: "mono", t: s.command }],
+			});
+			if (s.args)
+				rows.push({
+					key: "Arguments",
+					value: s.args,
+					native: [{ s: "mono", t: s.args }],
+				});
 		} else {
-			rows.push({ key: "URL", value: displayText(s.url), native: [{ s: "mono", t: replaceTabs(s.url) }] });
+			rows.push({
+				key: "URL",
+				value: displayText(s.url),
+				native: [{ s: "mono", t: replaceTabs(s.url) }],
+			});
 		}
 		if (s.authMethod === "oauth")
-			rows.push({ key: "Auth", value: "OAuth (authenticated)", native: "OAuth, signed in" });
+			rows.push({
+				key: "Auth",
+				value: "OAuth (authenticated)",
+				native: "OAuth, signed in",
+			});
 		else if (s.authMethod === "manual") {
 			const [where, name] = s.authLocation === "env" ? ["env", s.envVarName] : ["header", s.headerName];
 			rows.push({
@@ -624,7 +706,12 @@ export class MCPAddWizardModel {
 				value: `API key via ${where} (${name})`,
 				native: [{ t: where === "env" ? "API key in " : "API key in header " }, { s: "mono", t: name }],
 			});
-		} else rows.push({ key: "Auth", value: "None", native: [{ s: "muted", t: "None" }] });
+		} else
+			rows.push({
+				key: "Auth",
+				value: "None",
+				native: [{ s: "muted", t: "None" }],
+			});
 		rows.push({
 			key: "Saved in",
 			value: `${SCOPE_LABELS[scope]} (${scopePath})`,
@@ -633,7 +720,11 @@ export class MCPAddWizardModel {
 		return rows;
 	}
 
-	#async(step: Omit<Extract<WizardStep, { kind: "async" }>, "kind" | "back"> & { back?: string }): void {
+	#async(
+		step: Omit<Extract<WizardStep, { kind: "async" }>, "kind" | "back"> & {
+			back?: string;
+		},
+	): void {
 		this.view = { kind: "async", ...step, back: step.back ?? "Back" };
 		this.touch();
 	}
@@ -972,7 +1063,13 @@ export class MCPAddWizardModel {
 			tone: "accent",
 			lead: "omp connects once to see whether the server needs credentials.",
 			lines: [{ text: `Connecting to ${displayText(target)}…`, tone: "muted" }],
-			statuses: [{ key: "status", state: "busy", label: ["Connecting to ", replaceTabs(target)] }],
+			statuses: [
+				{
+					key: "status",
+					state: "busy",
+					label: ["Connecting to ", replaceTabs(target)],
+				},
+			],
 		});
 		const continueToScope = async (ms: number) => {
 			await this.#clock.delay(ms);
@@ -1002,11 +1099,19 @@ export class MCPAddWizardModel {
 					tone: "warning",
 					lead: "omp saves the server anyway; fix it later with /mcp.",
 					lines: [
-						{ text: displayText(error instanceof Error ? error.message : String(error)) },
+						{
+							text: displayText(error instanceof Error ? error.message : String(error)),
+						},
 						{ text: "" },
 						{ text: "Adding server anyway...", tone: "muted" },
 					],
-					statuses: [{ key: "status", state: "busy", label: "Adding the server anyway…" }],
+					statuses: [
+						{
+							key: "status",
+							state: "busy",
+							label: "Adding the server anyway…",
+						},
+					],
 					error: errorText(error),
 				});
 				await continueToScope(2000);
@@ -1062,7 +1167,11 @@ export class MCPAddWizardModel {
 				tone: "error",
 				lines: [{ text: "OAuth login cannot start without a host OAuth handler." }],
 				statuses: [
-					{ key: "status", state: "error", label: "OAuth login cannot start without a host OAuth handler." },
+					{
+						key: "status",
+						state: "error",
+						label: "OAuth login cannot start without a host OAuth handler.",
+					},
 				],
 			});
 			return;
@@ -1074,7 +1183,13 @@ export class MCPAddWizardModel {
 				tone: "error",
 				lines: [{ text: "Authorization and Token URLs are required." }],
 				footer: "go back",
-				statuses: [{ key: "status", state: "error", label: "Authorization and token URLs are required." }],
+				statuses: [
+					{
+						key: "status",
+						state: "error",
+						label: "Authorization and token URLs are required.",
+					},
+				],
 			});
 			return;
 		}
@@ -1088,7 +1203,10 @@ export class MCPAddWizardModel {
 				{ text: "Launching OAuth flow..." },
 				{ text: "Browser will open automatically.", tone: "muted" },
 				{ text: "" },
-				{ text: "If browser doesn't open, copy the URL from chat.", tone: "warning" },
+				{
+					text: "If browser doesn't open, copy the URL from chat.",
+					tone: "warning",
+				},
 			],
 			footer: "cancel",
 			statuses: [
@@ -1144,7 +1262,11 @@ export class MCPAddWizardModel {
 	}
 
 	async #healthCheck(): Promise<void> {
-		const signedIn: WizardStatus = { key: "signed-in", state: "ok", label: "Signed in" };
+		const signedIn: WizardStatus = {
+			key: "signed-in",
+			state: "ok",
+			label: "Signed in",
+		};
 		const checking = {
 			phase: PHASE_AUTH,
 			title: "Checking the server",
@@ -1159,7 +1281,14 @@ export class MCPAddWizardModel {
 				{ text: "Running connection health check...", tone: "muted" },
 				{ text: "Checking server connection...", tone: "muted", spinner: true },
 			],
-			statuses: [signedIn, { key: "health", state: "busy", label: "Waiting for the server to answer…" }],
+			statuses: [
+				signedIn,
+				{
+					key: "health",
+					state: "busy",
+					label: "Waiting for the server to answer…",
+				},
+			],
 		});
 		const stop = this.#clock.every(80, () => {
 			this.ticks++;
@@ -1194,11 +1323,18 @@ export class MCPAddWizardModel {
 								tone: "warning",
 							},
 							{ text: "" },
-							{ text: displayText(failure instanceof Error ? failure.message : String(failure)), tone: "muted" },
+							{
+								text: displayText(failure instanceof Error ? failure.message : String(failure)),
+								tone: "muted",
+							},
 						],
 						statuses: [
 							signedIn,
-							{ key: "health", state: "warn", label: "The server didn't answer; omp saves it anyway" },
+							{
+								key: "health",
+								state: "warn",
+								label: "The server didn't answer; omp saves it anyway",
+							},
 						],
 						error: errorText(failure),
 					}
@@ -1232,7 +1368,10 @@ export class MCPAddWizardModel {
 		const key = auth && s.authMethod === "manual" && s.apiKey ? s.apiKey : undefined;
 		const transport = s.transport ?? "stdio";
 		if (transport === "stdio") {
-			const config: MCPAddWizardStdioConfig = { type: "stdio", command: s.command };
+			const config: MCPAddWizardStdioConfig = {
+				type: "stdio",
+				command: s.command,
+			};
 			if (testing) config.timeout = 5000;
 			if (s.args) config.args = s.args.split(/\s+/).filter(Boolean);
 			if (oauth) config.auth = oauth;

@@ -9,7 +9,11 @@ type Attachments = Pick<SubmittedUserInput, "images" | "imageLinks">;
 function createHarness(
 	inputResult: { images?: ImageContent[]; text?: string } | Promise<{ images?: ImageContent[]; text?: string }>,
 ) {
-	const oldImage: ImageContent = { type: "image", data: "b2xk", mimeType: "image/png" };
+	const oldImage: ImageContent = {
+		type: "image",
+		data: "b2xk",
+		mimeType: "image/png",
+	};
 	const handlePlanModeCommand = vi.fn(async (_prompt?: string, _input?: Attachments) => true);
 	const handleVibeModeCommand = vi.fn(async (_prompt?: string, _input?: Attachments) => true);
 	const handleGoalModeCommand = vi.fn(async (_prompt?: string, _input?: Attachments) => true);
@@ -117,7 +121,11 @@ describe("mode command attachments", () => {
 		const submission = harness.editor.onSubmit?.("/plan inspect this [Image #1]");
 		if (!submission) throw new Error("expected editor submit handler");
 
-		const laterImage: ImageContent = { type: "image", data: "bmV3", mimeType: "image/png" };
+		const laterImage: ImageContent = {
+			type: "image",
+			data: "bmV3",
+			mimeType: "image/png",
+		};
 		harness.editor.setText("later draft");
 		harness.editor.pendingImages.push(laterImage);
 		harness.editor.pendingImageLinks.push("file:///later.png");
@@ -130,12 +138,19 @@ describe("mode command attachments", () => {
 		expect(harness.editor.pendingImageLinks).toEqual(["file:///later.png"]);
 	});
 	it("preserves later images when an extension rewrites input into a mode command", async () => {
-		const inputResult = Promise.withResolvers<{ images?: ImageContent[]; text?: string }>();
+		const inputResult = Promise.withResolvers<{
+			images?: ImageContent[];
+			text?: string;
+		}>();
 		const harness = createHarness(inputResult.promise);
 		const submission = harness.editor.onSubmit?.("inspect this");
 		if (!submission) throw new Error("expected editor submit handler");
 
-		const laterImage: ImageContent = { type: "image", data: "bmV3", mimeType: "image/png" };
+		const laterImage: ImageContent = {
+			type: "image",
+			data: "bmV3",
+			mimeType: "image/png",
+		};
 		harness.editor.setText("later draft");
 		harness.editor.pendingImages.push(laterImage);
 		harness.editor.pendingImageLinks.push("file:///later.png");
@@ -168,7 +183,11 @@ describe("mode command attachments", () => {
 		["/guided-goal", "handleGuidedGoalCommand"],
 	] as const)("restores a failed %s beside a later draft, remapping its image markers", async (command, handler) => {
 		const harness = createHarness({});
-		const laterImage: ImageContent = { type: "image", data: "bmV3", mimeType: "image/png" };
+		const laterImage: ImageContent = {
+			type: "image",
+			data: "bmV3",
+			mimeType: "image/png",
+		};
 		harness[handler].mockImplementationOnce(async () => {
 			harness.editor.setText("later [Image #1]");
 			harness.editor.pendingImages.splice(0, Infinity, laterImage);

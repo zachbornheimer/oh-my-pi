@@ -20,7 +20,10 @@ export interface HookLookOption {
 	readonly label: string;
 	readonly description?: string;
 	readonly disabled: boolean;
-	readonly marker?: { readonly kind: "radio" | "checkbox"; readonly checked: boolean };
+	readonly marker?: {
+		readonly kind: "radio" | "checkbox";
+		readonly checked: boolean;
+	};
 }
 
 /** The look's term facts (on the picker or the card). */
@@ -31,7 +34,10 @@ export type HookLookTerm = PickerTerm & {
 	readonly details: readonly string[];
 	readonly slider?: {
 		readonly caption?: string;
-		readonly segments: readonly { readonly label: string; readonly detail?: string }[];
+		readonly segments: readonly {
+			readonly label: string;
+			readonly detail?: string;
+		}[];
 		readonly index: number;
 	};
 	readonly outline: boolean;
@@ -178,7 +184,11 @@ function listRows(theme: Theme, term: HookLookTerm, width: number): { text: stri
 		for (const text of optionLines(theme, option, selected, mode, width))
 			rows.push({ text, highlight: selected && !option.disabled });
 	}
-	if (options.length === 0) rows.push({ text: theme.style("dim", "  No matching options"), highlight: false });
+	if (options.length === 0)
+		rows.push({
+			text: theme.style("dim", "  No matching options"),
+			highlight: false,
+		});
 	const searching = term.query.text.length > 0;
 	if (start > 0 || end < options.length || compact || searching) {
 		const shown = options.length === 0 ? 0 : term.cursor + 1;

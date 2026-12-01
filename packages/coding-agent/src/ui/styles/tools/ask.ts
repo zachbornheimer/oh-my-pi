@@ -45,7 +45,10 @@ function paintAsk(node: UiNode, cx: PaintContext): Block {
 	const term = props.term as Partial<AskTerm> | undefined;
 	const theme = cx.theme;
 	if (term?.fallback !== undefined) {
-		const head = statusLine(theme, { glyph: statusIcon(cx, "warning"), title: "Ask" });
+		const head = statusLine(theme, {
+			glyph: statusIcon(cx, "warning"),
+			title: "Ask",
+		});
 		const text = term.fallback ? `${head}\n${theme.fg("dim", term.fallback)}` : head;
 		return { rows: wrap(text, cx.width) };
 	}

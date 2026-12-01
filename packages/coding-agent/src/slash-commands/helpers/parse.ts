@@ -78,7 +78,10 @@ export function parseSubcommand(input: string): ParsedSubcommand {
 	if (!trimmed) return { verb: "", rest: "" };
 	const spaceIdx = trimmed.search(/\s/);
 	if (spaceIdx === -1) return { verb: trimmed.toLowerCase(), rest: "" };
-	return { verb: trimmed.slice(0, spaceIdx).toLowerCase(), rest: trimmed.slice(spaceIdx + 1).trim() };
+	return {
+		verb: trimmed.slice(0, spaceIdx).toLowerCase(),
+		rest: trimmed.slice(spaceIdx + 1).trim(),
+	};
 }
 
 /**

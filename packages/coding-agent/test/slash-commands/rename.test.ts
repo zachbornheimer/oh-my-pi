@@ -40,7 +40,9 @@ function createRuntime(
 	const agent = new Agent({
 		getApiKey: () => "test-key",
 		initialState: { model, systemPrompt: ["Test"], tools: [], messages: [] },
-		streamFn: createMockModel({ handler: { content: ["Looking at the cache."] } }).stream,
+		streamFn: createMockModel({
+			handler: { content: ["Looking at the cache."] },
+		}).stream,
 	});
 	session = new AgentSession({
 		agent,

@@ -97,7 +97,11 @@ export interface AskRow {
 
 /** A folded question's summary. */
 export type AskFoldSummary =
-	| { readonly kind: "pills"; readonly pills: readonly AskPill[]; readonly note?: string }
+	| {
+			readonly kind: "pills";
+			readonly pills: readonly AskPill[];
+			readonly note?: string;
+	  }
 	| { readonly kind: "answer"; readonly text: string; readonly note?: string };
 
 /** One option of a folded question. */
@@ -145,7 +149,10 @@ function optionLabelSpans(question: ExtensionAskDialogQuestion, index: number, l
 }
 
 /** The pills a fold shows (the chosen ones always among them) and how many hide behind `+N`. */
-export function foldPills(pills: readonly AskPill[]): { shown: (AskPill & { cut: string })[]; hidden: number } {
+export function foldPills(pills: readonly AskPill[]): {
+	shown: (AskPill & { cut: string })[];
+	hidden: number;
+} {
 	let room = Math.max(0, PILL_LIMIT - pills.filter(pill => pill.chosen).length);
 	const kept = pills.filter(pill => {
 		if (pill.chosen) return true;
@@ -166,14 +173,25 @@ function isAnswered(state: AskQuestionState): boolean {
 
 /** A prompt's outcome: the submitted value, or after a cancel the draft the host kept. */
 type PromptOutcome =
-	| { readonly submitted: true; readonly text: string; readonly images: ImageContent[] | undefined }
-	| { readonly submitted: false; readonly draft: AskDialogPromptValue | undefined };
+	| {
+			readonly submitted: true;
+			readonly text: string;
+			readonly images: ImageContent[] | undefined;
+	  }
+	| {
+			readonly submitted: false;
+			readonly draft: AskDialogPromptValue | undefined;
+	  };
 
 function promptOutcome(result: string | AskDialogPromptValue | AskDialogPromptDraft | undefined): PromptOutcome {
 	if (result === undefined) return { submitted: false, draft: undefined };
 	if (typeof result === "string") return { submitted: true, text: result, images: undefined };
 	if ("draft" in result) return { submitted: false, draft: result.draft };
-	return { submitted: true, text: result.text, images: result.images?.length ? result.images : undefined };
+	return {
+		submitted: true,
+		text: result.text,
+		images: result.images?.length ? result.images : undefined,
+	};
 }
 
 function clearNote(state: AskQuestionState): void {
@@ -263,7 +281,12 @@ export class AskDialogModel {
 			label: labels[index] ?? sanitizeCarriageReturns(option.label),
 			optionIndex: index,
 		}));
-		rows.push({ kind: "other", key: "other", label: OTHER_OPTION, optionIndex: undefined });
+		rows.push({
+			kind: "other",
+			key: "other",
+			label: OTHER_OPTION,
+			optionIndex: undefined,
+		});
 		return rows;
 	}
 
@@ -864,7 +887,12 @@ export function AskDialog(props: AskDialogProps): JSXNode {
 							motionKey="skip"
 							role="omp.ask.skip"
 							wrap="word"
-							spans={[{ s: "warning", t: `${currentTheme().symbols.symbol("status.warning")} ${notice}` }]}
+							spans={[
+								{
+									s: "warning",
+									t: `${currentTheme().symbols.symbol("status.warning")} ${notice}`,
+								},
+							]}
 						/>
 					)
 				);

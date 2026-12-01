@@ -163,11 +163,19 @@ export const cfgCompactionThresholdPercent = register({
 		label: "Compaction Threshold",
 		description: "Percent threshold for context maintenance; set to Default to use legacy reserve-based behavior",
 		options: [
-			{ value: "default", label: "Default", description: "Window less its reserve, at most 690K tokens" },
+			{
+				value: "default",
+				label: "Default",
+				description: "Window less its reserve, at most 690K tokens",
+			},
 			{ value: "10", label: "10%", description: "Extremely early maintenance" },
 			{ value: "20", label: "20%", description: "Very early maintenance" },
 			{ value: "30", label: "30%", description: "Early maintenance" },
-			{ value: "40", label: "40%", description: "Moderately early maintenance" },
+			{
+				value: "40",
+				label: "40%",
+				description: "Moderately early maintenance",
+			},
 			{ value: "50", label: "50%", description: "Halfway point" },
 			{ value: "60", label: "60%", description: "Moderate context usage" },
 			{ value: "70", label: "70%", description: "Balanced" },
@@ -190,14 +198,46 @@ export const cfgCompactionThresholdTokens = register({
 		label: "Compaction Token Limit",
 		description: "Fixed token limit for context maintenance; overrides percentage if set",
 		options: [
-			{ value: "default", label: "Default", description: "Use percentage-based threshold" },
-			{ value: "25000", label: "25K tokens", description: "1/8 of a 200K window" },
-			{ value: "50000", label: "50K tokens", description: "1/4 of a 200K window" },
-			{ value: "100000", label: "100K tokens", description: "1/2 of a 200K window" },
-			{ value: "150000", label: "150K tokens", description: "3/4 of a 200K window" },
-			{ value: "200000", label: "200K tokens", description: "Full standard context window" },
-			{ value: "300000", label: "300K tokens", description: "Large context window" },
-			{ value: "500000", label: "500K tokens", description: "Very large context window" },
+			{
+				value: "default",
+				label: "Default",
+				description: "Use percentage-based threshold",
+			},
+			{
+				value: "25000",
+				label: "25K tokens",
+				description: "1/8 of a 200K window",
+			},
+			{
+				value: "50000",
+				label: "50K tokens",
+				description: "1/4 of a 200K window",
+			},
+			{
+				value: "100000",
+				label: "100K tokens",
+				description: "1/2 of a 200K window",
+			},
+			{
+				value: "150000",
+				label: "150K tokens",
+				description: "3/4 of a 200K window",
+			},
+			{
+				value: "200000",
+				label: "200K tokens",
+				description: "Full standard context window",
+			},
+			{
+				value: "300000",
+				label: "300K tokens",
+				description: "Large context window",
+			},
+			{
+				value: "500000",
+				label: "500K tokens",
+				description: "Very large context window",
+			},
 		],
 	},
 });
@@ -316,7 +356,11 @@ export const cfgCompactionKeepRecentTokens = register({
 	default: 20000,
 });
 
-export const cfgCompactionAutoContinue = register({ id: "compaction.autoContinue", type: "boolean", default: true });
+export const cfgCompactionAutoContinue = register({
+	id: "compaction.autoContinue",
+	type: "boolean",
+	default: true,
+});
 
 export const cfgCompactionRemoteEndpoint = register({
 	id: "compaction.remoteEndpoint",
@@ -442,7 +486,9 @@ export const cfgCompaction = combine({
  * never configured directly: a `compaction.modelThresholds` token entry sets it
  * for its model (see `applyModelCompactionThreshold`).
  */
-export type CompactionSettings = SettingValueOf<typeof cfgCompaction> & { baseWindowTokens?: number };
+export type CompactionSettings = SettingValueOf<typeof cfgCompaction> & {
+	baseWindowTokens?: number;
+};
 
 // Experimental: snapcompact inline imaging (transient, per-request; never persisted)
 export const cfgSnapcompactSystemPrompt = register({
@@ -457,7 +503,11 @@ export const cfgSnapcompactSystemPrompt = register({
 		description:
 			"Experimental: render selected system prompt text as dense PNG image(s) and attach to the first user message (vision models only). Saves tokens; loses prompt caching for imaged text.",
 		options: [
-			{ value: "none", label: "None", description: "Keep the system prompt as text." },
+			{
+				value: "none",
+				label: "None",
+				description: "Keep the system prompt as text.",
+			},
 			{
 				value: "agents-md",
 				label: "AGENTS.md",
@@ -516,18 +566,66 @@ export const cfgToolsFormat = register({
 				label: "Auto",
 				description: "Use native tool calls unless the model is known not to support them.",
 			},
-			{ value: "native", label: "Native", description: "Use provider-native tool calls." },
-			{ value: "glm", label: "GLM", description: "Use GLM-style in-band tool calls." },
-			{ value: "hermes", label: "Hermes", description: "Use Hermes-style in-band tool calls." },
-			{ value: "kimi", label: "Kimi", description: "Use Kimi-style in-band tool calls." },
-			{ value: "xml", label: "XML", description: "Use generic XML in-band tool calls." },
-			{ value: "anthropic", label: "Anthropic", description: "Use Anthropic-style in-band tool calls." },
-			{ value: "deepseek", label: "DeepSeek", description: "Use DeepSeek-style in-band tool calls." },
-			{ value: "harmony", label: "Harmony", description: "Use Harmony-style in-band tool calls." },
-			{ value: "qwen3", label: "Qwen3", description: "Use the Qwen3 owned dialect." },
-			{ value: "gemini", label: "Gemini", description: "Use the Gemini owned dialect." },
-			{ value: "gemma", label: "Gemma", description: "Use the Gemma owned dialect." },
-			{ value: "minimax", label: "MiniMax", description: "Use the MiniMax owned dialect." },
+			{
+				value: "native",
+				label: "Native",
+				description: "Use provider-native tool calls.",
+			},
+			{
+				value: "glm",
+				label: "GLM",
+				description: "Use GLM-style in-band tool calls.",
+			},
+			{
+				value: "hermes",
+				label: "Hermes",
+				description: "Use Hermes-style in-band tool calls.",
+			},
+			{
+				value: "kimi",
+				label: "Kimi",
+				description: "Use Kimi-style in-band tool calls.",
+			},
+			{
+				value: "xml",
+				label: "XML",
+				description: "Use generic XML in-band tool calls.",
+			},
+			{
+				value: "anthropic",
+				label: "Anthropic",
+				description: "Use Anthropic-style in-band tool calls.",
+			},
+			{
+				value: "deepseek",
+				label: "DeepSeek",
+				description: "Use DeepSeek-style in-band tool calls.",
+			},
+			{
+				value: "harmony",
+				label: "Harmony",
+				description: "Use Harmony-style in-band tool calls.",
+			},
+			{
+				value: "qwen3",
+				label: "Qwen3",
+				description: "Use the Qwen3 owned dialect.",
+			},
+			{
+				value: "gemini",
+				label: "Gemini",
+				description: "Use the Gemini owned dialect.",
+			},
+			{
+				value: "gemma",
+				label: "Gemma",
+				description: "Use the Gemma owned dialect.",
+			},
+			{
+				value: "minimax",
+				label: "MiniMax",
+				description: "Use the MiniMax owned dialect.",
+			},
 		],
 	},
 });

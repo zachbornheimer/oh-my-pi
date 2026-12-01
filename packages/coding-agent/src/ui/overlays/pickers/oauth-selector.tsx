@@ -140,7 +140,12 @@ export function OAuthSelector(props: OAuthSelectorProps): JSXNode {
 			}
 			let entry = groups.get(group.title);
 			if (!entry) {
-				entry = { id: `group:${group.title}`, title: group.title, label: group.label, members: [] };
+				entry = {
+					id: `group:${group.title}`,
+					title: group.title,
+					label: group.label,
+					members: [],
+				};
 				groups.set(group.title, entry);
 				entries.push(entry);
 			}
@@ -282,7 +287,11 @@ export function OAuthSelector(props: OAuthSelectorProps): JSXNode {
 		revision();
 		return entries().map(entry =>
 			isGroup(entry)
-				? { id: entry.id, label: entry.label, mark: providerMark(entry.members[0]!.id) }
+				? {
+						id: entry.id,
+						label: entry.label,
+						mark: providerMark(entry.members[0]!.id),
+					}
 				: item(entry),
 		);
 	});
@@ -299,7 +308,9 @@ export function OAuthSelector(props: OAuthSelectorProps): JSXNode {
 			group()
 				? pickerAction("back", "Back", cancelKbd(), { end: true })
 				: sheet
-					? pickerAction(sheet.leave.id, sheet.leave.label, cancelKbd(), { end: true })
+					? pickerAction(sheet.leave.id, sheet.leave.label, cancelKbd(), {
+							end: true,
+						})
 					: closeAction(),
 		];
 	};
@@ -386,7 +397,8 @@ export function OAuthSelector(props: OAuthSelectorProps): JSXNode {
 							setQuery({ text: "", cursor: 0 });
 							status.set(null);
 						});
-					} else if (act === "back" || act === "close" || act === "cancel" || act === sheetProp("leave")?.id) leave();
+					} else if (act === "back" || act === "close" || act === "cancel" || act === sheetProp("leave")?.id)
+						leave();
 				}}
 			/>
 		</col>

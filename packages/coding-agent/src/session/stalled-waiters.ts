@@ -62,12 +62,23 @@ export function stalledWaiters(
 		// A message the parent sent after the wait began is ending it.
 		const lastMessageAt = bus.lastMessageAt(agentId, waiter) ?? 0;
 		if (ref?.parentId !== agentId || since < lastMessageAt) continue;
-		direct.set(waiter, { id: waiter, via, since, key: `${waiter}\0parent\0${lastMessageAt}` });
+		direct.set(waiter, {
+			id: waiter,
+			via,
+			since,
+			key: `${waiter}\0parent\0${lastMessageAt}`,
+		});
 	}
 	const waiters = [...direct.values()];
 	for (const { waiter, since, via } of blocked) {
 		const through = via.length > 0 ? direct.get(via[via.length - 1]) : undefined;
-		if (through) waiters.push({ id: waiter, via, since, key: `${waiter}\0via\0${through.key}` });
+		if (through)
+			waiters.push({
+				id: waiter,
+				via,
+				since,
+				key: `${waiter}\0via\0${through.key}`,
+			});
 	}
 	return waiters;
 }
@@ -96,7 +107,10 @@ export class StallGuard {
 			this.#noticed.delete(key);
 		}
 		return prompt.render(stalledWaitersTemplate, {
-			waiters: waiters.map(waiter => ({ ...waiter, ago: formatDuration(now - waiter.since) })),
+			waiters: waiters.map(waiter => ({
+				...waiter,
+				ago: formatDuration(now - waiter.since),
+			})),
 		});
 	}
 }

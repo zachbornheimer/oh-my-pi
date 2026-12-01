@@ -11,7 +11,13 @@ class SkewedStorage extends MemorySessionStorage {
 	}
 }
 
-const HEADER = JSON.stringify({ type: "session", id: "s1", version: 1, timestamp: "t", cwd: "/c" });
+const HEADER = JSON.stringify({
+	type: "session",
+	id: "s1",
+	version: 1,
+	timestamp: "t",
+	cwd: "/c",
+});
 const LINE = JSON.stringify({ type: "message", id: "m1" });
 
 describe("loadSessionFile sourceSize", () => {

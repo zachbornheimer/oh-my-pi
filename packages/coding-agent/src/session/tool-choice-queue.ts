@@ -146,7 +146,11 @@ export class ToolChoiceQueue {
 				this.#queue.shift();
 				continue;
 			}
-			this.#inFlight = { directive: head, yielded: result.value, invoked: false };
+			this.#inFlight = {
+				directive: head,
+				yielded: result.value,
+				invoked: false,
+			};
 			return result.value;
 		}
 		return undefined;

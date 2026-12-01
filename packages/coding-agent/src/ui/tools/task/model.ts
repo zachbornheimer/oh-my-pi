@@ -229,7 +229,10 @@ export function noticeLines(text: string): string[] {
 
 /** The first text block of a result. */
 export function resultText(result: {
-	readonly content: readonly { readonly type: string; readonly text?: string }[];
+	readonly content: readonly {
+		readonly type: string;
+		readonly text?: string;
+	}[];
 }): string {
 	return result.content.find(block => block.type === "text")?.text ?? "";
 }
@@ -252,7 +255,11 @@ export function yieldRecords(value: unknown): YieldRecord[] {
 		if (typeof record.type === "string") type = record.type;
 		else if (Array.isArray(record.type) && record.type.every(label => typeof label === "string"))
 			type = record.type as string[];
-		out.push({ data: record.data, type, status: typeof record.status === "string" ? record.status : undefined });
+		out.push({
+			data: record.data,
+			type,
+			status: typeof record.status === "string" ? record.status : undefined,
+		});
 	}
 	return out;
 }
@@ -301,7 +308,11 @@ export function reviewVerdict(records: readonly YieldRecord[]): ReviewVerdict | 
 				}
 			}
 			return {
-				summary: { overall_correctness: verdict, explanation: record.explanation, confidence: record.confidence },
+				summary: {
+					overall_correctness: verdict,
+					explanation: record.explanation,
+					confidence: record.confidence,
+				},
 				findings,
 			};
 		}

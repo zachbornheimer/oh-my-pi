@@ -182,7 +182,9 @@ export class TtsrCoordinator {
 			assistantEvent.content.length > 0 &&
 			!this.#abortPending
 		) {
-			matchContext = { source: assistantEvent.type === "text_end" ? "text" : "thinking" };
+			matchContext = {
+				source: assistantEvent.type === "text_end" ? "text" : "thinking",
+			};
 			delta = "";
 			isFinal = true;
 		}
@@ -217,7 +219,12 @@ export class TtsrCoordinator {
 		args: unknown,
 	): Promise<{ block?: boolean; reason?: string } | undefined> {
 		if (!this.#manager?.hasRules()) return undefined;
-		const toolCall = { type: "toolCall", id: toolCallId, name: tool.name, arguments: args } as ToolCall;
+		const toolCall = {
+			type: "toolCall",
+			id: toolCallId,
+			name: tool.name,
+			arguments: args,
+		} as ToolCall;
 		const matchContext = this.#inspector.matchContext(toolCall, 0);
 		let matches: Rule[];
 		let matched: Record<string, string>;
@@ -250,7 +257,10 @@ export class TtsrCoordinator {
 			)
 			.join("\n\n");
 		this.#markInjected(matches.map(rule => rule.name));
-		return { block: true, reason: this.#formatAbortReason(matches) + "\n" + reminder };
+		return {
+			block: true,
+			reason: this.#formatAbortReason(matches) + "\n" + reminder,
+		};
 	}
 
 	/** Settles the previous resume gate, queues any deferred injection, and starts judged-rule checks. */
@@ -283,7 +293,10 @@ export class TtsrCoordinator {
 		];
 		for (const [index, block] of message.content.entries()) {
 			if (block.type === "toolCall" && !this.#endedToolCalls.has(index)) {
-				streams.push({ context: this.#inspector.matchContext(block, index), toolCall: block });
+				streams.push({
+					context: this.#inspector.matchContext(block, index),
+					toolCall: block,
+				});
 			}
 		}
 		for (const { context, toolCall } of streams) {
@@ -350,7 +363,10 @@ export class TtsrCoordinator {
 			context.addAdditionalContext(reminder);
 			return undefined;
 		}
-		return { ...result, content: [{ type: "text", text: reminder }, ...result.content] };
+		return {
+			...result,
+			content: [{ type: "text", text: reminder }, ...result.content],
+		};
 	}
 
 	cancelBridgedToolCall(toolCallId: string): void {
@@ -808,7 +824,10 @@ export class TtsrCoordinator {
 				}
 				const injection = this.#getInjectionContent(ttsrInterruptTemplate);
 				if (injection) {
-					const details = { rules: injection.rules.map(rule => rule.name), matched: injection.matched };
+					const details = {
+						rules: injection.rules.map(rule => rule.name),
+						matched: injection.matched,
+					};
 					this.#host.agent.appendMessage({
 						role: "custom",
 						customType: "ttsr-injection",

@@ -189,11 +189,19 @@ function entryParts(entry: SessionTreeEntry, toolCalls: ReadonlyMap<string, Tree
 			}
 			return [
 				{ t: `[${String(record.customType)}]: `, s: "customMessageLabel" },
-				{ t: normalize(stripSystemWrapperTags(joinTextContent(record.content))), s: "muted" },
+				{
+					t: normalize(stripSystemWrapperTags(joinTextContent(record.content))),
+					s: "muted",
+				},
 			];
 		}
 		case "compaction":
-			return [{ t: `[compaction: ${Math.round(Number(record.tokensBefore) / 1000)}k tokens]`, s: "borderAccent" }];
+			return [
+				{
+					t: `[compaction: ${Math.round(Number(record.tokensBefore) / 1000)}k tokens]`,
+					s: "borderAccent",
+				},
+			];
 		case "branch_summary":
 			return [{ t: "[branch summary]: ", s: "warning" }, { t: normalize(String(record.summary)) }];
 		case "model_change":
@@ -213,7 +221,12 @@ function entryParts(entry: SessionTreeEntry, toolCalls: ReadonlyMap<string, Tree
 		case "service_tier_change":
 			return [{ t: serviceTierLabel(record.serviceTier), s: "dim" }];
 		case "credential_pin":
-			return [{ t: `[credential pin: ${sanitizeTreeField(String(record.provider))}]`, s: "dim" }];
+			return [
+				{
+					t: `[credential pin: ${sanitizeTreeField(String(record.provider))}]`,
+					s: "dim",
+				},
+			];
 		default:
 			return [{ t: `[${record.type.replaceAll("_", " ")}]`, s: "dim" }];
 	}
@@ -271,7 +284,14 @@ export function TreeSelector(props: TreeSelectorProps): JSXNode {
 		const ordered = activeFirst(nodes);
 		for (let index = ordered.length - 1; index >= 0; index--) {
 			const lastSibling = index === ordered.length - 1;
-			pending.push({ node: ordered[index]!, depth, parent, siblings: ordered.length, lastSibling, guides });
+			pending.push({
+				node: ordered[index]!,
+				depth,
+				parent,
+				siblings: ordered.length,
+				lastSibling,
+				guides,
+			});
 		}
 	};
 	pushSiblings(props.roots, 0, undefined, []);
@@ -396,7 +416,10 @@ export function TreeSelector(props: TreeSelectorProps): JSXNode {
 		const id = selected();
 		if (!id) return;
 		const current = labels().get(id) ?? "";
-		labelEditor.set({ entryId: id, line: { text: current, cursor: current.length } });
+		labelEditor.set({
+			entryId: id,
+			line: { text: current, cursor: current.length },
+		});
 	};
 	const saveLabel = (): void => {
 		const editor = labelEditor();
@@ -455,7 +478,10 @@ export function TreeSelector(props: TreeSelectorProps): JSXNode {
 		);
 		const indexByHead = new Map<string, number>();
 		for (let at = 0; at < ordered.length; at++) for (const head of ordered[at]!.heads) indexByHead.set(head, at);
-		return { targets: ordered.map(entry => entry.target.entry.id), indexByHead };
+		return {
+			targets: ordered.map(entry => entry.target.entry.id),
+			indexByHead,
+		};
 	});
 	/** The head of the branch holding `id` at its nearest fork. */
 	const branchHeadOf = (id: string): string | undefined => {
@@ -602,7 +628,10 @@ export function TreeSelector(props: TreeSelectorProps): JSXNode {
 				{ t: " to clear the search", s: "muted" },
 			];
 		return [
-			{ t: `${rows.length} entries hidden by the current filter ${FILTER_LABELS[filter()]}. Press `, s: "muted" },
+			{
+				t: `${rows.length} entries hidden by the current filter ${FILTER_LABELS[filter()]}. Press `,
+				s: "muted",
+			},
 			{ t: "alt+a", s: "key" },
 			{ t: " to show all, ", s: "muted" },
 			{ t: "alt+d", s: "key" },
@@ -611,7 +640,12 @@ export function TreeSelector(props: TreeSelectorProps): JSXNode {
 	};
 	const actions = (): TspPickerAction[] =>
 		labelEditor()
-			? [pickerAction("label-save", "Save label", confirmKbd(), { primary: true }), closeAction("Cancel")]
+			? [
+					pickerAction("label-save", "Save label", confirmKbd(), {
+						primary: true,
+					}),
+					closeAction("Cancel"),
+				]
 			: [
 					pickerAction("switch", "Switch", confirmKbd(), { primary: true }),
 					pickerAction("summarize", "Summarize & switch", ["shift", "enter"]),

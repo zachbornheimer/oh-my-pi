@@ -30,7 +30,12 @@ describe("recoverInlineSloppyEdit", () => {
 	test("lifts a stray payload out of prose into a synthetic edit tool call", () => {
 		// Header bodies run to EOF, so trailing prose needs the explicit `*** End Patch` boundary.
 		const message = assistant(
-			[{ type: "text", text: `Fixing the constant.\n\n${payload}\n*** End Patch\n\nDone.` }],
+			[
+				{
+					type: "text",
+					text: `Fixing the constant.\n\n${payload}\n*** End Patch\n\nDone.`,
+				},
+			],
 			"stop",
 		);
 
@@ -39,7 +44,9 @@ describe("recoverInlineSloppyEdit", () => {
 		expect(text?.type === "text" && text.text).toBe("Fixing the constant.\n\n*** End Patch\n\nDone.");
 		const call = message.content.find(block => block.type === "toolCall");
 		expect(call?.type === "toolCall" && call.name).toBe("edit");
-		expect(call?.type === "toolCall" && call.arguments).toEqual({ input: payload });
+		expect(call?.type === "toolCall" && call.arguments).toEqual({
+			input: payload,
+		});
 		expect(call?.type === "toolCall" && call.rawBlock).toBe(payload);
 	});
 
@@ -61,7 +68,12 @@ describe("recoverInlineSloppyEdit", () => {
 		const message = assistant(
 			[
 				{ type: "text", text: payload },
-				{ type: "toolCall", id: "call-1", name: "read", arguments: { path: "src/a.ts" } },
+				{
+					type: "toolCall",
+					id: "call-1",
+					name: "read",
+					arguments: { path: "src/a.ts" },
+				},
 			],
 			"stop",
 		);

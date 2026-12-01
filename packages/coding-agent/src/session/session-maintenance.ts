@@ -585,7 +585,11 @@ export interface SessionMaintenanceHost {
 	runRecoveryCompactionWithRollback(
 		reason: "overflow" | "incomplete",
 		message: AssistantMessage,
-		options: { autoContinue: boolean; triggerContextTokens?: number; excludeMediaMethods?: boolean },
+		options: {
+			autoContinue: boolean;
+			triggerContextTokens?: number;
+			excludeMediaMethods?: boolean;
+		},
 	): Promise<CompactionCheckResult>;
 	parseRetryAfterMsFromError(errorMessage: string): number | undefined;
 	setModelTemporary(
@@ -613,7 +617,11 @@ interface ArchiveReader {
 function archiveReader(model: Model): ArchiveReader {
 	const excludeThinking = !snapcompact.readerIncludesThinking(model);
 	const withoutFrames = !sendsImageInputOnWire(model);
-	return { excludeThinking, withoutFrames, key: `${excludeThinking}:${withoutFrames}` };
+	return {
+		excludeThinking,
+		withoutFrames,
+		key: `${excludeThinking}:${withoutFrames}`,
+	};
 }
 
 /**
@@ -822,7 +830,10 @@ export class SessionMaintenance {
 	 */
 	#withPlanProtection<T extends { protectedTools: ProtectedToolMatcher[] }>(config: T): T {
 		const planMatcher = createPlanReadMatcher(() => this.#host.planReferencePath());
-		return { ...config, protectedTools: [...config.protectedTools, planMatcher] };
+		return {
+			...config,
+			protectedTools: [...config.protectedTools, planMatcher],
+		};
 	}
 
 	/**
@@ -1012,7 +1023,9 @@ export class SessionMaintenance {
 	 * session state exactly as the request resolves it.
 	 */
 	#replaysNativeHistory(message: AssistantMessage, nativeHistoryReplay: boolean): boolean {
-		return replaysNativeResponsesHistory(message, this.#model, { nativeHistoryReplay });
+		return replaysNativeResponsesHistory(message, this.#model, {
+			nativeHistoryReplay,
+		});
 	}
 
 	/**
@@ -1047,7 +1060,13 @@ export class SessionMaintenance {
 	): Promise<ShakeResult> {
 		if (mode === "images") {
 			const { removed, tokensFreed } = await this.#host.dropImages();
-			return { mode, toolResultsDropped: 0, blocksDropped: 0, imagesDropped: removed, tokensFreed };
+			return {
+				mode,
+				toolResultsDropped: 0,
+				blocksDropped: 0,
+				imagesDropped: removed,
+				tokensFreed,
+			};
 		}
 
 		if (mode === "thinking") {
@@ -1180,7 +1199,12 @@ export class SessionMaintenance {
 			let savings: number;
 			({ replacements, replacementTokenCounts, savings } = calculateReplacementState(artifactId));
 			if (opts.toolResultsOnly && savings < config.minSavings) {
-				return { mode, toolResultsDropped: 0, blocksDropped: 0, tokensFreed: 0 };
+				return {
+					mode,
+					toolResultsDropped: 0,
+					blocksDropped: 0,
+					tokensFreed: 0,
+				};
 			}
 			if (reservedArtifact.path && reservedArtifact.id) {
 				try {
@@ -1199,7 +1223,12 @@ export class SessionMaintenance {
 				}
 				({ replacements, replacementTokenCounts, savings } = calculateReplacementState(artifactId));
 				if (opts.toolResultsOnly && savings < config.minSavings) {
-					return { mode, toolResultsDropped: 0, blocksDropped: 0, tokensFreed: 0 };
+					return {
+						mode,
+						toolResultsDropped: 0,
+						blocksDropped: 0,
+						tokensFreed: 0,
+					};
 				}
 			}
 		} finally {
@@ -1408,7 +1437,10 @@ export class SessionMaintenance {
 		const compactionSignal = options?.signal
 			? AbortSignal.any([compactionAbortController.signal, options.signal])
 			: compactionAbortController.signal;
-		if (compactionSignal.aborted) throw new CompactionCancelledError(undefined, { cause: compactionSignal.reason });
+		if (compactionSignal.aborted)
+			throw new CompactionCancelledError(undefined, {
+				cause: compactionSignal.reason,
+			});
 		const manualCompactionCleanup =
 			ownsCompactionController && !background ? Promise.withResolvers<void>() : undefined;
 		if (ownsCompactionController) {
@@ -1437,7 +1469,10 @@ export class SessionMaintenance {
 				// its behalf would nudge the model on the previous transcript instead.
 				const interruptedActiveTurn = this.#host.agent.state.isStreaming;
 				this.#host.disconnectFromAgent();
-				await this.#host.abort({ goalReason: "internal", preserveCompaction: true });
+				await this.#host.abort({
+					goalReason: "internal",
+					preserveCompaction: true,
+				});
 				resumeInterruptedTurn =
 					(interruptedActiveTurn || inheritedResume) &&
 					options?.suppressContinuation !== true &&
@@ -1447,7 +1482,10 @@ export class SessionMaintenance {
 			if (ownsCompactionController) {
 				manualCompactionStarted = true;
 				await this.#emitLifecycleEvent(
-					{ type: "manual_compaction_start", ...(compactMode ? { mode: compactMode.name } : {}) },
+					{
+						type: "manual_compaction_start",
+						...(compactMode ? { mode: compactMode.name } : {}),
+					},
 					false,
 				);
 			}
@@ -1717,13 +1755,18 @@ export class SessionMaintenance {
 				firstKeptEntryId = snapcompactResult.firstKeptEntryId;
 				tokensBefore = snapcompactResult.tokensBefore;
 				details = snapcompactResult.details;
-				preserveData = { ...compactionPrep.preserveData, ...snapcompactResult.preserveData };
+				preserveData = {
+					...compactionPrep.preserveData,
+					...snapcompactResult.preserveData,
+				};
 			} else if (selectedMethod === "handoff") {
 				if (
 					snapshot &&
 					(snapshot.generation !== this.#host.promptGeneration() || this.#host.isSessionTransitioning())
 				) {
-					throw new CompactionCancelledError(undefined, { cause: compactionSignal.reason });
+					throw new CompactionCancelledError(undefined, {
+						cause: compactionSignal.reason,
+					});
 				}
 				const document = await this.#host.generateHandoffDocument(options?.internalGuidance ?? customInstructions, {
 					model: activeModel,
@@ -1780,10 +1823,14 @@ export class SessionMaintenance {
 				} catch (err) {
 					if (err instanceof CompactionCancelledError) {
 						if (!compactionSignal.aborted || err.cause !== undefined) throw err;
-						throw new CompactionCancelledError(err.message, { cause: compactionSignal.reason });
+						throw new CompactionCancelledError(err.message, {
+							cause: compactionSignal.reason,
+						});
 					}
 					if (compactionSignal.aborted && err instanceof Error && err.name === "AbortError") {
-						throw new CompactionCancelledError(undefined, { cause: compactionSignal.reason });
+						throw new CompactionCancelledError(undefined, {
+							cause: compactionSignal.reason,
+						});
 					}
 					throw err;
 				}
@@ -1791,7 +1838,9 @@ export class SessionMaintenance {
 
 			const commit = async (activeMessages?: AgentMessage[]): Promise<void> => {
 				if (compactionSignal.aborted) {
-					throw new CompactionCancelledError(undefined, { cause: compactionSignal.reason });
+					throw new CompactionCancelledError(undefined, {
+						cause: compactionSignal.reason,
+					});
 				}
 				if (snapshot) {
 					const branch = manager.getBranchView();
@@ -1930,7 +1979,12 @@ export class SessionMaintenance {
 			error instanceof Error ? error.message : error === undefined ? "Compaction failed" : String(error);
 		if (error instanceof ManualCompactionNoOpError) {
 			return this.#emitLifecycleEvent(
-				{ type: "manual_compaction_end", aborted: false, skipped: true, errorMessage },
+				{
+					type: "manual_compaction_end",
+					aborted: false,
+					skipped: true,
+					errorMessage,
+				},
 				false,
 			);
 		}
@@ -2256,7 +2310,10 @@ export class SessionMaintenance {
 					await this.#host.sessionManager.rewriteEntries();
 				}
 				this.#host.emitNotice("warning", warning, "compaction");
-				return { ...COMPACTION_CHECK_BLOCK_AUTOMATIC_CONTINUATION, historyRewritten: true };
+				return {
+					...COMPACTION_CHECK_BLOCK_AUTOMATIC_CONTINUATION,
+					historyRewritten: true,
+				};
 			}
 			if (willRetry) {
 				this.#host.scheduleAgentContinue({
@@ -2625,7 +2682,10 @@ export class SessionMaintenance {
 		if (!this.#bridgeMethod()) return undefined;
 		const latest = getLatestCompactionEntry(this.#host.sessionManager.getBranch());
 		const keptTokens = latest?.tokensAfter ?? this.#compactionSettings.keepRecentTokens + BRIDGE_SUMMARY_TOKENS;
-		return { summaryTokens: BRIDGE_SUMMARY_TOKENS, keptTokens: Math.min(keptTokens, promptTokens) };
+		return {
+			summaryTokens: BRIDGE_SUMMARY_TOKENS,
+			keptTokens: Math.min(keptTokens, promptTokens),
+		};
 	}
 
 	/**
@@ -2878,7 +2938,9 @@ export class SessionMaintenance {
 			this.#host.settings.revision,
 		);
 		const emptyWrapperTokens = this.#countProjectedMessages([
-			createCompactionSummaryMessage("", 0, new Date(0).toISOString(), { method: armed.method }),
+			createCompactionSummaryMessage("", 0, new Date(0).toISOString(), {
+				method: armed.method,
+			}),
 		]);
 		const maxArmedBaseline = Math.max(
 			branchCurrentTokens,
@@ -2996,7 +3058,9 @@ export class SessionMaintenance {
 		// plan reference. Clear the sent-flag so #buildPlanReferenceMessage re-reads
 		// the plan from disk and re-injects it on the next turn (issue #1246).
 		this.#host.resetPlanReference();
-		this.#host.resetAdvisorRuntimes(args.advisorResetReason, { compacted: true });
+		this.#host.resetAdvisorRuntimes(args.advisorResetReason, {
+			compacted: true,
+		});
 		this.#host.syncTodoPhasesFromBranch();
 		if (args.codexCompaction) {
 			this.#host.resetCodexProviderAfterCompaction(args.codexCompaction);
@@ -3058,7 +3122,10 @@ export class SessionMaintenance {
 	}
 
 	#estimatePrePromptContextTokens(messages: AgentMessage[], contextWindow: number): number {
-		const breakdown = this.#host.getContextBreakdown({ contextWindow, pendingMessages: messages });
+		const breakdown = this.#host.getContextBreakdown({
+			contextWindow,
+			pendingMessages: messages,
+		});
 		const localEstimate = this.#estimateStoredContextTokens(messages);
 		// Floor by the local estimate: a payload-shrinking before_provider_request
 		// hook deflates the provider-anchored breakdown, which must not suppress
@@ -3184,7 +3251,9 @@ export class SessionMaintenance {
 		await this.runAutoCompaction("threshold", false, {
 			autoContinue: false,
 			triggerContextTokens: contextTokens,
-			pendingContextTokens: this.#tokenizer.countMessages(messages, { excludeEncryptedReasoning: true }),
+			pendingContextTokens: this.#tokenizer.countMessages(messages, {
+				excludeEncryptedReasoning: true,
+			}),
 			preparedContextTokens: this.#estimateStoredContextTokens(),
 			phase: "pre_turn",
 		});
@@ -3810,7 +3879,11 @@ export class SessionMaintenance {
 					this.#host.emitNotice("error", finalError, "compaction");
 					// Without this the dropped turn leaves no error behind, so the task
 					// executor reads the run as idle and re-prompts it into the same loop.
-					this.#host.retainTerminalFailure({ ...assistantMessage, stopReason: "error", errorMessage: finalError });
+					this.#host.retainTerminalFailure({
+						...assistantMessage,
+						stopReason: "error",
+						errorMessage: finalError,
+					});
 					return COMPACTION_CHECK_BLOCK_AUTOMATIC_CONTINUATION;
 				}
 				this.#incompleteRecoveryAttempts++;
@@ -3843,7 +3916,11 @@ export class SessionMaintenance {
 						promptTokens: incompletePromptTokens,
 						attempt: this.#incompleteRecoveryAttempts,
 					});
-					this.#host.scheduleAgentContinue({ source: "incomplete-retry", delayMs: 100, generation });
+					this.#host.scheduleAgentContinue({
+						source: "incomplete-retry",
+						delayMs: 100,
+						generation,
+					});
 					return COMPACTION_CHECK_CONTINUATION;
 				}
 				logger.debug("Compaction triggered by response.incomplete (length stop, no promotion target)", {
@@ -3998,7 +4075,9 @@ export class SessionMaintenance {
 		if (!targetModel) return false;
 
 		try {
-			await this.#host.setModelTemporary(targetModel, undefined, { ephemeral: true });
+			await this.#host.setModelTemporary(targetModel, undefined, {
+				ephemeral: true,
+			});
 			logger.debug("Context promotion switched model on overflow", {
 				from: `${currentModel.provider}/${currentModel.id}`,
 				to: `${targetModel.provider}/${targetModel.id}`,
@@ -4119,7 +4198,10 @@ export class SessionMaintenance {
 	 * spend needs journaling: the summary lands on the compaction entry.
 	 */
 	#journalCompaction(method: CompactionMethod): CompletionJournal | undefined {
-		return journalCompletion(this.#host.sessionManager, { purpose: `compaction:${method}`, usageOnly: true });
+		return journalCompletion(this.#host.sessionManager, {
+			purpose: `compaction:${method}`,
+			usageOnly: true,
+		});
 	}
 
 	/**
@@ -4141,7 +4223,9 @@ export class SessionMaintenance {
 			);
 		}
 		return messages =>
-			this.#host.convertToLlmForSideRequest(messages, candidate, { withImageDescriptions: !!describeFor });
+			this.#host.convertToLlmForSideRequest(messages, candidate, {
+				withImageDescriptions: !!describeFor,
+			});
 	}
 
 	async #compactWithFallbackModel(
@@ -4281,7 +4365,13 @@ export class SessionMaintenance {
 				type: "session.compacting",
 				sessionId: this.#host.sessionId(),
 				messages: compactMessages,
-			})) as { context?: string[]; prompt?: string; preserveData?: Record<string, unknown> } | undefined;
+			})) as
+				| {
+						context?: string[];
+						prompt?: string;
+						preserveData?: Record<string, unknown>;
+				  }
+				| undefined;
 
 			hookContext = result?.context;
 			hookPrompt = result?.prompt;
@@ -4407,7 +4497,9 @@ export class SessionMaintenance {
 		// sees the pending prompt too; the window fit keeps the full count.
 		const fixedTokens =
 			nonMessageTokens +
-			this.#tokenizer.countMessages(preparation.recentMessages, { excludeEncryptedReasoning: true }) +
+			this.#tokenizer.countMessages(preparation.recentMessages, {
+				excludeEncryptedReasoning: true,
+			}) +
 			pendingTokens +
 			capReserve;
 		const roomBudget = Math.min(
@@ -4466,7 +4558,11 @@ export class SessionMaintenance {
 	/** What the active tokenizer charges for `archive`'s frames inside a compaction summary. */
 	#snapcompactArchiveFrameTokens(archive: snapcompact.Archive): number {
 		const timestamp = new Date(0).toISOString();
-		const blocks = archive.frames.map(frame => ({ type: "image" as const, data: frame.data, mimeType: "image/png" }));
+		const blocks = archive.frames.map(frame => ({
+			type: "image" as const,
+			data: frame.data,
+			mimeType: "image/png",
+		}));
 		return (
 			this.#tokenizer.countMessage(createCompactionSummaryMessage("", 0, timestamp, { blocks })) -
 			this.#tokenizer.countMessage(createCompactionSummaryMessage("", 0, timestamp))
@@ -4495,7 +4591,10 @@ export class SessionMaintenance {
 		options: snapcompact.Options<AgentMessage>,
 		settings: EngineCompactionSettings,
 		pendingTokens: number,
-	): Promise<{ result: snapcompact.CompactionResult; framePayloadBytes: number }> {
+	): Promise<{
+		result: snapcompact.CompactionResult;
+		framePayloadBytes: number;
+	}> {
 		let result = await snapcompact.compact(preparation, options);
 		let framePayloadBytes = this.#snapcompactFramePayloadBytes(result);
 		const ctxWindow = this.#model?.contextWindow ?? 0;
@@ -4513,8 +4612,9 @@ export class SessionMaintenance {
 				maxFrames = Math.floor((frames * frameByteBudget) / framePayloadBytes);
 			}
 			const projected =
-				this.#projectSnapcompactContextTokens(preparation, result, { excludeEncryptedReasoning: true }) +
-				pendingTokens;
+				this.#projectSnapcompactContextTokens(preparation, result, {
+					excludeEncryptedReasoning: true,
+				}) + pendingTokens;
 			if (projected > targetTokens && frames > 1) {
 				const perFrame = this.#snapcompactArchiveFrameTokens(archive) / frames;
 				maxFrames = Math.min(maxFrames, Math.max(1, frames - Math.ceil((projected - targetTokens) / perFrame)));
@@ -4528,7 +4628,10 @@ export class SessionMaintenance {
 				targetTokens,
 				maxFrames,
 			});
-			result = await snapcompact.compact(preparation, { ...options, maxFrames });
+			result = await snapcompact.compact(preparation, {
+				...options,
+				maxFrames,
+			});
 			framePayloadBytes = this.#snapcompactFramePayloadBytes(result);
 		}
 		return { result, framePayloadBytes };
@@ -4572,7 +4675,9 @@ export class SessionMaintenance {
 	): number {
 		const archive = snapcompact.getPreservedArchive(result.preserveData);
 		const blocks = archive
-			? snapcompact.historyBlocks(archive, { maxFrameDataBytes: snapcompact.frameDataBytesBudget(this.#model) })
+			? snapcompact.historyBlocks(archive, {
+					maxFrameDataBytes: snapcompact.frameDataBytesBudget(this.#model),
+				})
 			: undefined;
 		const summaryMessage = createCompactionSummaryMessage(
 			result.summary,
@@ -4612,7 +4717,9 @@ export class SessionMaintenance {
 		const leaf = branch.at(-1);
 		const archive = snapcompact.getPreservedArchive(args.preserveData);
 		const blocks = archive
-			? snapcompact.historyBlocks(archive, { maxFrameDataBytes: snapcompact.frameDataBytesBudget(this.#model) })
+			? snapcompact.historyBlocks(archive, {
+					maxFrameDataBytes: snapcompact.frameDataBytesBudget(this.#model),
+				})
 			: undefined;
 		if (!leaf) {
 			const summaryMessage = createCompactionSummaryMessage(
@@ -4725,7 +4832,9 @@ export class SessionMaintenance {
 			: this.#countProjectedMessages(preparation.recentMessages);
 		const replacedBranchTokens = Math.max(0, branchBefore - nonMessageTokens - keptTokens);
 		const emptyWrapperTokens = this.#countProjectedMessages([
-			createCompactionSummaryMessage("", 0, new Date(0).toISOString(), { method }),
+			createCompactionSummaryMessage("", 0, new Date(0).toISOString(), {
+				method,
+			}),
 		]);
 		const hasRealReplacedHistory =
 			replacedBranchTokens > emptyWrapperTokens || preparation.previousSummary !== undefined;
@@ -4877,7 +4986,9 @@ export class SessionMaintenance {
 			? this.#tokenizer
 			: new Tokenizer(model, tokenizerOptions);
 		const storedExcludedTokens = activeExcludedMessage
-			? tokenizer.countMessage(activeExcludedMessage, { excludeEncryptedReasoning: true })
+			? tokenizer.countMessage(activeExcludedMessage, {
+					excludeEncryptedReasoning: true,
+				})
 			: 0;
 		const branch = this.#host.sessionManager.getBranch();
 		if (
@@ -4905,7 +5016,9 @@ export class SessionMaintenance {
 				excludedIndex === -1 ? readerMessages : readerMessages.filter((_, index) => index !== excludedIndex);
 			const readerTokens =
 				computeNonMessageTokens(this.#host.nonMessageTokenSource(), tokenizer, this.#host.settings.revision) +
-				tokenizer.countMessages(sentMessages, { excludeEncryptedReasoning: true });
+				tokenizer.countMessages(sentMessages, {
+					excludeEncryptedReasoning: true,
+				});
 			return readerTokens <= fitBudget;
 		}
 		// Provider usage carries the reasoning the active model's request replayed,
@@ -4993,7 +5106,10 @@ export class SessionMaintenance {
 		let elideSink = "placeholders";
 		if (!options.skipElide) {
 			try {
-				const result = await this.#host.shake("elide", { config: RESCUE_SHAKE_CONFIG, signal });
+				const result = await this.#host.shake("elide", {
+					config: RESCUE_SHAKE_CONFIG,
+					signal,
+				});
 				elided = result.toolResultsDropped + result.blocksDropped;
 				elidedTokens = result.tokensFreed;
 				if (result.artifactId) elideSink = "an artifact";
@@ -5312,7 +5428,11 @@ export class SessionMaintenance {
 			}
 		}
 		lists.forEach((list, index) => {
-			this.#summaryScans.set(list, { key: scanKey, length: scanned[index]!, first: list[0] });
+			this.#summaryScans.set(list, {
+				key: scanKey,
+				length: scanned[index]!,
+				first: list[0],
+			});
 		});
 	}
 
@@ -5524,7 +5644,10 @@ export class SessionMaintenance {
 				// densely than the dropped middle. Each pass cuts at least 2%.
 				while (tokens > targetTokens && chars > 0) {
 					chars = Math.min(Math.floor((chars * targetTokens) / tokens), Math.floor(chars * 0.98));
-					unfolded = snapcompact.viewWithoutFrames(entry.summary, archive, { ...options, maxChars: chars });
+					unfolded = snapcompact.viewWithoutFrames(entry.summary, archive, {
+						...options,
+						maxChars: chars,
+					});
 					tokens = tokenizer.countTokens(keptText(unfolded));
 				}
 			}
@@ -5560,7 +5683,10 @@ export class SessionMaintenance {
 				entry.summary,
 				archive,
 				Array.isArray(details?.readFiles) && Array.isArray(details?.modifiedFiles)
-					? { readFiles: details.readFiles, modifiedFiles: details.modifiedFiles }
+					? {
+							readFiles: details.readFiles,
+							modifiedFiles: details.modifiedFiles,
+						}
 					: undefined,
 			);
 		const archiveText = snapcompact.archiveSourceText(archive);
@@ -5573,7 +5699,10 @@ export class SessionMaintenance {
 			const rendered = snapcompact.getPreservedArchive(result.preserveData);
 			if (!rendered) throw new Error("The re-render produced no archive");
 			// A summary an extension wrote keeps its own words, without reasoning.
-			view = { summary: snapcompact.viewSummary(entry.summary, result.summary, true), archive: rendered };
+			view = {
+				summary: snapcompact.viewSummary(entry.summary, result.summary, true),
+				archive: rendered,
+			};
 		} catch (error) {
 			logger.warn("Snapcompact archive render without reasoning failed; reading its text without frames", {
 				error: error instanceof Error ? error.message : String(error),
@@ -5584,7 +5713,10 @@ export class SessionMaintenance {
 		const slot = preserveData?.[snapcompact.PRESERVE_KEY];
 		entry.preserveData = {
 			...preserveData,
-			[snapcompact.PRESERVE_KEY]: { ...(isRecord(slot) ? slot : {}), withoutThinking: view },
+			[snapcompact.PRESERVE_KEY]: {
+				...(isRecord(slot) ? slot : {}),
+				withoutThinking: view,
+			},
 		};
 		try {
 			await this.#host.sessionManager.rewriteEntries();
@@ -5779,7 +5911,11 @@ export class SessionMaintenance {
 		try {
 			// Install the controller before announcing the pass so new input
 			// waits for the context rewrite instead of entering the live loop.
-			const startEvent = { type: "auto_compaction_start" as const, reason, action };
+			const startEvent = {
+				type: "auto_compaction_start" as const,
+				reason,
+				action,
+			};
 			await this.#emitLifecycleEvent(startEvent, false);
 			if (armedSpec) {
 				// A background speculation already produced this compaction's
@@ -6331,7 +6467,10 @@ export class SessionMaintenance {
 				firstKeptEntryId = snapcompactResult.firstKeptEntryId;
 				tokensBefore = snapcompactResult.tokensBefore;
 				details = snapcompactResult.details;
-				preserveData = { ...compactionPrep.preserveData, ...snapcompactResult.preserveData };
+				preserveData = {
+					...compactionPrep.preserveData,
+					...snapcompactResult.preserveData,
+				};
 			} else {
 				const liveModel = this.#model;
 				const candidates = this.#getCompactionModelCandidates(
@@ -6449,7 +6588,10 @@ export class SessionMaintenance {
 									},
 								);
 								if (nativeFailure) {
-									nativeCompactionFailure ??= { error, provider: candidate.provider };
+									nativeCompactionFailure ??= {
+										error,
+										provider: candidate.provider,
+									};
 									lastError = nativeCompactionFailure.error;
 								} else {
 									lastError = error;
@@ -6473,7 +6615,10 @@ export class SessionMaintenance {
 									AIError.is(id, AIError.Flag.UsageLimit));
 							if (!shouldRetry) {
 								if (error instanceof NativeCompactionError) {
-									nativeCompactionFailure ??= { error, provider: candidate.provider };
+									nativeCompactionFailure ??= {
+										error,
+										provider: candidate.provider,
+									};
 									lastError = nativeCompactionFailure.error;
 								} else {
 									lastError = error;
@@ -6505,7 +6650,10 @@ export class SessionMaintenance {
 									: Number.POSITIVE_INFINITY;
 							if (delayMs > maxAcceptableDelayMs) {
 								if (error instanceof NativeCompactionError) {
-									nativeCompactionFailure ??= { error, provider: candidate.provider };
+									nativeCompactionFailure ??= {
+										error,
+										provider: candidate.provider,
+									};
 									lastError = nativeCompactionFailure.error;
 									break;
 								}
@@ -6895,7 +7043,13 @@ export class SessionMaintenance {
 		}
 
 		await this.#emitLifecycleEvent(
-			{ type: "auto_compaction_end", action, result, aborted: false, willRetry },
+			{
+				type: "auto_compaction_end",
+				action,
+				result,
+				aborted: false,
+				willRetry,
+			},
 			detachPostCommit,
 		);
 
@@ -6951,7 +7105,10 @@ export class SessionMaintenance {
 		const signal = controller.signal;
 		try {
 			await this.#emitLifecycleEvent({ type: "auto_compaction_start", reason, action }, false);
-			const result = await this.#host.shake("elide", { config: DEFAULT_SHAKE_CONFIG, signal });
+			const result = await this.#host.shake("elide", {
+				config: DEFAULT_SHAKE_CONFIG,
+				signal,
+			});
 			if (signal.aborted) {
 				await this.#emitLifecycleEvent(
 					{

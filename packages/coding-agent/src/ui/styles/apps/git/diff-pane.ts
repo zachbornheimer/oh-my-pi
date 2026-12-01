@@ -245,7 +245,11 @@ function hunkHeader(
 	const from = Math.max(0, width - MINIMAP_COLUMNS - total);
 	let at = from;
 	let buttons = "";
-	const hit: { hunk: number; primary?: [number, number]; discard?: [number, number] } = { hunk: index };
+	const hit: {
+		hunk: number;
+		primary?: [number, number];
+		discard?: [number, number];
+	} = { hunk: index };
 	if (discard) {
 		hit.discard = [at, at + visibleWidth(discard)];
 		buttons += `${discard} `;
@@ -458,7 +462,11 @@ function assetLines(
 				widthPx: image.widthPx,
 				heightPx: image.heightPx,
 			};
-			return images.rows(source, { maxColumns: Math.max(1, width - 2), maxRows: height, fallback: label }).rows;
+			return images.rows(source, {
+				maxColumns: Math.max(1, width - 2),
+				maxRows: height,
+				fallback: label,
+			}).rows;
 		}
 		case "empty":
 			details = ["No file"];
@@ -540,5 +548,7 @@ export function paintDiffPane(
 
 defineRolePainter("diff", "omp.app.git.diff", (node: UiNode, cx) => {
 	const pane = (node.props() as { term?: { pane?: DiffPaneModel } }).term?.pane;
-	return { rows: pane ? paintDiffPane(pane, cx.theme, cx.width, cx.height ?? 24, cx.images) : [] };
+	return {
+		rows: pane ? paintDiffPane(pane, cx.theme, cx.width, cx.height ?? 24, cx.images) : [],
+	};
 });

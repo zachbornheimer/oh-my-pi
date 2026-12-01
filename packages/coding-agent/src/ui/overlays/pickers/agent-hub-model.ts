@@ -16,7 +16,12 @@ import type { ObservableSession } from "../../../task/session-observer-registry"
 import { parseThinkingLevel } from "../../../thinking/levels";
 
 /** The roster's lifecycle order: live first, killed last. */
-export const STATUS_ORDER: Readonly<Record<AgentStatus, number>> = { running: 0, idle: 1, parked: 2, aborted: 3 };
+export const STATUS_ORDER: Readonly<Record<AgentStatus, number>> = {
+	running: 0,
+	idle: 1,
+	parked: 2,
+	aborted: 3,
+};
 
 /** Color of each status (glyphs, counts, the inspector's status word). */
 export const STATUS_COLOR: Readonly<Record<AgentStatus, string>> = {
@@ -76,7 +81,10 @@ export interface AgentRoleDisplay {
 
 /** The role badge text and color of a row (its tag, else name, else the role id). */
 export function roleBadge(role: string, info: AgentRoleDisplay): { text: string; color: string } {
-	return { text: sanitizeDisplaySingleLine(info.tag ?? info.name ?? role), color: info.color ?? "muted" };
+	return {
+		text: sanitizeDisplaySingleLine(info.tag ?? info.name ?? role),
+		color: info.color ?? "muted",
+	};
 }
 
 /** The model a row's work came from, with its reasoning level; `fallback` marks a fallback model serving. */

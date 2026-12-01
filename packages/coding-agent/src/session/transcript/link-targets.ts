@@ -23,7 +23,9 @@ const kLinkTargets = Symbol("linkTargets");
 const kHrefs = Symbol("linkHrefs");
 
 type SessionWithTargets = { [kLinkTargets]?: ReadonlyMap<string, string> };
-type TextWithHrefs = TextContent & { [kHrefs]?: { text: string; hrefs: readonly string[] } };
+type TextWithHrefs = TextContent & {
+	[kHrefs]?: { text: string; hrefs: readonly string[] };
+};
 
 /** Distinct hyperlink destinations of a Markdown document (images and code excluded). */
 function markdownLinkUrls(text: string): string[] {

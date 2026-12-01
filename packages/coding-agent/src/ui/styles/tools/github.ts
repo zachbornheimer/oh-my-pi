@@ -132,7 +132,10 @@ function paintGithub(node: UiNode, cx: PaintContext): Block {
 		}
 		const sections: FrameSection[] = [{ lines }];
 		if (term.failedLogs?.length)
-			sections.push({ label: "failed logs", lines: failedLogLines(theme, term.failedLogs, inner, expanded) });
+			sections.push({
+				label: "failed logs",
+				lines: failedLogLines(theme, term.failedLogs, inner, expanded),
+			});
 		return {
 			rows: frameRows(theme, cx.width, { head, sections, border }),
 		};

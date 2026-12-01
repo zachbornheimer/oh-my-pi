@@ -36,7 +36,10 @@ const RUN_STATE: Record<RunState, { readonly word: string; readonly tone: TspTon
 };
 
 /** Box tint per run state. */
-export const RUN_BOX_TONE: Partial<Record<RunState, TspTone>> = { failed: "error", "timed-out": "warning" };
+export const RUN_BOX_TONE: Partial<Record<RunState, TspTone>> = {
+	failed: "error",
+	"timed-out": "warning",
+};
 
 /** The truncation / artifact notices of `meta`, as plain sentences. */
 export function outputNotices(meta: OutputMeta | undefined): string[] {
@@ -163,7 +166,10 @@ const RAW_OUTPUT_PREFIX = "[raw output: ";
 const RAW_OUTPUT_SUFFIX = "]";
 
 /** Output without its trailing `[raw output: <spill>]` footer, and the spill it named. */
-export function stripRawOutputNotice(text: string): { text: string; artifactId?: string } {
+export function stripRawOutputNotice(text: string): {
+	text: string;
+	artifactId?: string;
+} {
 	let artifactId: string | undefined;
 	const stripped = stripTrailingNotice(text, line => {
 		if (!line.startsWith(RAW_OUTPUT_PREFIX) || !line.endsWith(RAW_OUTPUT_SUFFIX)) return false;

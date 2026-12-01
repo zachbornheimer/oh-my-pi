@@ -39,7 +39,14 @@ export function toolCommandRows(node: UiNode, cx: PaintContext, width: number, e
 	const inner = term.inner && term.inner !== "default" ? toolLook(term.inner) : undefined;
 	// The wrapped tool's look at the nested card's width (getters keep reading the paint environment).
 	if (inner)
-		return [...inner.paint(node, Object.create(cx, { width: { value: Math.max(1, width), enumerable: true } })).rows];
+		return [
+			...inner.paint(
+				node,
+				Object.create(cx, {
+					width: { value: Math.max(1, width), enumerable: true },
+				}),
+			).rows,
+		];
 	const failed = term.exitCode !== 0;
 	return [
 		...defaultCard(

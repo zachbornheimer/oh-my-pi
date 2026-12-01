@@ -49,7 +49,10 @@ export type SessionsLookTerm = PickerTerm & {
 	readonly title: string;
 	readonly field: { readonly text: string; readonly cursor: number };
 	readonly sessions: readonly SessionsLookRow[];
-	readonly message?: { readonly kind: "loading" | "error"; readonly text: string };
+	readonly message?: {
+		readonly kind: "loading" | "error";
+		readonly text: string;
+	};
 	/** The session a delete waits on, and the highlighted answer. */
 	readonly confirm?: { readonly name: string; readonly answer: "yes" | "no" };
 	/** The rename field while a session is renamed. */
@@ -180,7 +183,10 @@ function listRows(
 	const total = window.total - 1;
 	if (total <= rows.length) return { rows, ids };
 	const bar = scrollColumn(theme, rows.length, total, window.offset);
-	return { rows: rows.map((row, index) => `${padTo(truncate(row, width - 1, ""), width - 1)}${bar[index]}`), ids };
+	return {
+		rows: rows.map((row, index) => `${padTo(truncate(row, width - 1, ""), width - 1)}${bar[index]}`),
+		ids,
+	};
 }
 
 /** The delete question in place of the list: the session's name and a Yes/No choice. */
@@ -242,7 +248,14 @@ function paintFrame(
 		else {
 			const list = listRows(node, term, selected, cx, inner);
 			list.rows.forEach((row, index) => {
-				hits.push({ row: body.length + 1, col: 2, width: inner, height: 1, node, item: list.ids[index] });
+				hits.push({
+					row: body.length + 1,
+					col: 2,
+					width: inner,
+					height: 1,
+					node,
+					item: list.ids[index],
+				});
 				body.push(row);
 			});
 		}
@@ -259,7 +272,10 @@ function paintFrame(
 		...[...body, ...footer].map(row => boxRow(theme, width, truncate(row, inner))),
 		boxBottom(theme, width),
 	];
-	return { rows, hits: [sheetHit(node, width, rows.length), ...hits.filter(hit => hit.row < body.length + 1)] };
+	return {
+		rows,
+		hits: [sheetHit(node, width, rows.length), ...hits.filter(hit => hit.row < body.length + 1)],
+	};
 }
 
 function paintSessions(node: UiNode, cx: PaintContext): Block {

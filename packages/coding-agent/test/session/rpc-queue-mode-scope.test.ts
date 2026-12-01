@@ -46,7 +46,14 @@ describe("AgentSession queue-mode controls are session-scoped by default", () =>
 		settings = await Settings.loadIsolated({ agentDir, cwd: agentDir });
 
 		session = new AgentSession({
-			agent: new Agent({ initialState: { model, systemPrompt: ["Test"], tools: [], messages: [] } }),
+			agent: new Agent({
+				initialState: {
+					model,
+					systemPrompt: ["Test"],
+					tools: [],
+					messages: [],
+				},
+			}),
 			sessionManager: SessionManager.create(agentDir, agentDir),
 			settings,
 			modelRegistry,
@@ -62,9 +69,18 @@ describe("AgentSession queue-mode controls are session-scoped by default", () =>
 	});
 
 	it("applies RPC queue-mode commands to the live agent only, without touching Settings", async () => {
-		applyRpcQueueModeCommand(session, { type: "set_steering_mode", mode: "all" });
-		applyRpcQueueModeCommand(session, { type: "set_follow_up_mode", mode: "all" });
-		applyRpcQueueModeCommand(session, { type: "set_interrupt_mode", mode: "wait" });
+		applyRpcQueueModeCommand(session, {
+			type: "set_steering_mode",
+			mode: "all",
+		});
+		applyRpcQueueModeCommand(session, {
+			type: "set_follow_up_mode",
+			mode: "all",
+		});
+		applyRpcQueueModeCommand(session, {
+			type: "set_interrupt_mode",
+			mode: "wait",
+		});
 		await settings.flush();
 
 		expect(session.steeringMode).toBe("all");
@@ -86,7 +102,12 @@ describe("AgentSession queue-mode controls are session-scoped by default", () =>
 		// so an untouched Settings means defaults — not the caller's modes.
 		const laterSession = new AgentSession({
 			agent: new Agent({
-				initialState: { model, systemPrompt: ["Test"], tools: [], messages: [] },
+				initialState: {
+					model,
+					systemPrompt: ["Test"],
+					tools: [],
+					messages: [],
+				},
 				steeringMode: cfgSteeringMode.get(settings) ?? "one-at-a-time",
 				followUpMode: cfgFollowUpMode.get(settings) ?? "one-at-a-time",
 				interruptMode: cfgInterruptMode.get(settings) ?? "immediate",

@@ -142,7 +142,10 @@ interface PrewalkHandoff {
 	/** Armed by `prewalk.auto`: the handoff belongs to one task, so the next task returns to `restoreTo`. */
 	auto: boolean;
 	/** Where the return goes: the handoff's source, or where the task started before `escalate` moved it. */
-	restoreTo: { model: Model; thinkingLevel: ConfiguredThinkingLevel | undefined };
+	restoreTo: {
+		model: Model;
+		thinkingLevel: ConfiguredThinkingLevel | undefined;
+	};
 	/** Set once `escalate` moved this task to its planner: the task and decision, kept for a retried preparation. */
 	escalation?: { task: AgentMessage; decision: AutoPrewalkDecision };
 }
@@ -344,7 +347,9 @@ export class PrewalkCoordinator {
 		}
 		// Without a planner to move to, the judge runs alongside setup on its usual budget, as under `on`.
 		if (!planner) return { decision: this.#judge(request, signal) };
-		return { decision: Promise.resolve(await this.#escalate(request, signal, task, isCurrent, planner)) };
+		return {
+			decision: Promise.resolve(await this.#escalate(request, signal, task, isCurrent, planner)),
+		};
 	}
 
 	/**
@@ -406,7 +411,10 @@ export class PrewalkCoordinator {
 			});
 			return undefined;
 		});
-		logger.debug("auto-prewalk: judged", { ms: Math.round(performance.now() - started), route: decision?.route });
+		logger.debug("auto-prewalk: judged", {
+			ms: Math.round(performance.now() - started),
+			route: decision?.route,
+		});
 		return decision;
 	}
 
@@ -459,7 +467,10 @@ export class PrewalkCoordinator {
 		}
 		const handoff = this.#handoff;
 		if (handoff?.escalation)
-			return { target: handoff.restoreTo.model, thinkingLevel: handoff.restoreTo.thinkingLevel };
+			return {
+				target: handoff.restoreTo.model,
+				thinkingLevel: handoff.restoreTo.thinkingLevel,
+			};
 		if (mode === "escalate") return undefined;
 		const fallback = cfgPrewalkAutoTarget.default;
 		this.#warnOnce(
@@ -601,7 +612,10 @@ export class PrewalkCoordinator {
 				target,
 				targetThinkingLevel: this.#host.configuredThinkingLevel(),
 				auto,
-				restoreTo: escalated?.restoreTo ?? { model: source, thinkingLevel: sourceThinkingLevel },
+				restoreTo: escalated?.restoreTo ?? {
+					model: source,
+					thinkingLevel: sourceThinkingLevel,
+				},
 				escalation: escalated?.escalation,
 			};
 		}
@@ -815,7 +829,10 @@ export class PrewalkCoordinator {
 					localProtocolOptions: this.#host.localProtocolOptions(),
 					cwd: this.#host.sessionManager.getCwd(),
 				}),
-			listPlanFiles: () => listPlanFiles({ localProtocolOptions: this.#host.localProtocolOptions() }),
+			listPlanFiles: () =>
+				listPlanFiles({
+					localProtocolOptions: this.#host.localProtocolOptions(),
+				}),
 		});
 		let autosavedPlan: string | null = null;
 		try {
@@ -871,13 +888,21 @@ export class PrewalkCoordinator {
 		this.#host.agent.steer({
 			role: "custom",
 			customType: PLAN_YOLO_HANDOFF_MESSAGE_TYPE,
-			content: prompt.render(planYoloHandoffPrompt, { planFilePath, title: resolvedTitle }),
+			content: prompt.render(planYoloHandoffPrompt, {
+				planFilePath,
+				title: resolvedTitle,
+			}),
 			attribution: "agent",
 			display: false,
 			timestamp: Date.now(),
 		});
 		return {
-			content: [{ type: "text", text: `Plan approved. Implementing now with ${planYolo.target.id}.` }],
+			content: [
+				{
+					type: "text",
+					text: `Plan approved. Implementing now with ${planYolo.target.id}.`,
+				},
+			],
 			details: { planFilePath, title: resolvedTitle, planExists: true },
 		};
 	}

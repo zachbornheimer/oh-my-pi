@@ -26,7 +26,13 @@ interface ArgumentsInspection {
 	leaves: readonly unknown[];
 	digest?: { value: string | undefined };
 	entries?: { value: MatcherEntries | undefined };
-	context?: { id: string; name: string; contentIndex: number; cwd: string; value: TtsrMatchContext };
+	context?: {
+		id: string;
+		name: string;
+		contentIndex: number;
+		cwd: string;
+		value: TtsrMatchContext;
+	};
 }
 
 /** Past this depth the snapshot stops descending; parsed tool arguments are never this deep. */
@@ -109,7 +115,9 @@ export class TtsrToolInspector {
 	digest(toolCall: ToolCall | undefined): string | undefined {
 		if (!toolCall) return undefined;
 		const inspection = this.#inspect(toolCall);
-		inspection.digest ??= { value: inspection.tool?.matcherDigest?.(toolCall.arguments ?? {}) };
+		inspection.digest ??= {
+			value: inspection.tool?.matcherDigest?.(toolCall.arguments ?? {}),
+		};
 		return inspection.digest.value;
 	}
 
@@ -119,7 +127,9 @@ export class TtsrToolInspector {
 		const inspection = this.#inspect(toolCall);
 		if (!inspection.entries) {
 			const entries = inspection.tool?.matcherEntries?.(toolCall.arguments ?? {});
-			inspection.entries = { value: entries && entries.length > 0 ? entries : undefined };
+			inspection.entries = {
+				value: entries && entries.length > 0 ? entries : undefined,
+			};
 		}
 		return inspection.entries.value;
 	}
@@ -160,10 +170,19 @@ export class TtsrToolInspector {
 			else if (block.type === "toolCall") outputs.push(...this.#toolCallOutputs(block, index));
 		}
 		const reply = text.join("\n\n");
-		if (/\S/.test(reply)) outputs.push({ content: reply, context: { source: "text" }, subject: "reply" });
+		if (/\S/.test(reply))
+			outputs.push({
+				content: reply,
+				context: { source: "text" },
+				subject: "reply",
+			});
 		const reasoning = thinking.join("\n\n");
 		if (/\S/.test(reasoning)) {
-			outputs.push({ content: reasoning, context: { source: "thinking" }, subject: "reasoning" });
+			outputs.push({
+				content: reasoning,
+				context: { source: "thinking" },
+				subject: "reasoning",
+			});
 		}
 		return outputs;
 	}

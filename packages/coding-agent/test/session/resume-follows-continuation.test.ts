@@ -335,9 +335,13 @@ describe("--resume of a session that continued in a sibling file", () => {
 			if (!manager) throw new Error("Expected a resumed session");
 			try {
 				expect(manager.getSessionFile()).toBe(continuation);
-				expect(followed.map(c => ({ from: c.from, to: c.session.path, copies: c.copies }))).toEqual([
-					{ from: original, to: continuation, copies: 2 },
-				]);
+				expect(
+					followed.map(c => ({
+						from: c.from,
+						to: c.session.path,
+						copies: c.copies,
+					})),
+				).toEqual([{ from: original, to: continuation, copies: 2 }]);
 			} finally {
 				await manager.close();
 			}
@@ -624,7 +628,13 @@ describe("--resume of a session that continued in a sibling file", () => {
 		const original = await createSession(tempDir);
 		const created = new Date(Date.now() + 60_000).toISOString();
 		const sibling = tempDir.join(`${created.replace(/[:.]/g, "-")}_unrelated.jsonl`);
-		const header = { type: "session", version: 3, id: "unrelated", timestamp: created, cwd: tempDir.path() };
+		const header = {
+			type: "session",
+			version: 3,
+			id: "unrelated",
+			timestamp: created,
+			cwd: tempDir.path(),
+		};
 		const filler = {
 			type: "custom",
 			customType: "filler",
@@ -680,9 +690,13 @@ describe("--resume of a session that continued in a sibling file", () => {
 			});
 			try {
 				expect(manager?.getSessionFile()).toBe(continuation);
-				expect(followed.map(c => ({ from: c.from, to: c.session.path, copies: c.copies }))).toEqual([
-					{ from: original, to: continuation, copies: 2 },
-				]);
+				expect(
+					followed.map(c => ({
+						from: c.from,
+						to: c.session.path,
+						copies: c.copies,
+					})),
+				).toEqual([{ from: original, to: continuation, copies: 2 }]);
 			} finally {
 				await manager?.close();
 			}

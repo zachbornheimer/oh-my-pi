@@ -120,7 +120,9 @@ function paintReadGroup(node: UiNode, cx: PaintContext): Block {
 			compact.label !== undefined
 				? styledText(theme, compact.label)
 				: `${title(cx)}${compact.path ? theme.fg("muted", ` ${compact.path}`) : ""}`;
-		return { rows: [truncate(`${mark} ${label}`, width), ...paintPresenterRows(compact.rows, cx)] };
+		return {
+			rows: [truncate(`${mark} ${label}`, width), ...paintPresenterRows(compact.rows, cx)],
+		};
 	}
 	const bullet = theme.symbols.symbol("format.bullet");
 	const pad = " ".repeat(terminalPaddingX());

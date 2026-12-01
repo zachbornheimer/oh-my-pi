@@ -140,7 +140,10 @@ export class IdleMaintenance {
 			case "agent_end":
 				this.invalidate();
 				// Nothing was generated to recap: the stretch owes no recap, however its blockers change later.
-				this.#pending = { recap: priorMessageWasGenerated(event.messages), compaction: true };
+				this.#pending = {
+					recap: priorMessageWasGenerated(event.messages),
+					compaction: true,
+				};
 				this.#schedule();
 				break;
 		}
@@ -321,7 +324,11 @@ export class IdleMaintenance {
 				goal: this.#goalText() ?? "",
 				task: nextActionableTask(session.getTodoPhases())?.content ?? "",
 			});
-			const { replyText } = await session.runEphemeralTurn({ promptText, purpose: "recap", signal: run.signal });
+			const { replyText } = await session.runEphemeralTurn({
+				promptText,
+				purpose: "recap",
+				signal: run.signal,
+			});
 			if (this.#recapRun !== run || run.signal.aborted) return;
 			if (this.#isBlocked()) return;
 			if (!this.#isSettled()) {

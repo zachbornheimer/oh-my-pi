@@ -266,7 +266,10 @@ export function dashboardLines(
 				{ text: "#", color: "muted" },
 				{ text: "commit", color: "muted" },
 				{ text: state.metricName, color: "warning" },
-				...state.secondaryMetrics.map(metric => ({ text: truncate(metric.name, 10), color: "muted" })),
+				...state.secondaryMetrics.map(metric => ({
+					text: truncate(metric.name, 10),
+					color: "muted",
+				})),
 				{ text: "status", color: "muted" },
 				{ text: "description", color: "muted" },
 			],
@@ -294,7 +297,10 @@ function resultRow(
 	const state = runtime.state;
 	const color = result.status === "keep" ? "success" : result.status === "discard" ? "warning" : "error";
 	const cells: Cell[] = [
-		{ text: String(result.runNumber ?? state.results.indexOf(result) + 1), color: "dim" },
+		{
+			text: String(result.runNumber ?? state.results.indexOf(result) + 1),
+			color: "dim",
+		},
 		{ text: result.commit || "-", color: "accent" },
 		{ text: formatNum(result.metric, state.metricUnit), color },
 		...state.secondaryMetrics.map(metric => ({
@@ -319,7 +325,9 @@ function widgetPainter(node: { props(): unknown }, cx: PaintContext): Block {
 	else if (runtime.dashboardExpanded) {
 		lines = [expandedHeader(runtime, columns, theme), ...dashboardLines(runtime, columns, theme, 8)];
 	} else lines = [collapsedLine(runtime, theme, cx.now())];
-	return { rows: lines.flatMap(line => (line === "" ? [""] : wrap(line, cx.width))) };
+	return {
+		rows: lines.flatMap(line => (line === "" ? [""] : wrap(line, cx.width))),
+	};
 }
 
 for (const kind of ["row", "card", "text"] as const) defineRolePainter(kind, "omp.widget.autoresearch", widgetPainter);

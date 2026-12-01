@@ -41,17 +41,37 @@ export type ControlKind =
 /** Something the keyboard can select (or a click can hit). */
 export type SidebarTarget =
 	| { readonly kind: "entry"; readonly key: string; readonly entry: FileEntry }
-	| { readonly kind: "section"; readonly key: string; readonly area: SectionArea }
-	| { readonly kind: "view-style"; readonly key: string; readonly style: ViewStyle }
+	| {
+			readonly kind: "section";
+			readonly key: string;
+			readonly area: SectionArea;
+	  }
+	| {
+			readonly kind: "view-style";
+			readonly key: string;
+			readonly style: ViewStyle;
+	  }
 	| { readonly kind: ControlKind; readonly key: string };
 
 const control = (kind: ControlKind): SidebarTarget => ({ kind, key: kind });
-const sectionTarget = (area: SectionArea): SidebarTarget => ({ kind: "section", key: `section:${area}`, area });
+const sectionTarget = (area: SectionArea): SidebarTarget => ({
+	kind: "section",
+	key: `section:${area}`,
+	area,
+});
 
 /** One terminal row of the sidebar (styled by the `omp.app.git.side` look). */
 export type SidebarRow =
-	| { readonly kind: "title"; readonly total: number; readonly branch: string | null }
-	| { readonly kind: "toggle"; readonly style: ViewStyle; readonly left: number }
+	| {
+			readonly kind: "title";
+			readonly total: number;
+			readonly branch: string | null;
+	  }
+	| {
+			readonly kind: "toggle";
+			readonly style: ViewStyle;
+			readonly left: number;
+	  }
 	| { readonly kind: "rule" }
 	| { readonly kind: "blank" }
 	| { readonly kind: "note"; readonly text: string }
@@ -62,16 +82,28 @@ export type SidebarRow =
 			readonly count: number;
 			readonly highlight: boolean;
 	  }
-	| { readonly kind: "ai"; readonly selected: boolean; readonly line: LineState | undefined }
+	| {
+			readonly kind: "ai";
+			readonly selected: boolean;
+			readonly line: LineState | undefined;
+	  }
 	| {
 			readonly kind: "entry";
 			readonly entry: FileEntry;
 			readonly selected: boolean;
 			readonly highlight: boolean;
 	  }
-	| { readonly kind: "amend"; readonly on: boolean; readonly highlight: boolean }
+	| {
+			readonly kind: "amend";
+			readonly on: boolean;
+			readonly highlight: boolean;
+	  }
 	| { readonly kind: "summary-label"; readonly length: number }
-	| { readonly kind: "summary"; readonly selected: boolean; readonly line: LineState }
+	| {
+			readonly kind: "summary";
+			readonly selected: boolean;
+			readonly line: LineState;
+	  }
 	| {
 			readonly kind: "description";
 			readonly selected: boolean;
@@ -80,7 +112,12 @@ export type SidebarRow =
 			/** Caret column in `text`, when the caret is on this line. */
 			readonly caret: number | undefined;
 	  }
-	| { readonly kind: "button"; readonly label: string; readonly enabled: boolean; readonly highlight: boolean }
+	| {
+			readonly kind: "button";
+			readonly label: string;
+			readonly enabled: boolean;
+			readonly highlight: boolean;
+	  }
 	| { readonly kind: "subject"; readonly text: string }
 	| { readonly kind: "body"; readonly text: string }
 	| { readonly kind: "avatar"; readonly email: string; readonly line: number }
@@ -357,7 +394,12 @@ export class SidebarModel {
 
 	#discardAction(target: SidebarTarget): SidebarAction | null {
 		const selected = this.#filesOf(target);
-		return selected ? { type: "discard", selection: { files: selected.files, label: selected.label } } : null;
+		return selected
+			? {
+					type: "discard",
+					selection: { files: selected.files, label: selected.label },
+				}
+			: null;
 	}
 
 	#toggleDir(key: string, collapse?: boolean): void {
@@ -732,7 +774,10 @@ export class SidebarModel {
 			"",
 		);
 		const { text: value, cursor } = field.peek();
-		field.set({ text: value.slice(0, cursor) + clean + value.slice(cursor), cursor: cursor + clean.length });
+		field.set({
+			text: value.slice(0, cursor) + clean + value.slice(cursor),
+			cursor: cursor + clean.length,
+		});
 		return true;
 	}
 
@@ -759,7 +804,11 @@ export class SidebarModel {
 		if (state.clean) this.#commitView(state.headCommit, width, list, selectedKey);
 		else {
 			list.push({
-				row: { kind: "title", total: state.unstaged.length + state.staged.length, branch: state.branch },
+				row: {
+					kind: "title",
+					total: state.unstaged.length + state.staged.length,
+					branch: state.branch,
+				},
 			});
 			list.push(this.#toggleRow(width));
 			list.push({ row: { kind: "rule" } });
@@ -782,7 +831,9 @@ export class SidebarModel {
 		for (let i = 0; i < listHeight; i++) visible.push(list[this.#top + i]);
 		visible.push(...pinned);
 		this.#visibleRows = visible.slice(0, height);
-		return { rows: this.#visibleRows.map(placed => placed?.row ?? { kind: "blank" }) };
+		return {
+			rows: this.#visibleRows.map(placed => placed?.row ?? { kind: "blank" }),
+		};
 	}
 
 	#toggleRow(width: number): PlacedRow {
@@ -791,7 +842,11 @@ export class SidebarModel {
 		return {
 			row: { kind: "toggle", style: this.viewStyle(), left },
 			hits: [
-				{ from: left, to: left + TOGGLE_PILL, target: { kind: "view-style", key: "view:path", style: "path" } },
+				{
+					from: left,
+					to: left + TOGGLE_PILL,
+					target: { kind: "view-style", key: "view:path", style: "path" },
+				},
 				{
 					from: left + TOGGLE_PILL + 1,
 					to: left + total,
@@ -828,7 +883,13 @@ export class SidebarModel {
 		});
 		const target = sectionTarget(area);
 		return {
-			row: { kind: "section", area, folded, count, highlight: focused && selectedKey === target.key },
+			row: {
+				kind: "section",
+				area,
+				folded,
+				count,
+				highlight: focused && selectedKey === target.key,
+			},
 			target,
 			hits,
 		};
@@ -884,13 +945,21 @@ export class SidebarModel {
 		const rows: PlacedRow[] = [{ row: { kind: "rule" } }];
 		const amend = this.amend();
 		rows.push({
-			row: { kind: "amend", on: amend, highlight: focused && selectedKey === "amend" },
+			row: {
+				kind: "amend",
+				on: amend,
+				highlight: focused && selectedKey === "amend",
+			},
 			target: control("amend"),
 		});
 		const summary = this.summary();
 		rows.push({ row: { kind: "summary-label", length: summary.text.length } });
 		rows.push({
-			row: { kind: "summary", selected: selectedKey === "summary", line: summary },
+			row: {
+				kind: "summary",
+				selected: selectedKey === "summary",
+				line: summary,
+			},
 			target: control("summary"),
 		});
 		const description = this.description();
@@ -898,7 +967,12 @@ export class SidebarModel {
 		const editingDescription = focused && descriptionSelected;
 		if (description.text.length === 0 && !editingDescription) {
 			rows.push({
-				row: { kind: "description", selected: descriptionSelected, text: undefined, caret: undefined },
+				row: {
+					kind: "description",
+					selected: descriptionSelected,
+					text: undefined,
+					caret: undefined,
+				},
 				target: control("description"),
 			});
 		} else {
@@ -920,7 +994,12 @@ export class SidebarModel {
 				? "-○- Commit staged changes"
 				: "-○- Stage all & commit";
 		rows.push({
-			row: { kind: "button", label, enabled, highlight: enabled && focused && selectedKey === "commit-button" },
+			row: {
+				kind: "button",
+				label,
+				enabled,
+				highlight: enabled && focused && selectedKey === "commit-button",
+			},
 			target: control("commit-button"),
 		});
 		return rows;
@@ -943,7 +1022,9 @@ export class SidebarModel {
 		}
 		list.push({ row: { kind: "blank" } });
 		for (let line = 0; line < 3; line++) list.push({ row: { kind: "avatar", email: head.authorEmail, line } });
-		list.push({ row: { kind: "author", name: head.authorName, email: head.authorEmail } });
+		list.push({
+			row: { kind: "author", name: head.authorName, email: head.authorEmail },
+		});
 		const when = head.authorDate ? new Date(head.authorDate) : null;
 		if (when && !Number.isNaN(when.getTime())) list.push({ row: { kind: "authored", when: when.toLocaleString() } });
 		if (head.parents.length > 0) list.push({ row: { kind: "parents", parents: head.parents } });
@@ -955,7 +1036,15 @@ export class SidebarModel {
 		}
 		const additions = head.files.reduce((sum, file) => sum + (file.additions ?? 0), 0);
 		const deletions = head.files.reduce((sum, file) => sum + (file.deletions ?? 0), 0);
-		list.push({ row: { kind: "commit-files", count: head.files.length, sha: head.shortSha, additions, deletions } });
+		list.push({
+			row: {
+				kind: "commit-files",
+				count: head.files.length,
+				sha: head.shortSha,
+				additions,
+				deletions,
+			},
+		});
 		list.push(this.#toggleRow(width));
 		this.#entryRows(head.files, "commit", list, selectedKey, this.focused());
 	}

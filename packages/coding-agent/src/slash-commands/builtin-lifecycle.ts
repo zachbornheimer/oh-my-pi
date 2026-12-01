@@ -97,7 +97,12 @@ async function handleCompactTui(command: ParsedSlashCommand, runtime: TuiSlashCo
 		// Background compaction doesn't hold the submission slot or its follow-ups.
 		void ctx.handleCompactCommand(parsed.instructions, parsed.mode);
 	} else if (origin && ctx.session.isStreaming) {
-		ctx.yieldCompaction = { ...origin, text: command.text, instructions: parsed.instructions, mode: parsed.mode };
+		ctx.yieldCompaction = {
+			...origin,
+			text: command.text,
+			instructions: parsed.instructions,
+			mode: parsed.mode,
+		};
 		ctx.updatePendingMessagesDisplay();
 		ctx.showStatus("Queued compaction for when the agent yields");
 		ctx.runYieldCompaction();
@@ -126,7 +131,9 @@ function parseShakeMode(args: string): ShakeMode | { error: string } {
 	if (verb === "" || verb === "elide") return "elide";
 	if (verb === "images") return "images";
 	if (verb === "thinking") return "thinking";
-	return { error: `Unknown /shake mode "${verb}". Use elide, images, or thinking.` };
+	return {
+		error: `Unknown /shake mode "${verb}". Use elide, images, or thinking.`,
+	};
 }
 
 /** Format the session's workspace directories (cwd + additional) for display. */
@@ -147,7 +154,9 @@ async function reportFailedRollback(runtime: SlashCommandRuntime, rollbackError:
 	const actual = runtime.sessionManager.getCwd();
 	let memoryWarning: string | undefined;
 	try {
-		memoryWarning = await rescopeHeadlessToCwd(runtime, actual, { restore: true });
+		memoryWarning = await rescopeHeadlessToCwd(runtime, actual, {
+			restore: true,
+		});
 	} catch {
 		return fatalMoveFailure(
 			`Move failed and rollback failed: ${errorMessage(rollbackError)} (failed to re-align workspace to ${actual}; process remains at source while session is at ${actual})`,
@@ -202,7 +211,9 @@ async function relocateHeadlessSession(
 	} catch (err) {
 		try {
 			await runtime.sessionManager.rollbackMove(previousState);
-			memoryWarning = await rescopeHeadlessToCwd(runtime, previousState.cwd, { restore: true });
+			memoryWarning = await rescopeHeadlessToCwd(runtime, previousState.cwd, {
+				restore: true,
+			});
 		} catch (rollbackError) {
 			return reportFailedRollback(runtime, rollbackError);
 		}
@@ -246,7 +257,11 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 				usage: "<name> --host <host> [--user <user>] [--port <port>] [--key <keyPath>] [--scope project|user]",
 			},
 			{ name: "list", description: "List all configured SSH hosts" },
-			{ name: "remove", description: "Remove an SSH host", usage: "<name> [--scope project|user]" },
+			{
+				name: "remove",
+				description: "Remove an SSH host",
+				usage: "<name> [--scope project|user]",
+			},
 			{ name: "help", description: "Show help message" },
 		],
 		allowArgs: true,
@@ -332,7 +347,10 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 		description: "Drop heavy content from context (tool results, large blocks)",
 		acpDescription: "Shake heavy content out of the conversation context",
 		subcommands: [
-			{ name: "elide", description: "Strip tool results + large blocks (default)" },
+			{
+				name: "elide",
+				description: "Strip tool results + large blocks (default)",
+			},
 			{ name: "images", description: "Strip image blocks" },
 			{ name: "thinking", description: "Drop all thinking blocks" },
 		],
@@ -393,7 +411,9 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 				return;
 			}
 			try {
-				await runtime.ctx.handleResumeSession(target.session.path, { continuation: target.continuation });
+				await runtime.ctx.handleResumeSession(target.session.path, {
+					continuation: target.continuation,
+				});
 			} catch (error) {
 				// The picker reports a failed switch itself; `/resume <id>` has no picker.
 				runtime.ctx.showError(error instanceof Error ? error.message : String(error));
@@ -540,22 +560,46 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 			{ name: "view", description: "Show current memory injection payload" },
 			{ name: "stats", description: "Show memory backend statistics" },
 			{ name: "diagnose", description: "Run memory backend diagnostics" },
-			{ name: "queue", description: "Show pending memory deltas awaiting consolidation" },
+			{
+				name: "queue",
+				description: "Show pending memory deltas awaiting consolidation",
+			},
 			{ name: "sync", description: "Run memory consolidation now" },
-			{ name: "clear", description: "Clear persisted memory data and artifacts" },
+			{
+				name: "clear",
+				description: "Clear persisted memory data and artifacts",
+			},
 			{ name: "reset", description: "Alias for clear" },
-			{ name: "enqueue", description: "Enqueue memory consolidation maintenance" },
+			{
+				name: "enqueue",
+				description: "Enqueue memory consolidation maintenance",
+			},
 			{ name: "rebuild", description: "Alias for enqueue" },
-			{ name: "mm list", description: "List mental models on the active bank" },
+			{
+				name: "mm list",
+				description: "List mental models on the active bank",
+			},
 			{ name: "mm show", description: "Show one mental model (id required)" },
 			{
 				name: "mm refresh",
 				description: "Refresh auto-refresh models bank-wide, or one model by id",
 			},
-			{ name: "mm history", description: "Diff the change history of a mental model" },
-			{ name: "mm seed", description: "Create any built-in mental models that are missing" },
-			{ name: "mm delete", description: "Delete a mental model from the bank (id required)" },
-			{ name: "mm reload", description: "Re-pull the cached <mental_models> block" },
+			{
+				name: "mm history",
+				description: "Diff the change history of a mental model",
+			},
+			{
+				name: "mm seed",
+				description: "Create any built-in mental models that are missing",
+			},
+			{
+				name: "mm delete",
+				description: "Delete a mental model from the bank (id required)",
+			},
+			{
+				name: "mm reload",
+				description: "Re-pull the cached <mental_models> block",
+			},
 		],
 		allowArgs: true,
 		handle: async (command, runtime) => {

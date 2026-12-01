@@ -44,7 +44,10 @@ export function resultText(result: ToolResult): string {
 }
 
 export const defaultPresenter: ToolPresenter = {
-	call: (args, state) => ({ head: defaultHead(args, state), term: { look: "default" } }),
+	call: (args, state) => ({
+		head: defaultHead(args, state),
+		term: { look: "default" },
+	}),
 	result: (result, state, args) => {
 		const details = (result.details ?? undefined) as DefaultDetails | undefined;
 		const skipped = details?.skipped === true || details?.source === "interrupt_skipped";

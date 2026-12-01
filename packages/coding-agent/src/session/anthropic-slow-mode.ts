@@ -71,7 +71,13 @@ export interface AnthropicSlowModeHookOptions {
 
 type Phase =
 	| { kind: "idle" }
-	| { kind: "active"; resetsAtSec: number; acceptedAtMs: number; requestsServed: number; requestsStandard: number };
+	| {
+			kind: "active";
+			resetsAtSec: number;
+			acceptedAtMs: number;
+			requestsServed: number;
+			requestsStandard: number;
+	  };
 
 /** Requests running on the wrap-up allowance past a usage limit. */
 interface WrapUpWindow {
@@ -107,7 +113,11 @@ const SAME_DAY_RESET_MS = 20 * 3_600_000;
 export function formatSlowModeResetClock(resetsAtSec: number, now = Date.now()): string {
 	const at = new Date(resetsAtSec * 1000);
 	return resetsAtSec * 1000 - now > SAME_DAY_RESET_MS
-		? at.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })
+		? at.toLocaleString([], {
+				weekday: "short",
+				hour: "2-digit",
+				minute: "2-digit",
+			})
 		: at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
@@ -126,7 +136,10 @@ export function formatUsageLimitLabel(status: UsageLimitState | undefined, now =
 }
 
 const END_NOTICES: Record<AnthropicSlowModeEndReason, { level: NoticeLevel; message: string } | undefined> = {
-	reset: { level: "info", message: "Claude session limit reset — low priority ended." },
+	reset: {
+		level: "info",
+		message: "Claude session limit reset — low priority ended.",
+	},
 	user: undefined,
 	weekly: {
 		level: "warning",
@@ -136,14 +149,26 @@ const END_NOTICES: Record<AnthropicSlowModeEndReason, { level: NoticeLevel; mess
 		level: "warning",
 		message: "Low priority ended: this week's low-priority allowance is used up.",
 	},
-	off: { level: "warning", message: "Low priority ended: Anthropic turned it off for this account." },
-	ineligible: { level: "warning", message: "Low priority ended: this account is no longer eligible." },
-	wall: { level: "warning", message: "Low priority ended: Anthropic stopped serving the slow lane." },
+	off: {
+		level: "warning",
+		message: "Low priority ended: Anthropic turned it off for this account.",
+	},
+	ineligible: {
+		level: "warning",
+		message: "Low priority ended: this account is no longer eligible.",
+	},
+	wall: {
+		level: "warning",
+		message: "Low priority ended: Anthropic stopped serving the slow lane.",
+	},
 	max_wait: {
 		level: "warning",
 		message: "Low priority paused for 10 minutes after waiting too long for spare capacity.",
 	},
-	extra_usage: { level: "info", message: "Low priority ended: extra usage is now serving requests." },
+	extra_usage: {
+		level: "info",
+		message: "Low priority ended: extra usage is now serving requests.",
+	},
 };
 
 /**
@@ -335,7 +360,13 @@ export class AnthropicSlowModeController implements AnthropicSlowModeLane {
 
 	#activate(resetsAtSec: number, now: number): void {
 		this.#stoppedResetsAtSec = undefined;
-		this.#phase = { kind: "active", resetsAtSec, acceptedAtMs: now, requestsServed: 0, requestsStandard: 0 };
+		this.#phase = {
+			kind: "active",
+			resetsAtSec,
+			acceptedAtMs: now,
+			requestsServed: 0,
+			requestsStandard: 0,
+		};
 	}
 
 	#end(reason: AnthropicSlowModeEndReason, options: AnthropicSlowModeHookOptions): void {
@@ -608,7 +639,9 @@ export async function anthropicSlowModeHasNoSiblingHeadroom(
 		});
 		return !health.accounts.some(account => account.selected !== true && account.state === "healthy");
 	} catch (error) {
-		logger.debug("anthropic slow mode: sibling health probe failed", { error: String(error) });
+		logger.debug("anthropic slow mode: sibling health probe failed", {
+			error: String(error),
+		});
 		return true;
 	}
 }

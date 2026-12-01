@@ -70,11 +70,22 @@ function TurnBlocks(props: {
 		}
 		reads?.seal();
 		reads = undefined;
-		const call = new ToolCall({ id: part.id, name: part.name, args: part.arguments });
+		const call = new ToolCall({
+			id: part.id,
+			name: part.name,
+			args: part.arguments,
+		});
 		call.setArgsComplete();
 		call.setExpanded(expanded);
 		if (result) {
-			call.updateResult({ content: result.content, details: result.details, isError: result.isError }, false);
+			call.updateResult(
+				{
+					content: result.content,
+					details: result.details,
+					isError: result.isError,
+				},
+				false,
+			);
 			call.seal();
 		}
 		props.onExpandable(call);

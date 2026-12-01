@@ -87,11 +87,23 @@ export function presentedFacts(block: TranscriptBlock): PresentedFacts | undefin
 		const event = block.event;
 		if (event.type === "ttsr_triggered") {
 			const target = event.rules.map(rule => oneLine(rule.name)).join(", ");
-			return { name: "ttsr", title: "Rule", role: "omp.notice.ttsr", target, summary: titled("Rule", target) };
+			return {
+				name: "ttsr",
+				title: "Rule",
+				role: "omp.notice.ttsr",
+				target,
+				summary: titled("Rule", target),
+			};
 		}
 		const open = event.todos.filter(todo => todo.status !== "completed").length;
 		const target = `${plural(open, "open todo")} · attempt ${event.attempt}/${event.maxAttempts}`;
-		return { name: "todo", title: "Todos", role: "omp.notice.todo", target, summary: titled("Todos", target) };
+		return {
+			name: "todo",
+			title: "Todos",
+			role: "omp.notice.todo",
+			target,
+			summary: titled("Todos", target),
+		};
 	}
 	if (block.type !== "message") return undefined;
 	const message = block.message;
@@ -107,11 +119,23 @@ export function presentedFacts(block: TranscriptBlock): PresentedFacts | undefin
 			const target = [plural(notes.length, "note"), ...(blockers > 0 ? [plural(blockers, "blocker")] : [])].join(
 				" · ",
 			);
-			return { name: "advisor", title: "Advisor", role: "omp.advisor", target, summary: titled("Advisor", target) };
+			return {
+				name: "advisor",
+				title: "Advisor",
+				role: "omp.advisor",
+				target,
+				summary: titled("Advisor", target),
+			};
 		}
 		case "skill-prompt": {
 			const target = oneLine(typeof details.name === "string" ? details.name : "");
-			return { name: "skill", title: "Skill", role: "omp.skill", target, summary: titled("Skill", target) };
+			return {
+				name: "skill",
+				title: "Skill",
+				role: "omp.skill",
+				target,
+				summary: titled("Skill", target),
+			};
 		}
 		case "lsp-late-diagnostic":
 			return {
@@ -137,7 +161,10 @@ function spansOf(text: TspText): TspSpan[] {
 
 /** A presenter row on one line: tabs as spaces, line breaks as one space. */
 function flatRow(text: TspText): TspSpan[] {
-	return spansOf(text).map(span => ({ ...span, t: span.t.replaceAll("\t", "   ").replace(/\r?\n/g, " ") }));
+	return spansOf(text).map(span => ({
+		...span,
+		t: span.t.replaceAll("\t", "   ").replace(/\r?\n/g, " "),
+	}));
 }
 
 /**
@@ -206,12 +233,18 @@ function compactNode(
 	// A tool face lends its live head; the presenter's label, else the face's target, else omp's wins the target.
 	const head = computed(() => {
 		const own = isTool ? (face.props() as Partial<TspToolProps>) : undefined;
-		const target: { target?: TspText; targetKind?: TspToolProps["targetKind"] } =
+		const target: {
+			target?: TspText;
+			targetKind?: TspToolProps["targetKind"];
+		} =
 			spec?.label !== undefined
 				? { target: spansOf(spec.label), targetKind: "text" }
 				: own?.target !== undefined
 					? { target: own.target, targetKind: own.targetKind }
-					: { target: facts.target, targetKind: facts.target === undefined ? undefined : "text" };
+					: {
+							target: facts.target,
+							targetKind: facts.target === undefined ? undefined : "text",
+						};
 		return {
 			name: own?.name ?? facts.name,
 			title: typeof own?.title === "string" ? own.title : facts.title,

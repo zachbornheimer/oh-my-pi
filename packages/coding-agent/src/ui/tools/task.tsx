@@ -121,7 +121,10 @@ function contextStats(
 ): Pick<NonNullable<TspAgentProps["stats"]>, "context" | "contextLabel"> {
 	if (!tokens || tokens <= 0) return {};
 	if (!window || window <= 0) return { contextLabel: formatNumber(tokens) };
-	return { context: Math.min(1, tokens / window), contextLabel: `${formatNumber(tokens)} / ${formatNumber(window)}` };
+	return {
+		context: Math.min(1, tokens / window),
+		contextLabel: `${formatNumber(tokens)} / ${formatNumber(window)}`,
+	};
 }
 
 interface DescribeState {
@@ -133,7 +136,10 @@ interface DescribeState {
 
 /** Child task snapshots an agent carries, as nested agent nodes. */
 function nestedAgents(
-	source: { readonly extractedToolData?: Record<string, unknown[]>; readonly inflightTaskDetails?: TaskToolDetails },
+	source: {
+		readonly extractedToolData?: Record<string, unknown[]>;
+		readonly inflightTaskDetails?: TaskToolDetails;
+	},
 	state: DescribeState,
 	depth: number,
 ): JSXNode[] {
@@ -244,9 +250,15 @@ function resultAgent(result: SingleResult, state: DescribeState, depth: number):
 	const structured = result.structuredOutput?.data;
 	const artifacts: { k: TspSpan[]; v: string }[] = [];
 	if (result.patchPath && result.hasRootChanges !== false && success)
-		artifacts.push({ k: [{ s: "muted", t: "Patch" }], v: shortenPath(result.patchPath) });
+		artifacts.push({
+			k: [{ s: "muted", t: "Patch" }],
+			v: shortenPath(result.patchPath),
+		});
 	if (result.branchName && success)
-		artifacts.push({ k: [{ s: "muted", t: "Branch" }], v: sanitizeText(result.branchName) });
+		artifacts.push({
+			k: [{ s: "muted", t: "Branch" }],
+			v: sanitizeText(result.branchName),
+		});
 	return (
 		<agent
 			key={result.id}
@@ -375,7 +387,11 @@ function resultView(
 			};
 		}
 		return {
-			head: { title: "Task", target: label, targetKind: label ? "text" : undefined },
+			head: {
+				title: "Task",
+				target: label,
+				targetKind: label ? "text" : undefined,
+			},
 			body: [<ContextLine args={args} />, fallback ? <NoteText message={fallback} token="dim" /> : undefined],
 			term,
 		};
@@ -432,7 +448,10 @@ registerToolPresenter("task", taskPresenter);
  * Glyphs of nested rows sent natively (the terminal look draws its theme's). Tern lays
  * them out with its own fonts, kitty-style: U+FE0F icons are wide and bare marks fit a cell.
  */
-const NATIVE_SYMBOLS = new ThemeSymbols({ preset: "unicode", emoji: { vs16Wide: true, bareFits: true } });
+const NATIVE_SYMBOLS = new ThemeSymbols({
+	preset: "unicode",
+	emoji: { vs16Wide: true, bareFits: true },
+});
 
 /**
  * Settled child task snapshots as a tree of agent rows (the task card's
@@ -456,7 +475,11 @@ export function NestedTaskResults(props: {
 		<text
 			spans={linesToSpans(lines)}
 			wrap="word"
-			term={{ role: "omp.task.nested", snapshots: props.snapshots, expanded: props.expanded }}
+			term={{
+				role: "omp.task.nested",
+				snapshots: props.snapshots,
+				expanded: props.expanded,
+			}}
 		/>
 	);
 }

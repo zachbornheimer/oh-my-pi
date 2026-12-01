@@ -66,7 +66,11 @@ function estimateAssistantBlocks(
 			thinkingBlockCount++;
 			return 0;
 		}
-		const isolated: AgentMessage = { ...message, providerPayload: undefined, content: [block] };
+		const isolated: AgentMessage = {
+			...message,
+			providerPayload: undefined,
+			content: [block],
+		};
 		return tokenizer.countMessages([isolated]);
 	});
 	const messageTokens = isLatestSurviving ? tokenizer.countLatestTurn(message) : tokenizer.countMessage(message);
@@ -81,7 +85,12 @@ function estimateAssistantBlocks(
 		message.usage.reasoningTokens === undefined &&
 		!message.providerPayload &&
 		message.content.every(block => block.type === "thinking" && !block.thinking.trim());
-	return { blockTokenEstimates, thinkingBlockCount, reasoningReplayTokens, isInterruptedThinkingPlaceholder };
+	return {
+		blockTokenEstimates,
+		thinkingBlockCount,
+		reasoningReplayTokens,
+		isInterruptedThinkingPlaceholder,
+	};
 }
 
 interface SnapshotBuildState {
@@ -148,7 +157,11 @@ function appendSystemPromptEntries(session: AgentSession, state: SnapshotBuildSt
 			remaining.push(before);
 			display.push(before, marker);
 			displayLength += before.length;
-			sourceMarkers.push({ start: displayLength, end: displayLength + marker.length, category: source.kind });
+			sourceMarkers.push({
+				start: displayLength,
+				end: displayLength + marker.length,
+				category: source.kind,
+			});
 			displayLength += marker.length;
 			cursor = source.end;
 			const text = block.slice(source.start, source.end);
@@ -421,7 +434,9 @@ function finalizeToolOutputGroups(state: SnapshotBuildState): void {
 /** Sample once on open without session hooks, provider transforms, or file I/O. */
 export function buildSessionContextView(
 	session: AgentSession,
-	breakdown: ContextBreakdown = computeSessionContextBreakdown(session, { snapcompactSavings: true }),
+	breakdown: ContextBreakdown = computeSessionContextBreakdown(session, {
+		snapcompactSavings: true,
+	}),
 ): ContextViewData {
 	const categories: ContextViewCategory[] = CONTEXT_CATEGORIES.map(({ id, label }) => ({
 		id,

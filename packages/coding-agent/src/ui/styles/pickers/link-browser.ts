@@ -104,7 +104,10 @@ function layout(
 	const proseWidth = Math.max(1, width - PROSE_INSET);
 	for (const reply of replies) {
 		let previous: LabelPart | undefined;
-		for (const line of renderMarkdown(reply, proseWidth, { theme, linkSchemes: schemes })) {
+		for (const line of renderMarkdown(reply, proseWidth, {
+			theme,
+			linkSchemes: schemes,
+		})) {
 			const row = rows.length;
 			const taken = takeExtensionLinks(line);
 			for (const [index, label] of taken.links.entries()) {
@@ -366,7 +369,13 @@ defineRoleWidget("card", "omp.overlay.linkBrowser", {
 			return true;
 		}
 		if (mouse.button === "left" && hit.item !== undefined)
-			cx.emit({ type: "action", key: cx.keypath, act: "pick", value: hit.item, mods: [] });
+			cx.emit({
+				type: "action",
+				key: cx.keypath,
+				act: "pick",
+				value: hit.item,
+				mods: [],
+			});
 		return true;
 	},
 });

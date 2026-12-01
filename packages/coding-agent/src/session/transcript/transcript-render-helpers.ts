@@ -75,7 +75,12 @@ export function splitAssistantMessageToolTimeline(message: AssistantAgentMessage
 	flushPendingAfterTool();
 
 	if (!sawToolCall) {
-		return { beforeTools: message, afterToolCalls, contentOffsets, hasToolCalls: false };
+		return {
+			beforeTools: message,
+			afterToolCalls,
+			contentOffsets,
+			hasToolCalls: false,
+		};
 	}
 
 	return {
@@ -98,7 +103,13 @@ export function normalizeToolArgs(args: unknown): Record<string, unknown> {
 export type AssistantErrorPresentation =
 	| { kind: "none" }
 	| { kind: "full"; text: string; isError: true }
-	| { kind: "compact-recovered"; text: string; outcome: string; detail: string; isError: false };
+	| {
+			kind: "compact-recovered";
+			text: string;
+			outcome: string;
+			detail: string;
+			isError: false;
+	  };
 
 /**
  * Resolve the turn-ending assistant error presentation, if any.
@@ -137,10 +148,18 @@ export function resolveAssistantErrorPresentation(
 	}
 	if (message.stopReason === "aborted") {
 		if (!shouldRenderAbortReason(message)) return { kind: "none" };
-		return { kind: "full", text: resolveAbortLabel(message, retryAttempt), isError: true };
+		return {
+			kind: "full",
+			text: resolveAbortLabel(message, retryAttempt),
+			isError: true,
+		};
 	}
 	if (message.stopReason === "error") {
-		return { kind: "full", text: message.errorMessage || "Error", isError: true };
+		return {
+			kind: "full",
+			text: message.errorMessage || "Error",
+			isError: true,
+		};
 	}
 	if (message.errorMessage && shouldRenderAbortReason(message)) {
 		return { kind: "full", text: message.errorMessage, isError: true };

@@ -199,14 +199,24 @@ const RATCHET_REQUIRED_TOOLS = ["eval", "task"] as const;
 function prepareRatchet(session: AgentSession, request: string): { kickoff: string } | { error: string } {
 	const tools = session.getEnabledToolNames();
 	const missing = RATCHET_REQUIRED_TOOLS.filter(tool => !tools.includes(tool));
-	if (missing.length > 0) return { error: `/ratchet needs the ${missing.join(" and ")} tool active.` };
+	if (missing.length > 0)
+		return {
+			error: `/ratchet needs the ${missing.join(" and ")} tool active.`,
+		};
 	const previous = cfgRatchetEnabled.get(session.settings);
 	if (!previous) cfgRatchetEnabled.override(session.settings, true);
 	if (!session.getEvalPreludes().some(definition => definition.name === "ratchet")) {
 		if (!previous) cfgRatchetEnabled.override(session.settings, previous);
-		return { error: "The ratchet eval prelude is unavailable in this session." };
+		return {
+			error: "The ratchet eval prelude is unavailable in this session.",
+		};
 	}
-	const kickoff = prompt.render(ratchetKickoffPrompt, { request: request.trim() || undefined, tools }).trim();
+	const kickoff = prompt
+		.render(ratchetKickoffPrompt, {
+			request: request.trim() || undefined,
+			tools,
+		})
+		.trim();
 	return { kickoff };
 }
 
@@ -230,16 +240,34 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		acpInputHint: "<plan|scan|status|cancel|scans|show|import|export|validate|compare|disposition>",
 		subcommands: [
 			{ name: "plan", description: "Create an immutable security scan plan" },
-			{ name: "scan", description: "Start a planned or newly planned native scan" },
+			{
+				name: "scan",
+				description: "Start a planned or newly planned native scan",
+			},
 			{ name: "status", description: "Show native scan operation status" },
 			{ name: "cancel", description: "Cancel a running native scan" },
 			{ name: "scans", description: "List stored project security scans" },
 			{ name: "show", description: "Render a scan or security:// resource" },
-			{ name: "import", description: "Import SARIF or a Codex Security bundle" },
-			{ name: "export", description: "Export a canonical bundle, SARIF, or report" },
-			{ name: "validate", description: "Validate one finding with OMP-native tools" },
-			{ name: "compare", description: "Compare finding lineage across two scans" },
-			{ name: "disposition", description: "Set a finding disposition with rationale" },
+			{
+				name: "import",
+				description: "Import SARIF or a Codex Security bundle",
+			},
+			{
+				name: "export",
+				description: "Export a canonical bundle, SARIF, or report",
+			},
+			{
+				name: "validate",
+				description: "Validate one finding with OMP-native tools",
+			},
+			{
+				name: "compare",
+				description: "Compare finding lineage across two scans",
+			},
+			{
+				name: "disposition",
+				description: "Set a finding disposition with rationale",
+			},
 		],
 		handle: handleSecurityCommand,
 	},
@@ -258,7 +286,12 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		icon: "gear",
 		description: "Open provider setup",
 		allowArgs: true,
-		subcommands: [{ name: "providers", description: "Configure sign-in and web search providers" }],
+		subcommands: [
+			{
+				name: "providers",
+				description: "Configure sign-in and web search providers",
+			},
+		],
 		handleTui: async (command, runtime) => {
 			const args = command.args.trim().toLowerCase();
 			const opensProviders = args === "" || args === "providers";
@@ -325,12 +358,20 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		icon: "goal",
 		description: "Toggle goal mode (persistent autonomous objective for this session)",
 		subcommands: [
-			{ name: "set", description: "Set or replace the goal", usage: "<objective>" },
+			{
+				name: "set",
+				description: "Set or replace the goal",
+				usage: "<objective>",
+			},
 			{ name: "show", description: "Show current goal details" },
 			{ name: "pause", description: "Pause the current goal" },
 			{ name: "resume", description: "Resume a paused goal" },
 			{ name: "drop", description: "Drop the current goal" },
-			{ name: "budget", description: "Adjust the token budget", usage: "<N|off>" },
+			{
+				name: "budget",
+				description: "Adjust the token budget",
+				usage: "<N|off>",
+			},
 		],
 		inlineHint: "[objective]",
 		allowArgs: true,
@@ -503,8 +544,14 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		acpDescription: "Toggle slow mode",
 		acpInputHint: "[on|off|status]",
 		subcommands: [
-			{ name: "on", description: "Flex tier, or Anthropic low priority at the session limit (auto)" },
-			{ name: "off", description: "Standard service; stop Anthropic low priority" },
+			{
+				name: "on",
+				description: "Flex tier, or Anthropic low priority at the session limit (auto)",
+			},
+			{
+				name: "off",
+				description: "Standard service; stop Anthropic low priority",
+			},
 			{ name: "status", description: "Show slow mode status" },
 		],
 		allowArgs: true,
@@ -587,7 +634,10 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		acpInputHint: "[on|off|status]",
 		subcommands: [
 			{ name: "on", description: "Enable larger context windows" },
-			{ name: "off", description: "Use default or standard-pricing context windows" },
+			{
+				name: "off",
+				description: "Use default or standard-pricing context windows",
+			},
 			{ name: "status", description: "Show extended context status" },
 		],
 		allowArgs: true,
@@ -666,7 +716,10 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				description: "Return to the planning model and re-arm the handoff (default prewalk.from → prewalk.into)",
 				usage: "[from] [into]",
 			},
-			{ name: "off", description: "Cancel this session's handoff without changing the active model" },
+			{
+				name: "off",
+				description: "Cancel this session's handoff without changing the active model",
+			},
 		],
 		handle: async (command, runtime) => {
 			const [verb, ...rest] = command.args.trim().split(/\s+/).filter(Boolean);
@@ -737,7 +790,11 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		inlineHint: "[save|switch|delete|list] [name]",
 		subcommands: [
 			{ name: "list", description: "List saved presets" },
-			{ name: "save", description: "Save the current role models and thinking level", usage: "<name>" },
+			{
+				name: "save",
+				description: "Save the current role models and thinking level",
+				usage: "<name>",
+			},
 			{ name: "switch", description: "Apply a saved preset", usage: "<name>" },
 			{ name: "delete", description: "Delete a saved preset", usage: "<name>" },
 		],
@@ -855,7 +912,9 @@ async function runPresetsCommand(
 	switch (sub) {
 		case "list": {
 			const names = getModelPresetNames(settings);
-			return { message: names.length > 0 ? `Model presets: ${names.join(", ")}` : NO_PRESETS_MESSAGE };
+			return {
+				message: names.length > 0 ? `Model presets: ${names.join(", ")}` : NO_PRESETS_MESSAGE,
+			};
 		}
 		case "save": {
 			if (!name) return { message: "Usage: /modelpreset save <name>", usage: true };
@@ -866,7 +925,10 @@ async function runPresetsCommand(
 				};
 			}
 			saveModelPreset(settings, name);
-			return { message: modelPresetSavedMessage(settings, name), changedConfig: true };
+			return {
+				message: modelPresetSavedMessage(settings, name),
+				changedConfig: true,
+			};
 		}
 		case "switch": {
 			if (!name) return { message: "Usage: /modelpreset switch <name>", usage: true };
@@ -883,7 +945,11 @@ async function runPresetsCommand(
 		case "delete": {
 			if (!name) return { message: "Usage: /modelpreset delete <name>", usage: true };
 			const result = deleteModelPreset(settings, name);
-			if (result === "deleted") return { message: `Deleted model preset "${name}"`, changedConfig: true };
+			if (result === "deleted")
+				return {
+					message: `Deleted model preset "${name}"`,
+					changedConfig: true,
+				};
 			if (result === "project") {
 				return {
 					message: `Preset "${name}" is defined by a project or --config file; remove it there`,

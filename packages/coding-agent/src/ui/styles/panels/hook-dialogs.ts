@@ -36,7 +36,9 @@ defineRolePainter("col", "omp.overlay.hook-input", (node, cx): Block => {
 		`${bindingGlyph("tui.input.submit", "enter", theme)} submit  ${interruptGlyph(theme)} cancel`,
 	);
 	const title = termOf<{ title: string }>(node).title ?? "";
-	return { rows: boxRows(theme, title, ["", field, "", ...wrap(hints, inner), ""], cx.width) };
+	return {
+		rows: boxRows(theme, title, ["", field, "", ...wrap(hints, inner), ""], cx.width),
+	};
 });
 
 /**
@@ -68,7 +70,12 @@ defineRolePainter("col", "omp.overlay.hook-editor", (node, cx): Block => {
 	const theme = cx.theme;
 	if (cx.width < 8) return EMPTY_BLOCK;
 	const inner = cx.width - 4;
-	const term = termOf<{ title: string; detail?: string; prompt: boolean; caret: boolean }>(node);
+	const term = termOf<{
+		title: string;
+		detail?: string;
+		prompt: boolean;
+		caret: boolean;
+	}>(node);
 	const editor = findNode(node, child => child.kind === "editor");
 	// The field's chrome takes two of its rows.
 	const maxLines = Math.max(1, (editor ? (propsOf<TspEditorProps>(editor).maxLines ?? 18) : 18) - 2);

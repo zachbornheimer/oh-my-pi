@@ -87,8 +87,15 @@ describe("model mentions", () => {
 		vi.spyOn(registry, "getApiKey").mockResolvedValue("test-key");
 		const agent = new Agent({
 			getApiKey: () => "test-key",
-			initialState: { model: models[0], systemPrompt: ["Test"], tools: [], messages: [] },
-			streamFn: createMockModel({ responses: [{ content: ["Synthetic done"] }, { content: ["User done"] }] }).stream,
+			initialState: {
+				model: models[0],
+				systemPrompt: ["Test"],
+				tools: [],
+				messages: [],
+			},
+			streamFn: createMockModel({
+				responses: [{ content: ["Synthetic done"] }, { content: ["User done"] }],
+			}).stream,
 		});
 		const agentSession = new AgentSession({
 			agent,
@@ -124,7 +131,12 @@ describe("model mentions", () => {
 		const inheritedAgent = { ...task, name: "m1", model: ["b/y"] };
 		const agent = new Agent({
 			getApiKey: () => "test-key",
-			initialState: { model: models[0], systemPrompt: ["Test"], tools: [], messages: [] },
+			initialState: {
+				model: models[0],
+				systemPrompt: ["Test"],
+				tools: [],
+				messages: [],
+			},
 			streamFn: createMockModel({ responses: [{ content: ["Child done"] }] }).stream,
 		});
 		const childSession = new AgentSession({
@@ -149,8 +161,15 @@ describe("model mentions", () => {
 		vi.spyOn(registry, "getApiKey").mockResolvedValue("test-key");
 		const agent = new Agent({
 			getApiKey: () => "test-key",
-			initialState: { model: models[0], systemPrompt: ["Test"], tools: [], messages: [] },
-			streamFn: createMockModel({ responses: [{ content: ["Synthetic done"] }, { content: ["User done"] }] }).stream,
+			initialState: {
+				model: models[0],
+				systemPrompt: ["Test"],
+				tools: [],
+				messages: [],
+			},
+			streamFn: createMockModel({
+				responses: [{ content: ["Synthetic done"] }, { content: ["User done"] }],
+			}).stream,
 		});
 		const agentSession = new AgentSession({
 			agent,
@@ -189,7 +208,12 @@ describe("model mentions", () => {
 		const mock = createMockModel({ responses: [{ content: ["Done"] }] });
 		const agent = new Agent({
 			getApiKey: () => "test-key",
-			initialState: { model: models[0], systemPrompt: ["Test"], tools: [], messages: [] },
+			initialState: {
+				model: models[0],
+				systemPrompt: ["Test"],
+				tools: [],
+				messages: [],
+			},
 			streamFn: mock.stream,
 		});
 		const agentSession = new AgentSession({
@@ -200,7 +224,9 @@ describe("model mentions", () => {
 		});
 		const { dir, skill } = await createTaggedSkill();
 		try {
-			const built = await agentSession.buildUserSkillPrompt(skill, { args: "ask ^b/y to help" });
+			const built = await agentSession.buildUserSkillPrompt(skill, {
+				args: "ask ^b/y to help",
+			});
 			await agentSession.promptCustomMessage({
 				customType: SKILL_PROMPT_MESSAGE_TYPE,
 				content: built.message,
@@ -226,7 +252,12 @@ describe("model mentions", () => {
 	test("queued skill image prompts carry expanded arguments and their agent notice", async () => {
 		const agent = new Agent({
 			getApiKey: () => "test-key",
-			initialState: { model: models[0], systemPrompt: ["Test"], tools: [], messages: [] },
+			initialState: {
+				model: models[0],
+				systemPrompt: ["Test"],
+				tools: [],
+				messages: [],
+			},
 			streamFn: createMockModel({ responses: [] }).stream,
 		});
 		const agentSession = new AgentSession({
@@ -236,9 +267,15 @@ describe("model mentions", () => {
 			settings: Settings.isolated({ "compaction.enabled": false }),
 		});
 		const { dir, skill: taggedSkill } = await createTaggedSkill();
-		const image = { type: "image" as const, mimeType: "image/png", data: "aGVsbG8=" };
+		const image = {
+			type: "image" as const,
+			mimeType: "image/png",
+			data: "aGVsbG8=",
+		};
 		try {
-			const built = await agentSession.buildUserSkillPrompt(taggedSkill, { args: "ask ^b/y to help" });
+			const built = await agentSession.buildUserSkillPrompt(taggedSkill, {
+				args: "ask ^b/y to help",
+			});
 			await agentSession.promptCustomMessage(
 				{
 					customType: SKILL_PROMPT_MESSAGE_TYPE,
@@ -271,7 +308,12 @@ describe("model mentions", () => {
 	test("a canceled RPC skill never authorizes its tagged model", async () => {
 		const agent = new Agent({
 			getApiKey: () => "test-key",
-			initialState: { model: models[0], systemPrompt: ["Test"], tools: [], messages: [] },
+			initialState: {
+				model: models[0],
+				systemPrompt: ["Test"],
+				tools: [],
+				messages: [],
+			},
 			streamFn: createMockModel({ responses: [] }).stream,
 		});
 		const agentSession = new AgentSession({
@@ -282,7 +324,12 @@ describe("model mentions", () => {
 		});
 		const { dir, skill } = await createTaggedSkill();
 		const results = new RpcPromptResults(
-			{ isStreaming: false, hasAdmittedSubmission: false, queuedMessageCount: 0, isRunActive: false },
+			{
+				isStreaming: false,
+				hasAdmittedSubmission: false,
+				queuedMessageCount: 0,
+				isRunActive: false,
+			},
 			() => {},
 		);
 		try {
@@ -351,7 +398,12 @@ describe("model mentions", () => {
 				'<model agent="m2" name="R One"/> <model agent="m1" name="R One · high"/>',
 		);
 		expect(readModelMentions(session.getBranch())).toEqual([
-			{ agent: "m1", selector: "d/r:high", name: "R One · high", thinkingLevel: Effort.High },
+			{
+				agent: "m1",
+				selector: "d/r:high",
+				name: "R One · high",
+				thinkingLevel: Effort.High,
+			},
 			{ agent: "m2", selector: "d/r", name: "R One" },
 		]);
 		expect(mentions.sessionAgents().map(agent => [agent.name, agent.model, agent.thinkingLevel])).toEqual([
@@ -407,7 +459,11 @@ describe("model mentions", () => {
 		]) {
 			session.appendCustomEntry(MODEL_MENTION_ENTRY_TYPE, data);
 		}
-		session.appendCustomEntry(MODEL_MENTION_ENTRY_TYPE, { agent: "m2", selector: "b/y", name: "Y" });
+		session.appendCustomEntry(MODEL_MENTION_ENTRY_TYPE, {
+			agent: "m2",
+			selector: "b/y",
+			name: "Y",
+		});
 		mentions.syncFromBranch();
 		expect(mentions.expandMentions("^c/w")).toBe('<model agent="m3" name="W Three"/>');
 		expect(mentions.mentions.map(mention => mention.agent)).toEqual(["m1", "m2", "m3"]);
@@ -433,7 +489,12 @@ describe("model mentions", () => {
 	test("removeQueuedMessage matches raw text expanded with an already-authorized model mention", async () => {
 		const agent = new Agent({
 			getApiKey: () => "test-key",
-			initialState: { model: models[0], systemPrompt: ["Test"], tools: [], messages: [] },
+			initialState: {
+				model: models[0],
+				systemPrompt: ["Test"],
+				tools: [],
+				messages: [],
+			},
 			streamFn: createMockModel({ responses: [] }).stream,
 		});
 		const agentSession = new AgentSession({
@@ -447,7 +508,9 @@ describe("model mentions", () => {
 			// applies mention expansion before it queues the message.
 			agentSession.agent.state.isStreaming = true;
 			const raw = "ask ^b/y to help";
-			const queued = await agentSession.prompt(raw, { streamingBehavior: "steer" });
+			const queued = await agentSession.prompt(raw, {
+				streamingBehavior: "steer",
+			});
 			expect(queued).toBe(true);
 			expect(agentSession.getQueuedMessages().steering).toEqual(['ask <model agent="m1" name="Y"/> to help']);
 

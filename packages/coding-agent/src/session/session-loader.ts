@@ -137,7 +137,10 @@ export interface SessionLoadResult {
 	invalidHeader: boolean;
 }
 
-function splitTitleSlot(content: string): { body: string; slot: SessionTitleUpdate | undefined } {
+function splitTitleSlot(content: string): {
+	body: string;
+	slot: SessionTitleUpdate | undefined;
+} {
 	const slot = titleUpdateFromSlot(parseTitleSlotFromContent(content));
 	if (!slot) return { body: content, slot: undefined };
 	const newlineIndex = content.indexOf("\n");
@@ -476,9 +479,14 @@ async function loadWithKnownSize(
 	options?: { throwIfMissing?: boolean },
 ): Promise<{ loaded: SessionLoadResult; sourceSize: number }> {
 	if (shouldStreamEntries(storage, size)) {
-		const loaded = await loadEntriesFromFileStream(filePath, { throwIfMissing: options?.throwIfMissing });
+		const loaded = await loadEntriesFromFileStream(filePath, {
+			throwIfMissing: options?.throwIfMissing,
+		});
 		const sourceSize = loaded.sourceSize ?? 0;
-		return { loaded: loaded.invalidHeader ? { ...loaded, entries: [] } : loaded, sourceSize };
+		return {
+			loaded: loaded.invalidHeader ? { ...loaded, entries: [] } : loaded,
+			sourceSize,
+		};
 	}
 	const content = await storage.readText(filePath);
 	const loaded = parseSessionContent(content);
@@ -603,7 +611,12 @@ interface BlobRefSite {
  */
 function collectBlobRefSites(value: unknown, sites: BlobRefSite[], key?: string): void {
 	if (key !== "frames" && isExternalizableImagePosition(value, key) && isBlobRef(value.data)) {
-		sites.push({ holder: value, key: "data", ref: value.data, asDataUrl: false });
+		sites.push({
+			holder: value,
+			key: "data",
+			ref: value.data,
+			asDataUrl: false,
+		});
 		return;
 	}
 
@@ -619,7 +632,12 @@ function collectBlobRefSites(value: unknown, sites: BlobRefSite[], key?: string)
 	}
 
 	if (hasImageUrl(value) && isBlobRef(value.image_url)) {
-		sites.push({ holder, key: "image_url", ref: value.image_url, asDataUrl: true });
+		sites.push({
+			holder,
+			key: "image_url",
+			ref: value.image_url,
+			asDataUrl: true,
+		});
 	}
 
 	for (const childKey in holder) collectBlobRefSites(holder[childKey], sites, childKey);

@@ -20,7 +20,10 @@ defineRolePainter("picker", ROLE, (node, cx): Block => {
 	const viewer = viewerOf(node);
 	if (!viewer) return { rows: [] };
 	const rows = paintViewerFrame(cx.theme, viewer.frame.layout(cx.width), cx.width);
-	return { rows, hits: [{ row: 0, col: 0, width: cx.width, height: rows.length, node }] };
+	return {
+		rows,
+		hits: [{ row: 0, col: 0, width: cx.width, height: rows.length, node }],
+	};
 });
 
 defineRoleWidget("picker", ROLE, {

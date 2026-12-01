@@ -466,7 +466,11 @@ function paintHub(node: UiNode, cx: PaintContext) {
 		hub.entries,
 		sidebar,
 		rows,
-		{ activeId: hub.activeEntryId, focused: hub.focus === "scope", scroll: hub.sidebarScroll() },
+		{
+			activeId: hub.activeEntryId,
+			focused: hub.focus === "scope",
+			scroll: hub.sidebarScroll(),
+		},
 		(entry, index) => sidebarStyle(theme, hub, entry, index, now),
 	);
 	const pane = bodyRows(theme, hub, body, rows);

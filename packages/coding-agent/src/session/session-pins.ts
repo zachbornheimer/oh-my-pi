@@ -56,7 +56,10 @@ async function updateSessionPin(
 		else pinned.delete(sessionId);
 		const tmpPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
 		try {
-			await fs.writeFile(tmpPath, JSON.stringify([...pinned], null, "\t"), { encoding: "utf-8", mode: 0o600 });
+			await fs.writeFile(tmpPath, JSON.stringify([...pinned], null, "\t"), {
+				encoding: "utf-8",
+				mode: 0o600,
+			});
 			await replaceFileAtomically(tmpPath, filePath);
 		} catch (error) {
 			await fs.rm(tmpPath, { force: true }).catch(() => {});

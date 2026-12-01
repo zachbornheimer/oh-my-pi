@@ -48,5 +48,7 @@ defineRolePainter("card", "omp.dialog.move", (node, cx): Block => {
 			"…",
 		),
 	);
-	return { rows: boxRows(theme, plainText(propsOf<TspCardProps>(node).head), content, cx.width) };
+	return {
+		rows: boxRows(theme, plainText(propsOf<TspCardProps>(node).head), content, cx.width),
+	};
 });

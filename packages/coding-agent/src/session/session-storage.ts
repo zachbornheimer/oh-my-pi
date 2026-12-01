@@ -787,7 +787,10 @@ export class FileSessionStorage implements SessionStorage {
 			fs.unlinkSync(lockPath);
 		} catch (err) {
 			if (!isEnoent(err)) {
-				logger.warn("Failed to remove session publish lock", { sessionFile: fpath, lockPath });
+				logger.warn("Failed to remove session publish lock", {
+					sessionFile: fpath,
+					lockPath,
+				});
 			}
 		}
 	}
@@ -1359,7 +1362,10 @@ export class FileSessionStorage implements SessionStorage {
 			try {
 				lease = tryAcquireSessionLease(sessionId);
 			} catch (err) {
-				logger.debug("Session ownership lease unavailable", { sessionId, error: toError(err).message });
+				logger.debug("Session ownership lease unavailable", {
+					sessionId,
+					error: toError(err).message,
+				});
 				return () => {};
 			}
 			if (!lease) return null;
@@ -1679,7 +1685,9 @@ function sliceChunksTail(entry: MemoryFileEntry, maxBytes: number): string {
 
 /** A missing in-memory file, coded `ENOENT` like the file backend so callers' `isEnoent` checks agree. */
 function memoryFileNotFound(path: string): FsError {
-	return Object.assign(new Error(`File not found: ${path}`), { code: "ENOENT" });
+	return Object.assign(new Error(`File not found: ${path}`), {
+		code: "ENOENT",
+	});
 }
 
 export class MemorySessionStorage implements SessionStorage {

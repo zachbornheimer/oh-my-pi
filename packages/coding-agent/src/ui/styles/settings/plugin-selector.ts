@@ -66,7 +66,10 @@ function paint(node: UiNode, cx: PaintContext): Block {
 			node,
 			item: item.id,
 		}));
-	return { rows, hits: [{ row: 0, col: 0, width, height: rows.length, node }, ...hits] };
+	return {
+		rows,
+		hits: [{ row: 0, col: 0, width, height: rows.length, node }, ...hits],
+	};
 }
 
 definePickerLook("plugins", paint);

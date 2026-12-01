@@ -13,5 +13,7 @@ defineRolePainter("row", "omp.statsNotice", (node, cx): Block => {
 	const inner = cx.width - 2 * paddingX;
 	if (inner <= 0) return EMPTY_BLOCK;
 	const pad = " ".repeat(paddingX);
-	return { rows: ["", ...wrap(cx.theme.fg("dim", text), inner).map(row => pad + row)] };
+	return {
+		rows: ["", ...wrap(cx.theme.fg("dim", text), inner).map(row => pad + row)],
+	};
 });

@@ -98,7 +98,14 @@ describe("recent sessions title index", () => {
 		const writeSession = (name: string, title: string | undefined, firstMessage: string, mtime: Date): string => {
 			const id = Bun.randomUUIDv7();
 			const file = path.join(sessionDir, `${name}_${id}.jsonl`);
-			const header = { type: "session", version: 4, id, timestamp: mtime.toISOString(), cwd, title };
+			const header = {
+				type: "session",
+				version: 4,
+				id,
+				timestamp: mtime.toISOString(),
+				cwd,
+				title,
+			};
 			const message = {
 				type: "message",
 				id: "m1",

@@ -6,5 +6,7 @@ import { termOf } from "./common";
 defineRolePainter("col", "omp.spotlight", (node, cx): Block => {
 	const head = termOf<{ head: string }>(node).head ?? "";
 	const ellipsis = cx.theme.symbols.ellipsis;
-	return { rows: [truncate(head, cx.width, ellipsis), truncate("Esc closes", cx.width, ellipsis)] };
+	return {
+		rows: [truncate(head, cx.width, ellipsis), truncate("Esc closes", cx.width, ellipsis)],
+	};
 });

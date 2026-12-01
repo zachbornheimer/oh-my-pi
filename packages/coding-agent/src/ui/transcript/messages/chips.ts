@@ -131,7 +131,9 @@ export function termChips(chips: readonly Chip[]): TermChip[] {
 	return chips.map(chip => {
 		if (chip.kind === "mention") return { t: chip.label, color: chipStyle(chip), pill: true };
 		const link = chip.path
-			? { link: chip.kind === "skill" ? { path: chip.path, line: 1 } : { path: chip.path } }
+			? {
+					link: chip.kind === "skill" ? { path: chip.path, line: 1 } : { path: chip.path },
+				}
 			: {};
 		return chip.kind === "skill"
 			? { t: chip.label, color: chipStyle(chip), pill: true, ...link }

@@ -55,7 +55,10 @@ export function imageLinkTarget(blob: string | undefined, source?: string): stri
 	if (!entry) return undefined;
 	try {
 		const extension = blobExtensionForImageMimeType(entry.mime);
-		const { displayPath } = writer(Buffer.from(entry.bytes), { ...(extension ? { extension } : {}), hash: blob });
+		const { displayPath } = writer(Buffer.from(entry.bytes), {
+			...(extension ? { extension } : {}),
+			hash: blob,
+		});
 		if (written.size >= WRITTEN_LIMIT) {
 			const oldest = written.keys().next();
 			if (!oldest.done) written.delete(oldest.value);

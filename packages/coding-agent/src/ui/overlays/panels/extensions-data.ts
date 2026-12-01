@@ -171,7 +171,10 @@ export function snapshotTools(source: ToolRuntimeSource | undefined): ToolRuntim
 	if (!source?.listLiveTools) return source;
 	const listed = source.listLiveTools();
 	const byName = new Map(listed.map(entry => [entry.name, entry]));
-	return { getLiveTool: name => byName.get(name), listLiveTools: () => listed };
+	return {
+		getLiveTool: name => byName.get(name),
+		listLiveTools: () => listed,
+	};
 }
 
 export function isDiscoveredMcpServer(raw: unknown): raw is MCPServerDisplay {
@@ -289,9 +292,12 @@ export function rowHint(
 }
 
 export function mcpHealthLabel(health: MCPConnectionHealth): string {
-	return { connected: "Connected", connecting: "Connecting", disconnected: "Not connected", inactive: "Inactive" }[
-		health
-	];
+	return {
+		connected: "Connected",
+		connecting: "Connecting",
+		disconnected: "Not connected",
+		inactive: "Inactive",
+	}[health];
 }
 
 /** The first `limit` catalog entries, and how many are left out. */
@@ -400,7 +406,12 @@ export function toolData(
 	ext: Extension,
 	lives: LiveToolRecord[],
 	source?: ExtensionInspectorSource,
-): { label?: string; description?: string; params: ToolParam[]; factory: LiveToolRecord[] } {
+): {
+	label?: string;
+	description?: string;
+	params: ToolParam[];
+	factory: LiveToolRecord[];
+} {
 	const raw = record(ext.raw);
 	const discovered = raw ? field(raw, "description") : ext.description;
 	if (lives.length > 1) {
@@ -499,9 +510,15 @@ export function hookData(ext: Extension): { hookType?: string; tool?: string } {
 }
 
 /** A prompt, context file or instruction's text (and an instruction's `applyTo`). */
-export function contentData(ext: Extension): { content: string; applyTo?: string } {
+export function contentData(ext: Extension): {
+	content: string;
+	applyTo?: string;
+} {
 	const raw = record(ext.raw) ?? {};
-	return { content: field(raw, "content") ?? "", applyTo: field(raw, "applyTo") };
+	return {
+		content: field(raw, "content") ?? "",
+		applyTo: field(raw, "applyTo"),
+	};
 }
 
 /** `Active`, `Disabled (why)`, `Shadowed by …`. */

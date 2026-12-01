@@ -126,8 +126,16 @@ function validateParsedMcpAddArgs(parsed: ParsedMcpAddArgs): ParsedMcpAddArgs {
 			error: "Provide --url or -- <command...> for non-interactive add. Usage: /mcp add <name> [--scope project|user] [--url <url> --transport http|sse] [--token <token>] [-- <command...>]",
 		};
 	}
-	if (!parsed.name) return { ...parsed, error: "Server name required. Usage: /mcp add <name> ..." };
-	if (hasCommand && hasUrl) return { ...parsed, error: "Use either --url or -- <command...>, not both." };
+	if (!parsed.name)
+		return {
+			...parsed,
+			error: "Server name required. Usage: /mcp add <name> ...",
+		};
+	if (hasCommand && hasUrl)
+		return {
+			...parsed,
+			error: "Use either --url or -- <command...>, not both.",
+		};
 	if (parsed.authToken && !hasUrl) return { ...parsed, error: "--token requires --url (HTTP/SSE transport)." };
 	return parsed;
 }
@@ -175,7 +183,10 @@ async function withPreparedMcpConnection<T>(
 		manager.setAuthStorage(runtime.session.modelRegistry.authStorage);
 		const resolvedConfig = await manager.prepareConfig(config);
 		// Live: these commands report what the server says now, not what the host's store remembers.
-		connection = await connectToServer(name, resolvedConfig, { live: true, cwd: runtime.cwd });
+		connection = await connectToServer(name, resolvedConfig, {
+			live: true,
+			cwd: runtime.cwd,
+		});
 		return await fn(connection);
 	} finally {
 		if (connection) {
@@ -186,7 +197,10 @@ async function withPreparedMcpConnection<T>(
 			try {
 				await disconnectServer(connection);
 			} catch (err) {
-				logger.warn("MCP disconnect after temporary connection failed", { name, err });
+				logger.warn("MCP disconnect after temporary connection failed", {
+					name,
+					err,
+				});
 			}
 		}
 	}
@@ -262,7 +276,11 @@ async function handleTestCommand(rest: string, runtime: SlashCommandRuntime): Pr
 function buildMcpServerConfig(parsed: ParsedMcpAddArgs): MCPServerConfig | undefined {
 	if (parsed.commandTokens && parsed.commandTokens.length > 0) {
 		const [command, ...args] = parsed.commandTokens;
-		return { type: "stdio", command: command!, args: args.length > 0 ? args : undefined } as MCPServerConfig;
+		return {
+			type: "stdio",
+			command: command!,
+			args: args.length > 0 ? args : undefined,
+		} as MCPServerConfig;
 	}
 	if (!parsed.url) return undefined;
 	const normalizedUrl = /^https?:\/\//i.test(parsed.url) ? parsed.url : `https://${parsed.url}`;

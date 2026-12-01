@@ -50,7 +50,12 @@ export interface LoginField {
 export type LoginPiece =
 	| { readonly kind: "spacer" }
 	| { readonly kind: "url"; readonly url: string; readonly label?: string }
-	| { readonly kind: "text"; readonly text: string; readonly style: string; readonly href?: string }
+	| {
+			readonly kind: "text";
+			readonly text: string;
+			readonly style: string;
+			readonly href?: string;
+	  }
 	| { readonly kind: "field"; readonly field: LoginField };
 
 type LoginStep =
@@ -199,7 +204,11 @@ export class LoginDialogState {
 				{ kind: "spacer" },
 				{ kind: "text", text: prompt, style: "dim" },
 				{ kind: "field", field },
-				{ kind: "text", text: `(${bindingGlyph("tui.select.cancel", "escape")} to cancel)`, style: "dim" },
+				{
+					kind: "text",
+					text: `(${bindingGlyph("tui.select.cancel", "escape")} to cancel)`,
+					style: "dim",
+				},
 			);
 		}
 		if (signal?.aborted) {
@@ -227,7 +236,11 @@ export class LoginDialogState {
 		const mounted = pieces.findIndex(piece => piece.kind === "field" && piece.field === previous);
 		if (mounted !== -1) {
 			const value = previous.secret ? "********" : untrack(previous.text);
-			pieces.splice(mounted, 1, { kind: "text", text: `> ${value}`, style: "dim" });
+			pieces.splice(mounted, 1, {
+				kind: "text",
+				text: `> ${value}`,
+				style: "dim",
+			});
 			this.steps.set(
 				untrack(this.steps).map(step =>
 					step.kind === "input" && step.field === previous ? { ...step, answer: value } : step,
@@ -238,7 +251,12 @@ export class LoginDialogState {
 		const field = newField(prompt.secret === true, placeholder);
 		this.field.set(field);
 		pieces.push({ kind: "spacer" }, { kind: "text", text: prompt.message, style: "text" });
-		if (prompt.placeholder) pieces.push({ kind: "text", text: `e.g., ${prompt.placeholder}`, style: "dim" });
+		if (prompt.placeholder)
+			pieces.push({
+				kind: "text",
+				text: `e.g., ${prompt.placeholder}`,
+				style: "dim",
+			});
 		pieces.push(
 			{ kind: "field", field },
 			{
@@ -259,7 +277,11 @@ export class LoginDialogState {
 		this.#push(
 			{ kind: "spacer" },
 			{ kind: "text", text: message, style: "dim" },
-			{ kind: "text", text: `(${bindingGlyph("tui.select.cancel", "escape")} to cancel)`, style: "dim" },
+			{
+				kind: "text",
+				text: `(${bindingGlyph("tui.select.cancel", "escape")} to cancel)`,
+				style: "dim",
+			},
 		);
 		this.steps.set([...untrack(this.steps), { kind: "progress", message: stripEscapes(message) }]);
 	}
@@ -375,14 +397,7 @@ export function LoginDialog(props: { readonly state: LoginDialogState }): JSXNod
 				else if (act === "submit" && untrack(() => state.activeField())) state.submit();
 			}}
 		>
-			<overlay
-				key="sheet"
-				role="omp.overlay.login"
-				head={state.sheetTitle}
-				anchor="center"
-				size="md"
-				modal
-			>
+			<overlay key="sheet" role="omp.overlay.login" head={state.sheetTitle} anchor="center" size="md" modal>
 				<col gap="lg">
 					<col key="body" role="omp.login.body" gap="md">
 						{() => {
@@ -421,7 +436,13 @@ export function LoginDialog(props: { readonly state: LoginDialogState }): JSXNod
 											truncate="middle"
 											lines={1}
 											title={auth.label ?? auth.url}
-											spans={[{ s: "mono", t: auth.label ?? auth.url, href: auth.url } as TspSpan]}
+											spans={[
+												{
+													s: "mono",
+													t: auth.label ?? auth.url,
+													href: auth.url,
+												} as TspSpan,
+											]}
 										/>
 										<ActionButton
 											id="copy"
@@ -442,7 +463,11 @@ export function LoginDialog(props: { readonly state: LoginDialogState }): JSXNod
 											title={auth.launchUrl}
 											spans={[
 												{ s: "dim", t: "On this machine  " },
-												{ s: "mono", t: auth.launchUrl, href: auth.launchUrl } as TspSpan,
+												{
+													s: "mono",
+													t: auth.launchUrl,
+													href: auth.launchUrl,
+												} as TspSpan,
 											]}
 										/>,
 									);

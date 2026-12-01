@@ -68,7 +68,11 @@ export function magicKeywordRanges(
 			globalMatchers.set(word, pattern);
 		}
 		for (const match of masked.matchAll(pattern))
-			ranges.push({ from: match.index, to: match.index + match[0].length, word });
+			ranges.push({
+				from: match.index,
+				to: match.index + match[0].length,
+				word,
+			});
 	}
 	return ranges.sort((a, b) => a.from - b.from);
 }

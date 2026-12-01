@@ -108,7 +108,10 @@ function cacheFactProps(
 			k: "col",
 			p: { role: "omp.composer.cache.card" },
 			c: [
-				{ k: "text", p: cache.state === "cold" ? { spans: [{ t: head, s: "warning" }] } : { text: head } },
+				{
+					k: "text",
+					p: cache.state === "cold" ? { spans: [{ t: head, s: "warning" }] } : { text: head },
+				},
 				{ k: "text", p: { spans: [{ t: next, s: "muted" }] } },
 			],
 		},
@@ -171,7 +174,12 @@ export function composerFacts(props: {
 			state.hooks.forEach((status, index) => {
 				const text = sanitizeStatusText(status);
 				if (text)
-					out.push({ key: `hook-${index}`, role: "omp.composer.fact", priority: 0, spans: dim([{ t: text }]) });
+					out.push({
+						key: `hook-${index}`,
+						role: "omp.composer.fact",
+						priority: 0,
+						spans: dim([{ t: text }]),
+					});
 			});
 		}
 		return out;
@@ -213,7 +221,10 @@ export function composerFacts(props: {
 		}
 		return {
 			value: used,
-			thresholds: { warn: levelShare(window, 50, 150_000), bad: levelShare(window, 90, 500_000) },
+			thresholds: {
+				warn: levelShare(window, 50, 150_000),
+				bad: levelShare(window, 90, 500_000),
+			},
 			parts:
 				used !== null && speculationAt !== null && used > speculationAt
 					? [{ value: speculationAt }, { value: used - speculationAt, token: "accent" }]
@@ -333,7 +344,14 @@ export function StatusBarPreview(props: {
 					// The path truncates before anything drops.
 					min={key === "path" ? { w: "12ch" } : undefined}
 					actions={action ? { click: action } : undefined}
-					spans={faint ? view.spans.map(part => ({ ...part, s: part.s ? `${part.s} dim` : "dim" })) : view.spans}
+					spans={
+						faint
+							? view.spans.map(part => ({
+									...part,
+									s: part.s ? `${part.s} dim` : "dim",
+								}))
+							: view.spans
+					}
 					icon={view.icon}
 					tone={view.tone}
 					title={view.title}
@@ -357,7 +375,10 @@ export function StatusBarPreview(props: {
 				icon: "agents",
 			});
 		if (state.jobs > 0)
-			push("jobs", "right", 0, { spans: [{ t: `${state.jobs}`, s: "statusLineSubagents" }], icon: "job" });
+			push("jobs", "right", 0, {
+				spans: [{ t: `${state.jobs}`, s: "statusLineSubagents" }],
+				icon: "job",
+			});
 		collect("right", settings.rightSegments);
 		const bar = (
 			<status key="bar" role="omp.status" transparent={settings.transparent === true}>

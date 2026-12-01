@@ -92,7 +92,10 @@ export function Welcome(props: WelcomeProps): JSXNode {
 						role="omp.welcome.version"
 						spans={() => {
 							const update = props.update();
-							const version: TspSpan = { t: `v${props.version()}`, s: "dim mono" };
+							const version: TspSpan = {
+								t: `v${props.version()}`,
+								s: "dim mono",
+							};
 							return update ? [version, ...updateSpans(update)] : [version];
 						}}
 						wrap="none"

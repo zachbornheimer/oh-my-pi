@@ -127,7 +127,10 @@ export class TextFieldModel {
 			chars.splice(at, -added);
 		}
 		const text = chars.join("");
-		this.line.set({ text, cursor: chars.slice(0, edited.cursor).join("").length });
+		this.line.set({
+			text,
+			cursor: chars.slice(0, edited.cursor).join("").length,
+		});
 	}
 
 	/** Field keys: Enter submits, Escape cancels, anything else edits the line. */

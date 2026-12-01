@@ -193,7 +193,10 @@ function paintBar(node: UiNode, cx: PaintContext): Block {
 	const props = node.props() as { term?: StatusBarLook };
 	const groups = props.term?.groups ?? "both";
 	const segs = (props.term?.segs ?? node.children()).filter(child => child.kind === "seg");
-	const { row, hits } = statusRow(cx, segs, { separator: separator(cx.theme), groups });
+	const { row, hits } = statusRow(cx, segs, {
+		separator: separator(cx.theme),
+		groups,
+	});
 	if (!row) return EMPTY_BLOCK;
 	return hits.length > 0 ? { rows: [row], hits } : { rows: [row] };
 }

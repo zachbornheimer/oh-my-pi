@@ -67,7 +67,11 @@ describe.skipIf(process.platform === "win32")("resume picker across git worktree
 
 	async function answeredSession(cwd: string): Promise<SessionManager> {
 		const session = SessionManager.create(cwd);
-		session.appendMessage({ role: "user", content: `work in ${cwd}`, timestamp: 1 });
+		session.appendMessage({
+			role: "user",
+			content: `work in ${cwd}`,
+			timestamp: 1,
+		});
 		session.appendMessage(makeAssistantMessage());
 		await session.flush();
 		return session;

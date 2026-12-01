@@ -84,7 +84,9 @@ export async function launchStatsDashboard(
 	let requestedAddressIgnored = false;
 
 	if (!activeStatsServer) {
-		activeStatsServer = await stats.startServer(args.port, args.host, { judge });
+		activeStatsServer = await stats.startServer(args.port, args.host, {
+			judge,
+		});
 	} else {
 		requestedAddressIgnored = args.port !== activeStatsServer.port || args.host !== activeStatsServer.hostname;
 		// Resolves to the live in-process server; only re-registers the judge.

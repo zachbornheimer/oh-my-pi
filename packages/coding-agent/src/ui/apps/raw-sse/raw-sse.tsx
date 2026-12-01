@@ -76,7 +76,10 @@ export function RawSseMain(props: { readonly model: RawSseViewerModel }): JSXNod
 		stats.push(
 			{ s: "dim", t: " · " },
 			snapshot.lastUpdatedAt
-				? { s: "muted", t: `last ${formatRawSseIsoTime(snapshot.lastUpdatedAt)}` }
+				? {
+						s: "muted",
+						t: `last ${formatRawSseIsoTime(snapshot.lastUpdatedAt)}`,
+					}
 				: { s: "muted", t: "waiting for first frame" },
 		);
 		return (
@@ -94,7 +97,10 @@ export function RawSseMain(props: { readonly model: RawSseViewerModel }): JSXNod
 					<text text="No raw SSE frames captured yet" role="omp.app.empty-title" />
 					<text
 						spans={[
-							{ s: "muted", t: "HTTP SSE providers populate this view while a model response is streaming." },
+							{
+								s: "muted",
+								t: "HTTP SSE providers populate this view while a model response is streaming.",
+							},
 						]}
 					/>
 				</col>

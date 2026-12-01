@@ -120,9 +120,14 @@ function emptyAnswer(field: FormField): FieldAnswer {
 
 /** `text` with markers of deleted images dropped and the rest renumbered by appearance, and the images they keep. */
 function compactNote(text: string, images: readonly ImageContent[]): { text: string; images: ImageContent[] } {
-	const compacted = compactImageMarkers(text, images.length, { byAppearance: true });
+	const compacted = compactImageMarkers(text, images.length, {
+		byAppearance: true,
+	});
 	if (!compacted) return { text, images: [...images] };
-	return { text: compacted.text, images: compacted.keep.map(index => images[index]!) };
+	return {
+		text: compacted.text,
+		images: compacted.keep.map(index => images[index]!),
+	};
 }
 
 /** Whether `value` leaves its field unanswered, as {@link fieldError} counts emptiness. */
@@ -354,7 +359,11 @@ export class HtmlFormModel {
 		);
 		const typed = flattenLine(answer.other.text);
 		if (field.other && answer.otherChosen && typed !== "")
-			pills.push({ label: `Other: ${typed}`, chosen: true, act: `open:${index}` });
+			pills.push({
+				label: `Other: ${typed}`,
+				chosen: true,
+				act: `open:${index}`,
+			});
 		const note = [...answer.checked].map(option => answer.notes.get(option)?.trim()).find(Boolean);
 		return { pills, note: note === undefined ? undefined : flattenLine(note) };
 	}
@@ -400,8 +409,17 @@ export class HtmlFormModel {
 		const field = this.field(index) as ChoiceField;
 		this.#update(index, answer => {
 			const typed = next.text.trim() !== "";
-			if (field.multi) return { ...answer, other: next, otherChosen: typed || answer.otherChosen };
-			return { ...answer, other: next, ...(typed ? { checked: new Set<number>(), otherChosen: true } : {}) };
+			if (field.multi)
+				return {
+					...answer,
+					other: next,
+					otherChosen: typed || answer.otherChosen,
+				};
+			return {
+				...answer,
+				other: next,
+				...(typed ? { checked: new Set<number>(), otherChosen: true } : {}),
+			};
 		});
 	}
 
@@ -588,7 +606,12 @@ export class HtmlFormModel {
 		const answer = untrack(() => this.answer(active));
 		const text = answer.notes.get(option) ?? "";
 		const images = answer.noteImages.get(option) ?? [];
-		this.note.set({ field: active, option, line: { text, cursor: text.length }, images });
+		this.note.set({
+			field: active,
+			option,
+			line: { text, cursor: text.length },
+			images,
+		});
 		// Each note opens in the start mode with its own undo, wherever the last one was left.
 		this.#noteHistory?.clear();
 		this.vim({ kind: "note" })?.begin();
@@ -611,7 +634,10 @@ export class HtmlFormModel {
 		this.note.set({ ...note, images });
 		this.#editBox(
 			{ kind: "note" },
-			{ text: text.slice(0, cursor) + marker + text.slice(cursor), cursor: cursor + marker.length },
+			{
+				text: text.slice(0, cursor) + marker + text.slice(cursor),
+				cursor: cursor + marker.length,
+			},
 		);
 		return true;
 	}
@@ -892,7 +918,10 @@ export class HtmlFormModel {
 			const row = rowOf(rows, cursor);
 			const target = row + (id === "up" ? -1 : 1);
 			if (target >= 0 && target < rows.length)
-				this.#setLine(box, { text, cursor: offsetAt(text, rows, target, columnOf(text, rows[row]!, cursor)) });
+				this.#setLine(box, {
+					text,
+					cursor: offsetAt(text, rows, target, columnOf(text, rows[row]!, cursor)),
+				});
 			else this.#move(id === "up" ? -1 : 1);
 			return true;
 		}
@@ -900,7 +929,10 @@ export class HtmlFormModel {
 		if (field.multiline && keybindings.matches(key, "tui.input.newLine")) {
 			const { text, cursor } = this.#line(box);
 			if (!this.vim(box)?.handle(key))
-				this.#editBox(box, { text: `${text.slice(0, cursor)}\n${text.slice(cursor)}`, cursor: cursor + 1 });
+				this.#editBox(box, {
+					text: `${text.slice(0, cursor)}\n${text.slice(cursor)}`,
+					cursor: cursor + 1,
+				});
 			return true;
 		}
 		if (!keybindings.matches(key, "tui.input.submit")) return this.#typeKey(box, key);

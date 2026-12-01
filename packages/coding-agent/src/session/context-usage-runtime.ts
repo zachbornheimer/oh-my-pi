@@ -47,7 +47,11 @@ export function computeSessionContextBreakdown(
 		const renderToolResults = cfgSnapcompactToolResults.get(session.settings);
 		if (renderSystemPrompt !== "none" || renderToolResults) {
 			snapcompact = estimateInlineSavings({
-				options: { renderSystemPrompt, renderToolResults, shape: cfgSnapcompactShape.get(session.settings) },
+				options: {
+					renderSystemPrompt,
+					renderToolResults,
+					shape: cfgSnapcompactShape.get(session.settings),
+				},
 				model: session.model,
 				systemPrompt: session.systemPrompt ?? [],
 				messages: session.messages ?? [],

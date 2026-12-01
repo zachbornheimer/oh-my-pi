@@ -44,11 +44,30 @@ export type VimCommand =
 	| { kind: "move"; to: VimPosition }
 	| { kind: "mode"; mode: VimMode }
 	/** `register` is the `"x` prefix the command was typed with, if any. */
-	| { kind: "yank"; from: VimPosition; to: VimPosition; linewise: boolean; register?: string }
-	| { kind: "delete"; from: VimPosition; to: VimPosition; linewise: boolean; insert: boolean; register?: string }
+	| {
+			kind: "yank";
+			from: VimPosition;
+			to: VimPosition;
+			linewise: boolean;
+			register?: string;
+	  }
+	| {
+			kind: "delete";
+			from: VimPosition;
+			to: VimPosition;
+			linewise: boolean;
+			insert: boolean;
+			register?: string;
+	  }
 	| { kind: "openLine"; below: boolean }
 	/** `gp`/`gP` leave the cursor just past the put text instead of on it. */
-	| { kind: "paste"; after: boolean; count: number; cursorAfter: boolean; register?: string }
+	| {
+			kind: "paste";
+			after: boolean;
+			count: number;
+			cursorAfter: boolean;
+			register?: string;
+	  }
 	/** Visual `p`/`P`: swap the selection for the register; `P` keeps the register as it was. */
 	| {
 			kind: "visualPut";
@@ -62,11 +81,23 @@ export type VimCommand =
 	| { kind: "undo"; count: number }
 	| { kind: "redo"; count: number }
 	| { kind: "replace"; from: VimPosition; to: VimPosition; text: string }
-	| { kind: "case"; from: VimPosition; to: VimPosition; linewise: boolean; mode: VimCaseMode }
+	| {
+			kind: "case";
+			from: VimPosition;
+			to: VimPosition;
+			linewise: boolean;
+			mode: VimCaseMode;
+	  }
 	/** `J` normalizes the whitespace at each seam; `gJ` (`spaces: false`) concatenates as is. */
 	| { kind: "join"; fromLine: number; lines: number; spaces: boolean }
 	| { kind: "indent"; fromLine: number; toLine: number; out: boolean }
-	| { kind: "retype"; record: VimInsertRecord; times: number; newline: boolean; overwrite: boolean }
+	| {
+			kind: "retype";
+			record: VimInsertRecord;
+			times: number;
+			newline: boolean;
+			overwrite: boolean;
+	  }
 	/** `3ifoo<Esc>`: type the session that just ended `times` more times (`newline` for `o`/`O`). */
 	| { kind: "insertRepeat"; times: number; newline: boolean }
 	/** `/` and `?`: open the host's prompt-history search (`Ctrl+R`'s), as a shell's vi mode does. */
@@ -85,7 +116,10 @@ export interface VimInsertRecord {
 	text: string;
 }
 
-const cursorOf = (buf: VimBuffer): VimPosition => ({ line: buf.cursorLine, col: buf.cursorCol });
+const cursorOf = (buf: VimBuffer): VimPosition => ({
+	line: buf.cursorLine,
+	col: buf.cursorCol,
+});
 
 /** Start offset of the grapheme after `col`, clamped to `text.length`. */
 export function nextGraphemeStart(text: string, col: number): number {
@@ -393,7 +427,11 @@ function paragraphObject(buf: VimBuffer, around: boolean): TextObjectRange {
 		while (end < last && blank(end + 1) !== target) end++;
 		if (end === stop) while (first > 0 && blank(first - 1) !== target) first--;
 	}
-	return { from: { line: first, col: 0 }, to: { line: end, col: (buf.lines[end] ?? "").length }, linewise: true };
+	return {
+		from: { line: first, col: 0 },
+		to: { line: end, col: (buf.lines[end] ?? "").length },
+		linewise: true,
+	};
 }
 
 const BRACKET_MATCH: Record<string, { mate: string; forward: boolean }> = {
@@ -443,7 +481,11 @@ function matchDelimiter(buf: VimBuffer): VimPosition | null {
 	}
 	const spec = BRACKET_MATCH[line.charAt(col)];
 	if (!spec) return null;
-	const { text, cursor } = flatten({ lines: buf.lines, cursorLine: buf.cursorLine, cursorCol: col });
+	const { text, cursor } = flatten({
+		lines: buf.lines,
+		cursorLine: buf.cursorLine,
+		cursorCol: col,
+	});
 	const open = spec.forward ? line.charAt(col) : spec.mate;
 	const close = spec.forward ? spec.mate : line.charAt(col);
 	let depth = 0;
@@ -511,7 +553,15 @@ interface Motion {
 }
 
 /** Commands whose count repeats the typed text rather than a motion (`3.` after `ifoo` → `foofoofoo`). */
-const INSERT_KEYS: Record<string, true> = { i: true, a: true, I: true, A: true, o: true, O: true, R: true };
+const INSERT_KEYS: Record<string, true> = {
+	i: true,
+	a: true,
+	I: true,
+	A: true,
+	o: true,
+	O: true,
+	R: true,
+};
 const EDIT_KINDS: Partial<Record<VimCommand["kind"], true>> = {
 	delete: true,
 	replace: true,
@@ -522,9 +572,22 @@ const EDIT_KINDS: Partial<Record<VimCommand["kind"], true>> = {
 	case: true,
 };
 /** Visual keys that act on whole lines even from a charwise selection, as Vim's do. */
-const VISUAL_LINE_KEYS: Partial<Record<string, true>> = { X: true, D: true, Y: true, C: true, S: true, R: true };
+const VISUAL_LINE_KEYS: Partial<Record<string, true>> = {
+	X: true,
+	D: true,
+	Y: true,
+	C: true,
+	S: true,
+	R: true,
+};
 /** Visual keys that delete the selection and enter Insert. */
-const VISUAL_CHANGE_KEYS: Partial<Record<string, true>> = { c: true, s: true, S: true, C: true, R: true };
+const VISUAL_CHANGE_KEYS: Partial<Record<string, true>> = {
+	c: true,
+	s: true,
+	S: true,
+	C: true,
+	R: true,
+};
 /** The operator each Visual edit key applies (`>`/`<`/`J` are handled before this). */
 const VISUAL_OPERATORS: Partial<Record<string, VimOperator>> = {
 	y: "y",
@@ -542,14 +605,23 @@ const VISUAL_OPERATORS: Partial<Record<string, VimOperator>> = {
 	U: "gU",
 	"~": "g~",
 };
-const EMPTY_RECORD: VimInsertRecord = { deleteBefore: 0, deleteAfter: 0, text: "" };
+const EMPTY_RECORD: VimInsertRecord = {
+	deleteBefore: 0,
+	deleteAfter: 0,
+	text: "",
+};
 
 /**
  * The last change `.` repeats. Normal-mode changes replay their keys so motions and text objects
  * re-resolve at the new cursor; Visual changes replay the selection's shape, as Vim does.
  */
 type VimChange =
-	| { kind: "keys"; keys: string[]; count: number | null; insert: VimInsertRecord | null }
+	| {
+			kind: "keys";
+			keys: string[];
+			count: number | null;
+			insert: VimInsertRecord | null;
+	  }
 	| {
 			kind: "visual";
 			key: string;
@@ -774,7 +846,11 @@ export class VimState {
 	/** Where Insert mode was last left (Vim's `'^` mark), for `gi`. */
 	#lastInsertPos: VimPosition | null = null;
 	/** The last Visual selection, for `gv`. */
-	#lastVisual: { mode: "visual" | "visual-line"; anchor: VimPosition; cursor: VimPosition } | null = null;
+	#lastVisual: {
+		mode: "visual" | "visual-line";
+		anchor: VimPosition;
+		cursor: VimPosition;
+	} | null = null;
 
 	/** Text the last Insert session typed; the editor reads it to apply an `insertRepeat`. */
 	get lastInsertText(): string {
@@ -884,7 +960,10 @@ export class VimState {
 	#clampNormal(buf: VimBuffer, pos: VimPosition): VimPosition {
 		const line = Math.max(0, Math.min(pos.line, buf.lines.length - 1));
 		const text = buf.lines[line] ?? "";
-		return { line, col: Math.max(0, Math.min(pos.col, lastGraphemeStart(text))) };
+		return {
+			line,
+			col: Math.max(0, Math.min(pos.col, lastGraphemeStart(text))),
+		};
 	}
 
 	/**
@@ -950,11 +1029,21 @@ export class VimState {
 			return;
 		}
 		if (afterArrow) {
-			this.#lastChange = { kind: "keys", keys: ["i"], count: null, insert: record };
+			this.#lastChange = {
+				kind: "keys",
+				keys: ["i"],
+				count: null,
+				insert: record,
+			};
 		} else if (this.#lastChange !== null) {
 			this.#lastChange = { ...this.#lastChange, insert: record };
 		} else if (record.text !== "" || record.deleteBefore > 0 || record.deleteAfter > 0) {
-			this.#lastChange = { kind: "keys", keys: ["i"], count: null, insert: record };
+			this.#lastChange = {
+				kind: "keys",
+				keys: ["i"],
+				count: null,
+				insert: record,
+			};
 		}
 	}
 
@@ -1016,7 +1105,10 @@ export class VimState {
 			to = { line: toLine, col: lineAt(toLine).length };
 		} else if (change.lines === 1) {
 			from = cursor;
-			to = { line: fromLine, col: stepGraphemes(lineAt(fromLine), buf.cursorCol, change.graphemes, true) };
+			to = {
+				line: fromLine,
+				col: stepGraphemes(lineAt(fromLine), buf.cursorCol, change.graphemes, true),
+			};
 		} else {
 			from = cursor;
 			// `endCol` was measured on the original last line, so it can land mid-grapheme on a
@@ -1138,7 +1230,10 @@ export class VimState {
 		}
 		if (key === "f" || key === "F" || key === "t" || key === "T") {
 			this.#desiredCol = null;
-			this.#findPending = { forward: key === "f" || key === "t", till: key === "t" || key === "T" };
+			this.#findPending = {
+				forward: key === "f" || key === "t",
+				till: key === "t" || key === "T",
+			};
 			return [];
 		}
 		if (this.#operator === null && (key === "r" || (key === "R" && !this.visual))) {
@@ -1190,13 +1285,23 @@ export class VimState {
 			if (repeat > 1) {
 				return [
 					{ kind: "mode", mode: "normal" },
-					{ kind: "insertRepeat", times: repeat - 1, newline: this.#insertNewline },
+					{
+						kind: "insertRepeat",
+						times: repeat - 1,
+						newline: this.#insertNewline,
+					},
 				];
 			}
 			const text = buf.lines[buf.cursorLine] ?? "";
 			return [
 				{ kind: "mode", mode: "normal" },
-				{ kind: "move", to: { line: buf.cursorLine, col: prevGraphemeStart(text, buf.cursorCol) } },
+				{
+					kind: "move",
+					to: {
+						line: buf.cursorLine,
+						col: prevGraphemeStart(text, buf.cursorCol),
+					},
+				},
 			];
 		}
 		// Normal mode with nothing pending: leave Escape to the app (interrupt / clear draft).
@@ -1225,7 +1330,11 @@ export class VimState {
 				}
 				const to = this.screenMove(key === "j" ? count : -count);
 				if (to === null) break;
-				return this.#applyMotion(buf, { to, inclusive: false, linewise: false });
+				return this.#applyMotion(buf, {
+					to,
+					inclusive: false,
+					linewise: false,
+				});
 			}
 			case "e":
 			case "E": {
@@ -1235,7 +1344,11 @@ export class VimState {
 					this.#clearPending();
 					return [];
 				}
-				return this.#applyMotion(buf, { to: walker.pos, inclusive: true, linewise: false });
+				return this.#applyMotion(buf, {
+					to: walker.pos,
+					inclusive: true,
+					linewise: false,
+				});
 			}
 			case "~":
 			case "u":
@@ -1251,7 +1364,14 @@ export class VimState {
 			case "J":
 				if (this.#operator !== null) break;
 				if (this.visual) return this.#handleVisualKey("gJ", buf);
-				return [{ kind: "join", fromLine: buf.cursorLine, lines: Math.max(2, this.#takeCount()), spaces: false }];
+				return [
+					{
+						kind: "join",
+						fromLine: buf.cursorLine,
+						lines: Math.max(2, this.#takeCount()),
+						spaces: false,
+					},
+				];
 			case "v": {
 				const last = this.#lastVisual;
 				if (this.#operator !== null || this.visual || last === null) break;
@@ -1271,14 +1391,24 @@ export class VimState {
 				const at = this.#lastInsertPos;
 				if (at !== null) {
 					const line = Math.min(at.line, buf.lines.length - 1);
-					commands.push({ kind: "move", to: { line, col: Math.min(at.col, (buf.lines[line] ?? "").length) } });
+					commands.push({
+						kind: "move",
+						to: { line, col: Math.min(at.col, (buf.lines[line] ?? "").length) },
+					});
 				}
 				return commands;
 			}
 			case "p":
 			case "P":
 				if (this.#operator !== null || this.visual) break;
-				return [{ kind: "paste", after: key === "p", count: this.#takeCount(), cursorAfter: true }];
+				return [
+					{
+						kind: "paste",
+						after: key === "p",
+						count: this.#takeCount(),
+						cursorAfter: true,
+					},
+				];
 		}
 		this.#clearPending();
 		return [];
@@ -1296,7 +1426,10 @@ export class VimState {
 		const line = buf.lines[buf.cursorLine] ?? "";
 		return this.#operate(
 			op,
-			{ line: buf.cursorLine, col: op === "y" ? buf.cursorCol : firstNonBlank(line) },
+			{
+				line: buf.cursorLine,
+				col: op === "y" ? buf.cursorCol : firstNonBlank(line),
+			},
 			{ line: last, col: (buf.lines[last] ?? "").length },
 			true,
 		);
@@ -1369,18 +1502,30 @@ export class VimState {
 				// Anchor the desired column on the first vertical move, then keep reusing it. The host
 				// clamps the target to each line's length, so short lines en route never shrink it.
 				this.#desiredCol ??= buf.cursorCol;
-				return { to: { line: target, col: this.#desiredCol }, inclusive: false, linewise: true };
+				return {
+					to: { line: target, col: this.#desiredCol },
+					inclusive: false,
+					linewise: true,
+				};
 			}
 			case "0":
 				return { to: at(0), inclusive: false, linewise: false };
 			case "^":
-				return { to: at(firstNonBlank(line)), inclusive: false, linewise: false };
+				return {
+					to: at(firstNonBlank(line)),
+					inclusive: false,
+					linewise: false,
+				};
 			case "$": {
 				// Sticky end-of-line, so `$j` lands on the end of each line rather than a fixed column.
 				// A count reaches `count - 1` lines down, so `2D` (Vim's `2d$`) ends on the next line.
 				this.#desiredCol = Number.POSITIVE_INFINITY;
 				const target = Math.min(buf.cursorLine + count - 1, buf.lines.length - 1);
-				return { to: { line: target, col: (buf.lines[target] ?? "").length }, inclusive: false, linewise: false };
+				return {
+					to: { line: target, col: (buf.lines[target] ?? "").length },
+					inclusive: false,
+					linewise: false,
+				};
 			}
 			case "-":
 			case "+":
@@ -1413,7 +1558,11 @@ export class VimState {
 					if (count > 100) return null;
 					const target = Math.max(0, Math.floor((count * buf.lines.length + 99) / 100) - 1);
 					const text = buf.lines[target] ?? "";
-					return { to: { line: target, col: firstNonBlank(text) }, inclusive: false, linewise: true };
+					return {
+						to: { line: target, col: firstNonBlank(text) },
+						inclusive: false,
+						linewise: true,
+					};
 				}
 				const to = matchDelimiter(buf);
 				return to === null ? null : { to, inclusive: true, linewise: false };
@@ -1430,7 +1579,11 @@ export class VimState {
 				// No blank line ahead: Vim parks at the end of the buffer, not column 0. A bare move
 				// clamps back onto the last grapheme; an operator still covers the rest of the line.
 				const atBufferEnd = key === "}" && line === buf.lines.length - 1 && text.trim() !== "";
-				return { to: { line, col: atBufferEnd ? text.length : 0 }, inclusive: false, linewise: false };
+				return {
+					to: { line, col: atBufferEnd ? text.length : 0 },
+					inclusive: false,
+					linewise: false,
+				};
 			}
 			case "G": {
 				// Like Vim with 'startofline', `G` lands on the target line's first non-blank.
@@ -1517,7 +1670,11 @@ export class VimState {
 		if (match === null) return null;
 		const land = spec.till ? (spec.forward ? prevGraphemeStart(text, match) : nextGraphemeStart(text, match)) : match;
 		if (land === buf.cursorCol) return null;
-		return { to: { line: buf.cursorLine, col: land }, inclusive: true, linewise: false };
+		return {
+			to: { line: buf.cursorLine, col: land },
+			inclusive: true,
+			linewise: false,
+		};
 	}
 
 	/** Turn a resolved motion into either a cursor move, a selection extension, or an operator range. */
@@ -1686,9 +1843,16 @@ export class VimState {
 		}
 		// The selection's moving end sits *on* the object's last grapheme, not one past it.
 		let to = range.to;
-		if (to.col > 0) to = { line: to.line, col: prevGraphemeStart(buf.lines[to.line] ?? "", to.col) };
+		if (to.col > 0)
+			to = {
+				line: to.line,
+				col: prevGraphemeStart(buf.lines[to.line] ?? "", to.col),
+			};
 		else if (to.line > range.from.line)
-			to = { line: to.line - 1, col: lastGraphemeStart(buf.lines[to.line - 1] ?? "") };
+			to = {
+				line: to.line - 1,
+				col: lastGraphemeStart(buf.lines[to.line - 1] ?? ""),
+			};
 		else to = range.from;
 		commands.push({ kind: "move", to });
 		return commands;
@@ -1708,14 +1872,23 @@ export class VimState {
 				this.mode = "insert";
 				return [
 					{ kind: "mode", mode: "insert" },
-					{ kind: "move", to: { line: buf.cursorLine, col: nextGraphemeStart(line, buf.cursorCol) } },
+					{
+						kind: "move",
+						to: {
+							line: buf.cursorLine,
+							col: nextGraphemeStart(line, buf.cursorCol),
+						},
+					},
 				];
 			case "I":
 				this.#armInsert(key);
 				this.mode = "insert";
 				return [
 					{ kind: "mode", mode: "insert" },
-					{ kind: "move", to: { line: buf.cursorLine, col: firstNonBlank(line) } },
+					{
+						kind: "move",
+						to: { line: buf.cursorLine, col: firstNonBlank(line) },
+					},
 				];
 			case "A":
 				this.#armInsert(key);
@@ -1795,7 +1968,13 @@ export class VimState {
 				if (col === buf.cursorCol) return [];
 				const from = cursorOf(buf);
 				return [
-					{ kind: "case", from, to: { line: buf.cursorLine, col }, linewise: false, mode: "toggle" },
+					{
+						kind: "case",
+						from,
+						to: { line: buf.cursorLine, col },
+						linewise: false,
+						mode: "toggle",
+					},
 					{ kind: "move", to: { line: buf.cursorLine, col } },
 				];
 			}
@@ -1806,7 +1985,14 @@ export class VimState {
 				return [];
 			case "p":
 			case "P":
-				return [{ kind: "paste", after: key === "p", count: this.#takeCount(), cursorAfter: false }];
+				return [
+					{
+						kind: "paste",
+						after: key === "p",
+						count: this.#takeCount(),
+						cursorAfter: false,
+					},
+				];
 			case "u":
 			case "ctrl+r":
 				// `u` completes `guu`; otherwise neither is a motion, so after an operator (`du`) Vim
@@ -1854,14 +2040,27 @@ export class VimState {
 					this.#clearPending();
 					return [];
 				}
-				return [{ kind: "historyStep", older: key === "k" || key === "-", count: this.#takeCount() }];
+				return [
+					{
+						kind: "historyStep",
+						older: key === "k" || key === "-",
+						count: this.#takeCount(),
+					},
+				];
 			}
 			case "J": {
 				if (this.#operator !== null) {
 					this.#clearPending();
 					return [];
 				}
-				return [{ kind: "join", fromLine: buf.cursorLine, lines: Math.max(2, this.#takeCount()), spaces: true }];
+				return [
+					{
+						kind: "join",
+						fromLine: buf.cursorLine,
+						lines: Math.max(2, this.#takeCount()),
+						spaces: true,
+					},
+				];
 			}
 			default:
 				// Normal mode swallows unknown printable keys rather than typing them into the buffer.
@@ -1970,7 +2169,12 @@ export class VimState {
 			this.mode = "normal";
 			const edit: VimCommand =
 				key === ">" || key === "<"
-					? { kind: "indent", fromLine: from.line, toLine: to.line, out: key === "<" }
+					? {
+							kind: "indent",
+							fromLine: from.line,
+							toLine: to.line,
+							out: key === "<",
+						}
 					: {
 							kind: "join",
 							fromLine: from.line,
@@ -2006,7 +2210,10 @@ export function visualRange(
 
 	if (linewise) {
 		const lastLine = Math.min(to.line, buf.lines.length - 1);
-		return { from: { line: from.line, col: 0 }, to: { line: lastLine, col: (buf.lines[lastLine] ?? "").length } };
+		return {
+			from: { line: from.line, col: 0 },
+			to: { line: lastLine, col: (buf.lines[lastLine] ?? "").length },
+		};
 	}
 	const text = buf.lines[to.line] ?? "";
 	// Ending on the line break (after `$`, or on an empty line) selects the break too, as in Vim.

@@ -218,21 +218,48 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		acpDescription: "Manage todos",
 		acpInputHint: "<subcommand>",
 		subcommands: [
-			{ name: "edit", description: "Open todos in $EDITOR (Markdown round-trip)" },
+			{
+				name: "edit",
+				description: "Open todos in $EDITOR (Markdown round-trip)",
+			},
 			{ name: "copy", description: "Copy todos as Markdown to clipboard" },
 			{ name: "expand", description: "Show every phase and task in the HUD" },
 			{ name: "collapse", description: "Restore the bounded HUD preview" },
-			{ name: "export", description: "Write todos as Markdown to a file (default: TODO.md)", usage: "[<path>]" },
-			{ name: "import", description: "Replace todos from a Markdown file (default: TODO.md)", usage: "[<path>]" },
+			{
+				name: "export",
+				description: "Write todos as Markdown to a file (default: TODO.md)",
+				usage: "[<path>]",
+			},
+			{
+				name: "import",
+				description: "Replace todos from a Markdown file (default: TODO.md)",
+				usage: "[<path>]",
+			},
 			{
 				name: "append",
 				description: "Append a task; phase fuzzy-matched or auto-created",
 				usage: "[<phase>] <task...>",
 			},
-			{ name: "start", description: "Mark task in_progress (fuzzy-matched)", usage: "<task>" },
-			{ name: "done", description: "Mark task/phase/all completed (fuzzy-matched)", usage: "[<task|phase>]" },
-			{ name: "drop", description: "Mark task/phase/all abandoned (fuzzy-matched)", usage: "[<task|phase>]" },
-			{ name: "rm", description: "Remove task/phase/all (fuzzy-matched)", usage: "[<task|phase>]" },
+			{
+				name: "start",
+				description: "Mark task in_progress (fuzzy-matched)",
+				usage: "<task>",
+			},
+			{
+				name: "done",
+				description: "Mark task/phase/all completed (fuzzy-matched)",
+				usage: "[<task|phase>]",
+			},
+			{
+				name: "drop",
+				description: "Mark task/phase/all abandoned (fuzzy-matched)",
+				usage: "[<task|phase>]",
+			},
+			{
+				name: "rm",
+				description: "Remove task/phase/all (fuzzy-matched)",
+				usage: "[<task|phase>]",
+			},
 		],
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime => {
@@ -257,7 +284,10 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		acpInputHint: SESSION_INPUT_HINT,
 		subcommands: [
 			{ name: "info", description: "Show session info and stats" },
-			{ name: "delete", description: "Delete current session and return to selector" },
+			{
+				name: "delete",
+				description: "Delete current session and return to selector",
+			},
 			{
 				name: "pin",
 				description: "Pin a stored OAuth account to the current provider for this session",
@@ -345,11 +375,17 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		acpInputHint: "[full|kill <id>|kill all]",
 		subcommands: [
 			{ name: "full", description: "Show full, untruncated command lines" },
-			{ name: "kill", description: "Cancel a running background job", usage: "<id>|all" },
+			{
+				name: "kill",
+				description: "Cancel a running background job",
+				usage: "<id>|all",
+			},
 		],
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime => {
-			const snapshot = runtime.ctx.session.getAsyncJobSnapshot({ recentLimit: 5 });
+			const snapshot = runtime.ctx.session.getAsyncJobSnapshot({
+				recentLimit: 5,
+			});
 			if (!snapshot || (snapshot.running.length === 0 && snapshot.recent.length === 0)) return "Jobs: none";
 			return `Jobs: ${snapshot.running.length} running, ${snapshot.recent.length} recent`;
 		},
@@ -506,7 +542,11 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		acpInputHint: "[full|last [N]]",
 		subcommands: [
 			{ name: "full", description: "Show complete changelog" },
-			{ name: "last", description: "Show the last N releases (default 1)", usage: "[N]" },
+			{
+				name: "last",
+				description: "Show the last N releases (default 1)",
+				usage: "[N]",
+			},
 		],
 		allowArgs: true,
 		handle: async (command, runtime) => {
@@ -651,7 +691,10 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		description: "Fork this session, or open it in a multiplexer pane or window",
 		subcommands: [
 			{ name: "pane", description: "Open the fork in a new terminal pane" },
-			{ name: "window", description: "Open the fork in a new multiplexer window" },
+			{
+				name: "window",
+				description: "Open the fork in a new multiplexer window",
+			},
 			{ name: "tab", description: "Alias for window" },
 		],
 		subcommandOptional: true,
@@ -783,17 +826,50 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				usage: "<name> [--scope project|user] [--url <url>] [-- <command...>]",
 			},
 			{ name: "list", description: "List all configured MCP servers" },
-			{ name: "remove", description: "Remove an MCP server", usage: "<name> [--scope project|user]" },
-			{ name: "test", description: "Test connection to a server", usage: "<name>" },
-			{ name: "reauth", description: "Reauthorize OAuth for a server", usage: "<name>" },
-			{ name: "unauth", description: "Remove OAuth auth from a server", usage: "<name>" },
+			{
+				name: "remove",
+				description: "Remove an MCP server",
+				usage: "<name> [--scope project|user]",
+			},
+			{
+				name: "test",
+				description: "Test connection to a server",
+				usage: "<name>",
+			},
+			{
+				name: "reauth",
+				description: "Reauthorize OAuth for a server",
+				usage: "<name>",
+			},
+			{
+				name: "unauth",
+				description: "Remove OAuth auth from a server",
+				usage: "<name>",
+			},
 			{ name: "enable", description: "Enable an MCP server", usage: "<name>" },
-			{ name: "disable", description: "Disable an MCP server", usage: "<name>" },
-			{ name: "reconnect", description: "Reconnect to a specific MCP server", usage: "<name>" },
+			{
+				name: "disable",
+				description: "Disable an MCP server",
+				usage: "<name>",
+			},
+			{
+				name: "reconnect",
+				description: "Reconnect to a specific MCP server",
+				usage: "<name>",
+			},
 			{ name: "reload", description: "Force reload MCP runtime tools" },
-			{ name: "resources", description: "List available resources from connected servers" },
-			{ name: "prompts", description: "List available prompts from connected servers" },
-			{ name: "notifications", description: "Show notification capabilities and subscriptions" },
+			{
+				name: "resources",
+				description: "List available resources from connected servers",
+			},
+			{
+				name: "prompts",
+				description: "List available prompts from connected servers",
+			},
+			{
+				name: "notifications",
+				description: "Show notification capabilities and subscriptions",
+			},
 			{ name: "help", description: "Show help message" },
 		],
 		allowArgs: true,

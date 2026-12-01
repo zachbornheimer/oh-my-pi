@@ -27,5 +27,11 @@ defineRolePainter("overlay", "omp.sheet.bare", (node, cx): Block => {
 	rows.unshift(...Array.from({ length: lead }, () => ""));
 	while (rows.length < cx.height) rows.push("");
 	const placed = hits.map(hit => ({ ...hit, row: hit.row + lead }));
-	return cursor ? { rows, hits: placed, cursor: { row: cursor.row + lead, col: cursor.col } } : { rows, hits: placed };
+	return cursor
+		? {
+				rows,
+				hits: placed,
+				cursor: { row: cursor.row + lead, col: cursor.col },
+			}
+		: { rows, hits: placed };
 });

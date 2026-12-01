@@ -20,14 +20,22 @@ import { billingSummary, contextColor, contextLevel, contextTone, formatContextU
 
 /** What the footer shows. */
 export interface FooterFacts {
-	readonly model?: { readonly id: string; readonly thinking: boolean; readonly contextWindow?: number };
+	readonly model?: {
+		readonly id: string;
+		readonly thinking: boolean;
+		readonly contextWindow?: number;
+	};
 	readonly thinkingLevel?: string;
 	readonly autoThinking?: boolean;
 	readonly autoResolvedLevel?: string;
 	readonly usage: StatusUsage;
 	readonly usingSubscription: boolean;
 	/** Context occupancy; undefined while the session has none to report. */
-	readonly context?: { readonly tokens: number | null; readonly window: number; readonly percent: number | null };
+	readonly context?: {
+		readonly tokens: number | null;
+		readonly window: number;
+		readonly percent: number | null;
+	};
 	readonly autoCompact: boolean;
 	readonly cwd: string;
 	readonly home?: string;
@@ -53,7 +61,13 @@ export function footerSegs(facts: FooterFacts): FooterSeg[] {
 	const segs: FooterSeg[] = [];
 	const path: TspSpan[] = [{ t: shortenPath(facts.cwd, facts.home), s: "path dim" }];
 	if (facts.branch) path.push({ t: ` (${facts.branch})`, s: "dim" });
-	segs.push({ key: "path", side: "left", priority: 6, icon: "folder", spans: path });
+	segs.push({
+		key: "path",
+		side: "left",
+		priority: 6,
+		icon: "folder",
+		spans: path,
+	});
 	const { usage } = facts;
 	const counters: [string, string, number][] = [
 		["input", "↑", usage.input],
@@ -63,7 +77,12 @@ export function footerSegs(facts: FooterFacts): FooterSeg[] {
 	];
 	for (const [key, glyph, amount] of counters) {
 		if (amount)
-			segs.push({ key, side: "left", priority: 1, spans: [{ t: `${glyph}${formatNumber(amount)}`, s: "dim" }] });
+			segs.push({
+				key,
+				side: "left",
+				priority: 1,
+				spans: [{ t: `${glyph}${formatNumber(amount)}`, s: "dim" }],
+			});
 	}
 	const billing = billingSummary(
 		{
@@ -75,17 +94,33 @@ export function footerSegs(facts: FooterFacts): FooterSeg[] {
 		},
 		symbols,
 	);
-	if (billing) segs.push({ key: "cost", side: "left", priority: 3, spans: [{ t: billing, s: "dim" }] });
+	if (billing)
+		segs.push({
+			key: "cost",
+			side: "left",
+			priority: 3,
+			spans: [{ t: billing, s: "dim" }],
+		});
 	const window = facts.context?.window ?? facts.model?.contextWindow ?? 0;
 	const percent = window > 0 ? (facts.context?.percent ?? 0) : null;
 	const level = facts.context && percent !== null ? contextLevel(percent, window) : "normal";
 	const context: TspSpan[] = [
-		{ t: formatContextUsage(percent, window, facts.context?.tokens ?? 0), s: contextColor(level) },
+		{
+			t: formatContextUsage(percent, window, facts.context?.tokens ?? 0),
+			s: contextColor(level),
+		},
 	];
 	const auto = symbols.icon("auto");
 	if (facts.autoCompact && auto) context.push({ t: ` ${auto}`, s: "dim" });
 	const tone = contextTone(level);
-	segs.push({ key: "context", side: "left", priority: 4, icon: "context", spans: context, ...(tone ? { tone } : {}) });
+	segs.push({
+		key: "context",
+		side: "left",
+		priority: 4,
+		icon: "context",
+		spans: context,
+		...(tone ? { tone } : {}),
+	});
 	let model = facts.model?.id || "no-model";
 	if (facts.model?.thinking) {
 		const level = facts.autoThinking
@@ -93,7 +128,13 @@ export function footerSegs(facts: FooterFacts): FooterSeg[] {
 			: (facts.thinkingLevel ?? "off");
 		model += ` • ${level}`;
 	}
-	segs.push({ key: "model", side: "right", priority: 5, icon: "model", spans: [{ t: model, s: "dim" }] });
+	segs.push({
+		key: "model",
+		side: "right",
+		priority: 5,
+		icon: "model",
+		spans: [{ t: model, s: "dim" }],
+	});
 	return segs;
 }
 

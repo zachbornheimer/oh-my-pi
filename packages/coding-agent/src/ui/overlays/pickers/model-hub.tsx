@@ -78,7 +78,12 @@ function pickerScopes(hub: ModelHubState): TspPickerScope[] {
 			case "separator":
 				break;
 			case "roles":
-				scopes.push({ id: entry.id, label: "Roles", icon: "sparkles", count: hub.visibleRoleIds().length });
+				scopes.push({
+					id: entry.id,
+					label: "Roles",
+					icon: "sparkles",
+					count: hub.visibleRoleIds().length,
+				});
 				break;
 			case "all":
 				scopes.push({
@@ -284,7 +289,10 @@ function pickerStrip(hub: ModelHubState, strip: StripState): NonNullable<TspPick
 		}
 		return {
 			label: [
-				{ s: "muted", t: strip.purpose === "preset" ? "Preset name " : "New role name " },
+				{
+					s: "muted",
+					t: strip.purpose === "preset" ? "Preset name " : "New role name ",
+				},
 				{ s: "mono", t: strip.field.text },
 				{ s: "accent", t: "▏" },
 			],
@@ -327,7 +335,12 @@ function pickerStrip(hub: ModelHubState, strip: StripState): NonNullable<TspPick
 				(strip.kind === "thinking" &&
 					chip.thinkingLevel !== undefined &&
 					chip.thinkingLevel === strip.initialThinkingLevel);
-			return { id: String(index), label: chip.label, ...(on ? { on: true } : {}), ...(dot ? { dot } : {}) };
+			return {
+				id: String(index),
+				label: chip.label,
+				...(on ? { on: true } : {}),
+				...(dot ? { dot } : {}),
+			};
 		}),
 		selected: String(strip.index),
 	};
@@ -346,13 +359,30 @@ function rolePickerItems(hub: ModelHubState): TspPickerItem[] {
 				items.push({ id, label: "New role…", icon: "plus", tone: "muted" });
 				return;
 			case "newFallback":
-				items.push({ id, label: "New fallback chain…", icon: "plus", tone: "muted" });
+				items.push({
+					id,
+					label: "New fallback chain…",
+					icon: "plus",
+					tone: "muted",
+				});
 				return;
 			case "chainKey":
-				items.push({ id, label: row.role, mono: true, icon: "git-branch", detail: "fallback chain" });
+				items.push({
+					id,
+					label: row.role,
+					mono: true,
+					icon: "git-branch",
+					detail: "fallback chain",
+				});
 				return;
 			case "fallback":
-				items.push({ id, label: row.selector, mono: true, depth: 1, detail: `fallback ${row.chainIndex + 1}` });
+				items.push({
+					id,
+					label: row.selector,
+					mono: true,
+					depth: 1,
+					detail: `fallback ${row.chainIndex + 1}`,
+				});
 				return;
 			case "role":
 				break;
@@ -413,7 +443,12 @@ function rolePickerOrder(hub: ModelHubState): (string | TspPickerGroup)[] {
 }
 
 function itemOf(model: ModelBrowserItem["model"]): ModelBrowserItem {
-	return { provider: model.provider, id: model.id, model, selector: `${model.provider}/${model.id}` };
+	return {
+		provider: model.provider,
+		id: model.id,
+		model,
+		selector: `${model.provider}/${model.id}`,
+	};
 }
 
 /** The selected Roles row's preview: its model's facts and its fallback chain. */
@@ -442,14 +477,25 @@ function rolePreview(hub: ModelHubState, row: RolesRow | undefined): JSXNode[] {
 								k: [{ s: "muted", t: "Thinking" }],
 								v: getConfiguredThinkingLevelMetadata(assignment.thinkingLevel).label,
 							},
-							{ k: [{ s: "muted", t: "Source" }], v: assignment.autoSelected ? "auto-selected" : "configured" },
+							{
+								k: [{ s: "muted", t: "Source" }],
+								v: assignment.autoSelected ? "auto-selected" : "configured",
+							},
 						]}
 					/>,
 				);
 			} else {
 				children.push(
 					<text role="omp.picker.title" text={info.name} />,
-					<text spans={[{ s: "muted", t: "Not assigned; no available model fits this role." }]} wrap="word" />,
+					<text
+						spans={[
+							{
+								s: "muted",
+								t: "Not assigned; no available model fits this role.",
+							},
+						]}
+						wrap="word"
+					/>,
 				);
 			}
 			chain(row.role);
@@ -469,14 +515,27 @@ function rolePreview(hub: ModelHubState, row: RolesRow | undefined): JSXNode[] {
 		case "newRole":
 			children.push(
 				<text role="omp.picker.title" text="New role" />,
-				<text spans={[{ s: "muted", t: "Name a custom role, then pick the model it runs on." }]} wrap="word" />,
+				<text
+					spans={[
+						{
+							s: "muted",
+							t: "Name a custom role, then pick the model it runs on.",
+						},
+					]}
+					wrap="word"
+				/>,
 			);
 			break;
 		case "newFallback":
 			children.push(
 				<text role="omp.picker.title" text="New fallback chain" />,
 				<text
-					spans={[{ s: "muted", t: "Pick the model (or provider) a new retry fallback chain protects." }]}
+					spans={[
+						{
+							s: "muted",
+							t: "Pick the model (or provider) a new retry fallback chain protects.",
+						},
+					]}
 					wrap="word"
 				/>,
 			);
@@ -530,7 +589,10 @@ function hubProps(hub: ModelHubState): TspPickerProps {
 		if (manageUrl && entry.providerId) {
 			const off = hub.accessOff(entry.providerId);
 			return [
-				{ s: off ? "warning" : "muted", t: off ? "Off for this account · " : "On · " },
+				{
+					s: off ? "warning" : "muted",
+					t: off ? "Off for this account · " : "On · ",
+				},
 				{ s: "muted", t: `F6 manages access at ${manageUrl}` },
 			];
 		}
@@ -539,7 +601,10 @@ function hubProps(hub: ModelHubState): TspPickerProps {
 			return [
 				{ s: "muted", t: "Preset " },
 				presets.active ? { s: "strong", t: presets.active } : { s: "muted", t: "custom" },
-				{ s: "muted", t: hub.scoped ? " · --models scope" : " · Cleared roles fall back to auto-selection" },
+				{
+					s: "muted",
+					t: hub.scoped ? " · --models scope" : " · Cleared roles fall back to auto-selection",
+				},
 			];
 		if (hub.scoped) return "--models scope";
 		if (rolesView) return "Cleared roles fall back to auto-selection";

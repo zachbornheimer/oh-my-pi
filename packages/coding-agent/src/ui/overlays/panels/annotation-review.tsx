@@ -111,7 +111,12 @@ export function AnnotationReview(props: { readonly model: AnnotationReviewModel 
 		<list
 			key="lines"
 			actions={{ click: "select", dblclick: "activate" }}
-			empty={[{ s: "muted", t: model.textSource ? "This text is empty" : "Nothing to review" }]}
+			empty={[
+				{
+					s: "muted",
+					t: model.textSource ? "This text is empty" : "Nothing to review",
+				},
+			]}
 			max={() => ({ lines: model.nativeBodyRows() })}
 			role={model.textSource ? "omp.review.text" : "omp.review.diff"}
 			selected={() => {
@@ -156,7 +161,12 @@ export function AnnotationReview(props: { readonly model: AnnotationReviewModel 
 				const highlighted = syntax?.[sourceIndex];
 				const label =
 					highlighted === undefined
-						? [{ t: replaceTabs(sanitizeText(line)), ...(mono ? { s: "mono" } : {}) }]
+						? [
+								{
+									t: replaceTabs(sanitizeText(line)),
+									...(mono ? { s: "mono" } : {}),
+								},
+							]
 						: monoSpans(highlighted);
 				items.push(
 					<item
@@ -201,7 +211,10 @@ export function AnnotationReview(props: { readonly model: AnnotationReviewModel 
 					const label: TspSpan[] = match
 						? [
 								{ s: "mono", t: match[1]! },
-								{ s: "muted mono", t: match[2] ? `  ${replaceTabs(match[2])}` : "" },
+								{
+									s: "muted mono",
+									t: match[2] ? `  ${replaceTabs(match[2])}` : "",
+								},
 							]
 						: [{ s: "mono", t: sanitizeText(row.raw) }];
 					items.push(<item key={`r${rowIndex}`} label={label} value={blank} disabled tone="info" />);
@@ -424,9 +437,18 @@ export function AnnotationReview(props: { readonly model: AnnotationReviewModel 
 
 	/** `Note on line 42 in src/app.ts`, `Edit note on src/app.ts`, `Note on the whole text`. */
 	const captionSpans = (): TspSpan[] => {
-		const verb: TspSpan = { s: "muted", t: model.editingIndex === undefined ? "Note on " : "Edit note on " };
+		const verb: TspSpan = {
+			s: "muted",
+			t: model.editingIndex === undefined ? "Note on " : "Edit note on ",
+		};
 		if (model.textSource)
-			return [verb, { s: "strong", t: model.scope === "text" ? "the whole text" : `line ${model.sourceIndex + 1}` }];
+			return [
+				verb,
+				{
+					s: "strong",
+					t: model.scope === "text" ? "the whole text" : `line ${model.sourceIndex + 1}`,
+				},
+			];
 		const file = model.currentFile();
 		const path = file ? statusText(fileLabel(file)) : "file";
 		if (model.scope === "file") return [verb, { s: "path", t: path }];
@@ -469,10 +491,16 @@ export function AnnotationReview(props: { readonly model: AnnotationReviewModel 
 				out.push(
 					{ keys: UP_DOWN, label: "line" },
 					{ keys: [["a"]], label: "note" },
-					{ keys: [["shift", "a"]], label: model.textSource ? "note on all" : "file note" },
+					{
+						keys: [["shift", "a"]],
+						label: model.textSource ? "note on all" : "file note",
+					},
 				);
 				if (model.noteCandidates().length > 0) out.push({ keys: [["e"]], label: "edit note" });
-				out.push(...undo, { keys: [["tab"]], label: model.textSource ? "actions" : "pane" });
+				out.push(...undo, {
+					keys: [["tab"]],
+					label: model.textSource ? "actions" : "pane",
+				});
 			} else {
 				out.push(
 					{ keys: UP_DOWN, label: "choose" },

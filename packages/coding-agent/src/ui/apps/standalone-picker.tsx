@@ -144,7 +144,11 @@ export function StandaloneSelect(props: { readonly title: string; readonly model
 			label: item.label,
 			...(item.description ? { detail: item.description } : {}),
 		}));
-	const term = (): PickerTerm => ({ look: STANDALONE_LOOK, maxRows: model.maxVisible, search: model.searchable });
+	const term = (): PickerTerm => ({
+		look: STANDALONE_LOOK,
+		maxRows: model.maxVisible,
+		search: model.searchable,
+	});
 	return (
 		<col>
 			<picker
@@ -181,7 +185,11 @@ export function StandaloneSelect(props: { readonly title: string; readonly model
 /** State of a standalone text prompt. */
 export function standaloneTextModel(options: { onSubmit?(value: string): void; onCancel?(): void }): FormModel {
 	const onCancel = (): void => options.onCancel?.();
-	const field = new TextFieldModel({ onSubmit: options.onSubmit, onCancel, focused: true });
+	const field = new TextFieldModel({
+		onSubmit: options.onSubmit,
+		onCancel,
+		focused: true,
+	});
 	return new FormModel({ fields: [field], onCancel, focused: true });
 }
 

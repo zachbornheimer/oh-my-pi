@@ -159,12 +159,34 @@ function markdownRows(child: MarkdownNode, cx: PaintContext, thinking: boolean):
 		const rows = frame.rows.map((line, row) => {
 			const taken = takeExtensionLinks(line);
 			for (const link of taken.links)
-				hits.push({ row, col: link.start, width: link.end - link.start, height: 1, node: child, item: link.href });
+				hits.push({
+					row,
+					col: link.start,
+					width: link.end - link.start,
+					height: 1,
+					node: child,
+					item: link.href,
+				});
 			return taken.row;
 		});
-		frame = { rows, stable: frame.stable, ...(hits.length > 0 ? { hits } : {}) };
+		frame = {
+			rows,
+			stable: frame.stable,
+			...(hits.length > 0 ? { hits } : {}),
+		};
 	}
-	if (cacheable) child[kCompleted] = { source, width, theme, paddingX, hyperlinks, textStyle, schemes, look, frame };
+	if (cacheable)
+		child[kCompleted] = {
+			source,
+			width,
+			theme,
+			paddingX,
+			hyperlinks,
+			textStyle,
+			schemes,
+			look,
+			frame,
+		};
 	return frame;
 }
 
@@ -204,7 +226,9 @@ function imageRows(cx: PaintContext, image: UiNode): readonly string[] {
 	// The placeholder links to the image's file (a blob copy of its bytes).
 	if (!cx.images)
 		return [`${" ".repeat(terminalPaddingX())}${imageLink(cx, label, propsOf<{ blob?: string }>(image).blob)}`];
-	const inner = Object.create(cx, { width: { value: Math.max(1, cx.width - 1), enumerable: true } }) as PaintContext;
+	const inner = Object.create(cx, {
+		width: { value: Math.max(1, cx.width - 1), enumerable: true },
+	}) as PaintContext;
 	return paintImage(image, inner, label).rows.map(row => ` ${row}`);
 }
 
@@ -309,7 +333,11 @@ function paintAssistant(node: UiNode, cx: PaintContext): Block {
 	}
 	pulse();
 	stable = Math.min(stable, deferredAt);
-	return { rows, ...(stable > 0 ? { stable } : {}), ...(hits.length > 0 ? { hits } : {}) };
+	return {
+		rows,
+		...(stable > 0 ? { stable } : {}),
+		...(hits.length > 0 ? { hits } : {}),
+	};
 }
 
 defineRolePainter("col", "omp.assistant", paintAssistant);

@@ -10,7 +10,11 @@ import { type Choice, ChoiceList, ChoiceModel } from "./choice";
 const NERD_SAMPLE = "\uf00c \ue0b0 \uec19 \u{f024b} \ue725";
 
 const GLYPH_CHOICES: readonly Choice<GlyphPreset>[] = [
-	{ value: "nerd", label: "1 Nerd Font", detail: `${NERD_SAMPLE} ╭─╮ ├─ ◆ ✓ ✗` },
+	{
+		value: "nerd",
+		label: "1 Nerd Font",
+		detail: `${NERD_SAMPLE} ╭─╮ ├─ ◆ ✓ ✗`,
+	},
 	{ value: "unicode", label: "2 Unicode", detail: "✔️ ✖️ 📁 ⬢ ╭─╮ ├─ • ⠋ →" },
 	{ value: "ascii", label: "3 ASCII", detail: "[+] [-] > + [D] +-+ |- * ->" },
 ];
@@ -38,7 +42,14 @@ export const glyphScene: SetupScene = {
 					term={() => ({ maxLines: context.maxLines() })}
 					onKey={key => model.key(key)}
 				>
-					<text spans={[{ s: "muted", t: "If a row shows boxes, tofu, or misaligned icons, pick another." }]} />
+					<text
+						spans={[
+							{
+								s: "muted",
+								t: "If a row shows boxes, tofu, or misaligned icons, pick another.",
+							},
+						]}
+					/>
 					<ChoiceList model={model} />
 				</col>
 			),

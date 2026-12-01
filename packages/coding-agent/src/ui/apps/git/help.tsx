@@ -43,9 +43,15 @@ export const GIT_SHORTCUTS: readonly GitShortcutGroup[] = [
 		title: "Stage",
 		rows: [
 			{ keys: ["space"], label: "Stage or unstage the row" },
-			{ keys: ["s", "u"], label: "Stage or unstage (the hunk or selected lines in the diff)" },
+			{
+				keys: ["s", "u"],
+				label: "Stage or unstage (the hunk or selected lines in the diff)",
+			},
 			{ keys: ["shift+up", "shift+down"], label: "Select lines in the diff" },
-			{ keys: ["x"], label: "Discard the hunk or selected lines (press twice)" },
+			{
+				keys: ["x"],
+				label: "Discard the hunk or selected lines (press twice)",
+			},
 			{ keys: ["delete"], label: "Discard the file or folder (press twice)" },
 		],
 	},
@@ -71,7 +77,12 @@ export const GIT_SHORTCUTS: readonly GitShortcutGroup[] = [
 ];
 
 /** Keys that close the sheet. */
-const CLOSE_KEYS: Readonly<Record<string, true>> = { "?": true, "shift+/": true, escape: true, q: true };
+const CLOSE_KEYS: Readonly<Record<string, true>> = {
+	"?": true,
+	"shift+/": true,
+	escape: true,
+	q: true,
+};
 
 /** Whether `key` closes the help sheet (`?`, escape, `q`). */
 export function closesGitHelp(key: KeyEvent): boolean {
@@ -84,7 +95,13 @@ export function closesGitHelp(key: KeyEvent): boolean {
  */
 export function gitHelpSheet(native: boolean, columns: Accessor<number>): SheetAttributes {
 	return native
-		? { anchor: "center", size: "lg", modal: true, role: "omp.overlay.hotkeys", head: "Keyboard shortcuts" }
+		? {
+				anchor: "center",
+				size: "lg",
+				modal: true,
+				role: "omp.overlay.hotkeys",
+				head: "Keyboard shortcuts",
+			}
 		: {
 				anchor: "center",
 				modal: true,

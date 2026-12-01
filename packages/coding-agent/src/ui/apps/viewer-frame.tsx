@@ -34,7 +34,10 @@ export interface ViewerFrameAnchor {
 /** One frame of content (rows are styled strings). */
 export interface ViewerFrameContent {
 	readonly header: readonly string[];
-	readonly body: { readonly lines: readonly string[]; readonly anchor?: ViewerFrameAnchor };
+	readonly body: {
+		readonly lines: readonly string[];
+		readonly anchor?: ViewerFrameAnchor;
+	};
 	readonly footer: readonly string[];
 }
 
@@ -131,7 +134,10 @@ export class ViewerFrameModel {
 	layout(width: number): ViewerFrameLayout {
 		this.#version();
 		const bodyHeight = this.bodyHeight();
-		const content = this.#options.content({ contentWidth: Math.max(1, width - 5), bodyHeight });
+		const content = this.#options.content({
+			contentWidth: Math.max(1, width - 5),
+			bodyHeight,
+		});
 		const lines = content.body.lines;
 		this.#lineCount = lines.length;
 		const anchor = content.body.anchor;

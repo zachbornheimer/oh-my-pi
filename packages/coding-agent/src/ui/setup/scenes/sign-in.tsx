@@ -39,7 +39,11 @@ function doneKeyLabel(): string {
 /** How the last sign-in ended (`provider` is the display name). */
 type Outcome =
 	| { readonly kind: "success"; readonly provider: string }
-	| { readonly kind: "error"; readonly provider: string; readonly message: string };
+	| {
+			readonly kind: "error";
+			readonly provider: string;
+			readonly message: string;
+	  };
 
 /** The last outcome as lines under the list (terminal). */
 function outcomeLines(outcome: Outcome | undefined): SignInLine[] {
@@ -87,7 +91,12 @@ export const signInScene: SetupScene = {
 					{ s: "muted", t: " Add another provider or continue." },
 				];
 			else if (last?.kind === "error")
-				status = [{ s: "error", t: `Couldn't sign in to ${last.provider}: ${last.message}` }];
+				status = [
+					{
+						s: "error",
+						t: `Couldn't sign in to ${last.provider}: ${last.message}`,
+					},
+				];
 			return {
 				title: SCENE_TITLE,
 				subtitle: "You can connect more than one.",
@@ -146,7 +155,10 @@ export const signInScene: SetupScene = {
 				batch(() => {
 					authRevision.set(untrack(authRevision) + 1);
 					signedIn.set(true);
-					outcome.set({ kind: "success", provider: connectedProviderName(providerId, name) });
+					outcome.set({
+						kind: "success",
+						provider: connectedProviderName(providerId, name),
+					});
 				});
 			} catch (error) {
 				if (lifetime.signal.aborted || state.signal.aborted) return;

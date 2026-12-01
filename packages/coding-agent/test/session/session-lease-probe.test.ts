@@ -87,7 +87,9 @@ async function raceProbeAgainstClaims(tempDir: TempDir, sessionId: string, round
 	}
 	const stdout = await output;
 	expect(child.exitCode, await new Response(child.stderr).text()).toBe(0);
-	const { failures } = JSON.parse(stdout.trim().split("\n").at(-1) ?? "{}") as { failures: number };
+	const { failures } = JSON.parse(stdout.trim().split("\n").at(-1) ?? "{}") as {
+		failures: number;
+	};
 	return { failures, probes, sawHeld };
 }
 
@@ -136,7 +138,10 @@ describe("session lease probe", () => {
 				env: { ...process.env, PI_CODING_AGENT_DIR: tempDir.join("agent") },
 			});
 			expect(result.exitCode, result.stderr.toString()).toBe(0);
-			expect(JSON.parse(result.stdout.toString())).toEqual({ held: [heldId, hashedHeldId], unknown: [] });
+			expect(JSON.parse(result.stdout.toString())).toEqual({
+				held: [heldId, hashedHeldId],
+				unknown: [],
+			});
 		} finally {
 			for (const child of [owner, hashedOwner]) {
 				child.stdin.end();

@@ -106,7 +106,10 @@ export function snapcompactHistoryBlockOptions(
 	const resolveFrameData = options?.resolveFrameData;
 	if (options?.transcript) return resolveFrameData ? { resolveFrameData } : {};
 	if (isCrashRiskLegacySnapcompactArchive(archive, resolveFrameData)) {
-		return { maxFrameDataBytes: 0, ...(resolveFrameData ? { resolveFrameData } : {}) };
+		return {
+			maxFrameDataBytes: 0,
+			...(resolveFrameData ? { resolveFrameData } : {}),
+		};
 	}
 	return {
 		maxFrameDataBytes: options?.maxFrameDataBytes ?? snapcompact.DEFAULT_FRAME_DATA_BYTES_BUDGET,
@@ -366,7 +369,10 @@ export function buildSessionContext(
 			if (entry.resolvedModelIsFallback !== true) {
 				preFallbackThinking = undefined;
 			} else if (!preFallbackThinking && hasThinkingEntry) {
-				preFallbackThinking = { thinkingLevel, configured: configuredThinkingLevel };
+				preFallbackThinking = {
+					thinkingLevel,
+					configured: configuredThinkingLevel,
+				};
 			}
 			// New format: { model: "provider/id", role?: string }
 			if (entry.model) {

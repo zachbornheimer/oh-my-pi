@@ -40,8 +40,14 @@ function Bar(props: { readonly app: GitAppModel; readonly narrow: () => boolean 
 			file.area === "staged"
 				? { text: "Staged", tone: "success" as const }
 				: file.area === "unstaged"
-					? { text: file.kind === "untracked" ? "Untracked" : "Unstaged", tone: "warning" as const }
-					: { text: app.model.headCommit?.shortSha ?? "commit", tone: "accent" as const };
+					? {
+							text: file.kind === "untracked" ? "Untracked" : "Unstaged",
+							tone: "warning" as const,
+						}
+					: {
+							text: app.model.headCommit?.shortSha ?? "commit",
+							tone: "accent" as const,
+						};
 		return [
 			<text
 				spans={[
@@ -150,13 +156,21 @@ function assetText(asset: AssetFileContents["old"]): TspSpan[] {
 		case "text":
 			return [{ t: `text${size(asset.byteLength)}` }];
 		case "image":
-			return [{ t: `image ${asset.image.widthPx}×${asset.image.heightPx}${size(asset.image.byteLength)}` }];
+			return [
+				{
+					t: `image ${asset.image.widthPx}×${asset.image.heightPx}${size(asset.image.byteLength)}`,
+				},
+			];
 		case "binary":
 			return [{ t: `binary${size(asset.byteLength)}` }];
 		case "tooLarge":
 			return [{ t: `too large to diff${size(asset.byteLength)}` }];
 		case "lfsMissing":
-			return [{ t: `LFS object ${asset.oid.slice(0, 12)} not fetched${size(asset.byteLength)}` }];
+			return [
+				{
+					t: `LFS object ${asset.oid.slice(0, 12)} not fetched${size(asset.byteLength)}`,
+				},
+			];
 	}
 }
 
@@ -173,7 +187,12 @@ function MediaColumn(props: {
 		<col key={side} gap="xs" grow={1} basis={0} role="omp.app.git.media-side">
 			<text
 				key="head"
-				spans={[{ s: "strong", t: assetTitle(side === "before" ? "Before" : "After", asset) }]}
+				spans={[
+					{
+						s: "strong",
+						t: assetTitle(side === "before" ? "Before" : "After", asset),
+					},
+				]}
 				truncate="end"
 				role="omp.app.git.media-head"
 			/>
@@ -190,7 +209,12 @@ function MediaColumn(props: {
 					key="none"
 					spans={
 						asset.kind === "empty"
-							? [{ s: "muted", t: side === "before" ? "Did not exist" : "Deleted" }]
+							? [
+									{
+										s: "muted",
+										t: side === "before" ? "Did not exist" : "Deleted",
+									},
+								]
 							: assetText(asset).map(fact => ({ s: "muted", t: fact.t }))
 					}
 					role="omp.app.git.media-none"
@@ -276,7 +300,12 @@ export function GitApp(props: GitAppProps): JSXNode {
 				return status ? (
 					<text
 						key="status"
-						spans={[{ s: status.tone === "dim" ? "muted" : status.tone, t: status.text }]}
+						spans={[
+							{
+								s: status.tone === "dim" ? "muted" : status.tone,
+								t: status.text,
+							},
+						]}
 						truncate="end"
 						role="omp.app.status"
 					/>

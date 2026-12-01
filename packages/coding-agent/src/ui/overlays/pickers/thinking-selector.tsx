@@ -20,10 +20,17 @@ export interface ThinkingSelectorProps {
 export function ThinkingSelector(props: ThinkingSelectorProps): JSXNode {
 	const items: TspPickerItem[] = props.levels.map(level => {
 		const meta = getConfiguredThinkingLevelMetadata(level);
-		const item: TspPickerItem = { id: meta.value, label: meta.label, detail: meta.description };
+		const item: TspPickerItem = {
+			id: meta.value,
+			label: meta.label,
+			detail: meta.description,
+		};
 		if (level === AUTO_THINKING) return item;
 		const effort = THINKING_EFFORTS.indexOf(level as (typeof THINKING_EFFORTS)[number]);
-		return { ...item, facts: { depth: (effort + 1) / THINKING_EFFORTS.length } };
+		return {
+			...item,
+			facts: { depth: (effort + 1) / THINKING_EFFORTS.length },
+		};
 	});
 	return (
 		<SelectSheet

@@ -272,7 +272,12 @@ function catalogEntry(
 	body: string[],
 	theme: Theme,
 	inspector: ExtensionInspectorModel,
-	entry: { name: string; title?: string; description?: string; parameters?: unknown },
+	entry: {
+		name: string;
+		title?: string;
+		description?: string;
+		parameters?: unknown;
+	},
 	width: number,
 ): boolean {
 	body.push(`  ${theme.fg("accent", entry.name)}`);
@@ -309,7 +314,9 @@ function kindRows(
 				return { surface: [], contents: [], config };
 			}
 			const snap = isDiscoveredMcpServer(ext.raw)
-				? snapshotMcpRuntime(ext.raw, inspector.mcpSource, { enabled: ext.state !== "disabled" })
+				? snapshotMcpRuntime(ext.raw, inspector.mcpSource, {
+						enabled: ext.state !== "disabled",
+					})
 				: undefined;
 			const health = snap?.health ?? "disconnected";
 			const runtimeExtra: string[] = [];
@@ -373,7 +380,12 @@ function kindRows(
 							body,
 							theme,
 							inspector,
-							{ name: tool.name, title: tool.label, description: tool.description, parameters: tool.parameters },
+							{
+								name: tool.name,
+								title: tool.label,
+								description: tool.description,
+								parameters: tool.parameters,
+							},
 							width,
 						) || collapsed;
 				if (collapsed) body.push(theme.fg("dim", `  … args (${expandKey} to expand)`), "");
@@ -385,7 +397,12 @@ function kindRows(
 				};
 			}
 			if (lives.length === 0 && data.params.length === 0)
-				return { description: data.description, surface: [], contents: [], config: [] };
+				return {
+					description: data.description,
+					surface: [],
+					contents: [],
+					config: [],
+				};
 			const body: string[] = [];
 			params(body, theme, data.params, width, "  ");
 			return {
@@ -492,7 +509,10 @@ function kindRows(
 				description: ext.description,
 				surface: [],
 				contents: [],
-				preview: { heading: ext.kind === "prompt" ? "Prompt" : "Preview", text: contentData(ext).content },
+				preview: {
+					heading: ext.kind === "prompt" ? "Prompt" : "Preview",
+					text: contentData(ext).content,
+				},
 				config: [],
 			};
 		case "instruction": {
@@ -599,7 +619,10 @@ export function tabBarRows(
 	hover: string | null,
 	width: number,
 	theme: Theme,
-): { rows: string[]; zones: { line: number; start: number; end: number; index: number }[] } {
+): {
+	rows: string[];
+	zones: { line: number; start: number; end: number; index: number }[];
+} {
 	const max = Math.max(1, width);
 	const chunksOf = (labels: readonly string[]) => {
 		const chunks: { text: string; index?: number }[] = [];
@@ -642,7 +665,13 @@ export function tabBarRows(
 			if (line) rows.push(line);
 			line = "";
 			used = 0;
-			if (chunk.index !== undefined) zones.push({ line: rows.length, start: 0, end: max, index: chunk.index });
+			if (chunk.index !== undefined)
+				zones.push({
+					line: rows.length,
+					start: 0,
+					end: max,
+					index: chunk.index,
+				});
 			rows.push(truncate(chunk.text, max, "…"));
 			continue;
 		}
@@ -652,7 +681,12 @@ export function tabBarRows(
 			used = 0;
 		}
 		if (chunk.index !== undefined)
-			zones.push({ line: rows.length, start: used, end: used + cells, index: chunk.index });
+			zones.push({
+				line: rows.length,
+				start: used,
+				end: used + cells,
+				index: chunk.index,
+			});
 		line += chunk.text;
 		used += cells;
 	}
@@ -749,7 +783,10 @@ defineRolePainter("picker", "omp.extensions", (node, cx): Block => {
 	if (!model || cx.width <= 0) return { rows: [] };
 	model.rev();
 	const layout = dashboardLayout(model, cx.width, cx.height ?? model.terminal.size().rows, cx.theme);
-	return { rows: layout.rows, hits: [{ row: 0, col: 0, width: cx.width, height: layout.rows.length, node }] };
+	return {
+		rows: layout.rows,
+		hits: [{ row: 0, col: 0, width: cx.width, height: layout.rows.length, node }],
+	};
 });
 
 defineRoleWidget("picker", "omp.extensions", {

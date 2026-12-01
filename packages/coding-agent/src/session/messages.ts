@@ -193,7 +193,10 @@ export function buildReplanTitleContext(messages: AgentMessage[]): string {
 	if (latest && latest !== opening && !recent.some(turn => turn.role === "user")) anchors.push(latest);
 	// Bound anchors so a long pasted request cannot crowd the recent turns out
 	// of the shared truncation budget.
-	const bounded = anchors.map(turn => ({ ...turn, text: turn.text?.slice(0, REPLAN_TITLE_ANCHOR_CHARS) }));
+	const bounded = anchors.map(turn => ({
+		...turn,
+		text: turn.text?.slice(0, REPLAN_TITLE_ANCHOR_CHARS),
+	}));
 	return formatTitleConversationContext([...bounded, ...recent]);
 }
 
@@ -326,7 +329,11 @@ function titleConversationTurnFromMessage(message: AgentMessage): TitleConversat
 	const text = textFromContent(message.content);
 	const thinking = message.role === "assistant" ? thinkingFromContent(message.content) : undefined;
 	if (!text && !thinking) return undefined;
-	return { role: message.role, ...(text ? { text } : {}), ...(thinking ? { thinking } : {}) };
+	return {
+		role: message.role,
+		...(text ? { text } : {}),
+		...(thinking ? { thinking } : {}),
+	};
 }
 
 function normalizeProviderReplayValue(value: unknown): unknown {
@@ -372,7 +379,13 @@ function normalizeSessionMessageForProviderReplay(message: AgentMessage): unknow
 									];
 								}
 								if (block.type === "text") {
-									return [{ type: block.type, text: block.text, textSignature: block.textSignature }];
+									return [
+										{
+											type: block.type,
+											text: block.text,
+											textSignature: block.textSignature,
+										},
+									];
 								}
 								return [normalizeProviderReplayValue(block)];
 							})
@@ -1303,7 +1316,11 @@ function isUserWrittenPrompt(m: AgentMessage): boolean {
 export function markDuringLiveCall(m: AgentMessage): void {
 	if (!isUserWrittenPrompt(m)) return;
 	if (m.role === "user") m.duringLiveCall = true;
-	else if (m.role === "custom") m.details = { ...(isRecord(m.details) ? m.details : {}), duringLiveCall: true };
+	else if (m.role === "custom")
+		m.details = {
+			...(isRecord(m.details) ? m.details : {}),
+			duringLiveCall: true,
+		};
 }
 
 /** Change to the spoken-answer scope; `undefined` leaves the preceding scope intact. */
@@ -1409,7 +1426,12 @@ export function convertMessagesForContextView(messages: AgentMessage[], model?: 
 			convertOne,
 		)) {
 			const replay = toProviderReplayMessage(message);
-			if (replay) result.push({ message: replay, sourceIndex, convertedIndex: result.length });
+			if (replay)
+				result.push({
+					message: replay,
+					sourceIndex,
+					convertedIndex: result.length,
+				});
 		}
 	}
 	return result;

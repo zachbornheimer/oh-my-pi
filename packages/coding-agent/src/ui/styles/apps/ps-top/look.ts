@@ -210,7 +210,10 @@ defineRolePainter("col", "omp.app.ps", (node, cx): Block => {
 			body.push({ text: pen.dim(tableRow(TABLE_HEADER)) });
 			for (const unit of report.units) {
 				const line = tableRow(cells[index]!);
-				body.push({ text: TERMINAL_STATES[unit.state] ? pen.dim(line) : line, unit: index });
+				body.push({
+					text: TERMINAL_STATES[unit.state] ? pen.dim(line) : line,
+					unit: index,
+				});
 				index++;
 			}
 		}
