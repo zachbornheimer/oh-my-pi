@@ -306,7 +306,7 @@ This skill is added after session creation.
 		});
 
 		try {
-			const manageSkill = session.getToolByName("autolearn_manage_skill");
+			const manageSkill = session.getToolByName("manage_skill");
 			expect(manageSkill).toBeDefined();
 			await manageSkill!.execute("manage-skill-create", {
 				action: "create",
@@ -366,7 +366,7 @@ This skill is added after session creation.
 		});
 
 		try {
-			const learn = session.getToolByName("autolearn_learn");
+			const learn = session.getToolByName("learn");
 			expect(learn).toBeDefined();
 			await learn!.execute("learn-skill-create", {
 				memory: "Use learned-managed-skill immediately in the same session.",
