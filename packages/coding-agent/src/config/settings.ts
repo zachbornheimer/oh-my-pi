@@ -10,30 +10,15 @@
  *   const isolated = Settings.isolated({ "compaction.enabled": false });
  */
 
-import { AsyncLocalStorage } from "node:async_hooks";
-import { randomUUID } from "node:crypto";
-import * as fs from "node:fs";
-import * as path from "node:path";
 import { roleDefaultModels } from "@oh-my-pi/pi-catalog/compat/behavior";
 import { type GeneratedProvider, getBundledModels } from "@oh-my-pi/pi-catalog/models";
 import { type Api, type Model, modelKind } from "@oh-my-pi/pi-catalog/types";
-import {
-	expandTilde,
-	getAgentDbPath,
-	getAgentDir,
-	getLastChangelogVersionPath,
-	getProjectDir,
-	getProjectAgentDir,
-	isEnoent,
-	isRecord,
-	logger,
-	MAIN_CONFIG_FILENAMES,
-	pathIsWithinLexical,
-	procmgr,
-} from "@oh-my-pi/pi-utils";
+import { expandTilde, getAgentDbPath, getAgentDir, getLastChangelogVersionPath, getProjectAgentDir, getProjectDir, isEnoent, isRecord, logger, MAIN_CONFIG_FILENAMES, pathIsWithinLexical, procmgr } from "@oh-my-pi/pi-utils";
 import { pollFile } from "@oh-my-pi/pi-natives/file-poll";
 import { withFileLock } from "@oh-my-pi/pi-utils/file-lock";
 import { JSONC, YAML } from "bun";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { configOverlayPaths, readConfigOverlay } from "./config-overlays";
 import { invalidate as invalidateCapabilityFsCache } from "../capability/fs";
 import { type Settings as SettingsCapabilityItem, settingsCapability } from "../capability/settings";
@@ -43,23 +28,16 @@ import { AgentStorage, type AgentStorageApi } from "../session/agent-storage";
 import { type CompactionMethod, DEFAULT_COMPACTION_METHOD_ORDER } from "../session/compaction-methods";
 import { writeFileAtomically } from "../utils/atomic-file";
 import { isRegisteredSearchEngine } from "../web/search/provider";
-import { stringifyYamlConfig } from "@oh-my-pi/pi-utils/yaml-config";
-import {
-	type AnySetting,
-	all as allSettings,
-	bindEffects,
-	inheritWarnings,
-	lookup as lookupSetting,
-	resetRegistryForTest,
-	settingValuesEqual,
-	type ValueCacheEntry,
-	type WarnState,
-} from "./registry";
+import { all as allSettings, type AnySetting, bindEffects, inheritWarnings, lookup as lookupSetting, resetRegistryForTest, settingValuesEqual, type ValueCacheEntry, type WarnState } from "./registry";
 // Registers every setting before any instance is read (definitions live next to their domains).
 import "./all-settings";
-import { cfgDisabledProviders, cfgModelRoles, cfgModelRoleStorage } from "./model-settings";
 import { cfgShellPath } from "../exec/settings";
+import { cfgModelRoles } from "./model-settings";
 import { isLightTheme } from "../ui/theme/service";
+import { cfgDisabledProviders, cfgModelRoleStorage } from "./model-settings";
+import { stringifyYamlConfig } from "@oh-my-pi/pi-utils/yaml-config";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Types
@@ -1920,6 +1898,30 @@ export class Settings {
 		return [...this.#configFiles];
 	}
 
+	/** The global settings file this instance reads (`config.yml`, or an existing `config.yaml`); `null` for an in-memory instance. */
+	getGlobalConfigPath(): string | null {
+		return this.#configPath;
+	}
+
+	/** Files the project layer was merged from (project settings providers; the native `.omp/config.yml` model roles are read separately). */
+	getProjectSourcePaths(): readonly string[] {
+		return [...this.#projectSourcePaths];
+	}
+
+	/**
+	 * Each `--config` / `PI_CONFIG_FILES` overlay with the settings it contributes on its own (migrated
+	 * like the merged overlay layer), so a host can attribute a problem to one file.
+	 *
+	 * @throws Error when an overlay is missing, unreadable or not a YAML mapping (the load error).
+	 */
+	async readConfigOverlayFiles(): Promise<{ file: string; settings: RawSettings }[]> {
+		const layers: { file: string; settings: RawSettings }[] = [];
+		for (const file of this.#configFiles) {
+			layers.push({ file, settings: this.#migrateRawSettings(await readConfigOverlay(file), false) });
+		}
+		return layers;
+	}
+
 	/**
 	 * Monotonic revision for consumers caching derived effective settings.
 	 * Changes after every merged-layer or cwd-scope rebuild, including overlays
@@ -2814,7 +2816,9 @@ export class Settings {
 			await fs.promises.rename(filePath, backupPath);
 		} catch (error) {
 			throw new Error(
-				`Settings config is invalid and could not be moved aside: ${filePath}; refusing to overwrite it: ${String(error)}`,
+				`Settings config is invalid and could not be moved aside: ${filePath}; refusing to overwrite it: ${String(
+					error,
+				)}`,
 			);
 		}
 		logger.warn("Settings: moved invalid config aside", {
@@ -2833,7 +2837,9 @@ export class Settings {
 				return result.settings;
 			case "invalid":
 				throw new Error(
-					`Settings config is invalid: ${filePath}${result.backupPath ? ` (moved to ${result.backupPath})` : ""}: ${String(result.error)}`,
+					`Settings config is invalid: ${filePath}${result.backupPath ? ` (moved to ${result.backupPath})` : ""}: ${String(
+						result.error,
+					)}`,
 				);
 			case "unreadable":
 				throw new Error(`Failed to read settings config ${filePath}: ${String(result.error)}`);

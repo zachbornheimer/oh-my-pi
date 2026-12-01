@@ -14,19 +14,13 @@ import type { CustomTool, CustomToolContext, CustomToolResult } from "../extensi
 import { extractUriScheme } from "../internal-urls/parse";
 import { InternalUrlRouter } from "../internal-urls/router";
 import { formatApprovalArguments } from "../tools/approval";
-import { ToolAbortError, throwIfAborted } from "../tools/tool-errors";
+import { throwIfAborted, ToolAbortError } from "../tools/tool-errors";
 import { schemaDeclaresIntentField } from "../utils/tool-schema";
 import { callTool } from "./client";
+import { isDeferredMCPServer } from "./deferred-server";
 import { formatMCPToolFailure, MCPTransportError } from "./errors";
 import { insufficientScopeOf } from "./oauth-discovery";
-import type {
-	MCPAuthChallenge,
-	MCPRequestOptions,
-	MCPServerConnection,
-	MCPToolCallParams,
-	MCPToolCallResult,
-	MCPToolDefinition,
-} from "./types";
+import type { MCPAuthChallenge, MCPRequestOptions, MCPServerConnection, MCPToolCallParams, MCPToolCallResult, MCPToolDefinition } from "./types";
 import type { MCPContent } from "../tools/details/mcp";
 
 /** Options of an {@link MCPReconnect}. */
@@ -102,6 +96,40 @@ function isStaleSessionError(error: unknown): error is MCPTransportError {
 		(error.failure === "http_status" || error.failure === "json_rpc") &&
 		EXPIRED_SESSION.test(error.message)
 	);
+}
+
+/**
+ * Abbreviated display facts for a capability-gateway tool: the title drops the
+ * `capability/` server prefix (and the `agentmux_capability_` repeat inside the
+ * tool name), and a `tool_call` is titled with the tool its `address` names,
+ * showing that tool's arguments. `undefined` for non-capability servers and for
+ * the background-job tools, whose rows and fallback card keep today's display.
+ */
+function capabilityDisplay(
+	serverName: string | undefined,
+	toolName: string | undefined,
+	args: Record<string, unknown>,
+): { label: string; args: Record<string, unknown> } | undefined {
+	if (!serverName || !toolName || !isCapabilityTool(serverName)) return undefined;
+	if (isCapabilityJobTool(serverName, toolName)) return undefined;
+	const dispatched = toolName === CAPABILITY_TOOL_CALL_TOOL_NAME ? capabilityToolCallDisplay(args) : undefined;
+	return {
+		label: dispatched?.label ?? capabilityToolDisplayName(toolName),
+		args: dispatched?.args ?? args,
+	};
+}
+
+/**
+ * The abbreviated one-line view is for successful capability results only: an
+ * error keeps the verbose card so its output stays visible.
+ */
+function capabilityResultDisplay(
+	result: { isError?: boolean } | undefined,
+	details: MCPToolDetails | undefined,
+	args: Record<string, unknown>,
+): { label: string; args: Record<string, unknown> } | undefined {
+	const isError = result?.isError ?? details?.isError ?? false;
+	return isError ? undefined : capabilityDisplay(details?.serverName, details?.mcpToolName, args);
 }
 
 type MCPToolArgs = NonNullable<MCPToolCallParams["arguments"]>;
@@ -544,93 +572,13 @@ async function reconnectWithAbort(
 	}
 }
 
-/**
- * Create a unique tool name for an MCP tool.
- *
- * Prefixes with server name to avoid conflicts. If the tool name already
- * starts with the server name (e.g., server "puppeteer" with tool
- * "puppeteer_screenshot"), strips the redundant prefix to produce
- * "mcp__puppeteer_screenshot" instead of "mcp__puppeteer_puppeteer_screenshot".
- */
-function sanitizeMCPToolNamePart(value: string, fallback: string, keepDigits: boolean): string {
-	const sanitized = value
-		.toLowerCase()
-		.replace(keepDigits ? /[^a-z0-9_]+/g : /[^a-z_]+/g, "_")
-		.replace(/_+/g, "_")
-		.replace(/^_+|_+$/g, "");
-
-	return sanitized.length > 0 ? sanitized : fallback;
-}
-
-/**
- * Shared mint pipeline. `keepDigits` selects the sanitizer variant: the
- * current mint keeps `0-9`, the legacy variant strips them exactly as the
- * pre-fix `sanitizeMCPToolNamePart` did. Both halves route through this one
- * function so the two mints can only ever differ by that character class —
- * if the prefix-strip or cap rules change, the legacy alias changes with them.
- */
-function mintMCPToolName(serverName: string, toolName: string, keepDigits: boolean): string {
-	const parts = nameParts(serverName, toolName, keepDigits);
-	return capMCPToolNameLength(`mcp__${parts.server}_${parts.tool}`);
-}
-
-function nameParts(serverName: string, toolName: string, keepDigits: boolean): { server: string; tool: string } {
-	const server = sanitizeMCPToolNamePart(serverName, "server", keepDigits);
-	const tool = sanitizeMCPToolNamePart(toolName, "tool", keepDigits);
-	// Strip redundant server name prefix from tool name if present
-	const prefix = `${server}_`;
-	return { server, tool: tool.startsWith(prefix) ? tool.slice(prefix.length) : tool };
-}
-
-/**
- * Sanitized server and tool halves of {@link createMCPToolName}, before the
- * length cap: `mcp__<server>_<tool>`. Eval namespaces (`mcp/eval-namespaces.ts`)
- * present them as `<server>.<tool>(…)`.
- */
-export function mcpToolNameParts(serverName: string, toolName: string): { server: string; tool: string } {
-	return nameParts(serverName, toolName, true);
-}
-
-/**
- * Mint the name {@link createMCPToolName} produced before digits were kept in
- * sanitized parts (`[^a-z_]+` collapsed to `_`). Digit-bearing servers/tools
- * were renamed by that fix, so user config keys written against the old form
- * (`tools.approval`, `tools.commandInline`) would no longer match.
- * Approval resolution consults this legacy key as a fail-closed fallback.
- * Returns `undefined` when minting is unchanged (no digits involved).
- */
-export function createLegacyMCPToolName(serverName: string, toolName: string): string | undefined {
-	const legacyName = mintMCPToolName(serverName, toolName, false);
-	const currentName = createMCPToolName(serverName, toolName);
-	return legacyName !== currentName ? legacyName : undefined;
-}
-
-/**
- * Longest tool name strict validators accept. OpenAI Responses/Completions and
- * Meta Responses enforce `^[a-zA-Z0-9_-]{1,64}$`; names over 64 chars are
- * rejected with HTTP 400 `name must be at most 64 characters` (#9130).
- */
-const MAX_MCP_TOOL_NAME_LENGTH = 64;
-/** Length of the deterministic hash suffix appended when a minted name overflows. */
-const MCP_TOOL_NAME_HASH_LENGTH = 8;
-
-/**
- * Cap a minted MCP tool name at {@link MAX_MCP_TOOL_NAME_LENGTH}. An overlong
- * name keeps a readable prefix and gains a deterministic base-36 hash suffix of
- * the full name, so distinct long names stay unique and the same name is stable
- * across turns — the model must call the exact registry key, and the hash is
- * seed-fixed so it never shifts between processes.
- */
-function capMCPToolNameLength(name: string): string {
-	if (name.length <= MAX_MCP_TOOL_NAME_LENGTH) return name;
-	const hash = Bun.hash(name).toString(36).slice(0, MCP_TOOL_NAME_HASH_LENGTH);
-	const keep = MAX_MCP_TOOL_NAME_LENGTH - hash.length - 1;
-	return `${name.slice(0, keep)}_${hash}`;
-}
-
-export function createMCPToolName(serverName: string, toolName: string): string {
-	return mintMCPToolName(serverName, toolName, true);
-}
+// Name minting lives in ./tool-name (a settings-free leaf): session/settings
+// imports it for the loop-guard exempt key without closing an init cycle.
+import { capMCPToolNameLength, createLegacyMCPToolName, createMCPToolName, sanitizeMCPToolNamePart } from "./tool-name";
+import { CAPABILITY_TOOL_CALL_TOOL_NAME, capabilityToolCallDisplay, capabilityToolDisplayName, isCapabilityTool, isCapabilityWaitTool, isInterruptibleCapabilityWaitCall } from "../discovery/capability-server";
+import { isCapabilityJobTool } from "@oh-my-pi/pi-tui/tools/capability-jobs";
+import type { ToolLoadMode } from "@oh-my-pi/pi-agent-core";
+export { createLegacyMCPToolName, createMCPToolName, mcpToolNameParts } from "./tool-name";
 
 /**
  * Registry keys a model-emitted MCP tool name may have meant, in priority
@@ -823,6 +771,22 @@ export class MCPTool implements CustomTool<TSchema, MCPToolDetails> {
 	readonly mcpServerName: string;
 	/** Server-declared read-only behavior for prewalk; approval stays conservative. */
 	readonly mcpReadOnlyHint: boolean | undefined;
+	/** Resolved deferred flag: explicit config wins, otherwise the server-name default. */
+	readonly mcpDeferred: boolean;
+	/**
+	 * The capability wait stays top-level (`essential`) like the built-in wait it
+	 * replaced: steering only reaches a direct call, never one routed through
+	 * `write xd://`. Other MCP tools keep the discoverable default.
+	 */
+	readonly loadMode: ToolLoadMode | undefined;
+	/**
+	 * The capability wait is a pure block, so steering (or an interrupting peer
+	 * IRC) cancels the in-flight request — the stdio transport turns the abort
+	 * into `notifications/cancelled`. Every other MCP tool keeps today's
+	 * semantics: queued steering never hard-kills side-effecting work.
+	 */
+	readonly interruptible = (args: unknown): boolean =>
+		isCapabilityWaitTool(this.mcpServerName, this.mcpToolName) && isInterruptibleCapabilityWaitCall(args);
 	readonly approval = "write" as const;
 	/** Render completed MCP calls with the result header replacing the pending call header. */
 	readonly mergeCallAndResult = true;
@@ -859,6 +823,8 @@ export class MCPTool implements CustomTool<TSchema, MCPToolDetails> {
 		this.mcpToolName = tool.name;
 		this.mcpServerName = connection.name;
 		this.mcpReadOnlyHint = tool.annotations?.readOnlyHint;
+		this.mcpDeferred = isDeferredMCPServer(connection.name, connection.config?.deferred);
+		this.loadMode = isCapabilityWaitTool(connection.name, tool.name) ? "essential" : undefined;
 	}
 
 	async execute(

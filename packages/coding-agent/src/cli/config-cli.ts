@@ -12,12 +12,13 @@ import { type AnySetting, lookup } from "../config/registry";
 import { Settings, settings } from "../config/settings";
 import { initXdg } from "./commands/init-xdg";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import { formatConfigValidationReport, validateConfig } from "./config-validate";
 
 // =============================================================================
 // Types
 // =============================================================================
 
-export type ConfigAction = "list" | "get" | "set" | "reset" | "path" | "init-xdg";
+export type ConfigAction = "list" | "get" | "set" | "reset" | "path" | "init-xdg" | "validate";
 
 /** Layer `list --scope` reads as written: the agent dir's `config.yml`, or the project's settings files. */
 export type ConfigScope = "global" | "project";
@@ -145,6 +146,16 @@ export async function runConfigCommand(cmd: ConfigCommandArgs): Promise<void> {
 			await initXdg();
 			break;
 	}
+}
+
+/** Preflight: prints the report, and exits non-zero when it holds an error. */
+async function handleValidate(flags: ConfigCommandArgs["flags"]): Promise<void> {
+	const report = await validateConfig({
+		cwd: process.cwd(),
+		configFiles: flags.config,
+	});
+	await writeStdout(flags.json ? `${JSON.stringify(report, null, 2)}\n` : formatConfigValidationReport(report));
+	if (!report.ok) process.exit(1);
 }
 
 async function writeStdout(text: string): Promise<void> {

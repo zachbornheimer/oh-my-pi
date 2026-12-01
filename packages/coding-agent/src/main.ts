@@ -12,32 +12,14 @@ import { getModelPricingStatus, modelsAreEqual, routedModelsAreEqual } from "@oh
 import type { ModelKind } from "@oh-my-pi/pi-catalog/types";
 import { ensureSqliteLockShim, errorMessage, isEnoent, isEnotdir } from "@oh-my-pi/pi-utils";
 import { bindAgentMesh } from "./irc/mesh";
-import {
-	APP_NAME,
-	directoryIsMissing,
-	getAgentDir,
-	getLogPath,
-	getProjectDir,
-	normalizePathForComparison,
-	setProjectDir,
-	VERSION,
-} from "@oh-my-pi/pi-utils/dirs";
+import { APP_NAME, directoryIsMissing, getAgentDir, getLogPath, getProjectDir, normalizePathForComparison, setProjectDir, VERSION } from "@oh-my-pi/pi-utils/dirs";
 import { $env, isBunTestRuntime, isCompiledBinary, setInteractiveHost } from "@oh-my-pi/pi-utils/env";
 import * as logger from "@oh-my-pi/pi-utils/logger";
 import * as postmortem from "@oh-my-pi/pi-utils/postmortem";
 import { fuzzyFilter } from "./utils/fuzzy";
 import chalk from "@oh-my-pi/pi-utils/chalk";
 import { reset as resetCapabilities } from "./capability";
-import {
-	type Args,
-	reportInvalidFlagValues,
-	reportUnrecognizedFlags,
-	validateGoalLaunch,
-	validateGoalStartup,
-	validateRestoreLaunch,
-	validateRestorePrompt,
-	validateToolNames,
-} from "./cli/args";
+import { type Args, reportInvalidFlagValues, reportUnrecognizedFlags, validateGoalLaunch, validateGoalStartup, validateRestoreLaunch, validateRestorePrompt, validateToolNames } from "./cli/args";
 import { applyExtensionFlags, type ExtensionFlagSink } from "./cli/extension-flags";
 import type * as FileProcessor from "./cli/file-processor";
 import { buildInitialMessage } from "./cli/initial-message";
@@ -55,44 +37,19 @@ import { type HydrateStartupModelCaches, ModelRegistry } from "./config/model-re
 import { applyModelPresetOverrides, applyPresetLaunchThinkingLevel } from "./config/model-presets";
 import { formatModelSelectorValue } from "./config/model-selector";
 import { type ConfiguredThinkingLevel, sanitizeDisplayWarnings } from "./utils/render-utils";
-import {
-	disabledProviderIds,
-	expandRoleAlias,
-	formatModelStringWithRouting,
-	getModelMatchPreferences,
-	modelSelectorProviderHint,
-	resolveCliModel,
-	resolveConfiguredModelPatterns,
-	resolveModelRoleValue,
-	resolveModelScope,
-	type ScopedModel,
-	scopeAllowList,
-	tryResolveExplicitProviderCliModel,
-} from "./config/model-resolver";
+import { disabledProviderIds, expandRoleAlias, formatModelStringWithRouting, getModelMatchPreferences, modelSelectorProviderHint, resolveCliModel, resolveConfiguredModelPatterns, resolveModelRoleValue, resolveModelScope, type ScopedModel, scopeAllowList, tryResolveExplicitProviderCliModel } from "./config/model-resolver";
 import { ModelsConfigFile } from "./config/models-config";
 import { serviceTierSettingToTier } from "./config/service-tier";
 import { all, combine, type ProtocolHost } from "./config/registry";
 import { Settings, settings } from "./config/settings";
 import { initializeWithSettings } from "./discovery";
-import {
-	clearPluginRootsAndCaches,
-	injectPluginDirRoots,
-	preloadPluginRoots,
-	resolveActiveProjectRegistryPath,
-} from "./discovery/helpers";
+import { clearPluginRootsAndCaches, injectPluginDirRoots, preloadPluginRoots, resolveActiveProjectRegistryPath } from "./discovery/helpers";
 import { injectOmpExtensionCliRoots } from "./discovery/omp-extension-roots";
 import { aggregateExtensionFlags } from "./extensibility/extensions/flags";
 import { formatExtensionLoadNotifications } from "./extensibility/extensions/load-errors";
-import {
-	loadSessionExtensions,
-	loadTrustedSessionExtensions,
-	resolveTrustedExtensionPaths,
-} from "./extensibility/extensions/session-discovery";
+import { loadSessionExtensions, loadTrustedSessionExtensions, resolveTrustedExtensionPaths } from "./extensibility/extensions/session-discovery";
 import type { ExtensionUIContext } from "./extensibility/extensions/types";
-import {
-	scheduleMarketplaceAutoUpdate,
-	type MarketplaceAutoUpdateOptions,
-} from "./extensibility/plugins/marketplace-auto-update";
+import { scheduleMarketplaceAutoUpdate, type MarketplaceAutoUpdateOptions } from "./extensibility/plugins/marketplace-auto-update";
 import type { MCPManager } from "./mcp";
 import type { InteractiveMode } from "./modes/interactive-mode";
 import { offerForeignConfigMigration, pendingForeignConfigMigration } from "./modes/foreign-config-migration";
@@ -104,46 +61,26 @@ import type { NoticeEvent } from "./modes/rpc/wire/rpc-wire.generated";
 import { CURRENT_SETUP_VERSION } from "./config/setup-version";
 import type * as SetupWizardModule from "./modes/setup";
 import { invokeSkillCommandFromText, isKnownSkillCommand } from "./modes/skill-command";
-import {
-	applyStartupComposerPreferences,
-	type ComposerLease,
-	stopPendingStartupComposer,
-	takeStartupComposerLease,
-} from "./modes/startup-frame";
+import { applyStartupComposerPreferences, type ComposerLease, stopPendingStartupComposer, takeStartupComposerLease } from "./modes/startup-frame";
 import type { SubmittedUserInput } from "./modes/types";
 import { createWarpEventBridgeExtension } from "./modes/warp-events";
 import { AgentLifecycleManager, type PersistedSubagentReviverFactory } from "./registry/agent-lifecycle";
 import type { CreateAgentSessionOptions, CreateAgentSessionResult, createAgentSession } from "./sdk";
 import type { AgentSession } from "./session/agent-session";
-import {
-	createAuthStorageSettingsSync,
-	describeAuthBrokerStartupError,
-	discoverSessionAuthStorage as discoverAuthStorage,
-} from "./session/auth-broker-config";
+import { createAuthStorageSettingsSync, describeAuthBrokerStartupError, discoverSessionAuthStorage as discoverAuthStorage } from "./session/auth-broker-config";
 import type { AuthStorage } from "./session/auth-storage";
 import { describePendingToolCalls } from "./session/exit-diagnostics";
 import { SessionModelRestoreError } from "./session/model-restore-error";
 import { resolvePrewalkTarget } from "./session/prewalk-target";
 import type * as ForeignSessionImport from "./session/foreign-session-import";
 import type { ForeignSessionInfo, ForeignSessionSource, ForeignSessionStore } from "./session/foreign-session-store";
-import {
-	findSessionContinuation,
-	type PickerListing,
-	readSessionInfo,
-	resolveResumeTarget,
-	resolveResumableSession,
-	type SessionContinuation,
-	type SessionInfo,
-} from "./session/session-listing";
+import { findSessionContinuation, type PickerListing, readSessionInfo, resolveResumeTarget, resolveResumableSession, type SessionContinuation, type SessionInfo } from "./session/session-listing";
+import { resolveResumeTargetByTitle } from "./session/session-title-match";
 import { ForkSourceNotFoundError, SessionManager, SessionMoveRefusedError } from "./session/session-manager";
+import { resolveSessionStorage } from "./session/session-storage-env";
 import { forkIfMovedAway } from "./session/session-transfer";
 import { shouldShowStartupSplash } from "./startup-splash";
-import {
-	discoverSystemPromptOverride,
-	discoverTitleSystemPromptFile,
-	loadSystemPromptTemplateFile,
-	resolvePromptInput,
-} from "./system-prompt";
+import { discoverSystemPromptOverride, discoverTitleSystemPromptFile, loadSystemPromptTemplateFile, resolvePromptInput } from "./system-prompt";
 import type { RestoreOutcome } from "./task/restore";
 import { createTelemetryExportConfig, initTelemetryExport, isTelemetryExportEnabled } from "./telemetry-export";
 import { cfgTelemetryOtlpExportEnabled } from "./telemetry-settings";
@@ -164,50 +101,16 @@ import { syncRelayInstallsOnStartup } from "./tools/browser/relay/installs";
 import { claimTerminal } from "./tools/browser/terminal-owner";
 import { cfgBashReapBackground } from "./exec/settings";
 import { cfgAsyncPrintWake, cfgLaunchPersist, cfgToolsApprovalMode } from "./tools/settings";
-import {
-	cfgAutocompleteMaxVisible,
-	cfgAutoResume,
-	cfgColorBlindMode,
-	cfgComposerShape,
-	cfgImagesAutoResize,
-	cfgMarketplaceAutoUpdate,
-	cfgSetupVersion,
-	cfgStartupChangelogMode,
-	cfgStartupCheckUpdate,
-	cfgStartupModelScopeNotice,
-	cfgStartupQuiet,
-	cfgStartupSetupWizard,
-	cfgStartupShowSplash,
-	cfgSymbolPreset,
-	cfgThemeDark,
-	cfgThemeLight,
-	cfgTuiImeSafeCursor,
-	cfgTuiResizeScrollback,
-	cfgTuiScreen,
-	cfgTuiSpinnerInterval,
-	cfgTuiVimMode,
-	cfgTuiMaxFps,
-	cfgTuiMotion,
-	cfgUpdateAuto,
-	cfgUpdateChannel,
-} from "./modes/settings";
-import {
-	cfgDefaultThinkingLevel,
-	cfgExternalThinking,
-	cfgHideThinkingBlock,
-	cfgOmitThinking,
-	cfgPrewalkEnabled,
-	cfgPrewalkInto,
-	cfgSessionMaxCost,
-	cfgSessionWarnCost,
-	cfgSessionWorktreeScope,
-} from "./session/settings";
+import { cfgAutocompleteMaxVisible, cfgAutoResume, cfgColorBlindMode, cfgComposerShape, cfgImagesAutoResize, cfgMarketplaceAutoUpdate, cfgSetupVersion, cfgStartupChangelogMode, cfgStartupCheckUpdate, cfgStartupModelScopeNotice, cfgStartupQuiet, cfgStartupSetupWizard, cfgStartupShowSplash, cfgSymbolPreset, cfgThemeDark, cfgThemeLight, cfgTuiImeSafeCursor, cfgTuiResizeScrollback, cfgTuiScreen, cfgTuiSpinnerInterval, cfgTuiVimMode, cfgTuiMaxFps, cfgTuiMotion, cfgUpdateAuto, cfgUpdateChannel } from "./modes/settings";
+import { cfgDefaultThinkingLevel, cfgExternalThinking, cfgHideThinkingBlock, cfgOmitThinking, cfgPrewalkEnabled, cfgPrewalkInto, cfgSessionMaxCost, cfgSessionWarnCost, cfgSessionWorktreeScope } from "./session/settings";
 import { cfgDisabledProviders, cfgEnabledModels, cfgModelProviderOrder, cfgModelRoles } from "./config/model-settings";
 import { cfgTaskAgentIdleTtlMs, cfgTaskMaxRecursionDepth } from "./task/settings";
 import { canSpawnAtDepth } from "./task/types";
 import { cfgSkillsIncludeSkills } from "./extensibility/settings";
 import { cfgWorkspaceAdditionalDirectories } from "./session/context-settings";
 import { ensureTheme, getTerminalAppearance, initTheme, stopThemeWatcher } from "./ui/theme/service";
+import type { SessionStorage } from "./session/session-storage";
+import { IndexedSessionStorage } from "./session/indexed-session-storage";
 
 type RunAcpMode = (createSession: AcpSessionFactory) => Promise<never>;
 type RunPrintMode = (session: AgentSession, options: PrintModeOptions) => Promise<number>;
@@ -1130,7 +1033,12 @@ async function openRelocatedSession(
 	sessionDir: string | undefined,
 ): Promise<SessionManager> {
 	try {
-		return await SessionManager.openRelocated(session.path, session.cwd, cwd, sessionDir);
+		return await SessionManager.openRelocated(
+			session.path,
+			session.cwd,
+			cwd,
+			sessionDir,
+		);
 	} catch (err) {
 		if (!(err instanceof SessionMoveRefusedError)) throw err;
 		// Its directory is gone, so it cannot be resumed in place either.
@@ -1403,6 +1311,46 @@ export function normalizeContinueSessionArgs(parsed: Args, rawArgs?: readonly st
 	parsed.continue = false;
 	parsed.messages.splice(messageIndex, 1);
 }
+
+/**
+ * A shared-store index is a snapshot taken at startup, so a miss may be a session another process wrote
+ * since. Re-reads the index once before the miss is believed, and logs the evidence if it still holds.
+ */
+async function findAfterIndexRefresh<T>(
+	storage: SessionStorage,
+	key: string,
+	attempt: () => Promise<T | undefined>,
+): Promise<T | undefined> {
+	const found = await attempt();
+	if (found !== undefined || !(storage instanceof IndexedSessionStorage)) return found;
+	await storage.refresh();
+	const refound = await attempt();
+	if (refound === undefined) {
+		logger.warn("Resume key absent from the shared session index after a refresh", {
+			key,
+			storage: storage.constructor.name,
+		});
+	}
+	return refound;
+}
+
+/**
+ * Whether a `--resume` key is shaped like a session file: a `.jsonl` name, or a path that does not read as a title.
+ * A title can hold `/` (`~/.agents`, `owner/repo`); it is told apart by its spaces, which no session path the
+ * CLI writes contains, so a title never pays for a path lookup and the index refresh a miss triggers.
+ */
+function isSessionPathKey(key: string): boolean {
+	if (key.endsWith(".jsonl")) return true;
+	return (key.includes("/") || key.includes("\\")) && !/\s/.test(key);
+}
+
+/** Whether `key` names a stored session; a stale shared-store index is re-read once before a miss is believed. */
+async function sessionPathExists(storage: SessionStorage, key: string): Promise<boolean> {
+	return (
+		(await findAfterIndexRefresh(storage, key, async () => ((await storage.exists(key)) ? true : undefined))) === true
+	);
+}
+
 const SESSION_NOT_FOUND_HINT =
 	"Run `omp --resume` without an argument to pick from recent sessions, or `omp` to start a new one.";
 
@@ -1431,6 +1379,14 @@ export async function createSessionManager(
 	options: {
 		nativeFlagOwnership?: "preliminary" | "resolved";
 		onSessionContinuation?: (continuation: SessionContinuation) => void;
+		/**
+		 * A `--resume` text that names no session by id or title opens the picker with the text
+		 * typed into its search ({@link Args.resumeQuery}) instead of failing. Only a launch that
+		 * can show the picker sets it.
+		 */
+		fallbackToPicker?: boolean;
+		/** Hears the title of the session a non-id `--resume` text resumed, so the launch can say which one. */
+		onTitleMatch?: (title: string) => void;
 	} = {},
 ): Promise<SessionManager | undefined> {
 	if (parsed.fork) {
@@ -1440,7 +1396,7 @@ export async function createSessionManager(
 		const forkSource = parsed.fork;
 		if (forkSource.includes("/") || forkSource.includes("\\") || forkSource.endsWith(".jsonl")) {
 			try {
-				return await SessionManager.forkFrom(forkSource, cwd, parsed.sessionDir, undefined, {
+				return await SessionManager.forkFrom(forkSource, cwd, parsed.sessionDir, await resolveSessionStorage(), {
 					repairInterruptedTail: true,
 				});
 			} catch (err) {
@@ -1450,14 +1406,20 @@ export async function createSessionManager(
 				throw err;
 			}
 		}
-		const match = await resolveResumableSession(forkSource, cwd, parsed.sessionDir);
+		const match = await resolveResumableSession(forkSource, cwd, parsed.sessionDir, await resolveSessionStorage());
 		if (!match) {
 			throw new SessionResolutionError(`Session "${forkSource}" not found.`, SESSION_NOT_FOUND_HINT);
 		}
 		try {
-			return await SessionManager.forkFrom(match.session.path, cwd, parsed.sessionDir, undefined, {
-				repairInterruptedTail: true,
-			});
+			return await SessionManager.forkFrom(
+				match.session.path,
+				cwd,
+				parsed.sessionDir,
+				await resolveSessionStorage(),
+				{
+					repairInterruptedTail: true,
+				},
+			);
 		} catch (err) {
 			if (err instanceof ForkSourceNotFoundError) {
 				throw new SessionResolutionError(`Session "${forkSource}" not found.`, SESSION_NOT_FOUND_HINT);
@@ -1477,20 +1439,20 @@ export async function createSessionManager(
 
 	if (typeof parsed.resume === "string") {
 		const sessionArg = parsed.resume;
-		if (sessionArg.includes("/") || sessionArg.includes("\\") || sessionArg.endsWith(".jsonl")) {
+		const looksLikePath = isSessionPathKey(sessionArg);
+		const pathStorage = looksLikePath ? await resolveSessionStorage() : undefined;
+		// A key with a slash is a title as often as a path (`~/.agents`, `owner/repo`): it is a path only when that
+		// file or row exists; otherwise it resolves as an id prefix or title like any other key.
+		if (pathStorage && (await sessionPathExists(pathStorage, sessionArg))) {
 			// The conversation may have gone on in a sibling file while another process held this one.
-			const continuation = await findSessionContinuation(sessionArg);
+			const storage = pathStorage;
+			const continuation = await findSessionContinuation(sessionArg, storage);
 			if (continuation) options.onSessionContinuation?.(continuation);
 			let manager: SessionManager;
 			try {
-				manager = await SessionManager.open(
-					continuation?.session.path ?? sessionArg,
-					parsed.sessionDir,
-					undefined,
-					{
-						throwIfMissing: true,
-					},
-				);
+				manager = await SessionManager.open(continuation?.session.path ?? sessionArg, parsed.sessionDir, storage, {
+					throwIfMissing: true,
+				});
 			} catch (err) {
 				if (isEnoent(err) || isEnotdir(err)) {
 					throw new SessionResolutionError(`Session "${sessionArg}" not found.`, SESSION_NOT_FOUND_HINT);
@@ -1500,8 +1462,28 @@ export async function createSessionManager(
 			// A copy whose conversation moved to another machine continues as a fork.
 			return await forkIfMovedAway(manager, parsed.sessionDir);
 		}
-		const target = await resolveResumeTarget(sessionArg, cwd, parsed.sessionDir);
+		// An id (or file name) prefix first; otherwise the best-fitting title. A key with a space or punctuation
+		// cannot prefix an id, so a title is never first looked up, and re-indexed, as one.
+		const lookupStorage = await resolveSessionStorage();
+		const mayBeId = /^[\w-]+$/.test(sessionArg);
+		const target =
+			(mayBeId
+				? await findAfterIndexRefresh(lookupStorage, sessionArg, () =>
+						resolveResumeTarget(sessionArg, cwd, parsed.sessionDir),
+					)
+				: undefined) ??
+			(await findAfterIndexRefresh(lookupStorage, sessionArg, () =>
+				resolveResumeTargetByTitle(sessionArg, cwd, parsed.sessionDir),
+			).then(titled => {
+				if (titled) options.onTitleMatch?.(titled.matchedTitle);
+				return titled;
+			}));
 		if (!target) {
+			if (options.fallbackToPicker) {
+				parsed.resume = true;
+				parsed.resumeQuery = sessionArg;
+				return undefined;
+			}
 			throw new SessionResolutionError(`Session "${sessionArg}" not found.`, SESSION_NOT_FOUND_HINT);
 		}
 		const { session, continuation } = target;
@@ -1519,11 +1501,14 @@ export async function createSessionManager(
 		if (moveResult.status === "declined") {
 			return undefined;
 		}
-		return await forkIfMovedAway(await SessionManager.open(session.path, parsed.sessionDir), parsed.sessionDir);
+		return await forkIfMovedAway(
+			await SessionManager.open(session.path, parsed.sessionDir, await resolveSessionStorage()),
+			parsed.sessionDir,
+		);
 	}
 	if (parsed.continue) {
 		const manager = await forkIfMovedAway(
-			await SessionManager.continueRecent(cwd, parsed.sessionDir, undefined, {
+			await SessionManager.continueRecent(cwd, parsed.sessionDir, await resolveSessionStorage(), {
 				onSessionContinuation: options.onSessionContinuation,
 			}),
 			parsed.sessionDir,
@@ -1536,7 +1521,7 @@ export async function createSessionManager(
 	// --resume without value is handled separately (needs picker UI)
 	// If --session-dir provided without --continue/--resume, create new session there
 	if (parsed.sessionDir) {
-		return SessionManager.create(cwd, parsed.sessionDir);
+		return SessionManager.create(cwd, parsed.sessionDir, await resolveSessionStorage());
 	}
 	// Auto-resume: behave like --continue if the setting is enabled and a prior
 	// session exists. When a prior session is resumed, mark parsed.continue so
@@ -1545,7 +1530,7 @@ export async function createSessionManager(
 	// An explicit startup goal starts fresh even when implicit auto-resume is configured.
 	if (parsed.goal === undefined && cfgAutoResume.get(activeSettings)) {
 		const manager = await forkIfMovedAway(
-			await SessionManager.continueRecent(cwd, parsed.sessionDir, undefined, {
+			await SessionManager.continueRecent(cwd, parsed.sessionDir, await resolveSessionStorage(), {
 				onSessionContinuation: options.onSessionContinuation,
 			}),
 			parsed.sessionDir,
@@ -2417,6 +2402,12 @@ export async function runRootCommand(
 					{
 						nativeFlagOwnership: "preliminary",
 						onSessionContinuation: continuation => resumedContinuations.push(continuation),
+						fallbackToPicker: isInteractive,
+						onTitleMatch: title => {
+							const notice = `Resumed session titled "${title}" (matched "${String(parsedArgs.resume)}").`;
+							if (isInteractive) notifs.push({ kind: "info", message: notice });
+							else writeStartupNotice(parsedArgs, `${chalk.dim(notice)}\n`);
+						},
 					},
 				);
 			}
@@ -2464,12 +2455,13 @@ export async function runRootCommand(
 		// and the deferred persistence check below (after extension flag ownership is
 		// resolved) rejects a native --resume, so the picker must not run first.
 		if (parsedArgs.resume === true && !parsedArgs.fork && !parsedArgs.noSession) {
+			const storage = await resolveSessionStorage();
 			const folder = await logger.time(
 				"SessionManager.listForPicker",
 				SessionManager.listForPicker,
 				cwd,
 				parsedArgs.sessionDir,
-				undefined,
+				storage,
 				cfgSessionWorktreeScope.get(settingsInstance),
 			);
 			let preloadedAllSessions: PickerListing | undefined;
@@ -2484,6 +2476,7 @@ export async function runRootCommand(
 				preloadedAllSessions = await logger.time(
 					"SessionManager.listAllForPicker",
 					SessionManager.listAllForPicker,
+					storage,
 				);
 				if (preloadedAllSessions.sessions.length === 0) {
 					writeStartupNotice(parsedArgs, `${chalk.dim("No sessions found")}\n`);
@@ -2496,6 +2489,8 @@ export async function runRootCommand(
 			const picked = await logger.time("selectSession", selectSessionImpl, folder.sessions, {
 				completeSessions: folder.complete,
 				allSessions: preloadedAllSessions,
+				// A `--resume <text>` that named no session searches every project for the text.
+				...(parsedArgs.resumeQuery ? { initialQuery: parsedArgs.resumeQuery, initialScope: "all" as const } : {}),
 			});
 			resumeStartupWatchdog();
 			if (!picked) {
@@ -2512,15 +2507,15 @@ export async function runRootCommand(
 			}
 			// A preliminary row (indexed title, no content read) lacks the recorded
 			// cwd the stranded-session check below needs.
-			const selected = (await readSessionInfo(picked.path)) ?? picked;
-			const continuation = await findSessionContinuation(selected.path);
+			const selected = (await readSessionInfo(picked.path, storage)) ?? picked;
+			const continuation = await findSessionContinuation(selected.path, storage);
 			if (continuation) resumedContinuations.push(continuation);
 			const chosen = continuation?.session ?? selected;
 			try {
 				sessionManager = await forkIfMovedAway(
 					(await SessionManager.isStrandedIn(chosen, cwd, parsedArgs.sessionDir))
 						? await openRelocatedSession(chosen, cwd, parsedArgs.sessionDir)
-						: await SessionManager.open(chosen.path),
+						: await SessionManager.open(chosen.path, undefined, storage),
 					parsedArgs.sessionDir,
 				);
 			} catch (error: unknown) {
