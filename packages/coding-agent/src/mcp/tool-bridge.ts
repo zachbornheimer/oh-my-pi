@@ -577,6 +577,7 @@ async function reconnectWithAbort(
 import { capMCPToolNameLength, createLegacyMCPToolName, createMCPToolName, sanitizeMCPToolNamePart } from "./tool-name";
 import { CAPABILITY_TOOL_CALL_TOOL_NAME, capabilityToolCallDisplay, capabilityToolDisplayName, isCapabilityTool, isCapabilityWaitTool, isInterruptibleCapabilityWaitCall } from "../discovery/capability-server";
 import { isCapabilityJobTool } from "@oh-my-pi/pi-tui/tools/capability-jobs";
+import type { ToolLoadMode } from "@oh-my-pi/pi-agent-core";
 export { createLegacyMCPToolName, createMCPToolName, mcpToolNameParts } from "./tool-name";
 
 /**

@@ -1038,7 +1038,6 @@ async function openRelocatedSession(
 			session.cwd,
 			cwd,
 			sessionDir,
-			await resolveSessionStorage(),
 		);
 	} catch (err) {
 		if (!(err instanceof SessionMoveRefusedError)) throw err;

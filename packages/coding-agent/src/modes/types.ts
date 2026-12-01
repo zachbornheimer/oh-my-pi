@@ -5,6 +5,7 @@ import type { Accessor, JSXNode, KeyEvent, Signal, UiNode } from "@oh-my-pi/pi-t
 
 import type { TspText, TspTone } from "@oh-my-pi/pi-wire";
 import type { CollabController } from "../collab/controller";
+import type { SessionInfo } from "../session/session-listing";
 import type { CollabGuestLink } from "../collab/guest";
 import type { CollabHost } from "../collab/host";
 import type { CollabSessionState } from "../collab/protocol";
@@ -832,7 +833,7 @@ export interface InteractiveModeContext {
 		clears?: readonly string[],
 	): void;
 	/** Mount `content` as the one block of `topic`, retracting the previous one. */
-	presentTopic(topic: string, content: Component): void;
+	presentTopic(topic: string, content: () => JSXNode): void;
 	/** Retract the blocks of `topics` that have not yet been committed to scrollback. */
 	retractTopics(topics: readonly string[]): void;
 	showNewVersionNotification(newVersion: string): void;

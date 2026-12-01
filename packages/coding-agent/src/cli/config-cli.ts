@@ -152,9 +152,7 @@ export async function runConfigCommand(cmd: ConfigCommandArgs): Promise<void> {
 async function handleValidate(flags: ConfigCommandArgs["flags"]): Promise<void> {
 	const report = await validateConfig({
 		cwd: process.cwd(),
-		configFiles: flags.configFiles,
-		extensionPaths: flags.extensionPaths,
-		noExtensions: flags.noExtensions,
+		configFiles: flags.config,
 	});
 	await writeStdout(flags.json ? `${JSON.stringify(report, null, 2)}\n` : formatConfigValidationReport(report));
 	if (!report.ok) process.exit(1);
