@@ -424,8 +424,6 @@ import {
 	createInterruptedTurnAbortMessage,
 	fillParkedToolResults,
 	hasRestorableTurn,
-	collectParkedToolCalls,
-	fillParkedToolResults,
 	INTERRUPTED_TURN_ERROR,
 	type ParkedJobOutcome,
 	type ParkedToolCall,
@@ -559,7 +557,6 @@ import {
 	type ExtensionsRefreshOptions,
 	type ExtensionsRefreshSummary,
 } from "./extensions-hot-reload";
-import type { CustomToolsRefreshOptions } from "../extensibility/custom-tools/types";
 import type { HotReloadCoordinator, HotReloadSubsystem } from "./hot-reload";
 import { SessionStatsTracker, type SessionStatsTrackerHost } from "./session-stats";
 import { type AiuTotals, sessionAiu } from "./aiu-billing";
