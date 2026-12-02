@@ -38,7 +38,6 @@ describe("session store resolution fails closed", () => {
 		resetSessionStorageForTesting();
 	});
 
-
 	it("aborts when the declared store cannot be reached", async () => {
 		process.env[DECLARED_ENV] = UNREACHABLE_STORE;
 		await expect(resolveSessionStorage()).rejects.toBeInstanceOf(SessionStoreUnreachableError);
