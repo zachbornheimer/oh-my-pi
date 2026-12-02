@@ -399,10 +399,19 @@ describe("AgentSession concurrent prompt guard", () => {
 			stops: 9,
 		},
 		{
-			name: "keeps hard blocks active beyond eight attempts",
-			stop: n => (n <= 10 ? { decision: "block", reason: "Run another pass." } : undefined),
-			calls: 11,
-			stops: 11,
+			name: "caps consecutive hard blocks at eight",
+			stop: () => ({ decision: "block", reason: "Run another pass." }),
+			calls: 9,
+			stops: 9,
+		},
+		{
+			name: "caps alternating hard and advisory continuations at eight",
+			stop: n =>
+				n % 2 === 1
+					? { decision: "block", reason: "Run another pass." }
+					: { continue: true, additionalContext: "Run another advisory pass." },
+			calls: 9,
+			stops: 9,
 		},
 		{
 			name: "continues once when a hard block omits context",
@@ -447,6 +456,21 @@ describe("AgentSession concurrent prompt guard", () => {
 		if (text) expect(mentions(mock.calls[1]?.context.messages, text)).toBe(true);
 	});
 
+	it("resets the session_stop continuation cap after a new human prompt", async () => {
+		const mock = doneModel();
+		const extensionRunner = fakeRunner("session_stop", {
+			emitSessionStop: vi.fn(() => Promise.resolve({ decision: "block", reason: "Run another pass." })),
+		});
+		const s = start({ agent: mockAgent(mock), extensionRunner });
+		await s.prompt("First message");
+		await s.waitForIdle();
+		expect(mock.calls).toHaveLength(9);
+		expect(extensionRunner.emitSessionStop).toHaveBeenCalledTimes(9);
+		await s.prompt("Second message");
+		await s.waitForIdle();
+		expect(mock.calls).toHaveLength(18);
+		expect(extensionRunner.emitSessionStop).toHaveBeenCalledTimes(18);
+	});
 	it("reports streaming while a tool is still executing", async () => {
 		const started = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
