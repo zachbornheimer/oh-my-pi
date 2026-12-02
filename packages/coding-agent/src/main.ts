@@ -129,6 +129,7 @@ import {
 	type SessionInfo,
 } from "./session/session-listing";
 import { ForkSourceNotFoundError, SessionManager, SessionMoveRefusedError } from "./session/session-manager";
+import { resolveSessionStorage } from "./session/session-storage-env";
 import { forkIfMovedAway } from "./session/session-transfer";
 import { shouldShowStartupSplash } from "./startup-splash";
 import {
@@ -212,15 +213,16 @@ type SessionPicker = (
 
 /** Resume/import-only graph boundary; ordinary launches never construct a picker. */
 async function loadSessionPicker(init?: { foreign?: boolean }): Promise<SessionPicker> {
-	const [{ selectSession }, { HistoryStorage }, { loadPinnedSessionIds, setSessionPinned }, { FileSessionStorage }] =
-		await Promise.all([
-			import("./cli/session-picker"),
-			import("./session/history-storage"),
-			import("./session/session-pins"),
-			import("./session/session-storage"),
-		]);
-	return (sessions, options) => {
-		const storage = new FileSessionStorage();
+	const [{ selectSession }, { HistoryStorage }, { loadPinnedSessionIds, setSessionPinned }] = await Promise.all([
+		import("./cli/session-picker"),
+		import("./session/history-storage"),
+		import("./session/session-pins"),
+	]);
+	return async (sessions, options) => {
+		// The declared store is resolved before the picker lists, renames or deletes
+		// anything: a store that is down fails the picker instead of silently listing
+		// this machine's local files.
+		const storage = await resolveSessionStorage();
 		// The picker runs before interactive mode loads the user's keymap, and its pin keys are remappable.
 		KeybindingsManager.create();
 		return selectSession(sessions, options, {
@@ -593,6 +595,7 @@ export function createAcpSessionFactory(args: AcpSessionFactoryOptions): AcpSess
 		const nextSessionManager = SessionManager.create(
 			cwd,
 			args.sessionDir ?? (await SessionManager.getDefaultSessionDirAsync(cwd)),
+			await resolveSessionStorage(),
 		);
 		// The launch-cwd title prompt does not apply: re-discover `TITLE_SYSTEM.md` for this workspace (PR #3736).
 		const titleSystemPrompt = await resolvePromptInput(discoverTitleSystemPromptFile(cwd), "title system prompt");
@@ -1242,10 +1245,12 @@ export async function createSessionManager(
 		if (parsed.noSession) throw new SessionResolutionError("--fork requires session persistence");
 		const forkSource = parsed.fork;
 		const isPath = isSessionPathArg(forkSource);
-		const match = isPath ? undefined : await resolveResumableSession(forkSource, cwd, sessionDir);
+		// A fork reads the source session through the declared store too.
+		const storage = await resolveSessionStorage();
+		const match = isPath ? undefined : await resolveResumableSession(forkSource, cwd, sessionDir, storage);
 		if (!isPath && !match) throw sessionNotFound(forkSource);
 		try {
-			return await SessionManager.forkFrom(match?.session.path ?? forkSource, cwd, sessionDir, undefined, {
+			return await SessionManager.forkFrom(match?.session.path ?? forkSource, cwd, sessionDir, storage, {
 				repairInterruptedTail: true,
 			});
 		} catch (err) {
@@ -1260,6 +1265,10 @@ export async function createSessionManager(
 		return SessionManager.inMemory();
 	}
 
+	// Resolved once for the launch: a declared store that cannot be reached aborts
+	// here, before any session is created, resumed or listed on local disk.
+	const storage = await resolveSessionStorage();
+
 	if (typeof parsed.resume === "string") {
 		const sessionArg = parsed.resume;
 		if (isSessionPathArg(sessionArg)) {
@@ -1268,7 +1277,7 @@ export async function createSessionManager(
 			if (continuation) options.onSessionContinuation?.(continuation);
 			let manager: SessionManager;
 			try {
-				manager = await SessionManager.open(continuation?.session.path ?? sessionArg, sessionDir, undefined, {
+				manager = await SessionManager.open(continuation?.session.path ?? sessionArg, sessionDir, storage, {
 					throwIfMissing: true,
 				});
 			} catch (err) {
@@ -1286,7 +1295,7 @@ export async function createSessionManager(
 	}
 	const continueRecent = async () =>
 		forkIfMovedAway(
-			await SessionManager.continueRecent(cwd, sessionDir, undefined, {
+			await SessionManager.continueRecent(cwd, sessionDir, storage, {
 				onSessionContinuation: options.onSessionContinuation,
 			}),
 			sessionDir,
@@ -1297,7 +1306,7 @@ export async function createSessionManager(
 		if (manager.getEntries().length === 0) parsed.continue = false;
 		return manager;
 	}
-	if (sessionDir) return SessionManager.create(cwd, sessionDir);
+	if (sessionDir) return SessionManager.create(cwd, sessionDir, storage);
 	// Auto-resume behaves like --continue (marking it, so the session's model/thinking are restored);
 	// an explicit startup goal starts fresh.
 	if (parsed.goal === undefined && cfgAutoResume.get(activeSettings)) {

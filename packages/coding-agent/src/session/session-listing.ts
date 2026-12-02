@@ -15,7 +15,7 @@ import { EVAL_STATE_CONTEXT_TYPE } from "../eval/state";
 import { parseSessionOrigin, type SessionOrigin } from "./session-entries";
 import { visitEntriesFromFile } from "./session-loader";
 import { computeDefaultSessionDirAsync } from "./session-paths";
-import { FileSessionStorage, type SessionStorage, type SessionStorageStat } from "./session-storage";
+import { FileSessionStorage, MemorySessionStorage, type SessionStorage, type SessionStorageStat } from "./session-storage";
 import { listSessionTitles, lookupSessionTitle, recordSessionTitle, recordSessionTitles } from "./session-index";
 import { overlapsWindow, type TimeWindow } from "./time-window";
 import { fillIndexedSessionCwds } from "./transcript-index";
@@ -916,7 +916,12 @@ export async function listAllSessionsForPicker(
 ): Promise<PickerListing> {
 	let files: string[];
 	try {
-		files = await scanBucketFiles(sessionsRoot, "*.jsonl");
+		// A store has no directory tree to walk: it lists the rows it holds under
+		// the root itself, so the picker never reaches around it for local files.
+		files =
+			storage instanceof FileSessionStorage
+				? await scanBucketFiles(sessionsRoot, "*.jsonl")
+				: storage.listFilesSync(sessionsRoot, "*/*.jsonl");
 	} catch {
 		return settledListing([]);
 	}
@@ -938,7 +943,10 @@ async function pickerListing(
 	pinnedIds: ReadonlySet<string>,
 	dedupeAliases = false,
 ): Promise<PickerListing> {
-	const useIndex = storage instanceof FileSessionStorage;
+	// The title index is keyed by real session ids and is as valid for a store as
+	// for files; only the in-memory double keeps its rows to itself and must not
+	// touch the process-wide history.db.
+	const useIndex = !(storage instanceof MemorySessionStorage);
 	const titles = useIndex ? listSessionTitles() : new Map<string, string>();
 	const cache = getSessionScanCache(storage);
 	const visible: SessionInfo[] = [];
@@ -1683,7 +1691,9 @@ async function statNewestFirst(
 ): Promise<StatedSessionFile[]> {
 	if (storage && !(storage instanceof FileSessionStorage)) {
 		const stated: StatedSessionFile[] = [];
-		for (const file of dedupeAliases ? await dedupeRealPaths(files) : files) {
+		// A store's keys are logical, so two names cannot reach one session and
+		// there is nothing to realpath: each listed key stays as it is.
+		for (const file of files) {
 			try {
 				stated.push({ file, stat: storage.statSync(file) });
 			} catch {}
@@ -1887,7 +1897,7 @@ export async function getRecentSessions(
 ): Promise<RecentSessionInfo[]> {
 	// The index is keyed by real session ids; in-memory test storages must not
 	// touch the process-wide history.db.
-	const useIndex = storage instanceof FileSessionStorage;
+	const useIndex = !(storage instanceof MemorySessionStorage);
 	const recent: RecentSessionInfo[] = [];
 	for (const { file, stat } of await newestSessionFiles(sessionDir, "*.jsonl", storage)) {
 		if (recent.length >= limit) break;

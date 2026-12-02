@@ -268,8 +268,20 @@ export class IndexedSessionStorage implements SessionStorage {
 
 	listFilesSync(dir: string, pattern: string): string[] {
 		const resolvedDir = path.resolve(dir);
+		// A pattern that crosses directories (`*/*.jsonl`) has no tree to walk in
+		// an indexed store, so it matches each row key's path relative to `dir`; a
+		// leaf pattern keeps the cheaper direct-child test.
+		const nested = pattern.includes("/");
+		const glob = nested ? new Bun.Glob(pattern) : undefined;
 		const out: string[] = [];
 		for (const key of this.#index.keys()) {
+			if (nested) {
+				const relative = path.relative(resolvedDir, key);
+				if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) continue;
+				if (!glob?.match(relative)) continue;
+				out.push(key);
+				continue;
+			}
 			const name = directChildKeyName(resolvedDir, key);
 			if (name === undefined || !matchesGlob(name, pattern)) continue;
 			out.push(key);
