@@ -117,6 +117,7 @@ import { createAnnotationsAPI } from "./extensibility/custom-commands/bundled/an
 import {
 	discoverCustomToolPaths,
 	loadCustomTools,
+	type CustomToolsRefresh,
 	type CustomToolsLoadResult,
 	type ToolPathWithSource,
 } from "./extensibility/custom-tools";
@@ -2248,10 +2249,11 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				? Promise.resolve(options.preloadedCustomToolPaths)
 				: logger.time("discoverCustomToolPaths", () =>
 						discoverCustomToolPaths([], cwd, agentDir, {
-							// Explicit-only sessions keep tools of explicit extension roots only, like custom commands.
-							ambient: !(options.extensionRoots
-								? options.extensionRoots().mode === "explicit-only"
-								: options.disableExtensionDiscovery),
+							// Explicit-only sessions keep tools of explicit extension roots only, like
+							// custom commands. A session that only turned extension discovery off still
+							// loads project `.omp/tools`: those files are the session's own tools, not
+							// discovered extensions.
+							ambient: options.extensionRoots?.().mode !== "explicit-only",
 						}),
 					);
 	customToolPathsPromise?.catch(() => {});
@@ -3270,11 +3272,11 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			for (const { path, error } of customToolsLoadResult.errors) {
 				logger.error("Custom tool load failed", { path, error });
 			}
-			if (customToolsLoadResult.tools.length > 0) {
-				const controller = createFileCustomToolsExtension(customToolsLoadResult.tools);
-				startupCustomTools = { extension: controller, loaded: customToolsLoadResult };
-				customToolsFactory = controller.factory;
-			}
+			// Mounted even with zero tools: a refresh must be able to grow the session's
+			// registry from empty without restarting.
+			const controller = createFileCustomToolsExtension(customToolsLoadResult.tools);
+			startupCustomTools = { extension: controller, loaded: customToolsLoadResult };
+			customToolsFactory = controller.factory;
 
 			inlineExtensions.push(...(options.extensions ?? []));
 			inlineExtensions.push(...(options.topLevelExtensions ?? []));
@@ -5908,44 +5910,89 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		session.setHotReloadCoordinator(hotReloadCoordinator);
 		disposeCallbacks.add(() => hotReloadCoordinator.stop());
 		void hotReloadCoordinator.start();
+		/**
+		 * Applies one refresh to the live registry: a removed or replaced tool gets its
+		 * `shutdown` hook, a new or replacement tool its `start` hook, and a tool that
+		 * fails to install is reported in this refresh instead of aborting the rest.
+		 */
+		const applyCustomToolsRefresh = async (
+			customToolsExtension: CustomToolsExtension,
+			delta: CustomToolsRefresh,
+			summary: CustomToolsRefreshSummary,
+		): Promise<void> => {
+			const applied = async (loaded: LoadedCustomTool, apply: () => Promise<void>): Promise<boolean> => {
+				try {
+					await apply();
+					return true;
+				} catch (error) {
+					const message = error instanceof Error ? error.message : String(error);
+					summary.errors.push({
+						path: loaded.path,
+						error: `Failed to apply tool "${loaded.tool.name}": ${message}`,
+					});
+					// It imported, but did not start: still broken, so not recovered.
+					summary.recovered = summary.recovered.filter(modulePath => modulePath !== loaded.resolvedPath);
+					return false;
+				}
+			};
+			const shutDown = (loaded: LoadedCustomTool): Promise<void> =>
+				runCustomToolSessionHook(
+					loaded.tool,
+					{ reason: "shutdown", previousSessionFile: undefined },
+					extensionRunner.createContext(),
+				);
+			const install = async (loaded: LoadedCustomTool): Promise<void> => {
+				await runCustomToolSessionHook(
+					loaded.tool,
+					{ reason: "start", previousSessionFile: undefined },
+					extensionRunner.createContext(),
+				);
+				const registered = customToolsExtension.register(loaded);
+				if (registered) await scheduleToolRegistration(registered);
+			};
+			for (const loaded of delta.removed) {
+				const removed = await applied(loaded, async () => {
+					await shutDown(loaded);
+					customToolsExtension.unregister(loaded.tool.name);
+					await reconcileExtensionToolName(loaded.tool.name, true);
+				});
+				if (removed) summary.removed.push(loaded.tool.name);
+			}
+			for (const { previous, next } of delta.replaced) {
+				const replaced = await applied(next, async () => {
+					await shutDown(previous);
+					await install(next);
+				});
+				if (replaced) summary.replaced.push(next.tool.name);
+			}
+			for (const loaded of delta.added) {
+				if (await applied(loaded, () => install(loaded))) summary.added.push(loaded.tool.name);
+			}
+		};
 		session.setCustomToolsRefresher(async options => {
 			resetCapabilities();
 			const scopeCwd = sessionManager.getCwd();
 			const generation = customToolGenerations.get(path.resolve(scopeCwd));
 			// A refresh can arrive before this cwd's generation exists (session start, or a cwd change
 			// mid-flight); there is nothing loaded to diff, so report "no change".
-			if (!generation?.customTools) return undefined;
+			if (!generation?.customTools) {
+				return { added: [], replaced: [], removed: [], errors: [], recovered: [], stillFailing: [] };
+			}
 			const paths = await discoverCustomToolPaths([], scopeCwd, agentDir);
 			generation.paths = paths;
 			toolSession.customToolPaths = paths;
 			const controller = generation.customTools.extension;
 			const delta = await generation.customTools.loaded.refresh(paths, options);
+			// Names are recorded as each tool is applied, so a failed install is not reported added.
 			const summary: CustomToolsRefreshSummary = {
-				added: delta.added.map(loaded => loaded.tool.name),
-				replaced: delta.replaced.map(entry => entry.next.tool.name),
-				removed: delta.removed.map(loaded => loaded.tool.name),
+				added: [],
+				replaced: [],
+				removed: [],
 				errors: delta.errors.map(({ path: modulePath, error }) => ({ path: modulePath, error })),
 				recovered: [...delta.recovered],
 				stillFailing: delta.stillFailing.map(({ path: modulePath, error }) => ({ path: modulePath, error })),
 			};
-			for (const loaded of delta.removed) {
-				controller.unregister(loaded.tool.name);
-				await reconcileExtensionToolName(loaded.tool.name, true);
-			}
-			for (const { previous, next } of delta.replaced) {
-				await runCustomToolSessionHook(
-					previous.tool,
-					{ reason: "shutdown", previousSessionFile: undefined },
-					extensionRunner.createContext(),
-				);
-				controller.unregister(previous.tool.name);
-				const registered = controller.register(next);
-				if (registered) await scheduleToolRegistration(registered);
-			}
-			for (const loaded of delta.added) {
-				const registered = controller.register(loaded);
-				if (registered) await scheduleToolRegistration(registered);
-			}
+			await applyCustomToolsRefresh(controller, delta, summary);
 			return summary;
 		});
 		hotReloadCoordinator.register(
