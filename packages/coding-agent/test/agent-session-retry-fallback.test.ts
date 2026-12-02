@@ -696,7 +696,6 @@ describe("AgentSession retry fallback", () => {
 		});
 		await turn(session, "Recover from the overload on the subscription with the most room");
 		return requested.filter(requested => !requested.startsWith("anthropic/"));
-		return requestedModels.filter(requested => !requested.startsWith(`${primaryModel.provider}/`));
 	}
 
 	const subscriptionWithRunway = (spareRunwayHours: number): ModelUsageHealth => ({
