@@ -1305,6 +1305,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	/** Manager of this session's root, used for its own job queries and deliveries. */
 	readonly #asyncJobManager: AsyncJobManagerApi | undefined;
 	readonly #nativeTasks = new Map<string, NativeTaskRegistration>();
+	/** Repair rounds run for each native task, so a failed verification keeps advancing instead of pausing. */
+	readonly #nativeTaskRepairRounds = new Map<string, number>();
 	#nativeTaskStopPending = false;
 	#nativeTaskStopRecheck = false;
 	#nativeTaskRefresh: Promise<void> | undefined;
@@ -4072,8 +4074,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	}
 
 	/**
-	 * Native tasks whose verification failed. Their progress is constant while they stay failed, so a writer that
-	 * cannot repair one is held twice and then paused (non-success) rather than looped; a passing recheck drops the hold.
+	 * Native tasks whose verification failed. Their progress advances with each repair round the host runs, so a
+	 * failed verification keeps the repair required rather than pausing after a fixed number of stops; a passing
+	 * recheck drops the hold. There is no attempt cap.
 	 */
 	#failedNativeTaskHolds(): HostStopHold[] {
 		const holds: HostStopHold[] = [];
@@ -4089,9 +4092,14 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				continue;
 			}
 			if (result.status !== "blocked") continue;
+			// An outage (the check could not run) is not progress: its fixed progress escalates after repeated stops,
+			// while a verification failure advances with each repair round and is never capped.
+			const outage = result.blocker?.includes("unavailable") ?? false;
 			holds.push({
 				id: result.taskId ?? result.key,
-				progress: "verification-failed",
+				progress: outage
+					? "verification-unavailable"
+					: `verification-failed:${this.#nativeTaskRepairRounds.get(result.key) ?? 0}`,
 				detail: `Native task verification failed: ${result.blocker ?? "authoritative completion unavailable"}`,
 			});
 		}
@@ -4140,15 +4148,30 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		}
 	}
 	#recordNativeTask(spec: NativeTaskSpec, result: NativeTaskResult): void {
-		const previous = this.#nativeTasks.get(result.key)?.result;
-		this.#nativeTasks.set(result.key, { spec, result });
-		if (result.status === "blocked" && (previous?.status !== "blocked" || previous.blocker !== result.blocker)) {
+		const previous = this.#nativeTasks.get(result.key);
+		// Keep the assignment the task was declared with: a repair round dispatches a spec with the failure appended,
+		// and folding it in again would grow the text without limit.
+		this.#nativeTasks.set(result.key, { spec: previous?.spec ?? spec, result });
+		if (result.status === "blocked" && (previous?.result.status !== "blocked" || previous.result.blocker !== result.blocker)) {
 			this.emitNotice(
 				"error",
 				`Native task ${spec.name} blocked: ${result.blocker ?? "authoritative completion unavailable"}`,
 				"native-task",
 			);
 		}
+	}
+
+	/**
+	 * The spec for a blocked task's next worker run: the same objective with the verification failure appended, so
+	 * the subagent repairs the cause instead of the failure being reported as the outcome. There is no attempt cap.
+	 */
+	#repairSpec(spec: NativeTaskSpec, result: NativeTaskResult): NativeTaskSpec {
+		const round = (this.#nativeTaskRepairRounds.get(result.key) ?? 0) + 1;
+		this.#nativeTaskRepairRounds.set(result.key, round);
+		return {
+			...spec,
+			task: `${spec.task}\n\nA previous attempt failed verification (repair round ${round}). Fix the cause; the required proof and regression checks re-run after you return:\n${result.blocker ?? "authoritative completion unavailable"}`,
+		};
 	}
 
 	#refreshNativeTasks(): Promise<void> {
@@ -6587,7 +6610,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		const generation = this.#promptGeneration;
 		if (!this.#nativeTaskStopRecheck) {
 			for (const { spec, result } of this.#nativeTasks.values()) {
-				if (result.status === "blocked") await this.task(spec);
+				// A failed verification is not a report to read: re-run the worker with the failure until it lands.
+				if (result.status === "blocked") await this.task(this.#repairSpec(spec, result));
 			}
 		}
 		const runner = this.#extensionRunner;
