@@ -1366,7 +1366,7 @@ export async function findSessionContinuation(
 	} else {
 		return undefined;
 	}
-	const continuations = await continuationsAfter(target, since, storage);
+	const continuations = await continuationsAfter(target, rootId, since, storage);
 	const children = continuations.get(rootId);
 	if (!children) return undefined;
 	const activityOf = activityReader(storage);
@@ -1507,7 +1507,7 @@ export async function findRecentSessionContinuation(
 		ancestors.add(parent.path);
 		root = parent;
 	}
-	const continuations = await continuationsAfter(root.path, root.created.getTime(), storage);
+	const continuations = await continuationsAfter(root.path, root.id, root.created.getTime(), storage);
 	if (root === picked && !continuations.has(root.id)) return undefined;
 	const activityOf = activityReader(storage);
 	const copies = [root];
@@ -1577,13 +1577,45 @@ async function findSessionInDirectory(
 }
 
 /**
+ * The files of `files` whose `continuationOf` links lead back to session
+ * `rootId`: the files continuing it, the files continuing those, and so on.
+ * Decided from batched headers alone, so unrelated continuations in the same
+ * directory are never content-scanned.
+ */
+function continuationChainFiles(
+	files: readonly string[],
+	headers: ReadonlyMap<string, SessionListHeader | undefined>,
+	rootId: string,
+): string[] {
+	const chainIds = new Set([rootId]);
+	const chain = new Set<string>();
+	let grew = true;
+	while (grew) {
+		grew = false;
+		for (const file of files) {
+			if (chain.has(file)) continue;
+			const header = headers.get(file);
+			if (!header?.continuationOf || !chainIds.has(header.continuationOf)) continue;
+			chain.add(file);
+			chainIds.add(header.id);
+			grew = true;
+		}
+	}
+	return files.filter(file => chain.has(file));
+}
+
+/**
  * The sessions in the directory of `sessionFile`, other than it, that continue
- * another session, keyed by the id they continue. A continuation is named
+ * session `rootId` or a continuation of it, keyed by the id they continue. A continuation is named
  * `<move time>_<id>.jsonl` and moves only after the session it continues was
- * created (`since`, epoch milliseconds), so only files named after that time are read.
+ * created (`since`, epoch milliseconds), so only files named after that time
+ * are listed, and only those whose batched header shows `continuationOf` are
+ * content-scanned: on the shared SQL store every per-file read is a WAN round
+ * trip, and a directory can hold hundreds of later-named files.
  */
 async function continuationsAfter(
 	sessionFile: string,
+	rootId: string,
 	since: number,
 	storage: SessionStorage,
 ): Promise<Map<string, SessionInfo[]>> {
@@ -1594,8 +1626,9 @@ async function continuationsAfter(
 		return name !== undefined && name.createdAt >= after && path.resolve(file) !== self;
 	});
 	const continuations = new Map<string, SessionInfo[]>();
-	const linked = await filterContinuationFiles(later, storage);
-	for (const session of await collectSessionsFromFiles(linked, storage, false)) {
+	const headers = await readSessionHeaders(statedSessionFiles(later, storage), storage);
+	const reachable = continuationChainFiles(later, headers, rootId);
+	for (const session of await collectSessionsFromFiles(reachable, storage, false)) {
 		if (!session.continuationOf) continue;
 		const siblings = continuations.get(session.continuationOf);
 		if (siblings) siblings.push(session);
@@ -1604,40 +1637,17 @@ async function continuationsAfter(
 	return continuations;
 }
 
-/**
- * The files among `files` whose header names a session in `continuationOf`.
- * Reads only the prefix {@link scanSessionFile} takes the header from, never
- * the rest of the file. A file found not to continue anything is cached under
- * its stat identity.
- */
-async function filterContinuationFiles(files: string[], storage: SessionStorage): Promise<string[]> {
-	const cache = getSessionScanCache(storage);
-	const continues = async (file: string): Promise<boolean> => {
-		let stat: SessionStorageStat;
+/** `files` with stats, entries that vanished between listing and stat dropped. */
+function statedSessionFiles(files: readonly string[], storage: SessionStorage): StatedSessionFile[] {
+	const stated: StatedSessionFile[] = [];
+	for (const file of files) {
 		try {
-			stat = storage.statSync(file);
+			stated.push({ file, stat: storage.statSync(file) });
 		} catch {
-			return false;
+			// Vanished between listing and stat.
 		}
-		for (const key of [`h\0${file}`, `s\0${file}`, `c\0${file}`]) {
-			const cached = cache.get(key);
-			if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
-				return cached.info?.continuationOf !== undefined;
-			}
-		}
-		let content: string;
-		try {
-			[content] = await storage.readTextSlices(file, SESSION_LIST_PREFIX_BYTES, 0);
-		} catch {
-			return false;
-		}
-		const header = parseSessionListHeader(content, parseJsonlLenient<Record<string, unknown>>(content));
-		if (header?.continuationOf !== undefined) return true;
-		cache.set(`c\0${file}`, { mtimeMs: stat.mtimeMs, size: stat.size, info: undefined });
-		return false;
-	};
-	const keep = await mapSessionFiles(files, continues);
-	return files.filter((_, i) => keep[i]);
+	}
+	return stated;
 }
 
 /** {@link lastActivity}, read once per session file. */
