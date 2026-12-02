@@ -42,6 +42,7 @@ import { resolveSearchRoot } from "./tree";
 
 import { cfgFindEnabled, cfgFindHitThreshold, cfgFindTimeoutMs } from "../settings";
 import {grep, GrepOutputMode} from "@oh-my-pi/pi-natives";
+import { readdir } from "node:fs/promises";
 const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export { findSchema, type FindToolInput };
@@ -106,8 +107,24 @@ export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 	async execute(toolCallId: string, params: FindToolInput, signal?: AbortSignal,
 		onUpdate?: AgentToolUpdateCallback<FindAnyDetails>): Promise<AgentToolResult<FindAnyDetails>>;
 	async execute(toolCallId: string, params: FindToolInput, signal?: AbortSignal,
-		onUpdate?: AgentToolUpdateCallback<FindAnyDetails>): Promise<AgentToolResult<FindAnyDetails>> {
+		onUpdate?: AgentToolUpdateCallback<FindToolDetails> | AgentToolUpdateCallback<FindAnyDetails>): Promise<AgentToolResult<FindAnyDetails>> {
 		const { mode, notes } = resolveFindCall(params);
+		if (params.path && !/[;*?[\]{}]/.test(params.path) && !params.path.includes("://") && !params.path.includes(":")) {
+			const requested = path.resolve(this.session.cwd, params.path);
+			const root = path.parse(requested).root;
+			let actual = root;
+			let mismatched = false;
+			for (const segment of requested.slice(root.length).split(path.sep)) {
+				const entries = await readdir(actual).catch(() => []);
+				const name = entries.find(entry => entry === segment) ?? entries.find(entry => entry.toLowerCase() === segment.toLowerCase());
+				if (!name) break;
+				mismatched ||= name !== segment;
+				actual = path.join(actual, name);
+			}
+			if (mismatched) {
+				throw new ToolError(`Path not found with exact case: ${params.path}. Did you mean \`${formatPathRelativeToCwd(actual, this.session.cwd)}\`? Names are case-sensitive.`);
+			}
+		}
 		let result: AgentToolResult<FindAnyDetails>;
 		if (mode === "content") {
 			const run = await this.#content.execute(toolCallId, contentParams(params), signal);
