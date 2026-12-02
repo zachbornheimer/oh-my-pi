@@ -1,10 +1,9 @@
 /**
  * Idle reload of the omp binary.
  *
- * {@link decideBinaryReload} is the compare: the running executable against the
- * executable `$which("omp")` would launch now. {@link createBinaryHotReloadSubsystem}
- * polls that compare only while the session is idle; a change mid-turn is
- * deferred until the turn ends.
+ * {@link decideBinaryReload} compares the running executable with the one a new
+ * launch would run. {@link createBinaryHotReloadSubsystem} adapts that compare
+ * to the hot-reload coordinator, which owns polling, idle deferral and restart.
  */
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -19,55 +18,24 @@ import {
 import type { HotReloadSubsystem } from "./hot-reload";
 import { readRemoteLatestOmp, resolveOmpRemoteTarget } from "./omp-remote-target";
 
-/** How often an idle session asks what `$which("omp")` would launch. */
-export const BINARY_HOT_RELOAD_POLL_MS = 2_000;
-
 export interface BinaryReloadFacts {
 	/** `realpath` of `process.execPath`. */
 	runningPath: string;
-	/** Executable `$which("omp")` would launch, when one can be named. */
-	launchPath: string | undefined;
-	launchExecutable: boolean;
-	/** `hotReload.binary`. Default on. */
-	enabled: boolean;
+	/** Executable a new launch would run, when one can be named. */
+	launchTarget: string | undefined;
 }
 
 export type BinaryReloadDecision = "relaunch" | "stay";
 
-/**
- * Relaunch when the executable a new launch would run differs from the running
- * one and hot reload is enabled. A matching path, a missing or non-executable
- * launch path, or a disabled setting stays.
- */
+/** Relaunch when a launch target exists and differs from the running executable. */
 export function decideBinaryReload(facts: BinaryReloadFacts): BinaryReloadDecision {
-	if (!facts.enabled) return "stay";
-	if (!facts.launchPath || !facts.launchExecutable) return "stay";
-	if (facts.runningPath === facts.launchPath) return "stay";
+	if (facts.launchTarget === undefined || facts.launchTarget === facts.runningPath) return "stay";
 	return "relaunch";
 }
 
 function commandName(filePath: string): string {
 	const base = path.basename(filePath);
 	return base.toLowerCase().endsWith(".exe") ? base.slice(0, -4) : base;
-}
-
-/**
- * The executable a `$which` hit would launch, after `realpath` on both sides.
- *
- * A PATH entry whose realpath is still named `omp` launches that file. A mise
- * shim realpaths to the `mise` binary, not the install; `miseInstall` is what
- * `mise which omp` names. Without that install path the shim is not a launch
- * target — exec'ing the mise binary would not be omp, and comparing it to
- * `process.execPath` would differ on every poll.
- */
-export function executableWhichWouldLaunch(
-	whichPath: string,
-	resolvedPath: string,
-	miseInstall?: string,
-): string | undefined {
-	if (commandName(resolvedPath) === commandName(whichPath)) return resolvedPath;
-	if (commandName(resolvedPath) !== "mise" || !miseInstall) return undefined;
-	return miseInstall;
 }
 
 function realpathOr(filePath: string): string {
@@ -79,14 +47,22 @@ function realpathOr(filePath: string): string {
 }
 
 /** `$which("omp")` with the cache bypassed, when that PATH entry is executable. */
-export function resolveWhichOmp(): string | undefined {
+function resolveWhichOmp(): string | undefined {
 	const whichPath = $which("omp", { requireAbsolutePaths: true, cache: WhichCachePolicy.Bypass });
-	if (!whichPath || !isExecutable(whichPath)) return undefined;
-	return whichPath;
+	return whichPath && isExecutable(whichPath) ? whichPath : undefined;
+}
+
+/**
+ * The executable a `$which` hit would launch. A mise shim realpaths to the
+ * `mise` binary, not the install, so it is not a launch target.
+ */
+export function whichLaunchTarget(whichPath: string, resolvedPath: string = realpathOr(whichPath)): string | undefined {
+	if (commandName(resolvedPath) !== commandName(whichPath)) return undefined;
+	return isExecutable(resolvedPath) ? resolvedPath : undefined;
 }
 
 /** mise aliases a fork install may update for the current omp build. */
-export function miseOmpAliasPaths(home: string): string[] {
+function miseOmpAliases(home: string): string[] {
 	const installs = path.join(home, ".local", "share", "mise", "installs", "github-zachbornheimer-oh-my-pi");
 	return [path.join(installs, "build-latest", "omp"), path.join(installs, "latest", "omp")];
 }
@@ -97,21 +73,21 @@ export function miseOmpAliasPaths(home: string): string[] {
  * either alias alone pins the older build. Undefined when no alias names an
  * executable.
  */
-export function readMiseLatestOmp(
+export function newestMiseOmp(
 	home: string = os.homedir(),
 	realpath: (filePath: string) => string = fs.realpathSync,
 	executable: (filePath: string) => boolean = isExecutable,
 	modified: (filePath: string) => number = filePath => fs.statSync(filePath).mtimeMs,
 ): string | undefined {
 	let newest: { filePath: string; modified: number } | undefined;
-	for (const alias of miseOmpAliasPaths(home)) {
+	for (const alias of miseOmpAliases(home)) {
 		let resolved: string;
 		try {
 			resolved = realpath(alias);
-			if (!executable(resolved)) continue;
 		} catch {
 			continue;
 		}
+		if (!executable(resolved)) continue;
 		let mtime = 0;
 		try {
 			mtime = modified(resolved);
@@ -124,23 +100,21 @@ export function readMiseLatestOmp(
 }
 
 /**
- * `realpath` of the omp a new launch should run.
- *
- * A long-lived shell's PATH often pins an older mise install ahead of the
- * shim. That pin is not the current version: the newest mise alias wins.
- * `$which("omp")` is only the fallback for an install that is not mise. A mise
- * shim is resolved to the newest alias. Undefined when neither names an
- * executable.
+ * `realpath` of the omp a new launch should run. The newest mise alias wins
+ * over a long-lived shell's older PATH pin; `$which("omp")` is the fallback for
+ * installs that are not mise. Undefined when neither names an executable.
  */
-export function resolveLiveOmpExecutable(): string | undefined {
-	const miseInstall = readMiseLatestOmp();
-	if (miseInstall) return miseInstall;
+export function resolveLaunchTarget(home: string = os.homedir()): string | undefined {
+	const mise = newestMiseOmp(home);
+	if (mise !== undefined) return mise;
 	const whichPath = resolveWhichOmp();
-	if (!whichPath) return undefined;
-	const resolved = realpathOr(whichPath);
-	const launched = executableWhichWouldLaunch(whichPath, resolved);
-	if (!launched || !isExecutable(launched)) return undefined;
-	return launched;
+	return whichPath === undefined ? undefined : whichLaunchTarget(whichPath);
+}
+
+/** Live omp path for `/restart`; undefined for a bun dev session, which relaunches bun. */
+export function restartTarget(): string | undefined {
+	if (!isCompiledBinary()) return undefined;
+	return resolveLaunchTarget() ?? resolveWhichOmp();
 }
 
 /** `realpath` of the running executable, or the path itself when it is already gone. */
@@ -148,40 +122,16 @@ export function runningExecutablePath(execPath: string = process.execPath): stri
 	return realpathOr(stripWindowsExtendedLengthPathPrefix(execPath));
 }
 
-/**
- * Live omp path for `/restart`, or undefined when this process is not a
- * compiled binary. A bun dev session must keep relaunching bun.
- *
- * Prefers `build-latest/omp` when the PATH entry realpaths to the mise binary,
- * otherwise `realpath($which("omp"))`. Falls back to the PATH entry itself
- * when that symlink is missing.
- */
-export function restartLiveExecutable(): string | undefined {
+/** Launch target for this poll: a named remote host's `build-latest/omp`, else the local install. */
+async function resolveLaunchPath(env: NodeJS.ProcessEnv): Promise<string | undefined> {
 	if (!isCompiledBinary()) return undefined;
-	return resolveLiveOmpExecutable() ?? resolveWhichOmp();
+	const remote = resolveOmpRemoteTarget(env);
+	return remote ? readRemoteLatestOmp(remote.host) : resolveLaunchTarget();
 }
 
-/**
- * Facts for one poll. A named remote host is compared to that host's
- * `build-latest/omp`. Otherwise a compiled session uses the local install.
- * A bun dev session must not jump to either.
- */
-export async function readBinaryReloadFacts(
-	env: NodeJS.ProcessEnv = Bun.env,
-	enabled = true,
-): Promise<BinaryReloadFacts> {
-	const remote = resolveOmpRemoteTarget(env);
-	const launchPath = !isCompiledBinary()
-		? undefined
-		: remote
-			? await readRemoteLatestOmp(remote.host)
-			: resolveLiveOmpExecutable();
-	return {
-		runningPath: runningExecutablePath(),
-		launchPath,
-		launchExecutable: launchPath !== undefined,
-		enabled,
-	};
+/** Facts for one poll; a bun dev session must not jump to an installed binary. */
+export async function observeBinaryReload(env: NodeJS.ProcessEnv = Bun.env): Promise<BinaryReloadFacts> {
+	return { runningPath: runningExecutablePath(), launchTarget: await resolveLaunchPath(env) };
 }
 
 export function createBinaryHotReloadSubsystem(options: {
