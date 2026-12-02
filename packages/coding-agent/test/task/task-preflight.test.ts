@@ -1,4 +1,13 @@
-import { describe, expect, it, vi } from "bun:test";
+import * as ataskModule from "@oh-my-pi/pi-coding-agent/task/atask";
+import * as ataskRestoreModule from "@oh-my-pi/pi-coding-agent/task/atask-restore";
+const ROUTING_TASK_ID = "at-carry-routing-fixture";
+beforeEach(() => {
+	vi.spyOn(ataskRestoreModule, "recordAtaskTaskRestore").mockResolvedValue(undefined);
+	vi.spyOn(ataskModule, "runAtaskTask").mockImplementation(async (options, body) =>
+		body(options.task, options.cwd, options.taskId ?? ROUTING_TASK_ID, options.signal ?? new AbortController().signal),
+	);
+});
+import { beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -32,18 +41,18 @@ describe("task async preflight", () => {
 	it.each([
 		{
 			name: "Unknown",
-			params: { agent: "missing", name: "Unknown", task: "Work." },
+			params: { ataskId: ROUTING_TASK_ID, agent: "missing", name: "Unknown", task: "Work." },
 			expectation: 'Unknown agent "missing"',
 		},
 		{
 			name: "Disabled",
-			params: { agent: "task", name: "Disabled", task: "Work." },
+			params: { ataskId: ROUTING_TASK_ID, agent: "task", name: "Disabled", task: "Work." },
 			settings: { "task.disabledAgents": ["task"] },
 			expectation: 'Agent "task" is disabled',
 		},
 		{
 			name: "Disallowed",
-			params: { agent: "task", name: "Disallowed", task: "Work." },
+			params: { ataskId: ROUTING_TASK_ID, agent: "task", name: "Disallowed", task: "Work." },
 			spawns: "scout",
 			expectation: "Cannot spawn 'task'",
 		},
@@ -73,9 +82,9 @@ describe("task async preflight", () => {
 		const result = await tool.execute("batch-preflight", {
 			context: "Shared context.",
 			tasks: [
-				{ name: "Invalid", agent: "missing", task: "Invalid work." },
-				{ name: "AlsoInvalid", agent: "also-missing", task: "More invalid work." },
-				{ name: "Valid", agent: "task", task: "Valid work." },
+				{ ataskId: ROUTING_TASK_ID, name: "Invalid", agent: "missing", task: "Invalid work." },
+				{ ataskId: ROUTING_TASK_ID, name: "AlsoInvalid", agent: "also-missing", task: "More invalid work." },
+				{ ataskId: ROUTING_TASK_ID, name: "Valid", agent: "task", task: "Valid work." },
 			],
 		});
 
@@ -99,9 +108,9 @@ describe("task async preflight", () => {
 			(batch
 				? {
 						context: "Shared context.",
-						tasks: [{ name: "BlankModel", agent: "task", task: "Do work.", model: "" }],
+						tasks: [{ ataskId: ROUTING_TASK_ID, name: "BlankModel", agent: "task", task: "Do work.", model: "" }],
 					}
-				: { name: "BlankModel", agent: "task", task: "Do work.", model: "" }) as TaskParams,
+				: { ataskId: ROUTING_TASK_ID, name: "BlankModel", agent: "task", task: "Do work.", model: "" }) as TaskParams,
 		);
 
 		expect(result.isError).toBeFalsy();
@@ -118,7 +127,7 @@ describe("task async preflight", () => {
 			vi.spyOn(os, "homedir").mockReturnValue(home);
 			const tool = await TaskTool.create(createSession({ manager: manager(), cwd: projectDir }));
 
-			const result = await tool.execute("unknown", {
+			const result = await tool.execute("unknown", { ataskId: ROUTING_TASK_ID,
 				agent: "missing",
 				name: "Unknown",
 				task: "Work.",

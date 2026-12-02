@@ -400,7 +400,10 @@ describe("AgentSession concurrent prompt guard", () => {
 		},
 		{
 			name: "keeps hard blocks active beyond eight attempts",
-			stop: n => (n <= 10 ? { decision: "block", reason: "Run another pass." } : undefined),
+			stop: n =>
+				n <= 10
+					? { decision: "block", reason: "Run another pass.", obligation: { id: "review", progress: `p${n}` } }
+					: undefined,
 			calls: 11,
 			stops: 11,
 		},
