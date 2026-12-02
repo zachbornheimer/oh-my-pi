@@ -1,105 +1,42 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
+import * as ataskModule from "@oh-my-pi/pi-coding-agent/task/atask";
+import * as ataskRestoreModule from "@oh-my-pi/pi-coding-agent/task/atask-restore";
+const ROUTING_TASK_ID = "at-carry-routing-fixture";
+beforeEach(() => {
+	vi.spyOn(ataskRestoreModule, "recordAtaskTaskRestore").mockResolvedValue(undefined);
+	vi.spyOn(ataskModule, "runAtaskTask").mockImplementation(async (options, body) =>
+		body(options.task, options.cwd, options.taskId ?? ROUTING_TASK_ID, options.signal ?? new AbortController().signal),
+	);
+});
+import { beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async/job-manager";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
-import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
+import type { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async/job-manager";
 import { TaskTool } from "@oh-my-pi/pi-coding-agent/task";
-import * as ataskModule from "@oh-my-pi/pi-coding-agent/task/atask";
-import type { RunAtaskTaskOptions } from "@oh-my-pi/pi-coding-agent/task/atask";
-import * as discoveryModule from "@oh-my-pi/pi-coding-agent/task/discovery";
 import * as executorModule from "@oh-my-pi/pi-coding-agent/task/executor";
-import type { AgentDefinition } from "@oh-my-pi/pi-coding-agent/task/types";
-import type { SingleResult, TaskParams } from "@oh-my-pi/pi-tui/tools/task";
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import * as ataskRestoreModule from "../../src/task/atask-restore";
+import type { TaskParams } from "@oh-my-pi/pi-coding-agent/task/task-details";
+import { mockDiscovery, taskResult, taskSession, taskText, testAgent, useJobManagers } from "../helpers/Ucodingagen10";
 
-const ROUTING_TASK_ID = "at-preflight-routing-fixture";
-const taskAgent: AgentDefinition = {
-	name: "task",
-	description: "General-purpose task agent",
-	systemPrompt: "You are a task agent.",
-	source: "bundled",
-};
+const taskAgent = testAgent();
 
 function createSession(options: {
 	manager: AsyncJobManager;
 	settings?: Record<string, unknown>;
 	spawns?: string | boolean;
 	cwd?: string;
-}): ToolSession {
-	return {
-		cwd: options.cwd ?? "/tmp",
-		hasUI: false,
-		settings: Settings.isolated({ "async.enabled": true, ...options.settings }),
-		getSessionFile: () => null,
-		getSessionSpawns: () => options.spawns ?? "*",
-		asyncJobManager: options.manager,
-	} as unknown as ToolSession;
-}
-
-function textOf(result: { content: Array<{ type: string; text?: string }> }): string {
-	const content = result.content.find(part => part.type === "text");
-	return content?.type === "text" ? (content.text ?? "") : "";
-}
-
-function resultFor(id: string): SingleResult {
-	return {
-		index: 0,
-		id,
-		agent: "task",
-		agentSource: "bundled",
-		task: "prompt",
-		assignment: "work",
-		exitCode: 0,
-		output: "done",
-		stderr: "",
-		truncated: false,
-		durationMs: 1,
-		tokens: 0,
-		requests: 1,
-	};
-}
-
-function mockDiscovery(agents: AgentDefinition[] = [taskAgent]): void {
-	vi.spyOn(discoveryModule, "discoverAgents").mockResolvedValue({ agents, projectAgentsDir: null });
+}) {
+	return taskSession(
+		{ "async.enabled": true, ...options.settings },
+		{
+			cwd: options.cwd ?? "/tmp",
+			getSessionSpawns: () => options.spawns ?? "*",
+			asyncJobManager: options.manager,
+		},
+	);
 }
 
 describe("task async preflight", () => {
-	const managers: AsyncJobManager[] = [];
-
-	beforeEach(() => {
-		vi.spyOn(ataskRestoreModule, "recordAtaskTaskRestore").mockImplementation(async () => undefined);
-		vi.spyOn(ataskModule, "runAtaskTask").mockImplementation(
-			async <T>(
-				options: RunAtaskTaskOptions,
-				body: (assignment: string, workspace: string, taskId: string, workerSignal: AbortSignal) => Promise<T>,
-			): Promise<T> =>
-				body(
-					options.task,
-					options.cwd,
-					options.taskId ?? ROUTING_TASK_ID,
-					options.signal ?? new AbortController().signal,
-				),
-		);
-		AgentRegistry.resetGlobalForTests();
-		AgentLifecycleManager.resetGlobalForTests();
-	});
-
-	afterEach(async () => {
-		vi.restoreAllMocks();
-		for (const manager of managers.splice(0)) await manager.dispose({ timeoutMs: 1_000 });
-		AgentLifecycleManager.resetGlobalForTests();
-		AgentRegistry.resetGlobalForTests();
-	});
-
-	function manager(): AsyncJobManager {
-		const result = new AsyncJobManager({ onJobComplete: () => {} });
-		managers.push(result);
-		return result;
-	}
+	const manager = useJobManagers();
 
 	it.each([
 		{
@@ -122,72 +59,46 @@ describe("task async preflight", () => {
 	])(
 		"returns $name policy errors before registering an async job",
 		async ({ name, params, settings, spawns, expectation }) => {
-			mockDiscovery();
+			mockDiscovery([taskAgent]);
 			const jobs = manager();
 			const tool = await TaskTool.create(createSession({ manager: jobs, settings, spawns }));
 
 			const result = await tool.execute("preflight", params as TaskParams);
 
-			expect(textOf(result)).toContain(expectation);
+			expect(taskText(result)).toContain(expectation);
 			expect(result.isError).toBe(true);
 			expect(jobs.getJob(name)).toBeUndefined();
 		},
 	);
 
-	it("rejects an invalid async batch atomically before dispatching any item", async () => {
-		mockDiscovery();
-		const runSubprocess = vi.spyOn(executorModule, "runSubprocess").mockResolvedValue(resultFor("unexpected"));
-		const jobs = manager();
-		const register = vi.spyOn(jobs, "register");
-		const tool = await TaskTool.create(createSession({ manager: jobs, settings: { "task.batch": true } }));
-
-		const result = await tool.execute("mixed-preflight", {
-			context: "Shared context.",
-			tasks: [
-				{ ataskId: ROUTING_TASK_ID, name: "Invalid", agent: "missing", task: "Do invalid work." },
-				{ ataskId: ROUTING_TASK_ID, name: "AlsoInvalid", agent: "also-missing", task: "Do more invalid work." },
-				{ ataskId: ROUTING_TASK_ID, name: "Valid", agent: "task", task: "Do valid work." },
-			],
-		} as TaskParams);
-
-		const text = textOf(result);
-		expect(text).toContain('Task Invalid failed preflight: Unknown agent "missing"');
-		expect(result.isError).toBe(true);
-		expect(text).toContain('Task AlsoInvalid failed preflight: Unknown agent "also-missing"');
-		expect(register).not.toHaveBeenCalled();
-		expect(runSubprocess).not.toHaveBeenCalled();
-		expect(jobs.getJob("Invalid")).toBeUndefined();
-		expect(jobs.getJob("AlsoInvalid")).toBeUndefined();
-		expect(jobs.getJob("Valid")).toBeUndefined();
-	});
-
-	it("rejects an invalid synchronous batch before running any item", async () => {
-		mockDiscovery();
-		const runSubprocess = vi.spyOn(executorModule, "runSubprocess").mockResolvedValue(resultFor("unexpected"));
+	it.each([true, false])("rejects invalid batches before dispatching (async=%s)", async enabled => {
+		mockDiscovery([taskAgent]);
+		const dispatch = vi.spyOn(executorModule, "runSubprocess").mockResolvedValue(taskResult("unexpected"));
 		const jobs = manager();
 		const register = vi.spyOn(jobs, "register");
 		const tool = await TaskTool.create(
-			createSession({ manager: jobs, settings: { "async.enabled": false, "task.batch": true } }),
+			createSession({ manager: jobs, settings: { "task.batch": true, "async.enabled": enabled } }),
 		);
-
-		const result = await tool.execute("sync-preflight", {
+		const result = await tool.execute("batch-preflight", {
 			context: "Shared context.",
 			tasks: [
-				{ ataskId: ROUTING_TASK_ID, name: "Invalid", agent: "missing", task: "Do invalid work." },
-				{ ataskId: ROUTING_TASK_ID, name: "Valid", agent: "task", task: "Do valid work." },
+				{ ataskId: ROUTING_TASK_ID, name: "Invalid", agent: "missing", task: "Invalid work." },
+				{ ataskId: ROUTING_TASK_ID, name: "AlsoInvalid", agent: "also-missing", task: "More invalid work." },
+				{ ataskId: ROUTING_TASK_ID, name: "Valid", agent: "task", task: "Valid work." },
 			],
-		} as TaskParams);
+		});
 
-		expect(textOf(result)).toContain('Task Invalid failed preflight: Unknown agent "missing"');
+		const text = taskText(result);
+		expect(result.isError).toBe(true);
+		expect(text).toContain('Task Invalid failed preflight: Unknown agent "missing"');
+		expect(text).toContain('Task AlsoInvalid failed preflight: Unknown agent "also-missing"');
 		expect(register).not.toHaveBeenCalled();
-		expect(runSubprocess).not.toHaveBeenCalled();
-		expect(jobs.getJob("Invalid")).toBeUndefined();
-		expect(jobs.getJob("Valid")).toBeUndefined();
+		expect(dispatch).not.toHaveBeenCalled();
 	});
 
 	it.each([false, true])("treats a blank per-call model as omitted (batch=%s)", async batch => {
-		mockDiscovery();
-		const runSubprocess = vi.spyOn(executorModule, "runSubprocess").mockResolvedValue(resultFor("BlankModel"));
+		mockDiscovery([taskAgent]);
+		const runSubprocess = vi.spyOn(executorModule, "runSubprocess").mockResolvedValue(taskResult("BlankModel"));
 		const tool = await TaskTool.create(
 			createSession({ manager: manager(), settings: { "async.enabled": false, "task.batch": batch } }),
 		);
@@ -199,13 +110,7 @@ describe("task async preflight", () => {
 						context: "Shared context.",
 						tasks: [{ ataskId: ROUTING_TASK_ID, name: "BlankModel", agent: "task", task: "Do work.", model: "" }],
 					}
-				: {
-						ataskId: ROUTING_TASK_ID,
-						name: "BlankModel",
-						agent: "task",
-						task: "Do work.",
-						model: "",
-					}) as TaskParams,
+				: { ataskId: ROUTING_TASK_ID, name: "BlankModel", agent: "task", task: "Do work.", model: "" }) as TaskParams,
 		);
 
 		expect(result.isError).toBeFalsy();
@@ -222,14 +127,13 @@ describe("task async preflight", () => {
 			vi.spyOn(os, "homedir").mockReturnValue(home);
 			const tool = await TaskTool.create(createSession({ manager: manager(), cwd: projectDir }));
 
-			const result = await tool.execute("unknown", {
+			const result = await tool.execute("unknown", { ataskId: ROUTING_TASK_ID,
 				agent: "missing",
 				name: "Unknown",
-				ataskId: ROUTING_TASK_ID,
 				task: "Work.",
 			} as TaskParams);
 
-			const text = textOf(result);
+			const text = taskText(result);
 			// shortenPath renders home paths as portable `~/…` on every platform.
 			expect(text).toContain("Searched: ~/project/.omp/agents");
 			expect(text).not.toContain(home);

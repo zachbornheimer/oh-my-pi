@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -11,7 +11,7 @@ import { readAtaskTaskState, type RunAtaskTaskOptions } from "../src/task/atask"
 import { readAtaskTaskRestore, recordAtaskTaskRestore, runRestoredAtaskTask } from "../src/task/atask-restore";
 import * as executor from "../src/task/executor";
 import { restoreSession } from "../src/task/restore";
-import type { SingleResult } from "@oh-my-pi/pi-tui/tools/task";
+import type { SingleResult } from "@oh-my-pi/pi-coding-agent/task/task-details";
 
 const TEST_TIMEOUT_MS = 60_000;
 const DISPOSE_TIMEOUT_MS = 1_000;
@@ -151,12 +151,17 @@ throw new Error('interrupted owner never reached its worker');
 }
 
 async function interruptedSession(): Promise<{ session: AgentSession; options: RunAtaskTaskOptions }> {
+	const start = Date.now();
+	setSystemTime(new Date(start - 2_000));
 	const main = SessionManager.create(directory, path.join(directory, "sessions"));
+	main.appendCustomEntry("session_activation");
 	main.appendMessage({ role: "user", content: "repair invariant", timestamp: Date.now() });
 	const mainFile = main.getSessionFile();
 	if (!mainFile) throw new Error("Interrupted native fixture requires a persisted parent session");
-	const options = lifecycleOptions(main.getSessionId());
+const options = lifecycleOptions(main.getSessionId());
+	await main.ensureOnDisk();
 	await main.close();
+	setSystemTime(new Date(start - 1_000));
 	const child = await SessionManager.open(
 		path.join(mainFile.slice(0, -6), `${WORKER_ID}.jsonl`),
 		undefined,
@@ -191,10 +196,13 @@ async function interruptedSession(): Promise<{ session: AgentSession; options: R
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 		},
 	});
-	await child.close();
+await child.close();
+	const active = await SessionManager.open(mainFile);
+	setSystemTime();
+	active.appendCustomEntry("session_activation");
 	manager = new AsyncJobManager({});
 	const session = {
-		sessionManager: { getSessionFile: () => mainFile, getSessionId: () => options.sessionId },
+		sessionManager: active,
 		asyncJobManager: manager,
 		parkedToolCalls: () => [],
 		settings: Settings.isolated(),
