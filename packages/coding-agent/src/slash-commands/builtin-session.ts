@@ -224,6 +224,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	},
 	{
 		name: "session",
+		aliases: ["omp"],
 		icon: "session",
 		description: "Session management commands",
 		acpDescription: "Show or configure the current session",
