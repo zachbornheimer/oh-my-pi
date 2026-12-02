@@ -2,9 +2,20 @@
 
 ## [Unreleased]
 
+### Added
+
+- The side panel’s session switcher lists your previous chats; pick one to continue it.
+
 ### Fixed
 
-- Closing relay tabs no longer leaves a saved "omp" tab group in Chrome's bookmarks bar after every session ([#20211](https://github.com/can1357/oh-my-pi/issues/20211))
+- New chat no longer shows “omp is working in another tab” for the chat you just left; the new chat takes the tab over. A tab another chat has now offers “New chat here” as well as “Open chat”.
+- The side panel no longer repeats a running step’s label in the working row below it.
+
+## [19.2.0] - 2026-11-25
+
+### Fixed
+
+- Fixed relay sessions leaving an unwanted “omp” tab group in Chrome’s bookmarks bar after closing relay tabs.
 
 ## [19.1.1] - 2026-11-23
 

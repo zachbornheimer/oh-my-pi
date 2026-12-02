@@ -2,7 +2,6 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
 import { Agent, type StreamFn } from "@oh-my-pi/pi-agent-core";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
-import { Container } from "@oh-my-pi/pi-tui";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
@@ -10,8 +9,9 @@ import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { BtwController } from "@oh-my-pi/pi-coding-agent/modes/controllers/btw-controller";
 import { InteractiveMode } from "@oh-my-pi/pi-coding-agent/modes/interactive-mode";
-import { BtwPanelComponent } from "@oh-my-pi/pi-tui/overlays/btw-panel";
-import { initTheme } from "@oh-my-pi/pi-tui/theme";
+import { BtwHistoryStore } from "@oh-my-pi/pi-coding-agent/session/btw-history";
+import { inlineText } from "./helpers/btw-ui";
+import { initTheme } from "../src/ui/theme/service";
 import { TempDir } from "@oh-my-pi/pi-utils";
 
 beforeAll(() => initTheme());
@@ -187,48 +187,34 @@ describe("/btw configured fallback", () => {
 		resources.defer(() => session.dispose());
 		const mode = new InteractiveMode(session, "test");
 		resources.defer(() => mode.stop());
-		mode.ui.requestRender = vi.fn();
-		mode.ui.requestComponentRender = vi.fn();
 		const controller = new BtwController(mode);
 		resources.defer(() => controller.dispose());
 		const settled = Promise.withResolvers<void>();
-		const markComplete = BtwPanelComponent.prototype.markComplete;
-		const markError = BtwPanelComponent.prototype.markError;
-		const complete = vi
-			.spyOn(BtwPanelComponent.prototype, "markComplete")
-			.mockImplementation(function (this: BtwPanelComponent) {
-				try {
-					markComplete.call(this);
-				} finally {
-					settled.resolve();
-				}
-			});
-		const failed = vi
-			.spyOn(BtwPanelComponent.prototype, "markError")
-			.mockImplementation(function (this: BtwPanelComponent, message) {
-				try {
-					markError.call(this, message);
-				} finally {
-					settled.resolve();
-				}
-			});
-		const answer = vi.spyOn(BtwPanelComponent.prototype, "setAnswer");
+		const upsert = BtwHistoryStore.prototype.upsert;
+		const checkpoints = vi.spyOn(BtwHistoryStore.prototype, "upsert").mockImplementation(async function (
+			this: BtwHistoryStore,
+			record,
+		) {
+			await upsert.call(this, record);
+			if (record.status !== "running") settled.resolve();
+		});
 		const before = structuredClone(session.messages);
 		const entries = structuredClone(manager.getEntries());
 		expect(await controller.start("I stepped away. Where were we?")).toBe(true);
 		await settled.promise;
 		await controller.flush();
 		expect(attempts).toEqual(expected.fallback ? [primaryRoute, secondaryRoute] : [primaryRoute]);
+		const terminal = checkpoints.mock.calls.map(([record]) => record).filter(record => record.status !== "running");
+		expect(terminal).toHaveLength(1);
 		if (expected.error) {
-			expect(failed).toHaveBeenCalledTimes(1);
-			expect(failed.mock.calls[0]?.[0]).toContain("No eligible fallback");
-			expect(complete).not.toHaveBeenCalled();
+			expect(terminal[0]?.status).toBe("error");
+			expect(terminal[0]?.error).toContain("No eligible fallback");
+			expect(inlineText(mode.shell, 160)).toContain("No eligible fallback");
 		} else {
-			expect(answer).toHaveBeenCalledWith("We were fixing the cache.");
-			expect(complete).toHaveBeenCalledTimes(1);
-			expect(failed).not.toHaveBeenCalled();
-			const panel = (mode.btwContainer as Container).children[0]!;
-			expect(panel.render(100).join("\n")).toContain("We were fixing the cache.");
+			expect(terminal[0]?.status).toBe("complete");
+			expect(terminal[0]?.answer).toBe("We were fixing the cache.");
+			expect(terminal[0]?.error).toBeUndefined();
+			expect(inlineText(mode.shell, 100)).toContain("We were fixing the cache.");
 		}
 		expect(session.model).toBe(primary);
 		expect(session.messages).toEqual(before);
