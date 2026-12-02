@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Extension handlers now share a five-minute default from the registered timeout setting, including configured tool-call handlers and invalid-value fallbacks; explicit positive finite overrides still apply.
+
 ### Breaking Changes
 
 - `images.autoResize` is replaced by `images.noAutoResize` (off by default): images are resized unless you turn it on, and an existing `images.autoResize: false` is dropped rather than carried over
