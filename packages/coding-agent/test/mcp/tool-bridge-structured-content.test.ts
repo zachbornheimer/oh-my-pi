@@ -1,8 +1,7 @@
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import type { AgentTool, AgentToolContext } from "@oh-my-pi/pi-agent-core";
 import { TempDir } from "@oh-my-pi/pi-utils";
-import { getThemeByName, initTheme } from "@oh-my-pi/pi-tui/theme";
-import { type MCPToolDetails, renderMCPResult } from "@oh-my-pi/pi-tui/tools/mcp";
+import { type MCPToolDetails } from "@oh-my-pi/pi-coding-agent/tools/details/mcp";
 
 import { resetSettingsForTest, Settings } from "../../src/config/settings";
 import type { CustomToolContext, CustomToolResult } from "../../src/extensibility/custom-tools/types";
@@ -12,6 +11,11 @@ import { MCPTool } from "../../src/mcp/tool-bridge";
 import type { MCPServerConnection, MCPToolCallParams, MCPToolCallResult, MCPToolDefinition } from "../../src/mcp/types";
 import { SessionManager } from "../../src/session/session-manager";
 import { wrapToolWithMetaNotice } from "../../src/tools/output-meta";
+import { toolText } from "../helpers/tool-text";
+import { currentTheme, setCurrentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+
+const restoreTheme = currentTheme();
+afterAll(() => setCurrentTheme(restoreTheme));
 
 function toolFor(result: MCPToolCallResult | ((params: MCPToolCallParams) => MCPToolCallResult)): MCPTool {
 	const connection = {
@@ -311,14 +315,17 @@ describe("MCP result rendering with structuredContent", () => {
 	beforeAll(async () => {
 		resetSettingsForTest();
 		await Settings.init({ inMemory: true, cwd: process.cwd() });
-		await initTheme(false, undefined, undefined, "dark", "light");
 	}, 15_000);
 
+	/** The expanded transcript card of the MCP call's result, as plain text. */
 	async function renderText(result: MCPToolCallResult): Promise<string> {
-		const theme = await getThemeByName("dark");
-		if (!theme) throw new Error("dark theme missing");
-		const built = await build(result);
-		return Bun.stripANSI(renderMCPResult(built, { expanded: true, isPartial: false }, theme).render(160).join("\n"));
+		return toolText({
+			name: "mcp__rhizome-mcp_list_issues",
+			args: {},
+			result: await build(result),
+			expanded: true,
+			width: 160,
+		});
 	}
 
 	it("renders the appended structured payload, not just the ack", async () => {
@@ -340,5 +347,32 @@ describe("MCP result rendering with structuredContent", () => {
 		expect(rendered).not.toContain("(no output)");
 		expect(rendered).toContain("lease_token");
 		expect(rendered).toContain("abc123");
+	});
+});
+
+// #14598: an embedded resource blob reached the model as `[Resource: uri]` only, and audio was dropped.
+describe("MCP bridge binary media", () => {
+	const ogg = Buffer.from("OggS fake opus payload").toString("base64");
+	const png = Buffer.from("fake png").toString("base64");
+
+	it("keeps an embedded image inline and saves other blobs and audio as files the agent can open", async () => {
+		using dir = TempDir.createSync("@mcp-media-");
+		const ctx = { sessionManager: { getArtifactsDir: () => dir.path() } } as unknown as CustomToolContext;
+		const result = await toolFor({
+			content: [
+				{ type: "resource", resource: { uri: "waplugin://media/42.ogg", mimeType: "audio/ogg", blob: ogg } },
+				{ type: "resource", resource: { uri: "waplugin://media/43", mimeType: "image/png", blob: png } },
+				{ type: "audio", data: ogg, mimeType: "audio/wav" },
+			],
+		}).execute("call-1", {}, undefined, ctx);
+
+		expect(result.content.filter(block => block.type === "image")).toEqual([
+			{ type: "image", data: png, mimeType: "image/png" },
+		]);
+		const text = result.content.map(block => (block.type === "text" ? block.text : "")).join("\n");
+		const saved = [...text.matchAll(/saved to (\S+)\]/g)].map(match => match[1]!);
+		expect(saved.map(file => file.slice(file.lastIndexOf(".")))).toEqual([".ogg", ".wav"]);
+		for (const file of saved) expect(await Bun.file(file).text()).toBe("OggS fake opus payload");
+		expect(text).toContain("[Resource: waplugin://media/42.ogg (audio/ogg, 22 bytes) saved to");
 	});
 });
