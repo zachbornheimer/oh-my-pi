@@ -248,8 +248,11 @@ class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 		this.extension.handlers.set(event, list);
 	}
 
-	registerStopAction(name: string, execute: (args: Record<string, unknown>, signal: AbortSignal, ctx: ExtensionContext) => Promise<void>): void {
-		const actions = this.extension.stopActions ??= new Map();
+	registerStopAction(
+		name: string,
+		execute: (args: Record<string, unknown>, signal: AbortSignal, ctx: ExtensionContext) => Promise<void>,
+	): void {
+		const actions = (this.extension.stopActions ??= new Map());
 		if (actions.has(name)) throw new Error(`Duplicate stop action ${name}`);
 		actions.set(name, execute);
 	}
@@ -540,7 +543,10 @@ async function runExtensionFactory(
 export async function importExtensionModule(extensionPath: string, cwd: string): Promise<PreparedExtension> {
 	const resolvedPath = resolvePath(extensionPath, cwd);
 	try {
-		const module = (await withHostGuard(() => loadLegacyPiModule(resolvedPath))) as LoadedExtensionModule;
+		const module = (await withHostGuard(
+			() => loadLegacyPiModule(resolvedPath),
+			resolvedPath,
+		)) as LoadedExtensionModule;
 		const factory = getExtensionFactory(module);
 
 		if (typeof factory !== "function") {
@@ -577,7 +583,7 @@ async function bindExtension(
 		const extension = createExtension(extensionPath, imported.resolvedPath);
 		extension.disposeEventSubscriptions = () => scopedBus.disposeAll();
 		const api = new ConcreteExtensionAPI(extension, runtime, cwd, scopedBus);
-		await withHostGuard(() => runExtensionFactory(factory, api, runtime));
+		await withHostGuard(() => runExtensionFactory(factory, api, runtime), imported.resolvedPath);
 
 		return { extension, error: null };
 	} catch (err) {

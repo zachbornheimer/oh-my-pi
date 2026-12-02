@@ -1699,7 +1699,10 @@ export class ExtensionRunner {
 	}
 
 	/** Private actions are resolved only within the extension that issued the obligation. */
-	getStopAction(issuer: string, name: string): ((args: Record<string, unknown>, signal: AbortSignal) => Promise<void>) | undefined {
+	getStopAction(
+		issuer: string,
+		name: string,
+	): ((args: Record<string, unknown>, signal: AbortSignal) => Promise<void>) | undefined {
 		const execute = this.extensions.find(extension => extension.path === issuer)?.stopActions?.get(name);
 		return execute ? (args, signal) => execute(args, signal, this.createContext()) : undefined;
 	}

@@ -25,7 +25,9 @@ const oauth = (email: string, orgId = "org-a"): OAuthCredential => ({
 	orgId,
 });
 const cause = "oauth refresh failed: invalid_grant";
-beforeAll(() => { initTheme(); });
+beforeAll(() => {
+	initTheme();
+});
 const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
 	for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
