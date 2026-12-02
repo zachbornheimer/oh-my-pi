@@ -127,6 +127,8 @@ export interface SessionStopEvent {
 	session_id: string;
 	session_file?: string;
 	stop_hook_active: boolean;
+	/** Whether the host emitted this stop while still awaiting native async work. */
+	awaiting_async_work?: boolean;
 	/**
 	 * Obligations still owed. A handler that raised one MUST re-judge it on this pass instead of skipping
 	 * (`stop_hook_active` is not a reason to skip): it is cleared only by this handler completing without
