@@ -4712,6 +4712,20 @@ export async function replayRevivedAgentStart(session: AgentSession): Promise<vo
  * this path too. Built at module scope and handed nothing but `capture`: JSC keeps an enclosing
  * function's `arguments` reachable from its arrow closures, so any extra parameter would be pinned.
  */
+/** Opens a subagent's session file in the process-wide session store. */
+async function openSubagentSession(
+	sessionFile: string,
+	initialCwd: string,
+	parentSession: string | undefined,
+): Promise<SessionManager> {
+	const storage = await resolveSessionStorage();
+	return SessionManager.open(sessionFile, undefined, storage, {
+		initialCwd,
+		parentSession,
+		suppressBreadcrumb: true,
+	});
+}
+
 function createWarmSubagentReviver(capture: WarmReviveCapture): AgentReviver {
 	return async expectedAgentRef => {
 		const { id } = capture.spec.prompt;
@@ -5277,13 +5291,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 			resolvedAt = performance.now();
 			const effectiveCwd = worktree ?? cwd;
 			const sessionManagerPromise = sessionFile
-				? resolveSessionStorage().then(storage =>
-						SessionManager.open(sessionFile, undefined, storage, {
-							initialCwd: effectiveCwd,
-							parentSession: options.sessionFile ?? undefined,
-							suppressBreadcrumb: true,
-						}),
-					)
+				? openSubagentSession(sessionFile, effectiveCwd, options.sessionFile ?? undefined)
 				: Promise.resolve(SessionManager.inMemory(effectiveCwd));
 			// Setup below can fail before this promise's consumption boundary.
 			// Observe rejection immediately while preserving it for the later await.
