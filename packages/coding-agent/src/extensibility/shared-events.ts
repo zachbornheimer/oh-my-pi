@@ -16,11 +16,11 @@ import { type AgentMessage, isNonBlankContext, joinAdditionalContext } from "@oh
 import type { CompactionPreparation, CompactionResult } from "@oh-my-pi/pi-agent-core/compaction";
 import type { AssistantRetryRecovery, ImageContent, TextContent, ToolResultMessage } from "@oh-my-pi/pi-ai";
 import type { Rule } from "../capability/rule";
-import type { Goal } from "@oh-my-pi/pi-tui/tools/goal";
+import type { Goal } from "../tools/details/goal";
 import type { GoalModeState } from "../goals/state";
 import type { BranchSummaryEntry, CompactionEntry, SessionEntry } from "../session/session-entries";
 import type { CacheWarmingAction, CacheWarmingRentMethod } from "../session/cache-warmer";
-import type { TodoItem } from "@oh-my-pi/pi-tui/tools/todo";
+import type { TodoItem } from "../tools/details/todo";
 
 // ============================================================================
 // Session Events
@@ -210,6 +210,33 @@ export interface ContextEvent {
 }
 
 /**
+ * `messages` without the ones a `context` handler returned that no provider can serialize: a user or
+ * developer message whose `content` is neither a string nor a block array, or an assistant or tool
+ * result without a block array (#20910). `onDropped` gets their count when there are any.
+ */
+export function dropMalformedContextMessages<T extends { role: string }>(
+	messages: T[],
+	onDropped: (count: number) => void,
+): T[] {
+	const valid = messages.filter(message => {
+		if (typeof message !== "object" || message === null) return false;
+		const content = "content" in message ? message.content : undefined;
+		switch (message.role) {
+			case "user":
+			case "developer":
+				return typeof content === "string" || Array.isArray(content);
+			case "assistant":
+			case "toolResult":
+				return Array.isArray(content);
+			default:
+				return true;
+		}
+	});
+	if (valid.length !== messages.length) onDropped(messages.length - valid.length);
+	return valid;
+}
+
+/**
  * Fired when an agent loop starts (once per user prompt).
  */
 export interface AgentStartEvent {
@@ -359,9 +386,9 @@ export interface ToolCallEventResult {
 	 * concurrency scheduling, `tool_execution_start`, and the approval gate: the revision is
 	 * revalidated against the tool schema and becomes what the loop schedules, displays, persists,
 	 * and executes — the user always approves what actually runs. For dispatches the loop never
-	 * sees (nested `write xd://` device calls, Cursor direct execution) the tool wrapper applies
-	 * the revision before its own approval gate; a revised nested xd:// input forfeits the outer
-	 * write gate's approval and faces the full prompt again.
+	 * sees (a tool command run inside a `bash` call, Cursor direct execution) the tool wrapper applies
+	 * the revision before its own approval gate; a revised nested tool command input forfeits the outer
+	 * bash gate's approval and faces the full prompt again.
 	 */
 	input?: Record<string, unknown>;
 	/**
