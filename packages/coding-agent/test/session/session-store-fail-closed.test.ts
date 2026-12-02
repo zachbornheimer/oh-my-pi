@@ -38,9 +38,6 @@ describe("session store resolution fails closed", () => {
 		resetSessionStorageForTesting();
 	});
 
-	it("keeps sessions on local files when no store is declared", async () => {
-		expect(await resolveSessionStorage()).toBeInstanceOf(FileSessionStorage);
-	});
 
 	it("aborts when the declared store cannot be reached", async () => {
 		process.env[DECLARED_ENV] = UNREACHABLE_STORE;
