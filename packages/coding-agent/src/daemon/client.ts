@@ -10,8 +10,8 @@
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { IpcConnection } from "@oh-my-pi/pi-natives";
-import { isEexist, isEnoent, logger, postmortem, toError } from "@oh-my-pi/pi-utils";
+import { IpcConnection, spawnBreakaway } from "@oh-my-pi/pi-natives";
+import { isEexist, isEnoent, isPidAlive, logger, postmortem, toError } from "@oh-my-pi/pi-utils";
 import { resolveCliEntryCmd, resolveWorkerSpawnCmd, workerEnvFromParent } from "../subprocess/worker-client";
 import { daemonBuildId } from "./build";
 import { canonicalProjectDir, daemonDir, daemonEndpoint, daemonTcpAddress, daemonTokenPath } from "./paths";
@@ -71,12 +71,6 @@ const ABANDONED_LIMIT = 256;
 /** Server errors (`server.ts`) meaning "this daemon is going away; dial its successor". */
 const DAEMON_RESTARTING = "Daemon is restarting";
 const DAEMON_SHUTTING_DOWN = "Daemon is shutting down";
-/**
- * The daemon must outlive whichever omp process spawned it. Bun on Windows puts
- * every non-detached child in a kill-on-close job object owned by the parent,
- * so it is detached; it then has no console and its units spawn hidden.
- */
-const DAEMON_SPAWN_OPTIONS = { detached: true, windowsHide: true } as const;
 
 /** The daemon answered a request with an error. */
 export class DaemonRejectedError extends Error {}
@@ -177,15 +171,35 @@ function dial(): Promise<IpcConnection> {
 		: IpcConnection.connect(daemonEndpoint(), options);
 }
 
+/**
+ * Start the shared daemon detached, in its runtime dir (created by
+ * {@link readOrCreateToken} before any spawn). It outlives this process and
+ * serves every project, so it never inherits this process's cwd: on Windows a
+ * running process's cwd cannot be removed or renamed. Only the no-host
+ * fallback pins a cwd, because its entry path is relative to it.
+ *
+ * On Windows a detached `Bun.spawn` still leaves the child in every job object
+ * this process is in, and a terminal host that terminates its job on close
+ * would take down the daemon and every other session's units with it, so the
+ * daemon breaks away from those jobs where they permit it (issue #20722). It
+ * has no console either way, so its units spawn hidden.
+ */
 function spawnDaemon(): void {
 	const spawn = resolveWorkerSpawnCmd(DAEMON_WORKER_ARG);
+	const cwd = spawn.cwd ?? daemonDir();
+	const env = workerEnvFromParent();
+	if (process.platform === "win32") {
+		const [application, ...args] = spawn.cmd;
+		spawnBreakaway({ application, args, env, cwd });
+		return;
+	}
 	const child = Bun.spawn(spawn.cmd, {
-		cwd: spawn.cwd,
-		env: workerEnvFromParent(),
+		cwd,
+		env,
 		stdin: "ignore",
 		stdout: "ignore",
 		stderr: "ignore",
-		...DAEMON_SPAWN_OPTIONS,
+		detached: true,
 	});
 	child.unref();
 }
@@ -1016,6 +1030,24 @@ export function daemonClient(): Promise<DaemonClient> {
 	return shared;
 }
 
+/**
+ * Open (find-or-start) a module unit and attach a tunnel to it. The lease is
+ * given back when the attach fails, so a failed attempt never keeps the unit alive.
+ */
+export async function openTunnel(
+	daemon: Pick<DaemonClient, "open" | "attach" | "release">,
+	request: OpenRequest,
+	signal?: AbortSignal,
+): Promise<{ tunnel: DaemonTunnel; lease: string | undefined }> {
+	const opened = await daemon.open(request, signal);
+	try {
+		return { tunnel: await daemon.attach(opened.unit.id, undefined, signal), lease: opened.lease };
+	} catch (error) {
+		if (opened.lease) void daemon.release(opened.lease).catch(() => {});
+		throw error;
+	}
+}
+
 /** What {@link registerOnBoard} lists: a process this omp process owns and the daemon only displays. */
 export interface BoardEntryInit {
 	kind: string;
@@ -1151,6 +1183,9 @@ export async function probeDaemon(): Promise<DaemonClient | undefined> {
 	}
 }
 
+/** How long smoke-test cleanup waits for the shut-down daemon to exit before removing its dir. */
+const SMOKE_DAEMON_EXIT_MS = 10_000;
+
 /**
  * Point every daemon use of this process at a fresh private runtime dir (and
  * off any `OMP_DAEMON_TCP`), for the distribution smoke test. The returned
@@ -1171,6 +1206,7 @@ export async function isolateDaemonForSmokeTest(): Promise<() => Promise<void>> 
 		if (process.env[DAEMON_DIR_ENV] === root) {
 			const probe = await probeDaemon();
 			if (probe) {
+				const { pid } = probe.welcome.daemon;
 				try {
 					await probe.request({ op: "shutdown" });
 				} catch (error) {
@@ -1178,6 +1214,10 @@ export async function isolateDaemonForSmokeTest(): Promise<() => Promise<void>> 
 				} finally {
 					probe.close();
 				}
+				// The daemon acknowledges before it exits; on Windows its open files
+				// keep the dir busy until it is gone.
+				const deadline = Date.now() + SMOKE_DAEMON_EXIT_MS;
+				while (isPidAlive(pid) && Date.now() < deadline) await Bun.sleep(25);
 			}
 			if (previousDir === undefined) delete process.env[DAEMON_DIR_ENV];
 			else process.env[DAEMON_DIR_ENV] = previousDir;
