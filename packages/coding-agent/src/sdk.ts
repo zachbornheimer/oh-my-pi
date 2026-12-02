@@ -5912,7 +5912,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			resetCapabilities();
 			const scopeCwd = sessionManager.getCwd();
 			const generation = customToolGenerations.get(path.resolve(scopeCwd));
-			if (!generation?.customTools) throw new Error("Custom tools generation is not loaded for the current cwd");
+			// A refresh can arrive before this cwd's generation exists (session start, or a cwd change
+			// mid-flight); there is nothing loaded to diff, so report "no change".
+			if (!generation?.customTools) return undefined;
 			const paths = await discoverCustomToolPaths([], scopeCwd, agentDir);
 			generation.paths = paths;
 			toolSession.customToolPaths = paths;
