@@ -74,6 +74,7 @@ function createRuntime() {
 		getEvalPreludes: () => [],
 		setForcedToolChoice(toolName: string) {
 			session.forcedToolChoice = toolName;
+			return toolName;
 		},
 		newSession: async (_opts?: { drop?: boolean; parentSession?: string }) => true,
 		async moveSession(newCwd: string) {
@@ -331,7 +332,10 @@ describe("ACP builtin slash commands", () => {
 
 	it("forces a tool and returns remaining prompt text", async () => {
 		const { output, runtime, session } = createRuntime();
-		expect(await run("/force read inspect package.json", runtime)).toEqual({ prompt: "inspect package.json" });
+		expect(await run("/force read inspect package.json", runtime)).toEqual({
+			prompt: "inspect package.json",
+			forcedTool: "read",
+		});
 		expect(session.forcedToolChoice).toBe("read");
 		expect(output).toEqual(["Next turn forced to use read."]);
 	});
