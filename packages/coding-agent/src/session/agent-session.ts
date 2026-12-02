@@ -4557,6 +4557,16 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		}
 	}
 
+	readonly #persistentNotices = new Map<string, Extract<AgentSessionEvent, { type: "notice" }>>();
+
+	/** Empty message clears just this account; retained notices replay to newly attached modes. */
+	setPersistentNotice(key: string, message: string, source: string): void {
+		const event = { type: "notice" as const, level: "warning" as const, message, source, persistentKey: key };
+		if (message) this.#persistentNotices.set(key, event);
+		else this.#persistentNotices.delete(key);
+		this.#emit(event);
+	}
+
 	/**
 	 * Emit a UI-only notice to the session. Surfaces in interactive mode as a
 	 * `showWarning` / `showError` / `showStatus` line; non-interactive modes
@@ -6963,6 +6973,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	subscribe(listener: AgentSessionEventListener): () => void {
 		// Copy-on-write: `#emit` iterates the array it read without copying it.
 		this.#eventListeners = [...this.#eventListeners, listener];
+		for (const notice of this.#persistentNotices.values()) listener(notice);
 
 		// Return unsubscribe function for this specific listener
 		return () => {

@@ -4642,6 +4642,10 @@
 						"type": "string"
 					},
 					"description": "Topics this notice makes stale; a UI retracts those blocks."
+				},
+				"persistentKey": {
+					"type": "string",
+					"description": "Retained UI notice identity; an empty message clears only this key. Replayed when a mode subscribes."
 				}
 			},
 			"required": [

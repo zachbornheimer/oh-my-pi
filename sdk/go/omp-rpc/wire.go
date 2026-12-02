@@ -4754,6 +4754,8 @@ type NoticeEvent struct {
 	Topic *string `json:"topic,omitempty"`
 	// Topics this notice makes stale; a UI retracts those blocks.
 	Clears []string `json:"clears,omitempty"`
+	// Retained UI notice identity; an empty message clears only this key. Replayed when a mode subscribes.
+	PersistentKey *string `json:"persistentKey,omitempty"`
 }
 
 func (v *NoticeEvent) UnmarshalJSON(data []byte) error {
@@ -4769,6 +4771,7 @@ func (v *NoticeEvent) decodeFrom(raw map[string]json.RawMessage) error {
 	d.optional("source", &out.Source)
 	d.optional("topic", &out.Topic)
 	d.optional("clears", &out.Clears)
+	d.optional("persistentKey", &out.PersistentKey)
 	if d.err != nil {
 		return d.err
 	}

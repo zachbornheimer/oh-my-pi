@@ -1128,6 +1128,8 @@ export interface NoticeEvent {
 	topic?: string;
 	/** Topics this notice makes stale; a UI retracts those blocks. */
 	clears?: string[];
+	/** Retained UI notice identity; an empty message clears only this key. Replayed when a mode subscribes. */
+	persistentKey?: string;
 }
 
 /** The effective thinking level changed. */

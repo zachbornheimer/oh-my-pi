@@ -4109,6 +4109,9 @@ pub struct NoticeEvent {
 	/// Topics this notice makes stale; a UI retracts those blocks.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub clears: Option<Vec<String>>,
+	/// Retained UI notice identity; an empty message clears only this key. Replayed when a mode subscribes.
+	#[serde(rename = "persistentKey", default, skip_serializing_if = "Option::is_none")]
+	pub persistent_key: Option<String>,
 }
 
 /// The effective thinking level changed.
