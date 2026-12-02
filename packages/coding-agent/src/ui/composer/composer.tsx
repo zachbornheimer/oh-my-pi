@@ -690,7 +690,10 @@ export class Composer {
 		for (const kind of ["paste", "image", "video"] as const) {
 			this.#counts[kind] = Math.max(
 				this.#counts[kind],
-				...this.#atoms.peek().filter(atom => atom.kind === kind).map(atom => atom.n),
+				...this.#atoms
+					.peek()
+					.filter(atom => atom.kind === kind)
+					.map(atom => atom.n),
 			);
 		}
 	}
@@ -1218,7 +1221,10 @@ export class Composer {
 		for (const kind of ["paste", "image", "video"] as const) {
 			this.#counts[kind] = Math.max(
 				this.#counts[kind],
-				...this.#atoms.peek().filter(atom => atom.kind === kind).map(atom => atom.n),
+				...this.#atoms
+					.peek()
+					.filter(atom => atom.kind === kind)
+					.map(atom => atom.n),
 			);
 		}
 	}
