@@ -52,9 +52,24 @@ export function committedTodoPhases(result: AgentToolResult): TodoPhase[] | unde
 
 const TodoOp = type('"init" | "start" | "done" | "rm" | "drop" | "append" | "view"');
 
+/**
+ * A todo item: its verbatim text, or an object that also carries the item's atask arguments. The object form lets
+ * each item declare its own proof/regression/requires where it is written; nothing requires the object form, and the
+ * plain string form is unchanged. atask-backed lists read the extra fields (zab-ai-tools/todo_atask.ts); omp's own
+ * list reads only `content`.
+ */
+const TodoItemArg = type("string").or(
+	type({
+		content: type("string"),
+		"proof?": type("string"),
+		"regression?": type("string"),
+		"requires?": type("string").array(),
+	}),
+);
+
 const InitListEntry = type({
 	phase: type("string"),
-	items: type("string").array().atLeastLength(1),
+	items: TodoItemArg.array().atLeastLength(1),
 });
 
 const todoSchema = type({
@@ -65,7 +80,7 @@ const todoSchema = type({
 	// No `atLeastLength(1)` here: `items` is only meaningful for `init`/`append`,
 	// and both enforce non-empty with op-specific errors. A stray `items: []` on
 	// an op that ignores it (e.g. `view`) must not be a hard schema rejection.
-	"items?": type("string").array().describe("tasks for flat init or append"),
+	"items?": TodoItemArg.array().describe("tasks for flat init or append; a string, or {content, proof?, regression?, requires?}"),
 });
 
 type TodoParams = TodoSchema;
@@ -309,10 +324,19 @@ function resolvePhaseOrError(phases: TodoPhase[], name: string | undefined, erro
 	return phase;
 }
 
+/** An item's verbatim content: a plain string, or the `content` field of the object form. */
+function todoItemContents(items: readonly (string | { content?: string })[] | undefined): string[] {
+	const out: string[] = [];
+	for (const item of items ?? []) {
+		const content = typeof item === "string" ? item : typeof item?.content === "string" ? item.content : "";
+		if (content !== "") out.push(content);
+	}
+	return out;
+}
 /** The tasks `done`/`drop`/`rm` name: `task`, else `items` (the list models pass alongside), as contents. */
 function namedTaskContents(phases: TodoPhase[], entry: TodoOpEntryValue): string[] {
 	const contents = todoTaskTargets(phases, entry.task);
-	return contents.length > 0 ? contents : (entry.items ?? []);
+	return contents.length > 0 ? contents : todoItemContents(entry.items);
 }
 
 function getTaskTargets(phases: TodoPhase[], entry: TodoOpEntryValue, errors: string[]): TodoItem[] {
@@ -354,7 +378,7 @@ function initPhases(entry: TodoOpEntryValue, errors: string[]): TodoPhase[] {
 		}
 		seenPhases.add(name);
 		const tasks: TodoItem[] = [];
-		for (const content of listEntry.items) {
+		for (const content of todoItemContents(listEntry.items)) {
 			if (seenTasks.has(content)) {
 				errors.push(`Duplicate task "${content}" in init list`);
 			}
@@ -371,7 +395,8 @@ function appendItems(phases: TodoPhase[], entry: TodoOpEntryValue, errors: strin
 		errors.push("Missing phase name for append operation");
 		return phases;
 	}
-	if (!entry.items || entry.items.length === 0) {
+	const contents = todoItemContents(entry.items);
+	if (!entry.items || contents.length === 0) {
 		errors.push("Missing items for append operation");
 		return phases;
 	}
@@ -380,7 +405,7 @@ function appendItems(phases: TodoPhase[], entry: TodoOpEntryValue, errors: strin
 	// duplicate and leaves nothing half-applied.
 	const seen = new Set<string>();
 	let hasDuplicate = false;
-	for (const content of entry.items) {
+	for (const content of contents) {
 		if (seen.has(content) || findTaskByContent(phases, content)) {
 			errors.push(`Task "${content}" already exists`);
 			hasDuplicate = true;
@@ -400,7 +425,7 @@ function appendItems(phases: TodoPhase[], entry: TodoOpEntryValue, errors: strin
 		phases.push(phase);
 	}
 
-	for (const content of entry.items) {
+	for (const content of contents) {
 		phase.tasks.push({ content, status: "pending" });
 	}
 	return phases;

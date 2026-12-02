@@ -61,6 +61,33 @@ describe("resolveTodoMarkdownPath", () => {
 	});
 });
 
+describe("TodoTool item arguments", () => {
+	it("accepts an item object carrying its atask arguments and stores the verbatim content", async () => {
+		const tool = new TodoTool(createSession());
+		const result = await tool.execute("call-obj", {
+			op: "init",
+			items: [
+				{ content: "guarded item", proof: "run: bun test x", regression: "run: true" },
+				"plain item",
+			],
+		});
+
+		const tasks = result.details?.phases.flatMap(phase => phase.tasks) ?? [];
+		expect(tasks.map(task => task.content)).toEqual(["guarded item", "plain item"]);
+		expect(result.isError).toBeUndefined();
+	});
+
+	it("accepts an item object inside a list phase", async () => {
+		const tool = new TodoTool(createSession());
+		const result = await tool.execute("call-list", {
+			op: "init",
+			list: [{ phase: "Work", items: [{ content: "only item", proof: "run: true" }] }],
+		});
+
+		expect(result.details?.phases[0]?.tasks.map(task => task.content)).toEqual(["only item"]);
+	});
+});
+
 describe("TodoTool auto-start behavior", () => {
 	it("auto-starts the first task after init", async () => {
 		const tool = new TodoTool(createSession());
