@@ -44,6 +44,8 @@ export interface TerminalDriverOptions extends ProcessInputOptions {
 	readonly imageBudget?: number;
 	/** A fullscreen row session will not use the shell's cursor until it first writes inline. */
 	readonly deferShellLine?: () => boolean;
+	/** Consulted when the terminal disconnects; true restores the terminal without exiting the session. */
+	readonly keepAliveOnDisconnect?: () => boolean;
 	/** The input half (tests). Default: {@link createProcessInput}. */
 	readonly input?: (port: TerminalPort) => TerminalInput;
 }
@@ -70,7 +72,8 @@ export interface ProcessTerminalDriver extends TerminalDriver, Pick<TerminalInpu
 	/**
 	 * The terminal went away: stdin ended or failed, stdout failed, or output
 	 * stopped draining for good. The driver has already handed the terminal
-	 * back; on the process's own terminal it then ends the process (SIGHUP).
+	 * back; on the process's own terminal it then ends the process (SIGHUP), unless
+	 * `keepAliveOnDisconnect` returns true.
 	 */
 	onDisconnect(listener: (reason: string) => void): () => void;
 	/**
@@ -185,6 +188,10 @@ export function createTerminalDriver(
 		}
 		for (const listener of disconnectListeners) listener(reason);
 		if (!ownsProcessTerminal) return;
+		if (options.keepAliveOnDisconnect?.() === true) {
+			logger.info("pi-tui: terminal disconnected; keeping the session alive", { reason });
+			return;
+		}
 		if (process.platform === "win32") {
 			void postmortem.quit(129, { drainStdout: false });
 			return;

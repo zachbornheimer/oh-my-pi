@@ -8,6 +8,8 @@
 ### Changed
 
 - Improved terminal rendering throughput and responsiveness by writing POSIX TTY frames asynchronously with backpressure, trimming unstyled trailing spaces, shifting synchronized inline and fullscreen scroll regions, and caching Markdown, diff hunk, and fullscreen transcript layout work ([#21365](https://github.com/can1357/oh-my-pi/pull/21365) by [@asuffield](https://github.com/asuffield)).
+- `TerminalDriverOptions.keepAliveOnDisconnect` is consulted when the terminal goes away; true restores the terminal without terminating the session.
+- `MarkdownOptions.codeFrame` / `MarkdownLook.codeFrame` (off by default) draw code blocks as dashed hairlines, the top one carrying the language, instead of ``` rows; the code rows are unchanged and the native view ignores it ([#20913](https://github.com/can1357/oh-my-pi/pull/20913) by [@wapenshaw](https://github.com/wapenshaw))
 
 ### Fixed
 
