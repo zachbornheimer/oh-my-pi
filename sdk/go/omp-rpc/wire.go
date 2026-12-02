@@ -3653,6 +3653,8 @@ type LogoutAccount struct {
 	Detail       string            `json:"detail"`
 	Type         LogoutAccountType `json:"type"`
 	Active       bool              `json:"active"`
+	// Present when signing out can also disconnect the account at the provider.
+	Connection *LogoutAccountConnection `json:"connection,omitempty"`
 }
 
 func (v *LogoutAccount) UnmarshalJSON(data []byte) error {
@@ -3668,6 +3670,7 @@ func (v *LogoutAccount) decodeFrom(raw map[string]json.RawMessage) error {
 	d.required("detail", &out.Detail)
 	d.required("type", &out.Type)
 	d.required("active", &out.Active)
+	d.optional("connection", &out.Connection)
 	if d.err != nil {
 		return d.err
 	}
@@ -3693,6 +3696,50 @@ func (v *LogoutAccountType) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 	return unknownValue("LogoutAccountType", s)
+}
+
+type LogoutAccountConnection struct {
+	// Label for the action that disconnects the account at the provider.
+	DisconnectLabel string `json:"disconnectLabel"`
+	// Provider page where the connection can be managed.
+	Manage *LogoutAccountLink `json:"manage,omitempty"`
+}
+
+func (v *LogoutAccountConnection) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "LogoutAccountConnection", v.decodeFrom)
+}
+
+func (v *LogoutAccountConnection) decodeFrom(raw map[string]json.RawMessage) error {
+	var out LogoutAccountConnection
+	d := fieldDecoder{raw: raw, owner: "LogoutAccountConnection"}
+	d.required("disconnectLabel", &out.DisconnectLabel)
+	d.optional("manage", &out.Manage)
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
+type LogoutAccountLink struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
+}
+
+func (v *LogoutAccountLink) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "LogoutAccountLink", v.decodeFrom)
+}
+
+func (v *LogoutAccountLink) decodeFrom(raw map[string]json.RawMessage) error {
+	var out LogoutAccountLink
+	d := fieldDecoder{raw: raw, owner: "LogoutAccountLink"}
+	d.required("label", &out.Label)
+	d.required("url", &out.URL)
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
 }
 
 type HandoffResult struct {
@@ -6553,7 +6600,7 @@ func (v AnswersUiResponse) MarshalJSON() ([]byte, error) {
 // Answers a `form` request with the submitted form data.
 type DataUiResponse struct {
 	ID string `json:"id"`
-	// Submitted values by control `name`: a string, a number, or a string array.
+	// Submitted values by control `name`: a string, a number, a string array, or a `<booldeck>` card's boolean (skipped cards omitted).
 	Data map[string]json.RawMessage `json:"data"`
 }
 
