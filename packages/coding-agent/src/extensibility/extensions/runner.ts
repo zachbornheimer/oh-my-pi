@@ -162,7 +162,7 @@ export interface ToolCallPreflight {
 	cancel?: (toolCallId: string) => void;
 }
 
-export const EXTENSION_HANDLER_TIMEOUT_MS = 30_000;
+export const EXTENSION_HANDLER_TIMEOUT_MS = 300_000;
 let extensionHandlerTimeoutMs = EXTENSION_HANDLER_TIMEOUT_MS;
 
 function throwUnsupportedServiceTierAction(): never {
