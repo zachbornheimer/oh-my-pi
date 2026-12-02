@@ -875,7 +875,7 @@ if "__omp_prelude_loaded__" not in globals():
             )
 
     async def judge(state, questions, *, images=None):
-        """Answer typed questions over one ``state``; returns ``{id: answer}`` (choice/bool/score).
+        """Answer typed questions over one ``state``; returns ``{id: answer}`` (choice/bool/score/box).
 
         ``images`` is a list of local-path strings or embedded
         ``{"type": "image", "data": ..., "mimeType": ...}`` attachments.

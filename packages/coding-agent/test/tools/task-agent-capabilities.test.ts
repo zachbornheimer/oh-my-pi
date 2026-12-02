@@ -24,7 +24,7 @@ describe("task agent capability descriptions", () => {
 
 		expect(isReadOnlyAgent({ ...scout, tools: ["read", "grep", "yield"] })).toBe(true);
 		expect(isReadOnlyAgent({ ...scout, tools: ["read", "grep", "bash"] })).toBe(false);
-		// The removed built-in `wait` is now an unknown name: fail-safe, not read-only.
-		expect(isReadOnlyAgent({ ...scout, tools: ["read", "grep", "wait"] })).toBe(false);
+		expect(isReadOnlyAgent({ ...scout, tools: ["read", "grep", "wait"] })).toBe(true);
+		expect(isReadOnlyAgent({ ...scout, tools: ["read", "grep", "unknown-tool"] })).toBe(false);
 	});
 });

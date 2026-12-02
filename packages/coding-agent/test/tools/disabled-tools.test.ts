@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { SPECIAL_TOOL_NAMES } from "@oh-my-pi/pi-coding-agent/tools/special-tools";
 import { createTools, resolveBuiltinToolPlan, type ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 
 function createTestSession(disabled: string[], overrides: Partial<ToolSession> = {}): ToolSession {
@@ -8,7 +9,7 @@ function createTestSession(disabled: string[], overrides: Partial<ToolSession> =
 		hasUI: false,
 		getSessionFile: () => null,
 		getSessionSpawns: () => "",
-		settings: Settings.isolated({ "tools.disabled": disabled, "tools.xdev": false }),
+		settings: Settings.isolated({ "tools.disabled": disabled }),
 		...overrides,
 	};
 }
@@ -33,7 +34,7 @@ describe("tools.disabled", () => {
 	it("keeps disabled names out of explicit tool lists and the registry", async () => {
 		const session = createTestSession(["write"], { enableLsp: false, skipPythonPreflight: true });
 		const tools = await createTools(session, ["read", "write", "grep"]);
-		expect(tools.map(tool => tool.name)).toEqual(["read", "grep"]);
+		expect(tools.map(tool => tool.name).filter(name => !SPECIAL_TOOL_NAMES.has(name))).toEqual(["read", "grep"]);
 		expect(session.toolRegistry?.has("write")).toBe(false);
 		expect(session.toolRegistry?.has("read")).toBe(true);
 	});

@@ -80,6 +80,7 @@ import { SecurityScanTool } from "./security-scan";
 import { supportsExternalThinking, ThinkTool } from "./think";
 import { TodoTool } from "./todo";
 import { WriteTool } from "./write";
+import type * as VibeTools from "./vibe";
 import { WaitTool } from "./wait";
 import { isMountableAsToolCommand, resolveToolCommand, type ToolCommandState } from "./tool-commands";
 import { YieldTool } from "./yield";
@@ -100,6 +101,7 @@ import {
 	cfgSecurityEnabled,
 	cfgTodoEnabled,
 	cfgToolsCommands,
+	cfgToolsDisabledNames,
 	cfgWebSearchEnabled,
 } from "./settings";
 import { cfgAutolearnEnabled } from "../autolearn/settings";
@@ -187,6 +189,8 @@ export interface ToolSession {
 	canPromptUser?: boolean;
 	/** Keep `ask` in a headless fork's roster; execution still requires UI. */
 	advertiseHeadlessAsk?: boolean;
+	/** Register the `vibe_*` tools in a `/tan` clone of a vibe-mode parent; every call fails. */
+	advertiseVibeTools?: boolean;
 	/** The user approves `cfg://` writes for this session (top-level TUI session only). */
 	settingsApproval?: boolean;
 	/**
@@ -766,7 +770,7 @@ async function buildBuiltinToolPlan(
 		) {
 			requestedTools.push("ast_edit");
 		}
-		if (["hindsight", "mnemopi"].includes(cfgMemoryBackend.get(session.settings))) {
+		if (["hindsight", "mnemopi", "archive"].includes(cfgMemoryBackend.get(session.settings))) {
 			for (const name of ["recall", "retain", "reflect"]) {
 				if (!requestedTools.includes(name)) requestedTools.push(name);
 			}
@@ -786,7 +790,7 @@ async function buildBuiltinToolPlan(
 		if (cfgAutolearnEnabled.get(session.settings) && (session.taskDepth ?? 0) === 0) {
 			if (!requestedTools.includes("autolearn_manage_skill")) requestedTools.push("autolearn_manage_skill");
 			if (
-				["hindsight", "mnemopi", "local"].includes(cfgMemoryBackend.get(session.settings)) &&
+				["hindsight", "mnemopi", "local", "archive"].includes(cfgMemoryBackend.get(session.settings)) &&
 				!requestedTools.includes("autolearn_learn")
 			) {
 				requestedTools.push("autolearn_learn");
@@ -794,7 +798,9 @@ async function buildBuiltinToolPlan(
 		}
 	}
 	const editDisabled = cfgEditMode.get(session.settings) === "none";
+	const disabledTools = new Set(cfgToolsDisabledNames.get(session.settings).map(normalizeToolName));
 	const isToolAllowed = (name: string) => {
+		if (disabledTools.has(normalizeToolName(name))) return false;
 		// Never in the default set. Explicitly activatable while goal.enabled and
 		// no goal record exists yet — /guided-goal enables it so the agent can
 		// finish the interview with `goal create`, which turns goal mode on. Once
@@ -839,7 +845,7 @@ async function buildBuiltinToolPlan(
 			);
 		}
 		if (name === "retain" || name === "recall" || name === "reflect") {
-			return ["hindsight", "mnemopi"].includes(cfgMemoryBackend.get(session.settings));
+			return ["hindsight", "mnemopi", "archive"].includes(cfgMemoryBackend.get(session.settings));
 		}
 		if (name === "memory_edit") return cfgMemoryBackend.get(session.settings) === "mnemopi";
 		if (name === "autolearn_manage_skill")
@@ -851,7 +857,7 @@ async function buildBuiltinToolPlan(
 			return (
 				cfgAutolearnEnabled.get(session.settings) &&
 				((session.taskDepth ?? 0) === 0 || requestedTools !== undefined) &&
-				["hindsight", "mnemopi", "local"].includes(cfgMemoryBackend.get(session.settings))
+				["hindsight", "mnemopi", "local", "archive"].includes(cfgMemoryBackend.get(session.settings))
 			);
 		}
 		if (name === "task") return canUseTaskTool(session);
@@ -871,7 +877,7 @@ async function buildBuiltinToolPlan(
 	const isAllowedForCreation =
 		initialAutoFind === undefined || cfgFindEnabled.get(session.settings) !== "auto"
 			? isToolAllowed
-			: (name: string) => (name === "find" ? initialAutoFind : isToolAllowed(name));
+			: (name: string) => (name === "find" ? !disabledTools.has(name) && initialAutoFind : isToolAllowed(name));
 	const names = requestedTools?.filter(
 		name => (name in BUILTIN_TOOLS || name in HIDDEN_TOOLS) && isAllowedForCreation(name),
 	) ?? [
@@ -939,6 +945,18 @@ export async function createTools(
 	session.toolRegistry = toolRegistry;
 	const builtInNames = new Set(tools.map(tool => tool.name));
 	for (const tool of tools) toolRegistry.set(tool.name, tool);
+	// Same schemas as the parent's runtime-installed vibe tools, so the clone's
+	// request keeps the parent's cached tool prefix.
+	if (session.advertiseVibeTools) {
+		// Lazy, like the vibe-mode activation in sdk.ts: only vibe sessions and their clones need it.
+		const { createVibeTools } = require("./vibe") as typeof VibeTools;
+		for (const tool of createVibeTools(session)) {
+			const wrapped = wrapToolWithMetaNotice(tool);
+			tools.push(wrapped);
+			toolRegistry.set(wrapped.name, wrapped);
+			builtInNames.add(wrapped.name);
+		}
+	}
 
 	// Tool commands run inside the `bash` tool. Structured children must expose
 	// only their host-provided names, so they never allocate command state that

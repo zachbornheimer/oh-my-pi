@@ -465,37 +465,60 @@
 
 ### Added
 
-- Added mouse interaction for terminal canvas views, including clicks, pointer movement, and wheel events through `onMouse`.
-- Added opt-in fullscreen terminal rendering with a scrollable transcript, pinned dock, draggable scrollbar, character/word/line selection, incremental search, and configurable behavior when exiting.
-- Added support for hiding or displaying the URL after named OSC 8 hyperlinks through `MarkdownOptions.linkUrls` and `MarkdownLook.linkUrls`.
-- Added bracketed-paste metadata to `TextEdit.paste`, allowing consumers to identify edits produced by terminal paste operations.
-- Added `tool.gl` symbols to the Unicode, Nerd Font, and ASCII icon presets.
-- Added runtime controls for terminal resize scrollback policy and support for attaching one-shot marks to rows as they enter scrollback.
-- Added `Host.requestFrame()` to schedule a terminal frame even when the screen has not changed.
-- Added `Host.contentInHistory(node)` to report whether a main node's content has been acknowledged in terminal scrollback.
-- Added support for forwarding a picker's caret anchor and query range to native hosts.
-- Added `HostOptions.clear` to start rendering with an erased terminal display.
-
-### Changed
-
-- Updated dark and light theme palettes for improved readability and consistency.
+- `MarkdownOptions.codeFrame` / `MarkdownLook.codeFrame` (off by default) draw code blocks as dashed hairlines, the top one carrying the language, instead of ``` rows; the code rows are unchanged and the native view ignores it ([#20913](https://github.com/can1357/oh-my-pi/pull/20913) by [@wapenshaw](https://github.com/wapenshaw))
 
 ### Fixed
 
-- Fixed inline docks, prompt placement, and transcript replay during resizing and other screen updates so content remains correctly positioned.
-- Fixed Tern option navigation, surface recovery, malformed response handling, streaming responsiveness, and delayed visual feedback for submitted forms.
-- Improved performance when editing large documents and updating or closing views with many reactive values.
-- Fixed pane resizing to avoid repeated redraw loops.
-- Fixed SIXEL and iTerm2 image rendering, including clipping, scrolling, bottom-row loss, and images spanning streamed history batches.
-- Fixed fast Vietnamese Telex input on Windows so characters are not dropped or duplicated.
-- Fixed streaming code blocks so they enter terminal scrollback as they move off screen.
+- Figures and images no longer render at half resolution on Retina iTerm2 until the first window resize ([#20979](https://github.com/can1357/oh-my-pi/issues/20979)).
+- A UI computation that throws now keeps reporting its error instead of silently yielding an empty value on later reads, and one failing UI update no longer stops the other pending updates ([#20625](https://github.com/can1357/oh-my-pi/issues/20625)).
+- On Ghostty, images in a resumed session's scrollback are drawn instead of left as blank rows ([#20523](https://github.com/can1357/oh-my-pi/issues/20523)).
+- Theme names containing path separators now fall back like unknown themes instead of loading files outside the themes directory ([#20407](https://github.com/can1357/oh-my-pi/pull/20407) by [@JamieJ5926](https://github.com/JamieJ5926)).
+- Fullscreen mode now preserves your reading position when resizing the terminal rewraps transcript text ([#20976](https://github.com/can1357/oh-my-pi/pull/20976) by [@camjac251](https://github.com/camjac251)).
+- Docked reports and prompts now shrink to fit the available space when the dock is taller than the terminal, keeping their top edges visible ([#20788](https://github.com/can1357/oh-my-pi/pull/20788) by [@jaredlyon](https://github.com/jaredlyon)).
+
+## [19.3.0] - 2026-11-28
+
+### Breaking Changes
+
+- `MarkdownLook.linkUrls` is now required. Include it when calling `setMarkdownLook`.
+- Replace `TermBackendOptions.tickInterval` and `TermBackend.setReduceMotion()` with the `spinnerInterval` and `reduceMotion` options on `TermBackendOptions` or `HostOptions`. Import `DEFAULT_SPINNER_INTERVAL_MS` instead of `SPINNER_INTERVAL_MS` from `term/paint`. Custom painters can use `spinnerIndex` with `PaintContext.spinnerInterval`; a value of `0` keeps spinners still ([#20844](https://github.com/can1357/oh-my-pi/issues/20844)).
+
+### Added
+
+- Terminal canvas views can handle mouse clicks, movement, and scroll wheel events with `onMouse` ([#20819](https://github.com/can1357/oh-my-pi/issues/20819)).
+- Native picker hosts now receive the caret `anchor` alongside the `query` range.
+- Use `MarkdownOptions.linkUrls` or `MarkdownLook.linkUrls` to control whether the URL appears after the label of a named OSC 8 hyperlink ([#13162](https://github.com/can1357/oh-my-pi/pull/13162) by [@pavel-kalmykov](https://github.com/pavel-kalmykov)).
+- Set `HostOptions.clear` to clear the terminal display when the renderer draws its first frame.
+- Change how scrollback is handled on resize without restarting the driver using `ProcessTerminalDriver.setResizeScrollback()` or `FrameWriter.setResizeScrollback()` ([#20845](https://github.com/can1357/oh-my-pi/issues/20845)).
+- Added opt-in fullscreen terminal rendering with a scrollable transcript, a pinned dock, a draggable scrollbar, character, word, and line selection, and incremental search. On exit, choose whether to append the transcript or restore the original screen unchanged ([#2040](https://github.com/can1357/oh-my-pi/issues/2040), [#2103](https://github.com/can1357/oh-my-pi/pull/2103) by [@shoucandanghehe](https://github.com/shoucandanghehe), [#20766](https://github.com/can1357/oh-my-pi/pull/20766) by [@camjac251](https://github.com/camjac251)).
+- `TextEdit.paste` identifies edits produced by a bracketed paste ([#20681](https://github.com/can1357/oh-my-pi/issues/20681)).
+- Use `Host.requestFrame()` to schedule a terminal frame even when the display hasn't changed ([#20704](https://github.com/can1357/oh-my-pi/pull/20704) by [@JustasMasiulis](https://github.com/JustasMasiulis)).
+- Use `Host.contentInHistory(node)` to check whether the terminal has acknowledged any of a main node’s own content in scrollback, rather than just the separator above it ([#20724](https://github.com/can1357/oh-my-pi/pull/20724) by [@JustasMasiulis](https://github.com/JustasMasiulis)).
+- Added the `tool.gl` symbol for GitLab to the Unicode, Nerd Font, and ASCII presets ([#20396](https://github.com/can1357/oh-my-pi/pull/20396) by [@asuffield](https://github.com/asuffield)).
+- Terminal painters can attach marks that are emitted once when a row enters scrollback, without repeating on redraw.
+
+### Changed
+
+- Updated the dark and light theme palettes for better readability and consistency.
+
+### Fixed
+
+- Bottom-aligned inline docks stay on the last row during transcript updates and resizes, while prompts in short sessions no longer jump to the bottom during a resize. An explicit display reset still starts a fresh viewport ([#20912](https://github.com/can1357/oh-my-pi/pull/20912) by [@thebtf](https://github.com/thebtf)).
+- Navigating question options with the arrow keys in Tern no longer scrolls the chat back to the question on every keypress.
+- Editing large documents and updating or closing views with many reactive values is faster.
+- Resizing panes in Herdr no longer triggers repeated redraws.
+- SIXEL and iTerm2 images no longer overflow their rows, scroll the terminal unexpectedly, lose their bottom row in terminals such as xterm.js, or overlap the transcript and dock as they scroll offscreen ([#20752](https://github.com/can1357/oh-my-pi/issues/20752), [#20915](https://github.com/can1357/oh-my-pi/pull/20915) by [@eggpeat](https://github.com/eggpeat)).
+- Fast Vietnamese Telex typing on Windows no longer drops or duplicates characters.
+- Streaming code blocks enter terminal scrollback as their lines move offscreen, without waiting for the block to finish.
 - Reduced idle CPU usage on Windows after `/restart`.
-- Fixed inverse-video styling at wrapped line endings and prevented Windows input records from appearing as literal composer text.
-- Fixed bracketed paste handling in Windows Terminal, including CJK text and line breaks.
-- Fixed code fences with `codeIndent: 0` so they align with the code and can be copied as valid Markdown.
-- Fixed redraw flashes while streaming in inactive tmux panes.
-- Enabled Kitty Unicode placeholder image rendering by default in Rex and improved inline-image behavior inside tmux on terminals with different image-protocol support.
-- Updated Catppuccin, Rosé Pine, GitHub Dark, and Celestial themes to use their configured palette text colors for composer and message text.
+- Tern recovers more reliably when a surface is lost or a TSP response is malformed.
+- Tern keeps typing responsive while the agent streams and dismisses submitted forms immediately, even when the terminal is slow to acknowledge frames.
+- Inverse video styling no longer spills into padding or borders at the end of wrapped lines.
+- Fixed Windows input handling so raw key records no longer appear as composer text and Windows Terminal pastes preserve the original text, including CJK characters and line breaks ([#20718](https://github.com/can1357/oh-my-pi/issues/20718)).
+- With `codeIndent: 0`, code fences align with the code at column zero, so copying the full block preserves its Markdown ([#20752](https://github.com/can1357/oh-my-pi/issues/20752)).
+- Avoided redraw flashes during streaming by ignoring inherited synchronized-update hints inside tmux and screen panes ([#20091](https://github.com/can1357/oh-my-pi/issues/20091)).
+- Rex now uses Kitty Unicode placeholders for inline images by default. In tmux, terminals without placeholder support use SIXEL when available or skip the image instead of drawing it at the cursor ([#19830](https://github.com/can1357/oh-my-pi/issues/19830), [#19396](https://github.com/can1357/oh-my-pi/issues/19396)).
+- Catppuccin, Rosé Pine, GitHub Dark, and Celestial now use their own palette text color for the composer and messages ([#16374](https://github.com/can1357/oh-my-pi/issues/16374)).
 
 ## [19.2.1] - 2026-11-25
 

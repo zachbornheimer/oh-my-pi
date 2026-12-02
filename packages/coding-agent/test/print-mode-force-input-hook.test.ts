@@ -48,6 +48,7 @@ function createSession(inputResult: unknown, calls: ToolCallBlock[]) {
 		},
 		prompt,
 		waitForIdle: async () => {},
+		waitForRunEnd: async () => {},
 		disableStopTimeTodoReminders: () => {},
 		prepareForHeadlessAdvisorDrain: () => {},
 		setTextOutputCommitted: () => {},
@@ -78,7 +79,7 @@ describe("print-mode /force through the input hook", () => {
 		const exitCode = await runPrintMode(session, { mode: "text", messages: ["/force checksum hi"] });
 
 		expect(emitInput).toHaveBeenCalledWith("/force checksum hi", undefined, "cli");
-		expect(prompt).toHaveBeenCalledWith(REWRITTEN.text);
+		expect(prompt).toHaveBeenCalledWith(REWRITTEN.text, { images: undefined });
 		expect(exitCode).toBe(1);
 		expect(stderr.join("")).toContain("/force checksum: the model did not call it this turn (called: read)");
 	});
@@ -103,6 +104,6 @@ describe("print-mode /force through the input hook", () => {
 		await runPrintMode(session, { mode: "text", initialMessage: "/force checksum hi", messages: [] });
 
 		expect(emitInput).not.toHaveBeenCalled();
-		expect(prompt).toHaveBeenCalledWith("/force checksum hi");
+		expect(prompt).toHaveBeenCalledWith("/force checksum hi", { images: undefined });
 	});
 });

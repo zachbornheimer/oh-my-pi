@@ -29,6 +29,7 @@ function failedTurnSession(cwd: string): AgentSession {
 		disableStopTimeTodoReminders: () => {},
 		prepareForHeadlessAdvisorDrain: () => {},
 		waitForIdle: async () => {},
+		waitForRunEnd: async () => {},
 		setTextOutputCommitted: () => {},
 		waitForAdvisorCatchup: async () => true,
 		prompt: async () => {},

@@ -3,9 +3,18 @@ import type { AssistantMessage, ToolResultMessage } from "@oh-my-pi/pi-ai";
 import { type AsyncJobManagerApi, formatAsyncJobLabel } from "../async/job-manager";
 import { EVAL_STATE_CONTEXT_TYPE, isEvalStateContext } from "../eval/state";
 import type { SessionEntry } from "./session-entries";
+import type { SessionManager } from "./session-manager";
 
 export const TOOL_EXECUTION_START_CUSTOM_TYPE = "tool_execution_start";
 export const SESSION_EXIT_CUSTOM_TYPE = "session_exit";
+/** Persisted boundary between activations of a top-level session. */
+export const SESSION_ACTIVATION_CUSTOM_TYPE = "session_activation";
+
+/** Record a persisted root session becoming active before it starts new work. */
+export function recordSessionActivation(manager: SessionManager): void {
+	if (manager.getSessionFile()) manager.appendCustomEntry(SESSION_ACTIVATION_CUSTOM_TYPE);
+}
+
 /** Marker for a tool call whose job outlives the process; its result is filled in on resume. */
 export const PARKED_TOOL_CALL_CUSTOM_TYPE = "parked_tool_call";
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AgentTool, AgentToolResult } from "@oh-my-pi/pi-agent-core";
-import { sanitizeErrorLine } from "@oh-my-pi/pi-tui/chrome/error-block";
+import { sanitizeErrorLine } from "@oh-my-pi/pi-coding-agent/modes/view-model/chrome/error-block";
 import type { SingleResult } from "../../src/task/task-details";
 import { formatTaskResultSummary } from "@oh-my-pi/pi-coding-agent/task/result-summary";
 import type { TaskParams, TaskToolDetails } from "@oh-my-pi/pi-coding-agent/task";
