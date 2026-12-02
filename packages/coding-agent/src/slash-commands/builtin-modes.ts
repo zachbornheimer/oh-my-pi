@@ -366,7 +366,8 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				);
 			}
 			return changeModel(runtime, "Failed to set model", async () => {
-				await runtime.session.setModel(match);
+				if (resolved.configuredRole) await runtime.session.setModel(match, resolved.configuredRole);
+				else await runtime.session.setModel(match);
 				if (resolved.thinkingLevel !== undefined) runtime.session.setThinkingLevel(resolved.thinkingLevel);
 				return `Model set to ${match.provider}/${match.id}.`;
 			});
@@ -390,10 +391,17 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				await outputCurrentModel(runtime);
 				return;
 			}
-			const { model, thinkingLevel } = resolveSessionModelSelector(selector, runtime.session, runtime.settings);
+			const resolved = resolveSessionModelSelector(selector, runtime.session, runtime.settings);
+			const model = resolved.model;
 			if (!model) return usage(`Unknown model: ${selector}`, runtime);
 			return changeModel(runtime, "Failed to switch model", async () => {
-				await runtime.session.setModelTemporary(model, thinkingLevel);
+				if (resolved.configuredRole) {
+					await runtime.session.setModelTemporary(model, resolved.thinkingLevel, {
+						role: resolved.configuredRole,
+					});
+				} else {
+					await runtime.session.setModelTemporary(model, resolved.thinkingLevel);
+				}
 				return `Session-only model: ${formatModelString(model)}.`;
 			});
 		},
@@ -411,7 +419,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				return;
 			}
 			if (resolved.warning) ctx.showStatus(resolved.warning);
-			await ctx.switchSessionModel(resolved.model, resolved.thinkingLevel);
+			await ctx.switchSessionModel(resolved.model, resolved.thinkingLevel, resolved.configuredRole);
 		},
 	},
 	speedToggle("fast", "Toggle fast service (priority tier)"),
