@@ -1,0 +1,77 @@
+import { describe, expect, test } from "bun:test";
+import { DEFAULT_COMPACTION_SETTINGS, prepareCompaction, type SessionEntry } from "@oh-my-pi/pi-agent-core/compaction";
+import { createAssistantMessage, createUserMessage } from "./helpers";
+
+let seq = 0;
+const base = () => ({ id: `e${seq++}`, parentId: null, timestamp: new Date().toISOString() });
+const user = (text: string): SessionEntry => ({ ...base(), type: "message", message: createUserMessage(text) });
+const assistant = (text: string): SessionEntry => ({
+	...base(),
+	type: "message",
+	message: createAssistantMessage([{ type: "text", text }]),
+});
+const turn = (text: string) => [user(text), assistant(`${text} answer`)];
+const resetBoundary = (): SessionEntry => ({ ...base(), type: "reset_boundary" });
+const compaction = (summary: string, firstKeptEntryId: string): SessionEntry => ({
+	...base(),
+	type: "compaction",
+	summary,
+	firstKeptEntryId,
+	tokensBefore: 0,
+});
+
+function prepare(entries: SessionEntry[]) {
+	const prep = prepareCompaction(entries, { ...DEFAULT_COMPACTION_SETTINGS, keepRecentTokens: 1 });
+	if (!prep) throw new Error("expected a compaction preparation");
+	return {
+		previousSummary: prep.previousSummary,
+		summarized: JSON.stringify(prep.messagesToSummarize),
+		kept: JSON.stringify([...(prep.turnPrefixMessages ?? []), ...(prep.recentMessages ?? [])]),
+	};
+}
+
+describe("prepareCompaction reset boundary", () => {
+	test("does not resurrect pre-clear turns into the summary", () => {
+		const prep = prepare([
+			...turn("PRECLEAR"),
+			resetBoundary(),
+			...turn("POSTCLEAR first"),
+			...turn("POSTCLEAR second"),
+		]);
+		expect(prep.summarized).not.toContain("PRECLEAR");
+		expect(prep.kept).not.toContain("PRECLEAR");
+		expect(prep.summarized).toContain("POSTCLEAR first");
+	});
+
+	test("a reset boundary after the last compaction drops that compaction's summary reuse", () => {
+		const prep = prepare([
+			...turn("OLD"),
+			compaction("OLD SUMMARY", "kept-old"),
+			...turn("MIDCLEAR"),
+			resetBoundary(),
+			...turn("POST first"),
+			...turn("POST second"),
+		]);
+		expect(prep.previousSummary).toBeUndefined();
+		expect(prep.summarized).not.toContain("MIDCLEAR");
+		expect(prep.summarized).not.toContain("OLD");
+		expect(prep.summarized).toContain("POST first");
+	});
+
+	test("a reset boundary before the last compaction is superseded by it", () => {
+		const [midUser, midAssistant] = turn("MID user");
+		const prep = prepare([
+			user("PRE user"),
+			resetBoundary(),
+			midUser,
+			midAssistant,
+			compaction("KEEP SUMMARY", midUser.id),
+			...turn("TAIL one"),
+			...turn("TAIL two"),
+		]);
+		expect(prep.previousSummary).toBe("KEEP SUMMARY");
+		expect(prep.summarized).toContain("TAIL one");
+		expect(prep.summarized).toContain("MID user answer");
+		expect(prep.summarized).not.toContain("PRE user");
+	});
+});

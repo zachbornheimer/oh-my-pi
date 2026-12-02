@@ -16,7 +16,7 @@ import {
 	stripWindowsExtendedLengthPathPrefix,
 	WhichCachePolicy,
 } from "@oh-my-pi/pi-utils";
-import { hasTerminalMultiplexerSession } from "@oh-my-pi/pi-tui/terminal-multiplexer";
+import { hasMultiplexerSession } from "@oh-my-pi/pi-tui/driver/mux/detect";
 import type { HotReloadSubsystem } from "./hot-reload";
 import { readRemoteLatestOmp, resolveOmpRemoteTarget } from "./omp-remote-target";
 
@@ -51,7 +51,7 @@ export function decideBinaryReload(facts: BinaryReloadFacts): BinaryReloadDecisi
 
 /** True when herdr or tmux owns this session. Other multiplexers do not auto-restart. */
 export function inHerdrOrTmuxSession(env: NodeJS.ProcessEnv = Bun.env): boolean {
-	return hasTerminalMultiplexerSession("herdr", env) || hasTerminalMultiplexerSession("tmux", env);
+	return hasMultiplexerSession("herdr", env) || hasMultiplexerSession("tmux", env);
 }
 
 /**

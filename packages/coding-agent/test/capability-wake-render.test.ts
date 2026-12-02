@@ -1,26 +1,39 @@
-import { beforeAll, describe, expect, it, vi } from "bun:test";
+// Contract under test (ported from the pre-reactive UserMessageComponent /
+// ChatTranscriptBuilder suite): a capability runtime wake collapses to one
+// compact background-job status row, on the live user view and on the
+// transcript's custom-message replay. The legacy modules
+// (`@oh-my-pi/pi-tui/chat/*`, `@oh-my-pi/pi-tui/theme`, `TUI`) are gone; the
+// row now rides `UserMessage` / `messageFace` and `printRows`' static paint
+// environment, and the theme is read through pi-tui's theme runtime.
+import { beforeAll, describe, expect, it } from "bun:test";
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { ChatTranscriptBuilder } from "@oh-my-pi/pi-tui/chat/chat-transcript-builder";
-import { parseCapabilityWake } from "@oh-my-pi/pi-tui/chat/capability-wake";
-import { UserMessageComponent } from "@oh-my-pi/pi-tui/chat/user-message";
-import { initTheme, theme } from "@oh-my-pi/pi-tui/theme";
-import { TUI } from "@oh-my-pi/pi-tui";
+import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import { messageFace, type MessageFaceEnv } from "../src/modes/interactive/messages";
+import { parseCapabilityWake } from "../src/session/transcript/capability-wake";
+import { printRows } from "../src/ui/print-rows";
+import "../src/ui/styles/messages";
+import { initTheme } from "../src/ui/theme/service";
+import { UserMessage } from "../src/ui/transcript/messages/user-message";
 
 beforeAll(async () => {
 	resetSettingsForTest();
 	await Settings.init({ inMemory: true, cwd: process.cwd() });
-	await initTheme(false, undefined, undefined, "dark", "light");
+	initTheme();
 }, 15_000);
+
+/** The row's leading glyph for a verdict, owned by the active theme. */
+function statusGlyph(tone: "success" | "error"): string {
+	return currentTheme().symbols.symbol(`status.${tone}`);
+}
 
 /**
  * Render a message text exactly as the transcript renders a plain user
- * message (ANSI path): the component the live builder and the transcript
- * viewer both construct.
+ * message: the question's own view, mounted through the static paint
+ * environment.
  */
 function renderMessageText(text: string): string {
-	const component = new UserMessageComponent(text, { synthetic: true });
-	return Bun.stripANSI(component.render(120).join("\n")).trim();
+	return Bun.stripANSI(printRows(() => UserMessage({ model: { text } }), 120).join("\n")).trim();
 }
 
 // A REAL capability wake record, copied verbatim from the live channel store
@@ -54,7 +67,7 @@ describe("capability wake compact status row", () => {
 		const rendered = renderMessageText(REAL_WAKE);
 		const lines = rendered.split("\n").filter(line => line.trim().length > 0);
 		expect(lines.length).toBe(1);
-		expect(rendered).toBe(`${theme.status.success} Background job completed [job] ${REAL_JOB_ID} (exit 0)`);
+		expect(rendered).toBe(`${statusGlyph("success")} Background job completed [job] ${REAL_JOB_ID} (exit 0)`);
 		expect(rendered).not.toContain("Untrusted capability wake");
 		expect(rendered).not.toContain("{");
 		expect(rendered).not.toContain("agent-hooks/journal.jsonl");
@@ -64,7 +77,7 @@ describe("capability wake compact status row", () => {
 	it("renders a non-zero exit code as the failed variant", () => {
 		const failedWake = REAL_WAKE.replace(`"exit_code": 0`, `"exit_code": 1`);
 		const rendered = renderMessageText(failedWake);
-		expect(rendered).toBe(`${theme.status.error} Background job failed [job] ${REAL_JOB_ID} (exit 1)`);
+		expect(rendered).toBe(`${statusGlyph("error")} Background job failed [job] ${REAL_JOB_ID} (exit 1)`);
 		expect(rendered).not.toContain("Background job completed");
 	});
 
@@ -111,19 +124,20 @@ describe("capability wake compact status row", () => {
 });
 
 describe("capability wake custom message (builder replay path)", () => {
+	/** The environment the custom-message dispatch reads (a wake needs none of it). */
+	const env = {
+		expanded: () => false,
+		renderer: () => undefined,
+		onRenderError: () => {},
+	} as unknown as MessageFaceEnv;
+
 	/**
 	 * Render a persisted `custom` message exactly as the transcript viewer
-	 * replays it: through the builder that owns the custom-message dispatch
-	 * (`#appendCustomMessage`), where a wake record delivered as a
-	 * "Command Finished" custom message fell through to the verbatim
-	 * `CustomMessageComponent` panel.
+	 * replays it: through the dispatch that owns the custom-message face
+	 * (`customFace`), where a wake record delivered as a "Command Finished"
+	 * custom message fell through to the verbatim `CustomMessageBlock` panel.
 	 */
 	function renderCustomMessage(content: string, customType = "Command Finished"): string {
-		const builder = new ChatTranscriptBuilder({
-			ui: { requestRender: vi.fn() } as unknown as TUI,
-			cwd: process.cwd(),
-			requestRender: vi.fn(),
-		});
 		const message = {
 			role: "custom",
 			customType,
@@ -132,17 +146,16 @@ describe("capability wake custom message (builder replay path)", () => {
 			attribution: "agent",
 			timestamp: 0,
 		} as unknown as AgentMessage;
-		builder.rebuild([
-			{ type: "message", id: "e1", parentId: null, timestamp: new Date(0).toISOString(), message } as never,
-		]);
-		return Bun.stripANSI(builder.container.children.map(child => child.render(120).join("\n")).join("\n")).trim();
+		const face = messageFace(message, env);
+		if (!face) return "";
+		return Bun.stripANSI(printRows(() => face.face(), 120).join("\n")).trim();
 	}
 
 	it("collapses a Command Finished wake custom message to one compact status row", () => {
 		const rendered = renderCustomMessage(REAL_WAKE);
 		const lines = rendered.split("\n").filter(line => line.trim().length > 0);
 		expect(lines.length).toBe(1);
-		expect(rendered).toBe(`${theme.status.success} Background job completed [job] ${REAL_JOB_ID} (exit 0)`);
+		expect(rendered).toBe(`${statusGlyph("success")} Background job completed [job] ${REAL_JOB_ID} (exit 0)`);
 		expect(rendered).not.toContain("Untrusted capability wake");
 		expect(rendered).not.toContain("Command Finished");
 		expect(rendered).not.toContain("{");
@@ -154,14 +167,14 @@ describe("capability wake custom message (builder replay path)", () => {
 		record.more_pending = 2;
 		const rendered = renderCustomMessage(`${WAKE_HEADER}\n\n${JSON.stringify(record, null, 2)}`);
 		expect(rendered).toBe(
-			`${theme.status.success} Background job completed [job] ${REAL_JOB_ID} (exit 0) — 2 more pending`,
+			`${statusGlyph("success")} Background job completed [job] ${REAL_JOB_ID} (exit 0) — 2 more pending`,
 		);
 	});
 
 	it("renders a failed verdict from the record's exit code", () => {
 		const failedWake = REAL_WAKE.replace(`"exit_code": 0`, `"exit_code": 1`);
 		const rendered = renderCustomMessage(failedWake);
-		expect(rendered).toBe(`${theme.status.error} Background job failed [job] ${REAL_JOB_ID} (exit 1)`);
+		expect(rendered).toBe(`${statusGlyph("error")} Background job failed [job] ${REAL_JOB_ID} (exit 1)`);
 	});
 
 	it("leaves a non-wake custom message on the verbatim generic panel", () => {

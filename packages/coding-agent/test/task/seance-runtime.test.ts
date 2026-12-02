@@ -190,7 +190,7 @@ describe("seance startup contracts", () => {
 				}),
 				sessionManager: forked,
 				agentName: "seance",
-				toolNames: ["read", "grep", "glob"],
+				toolNames: ["read", "find"],
 				requireYieldTool: true,
 				...parentCapabilities,
 				...seanceIsolationOptions(cwd),
@@ -202,7 +202,7 @@ describe("seance startup contracts", () => {
 			for (const markerName of markerNames) expect(startupPrompt).not.toContain(markerName);
 			expect(await fs.readFile(sourceFile, "utf8")).toBe(sourceText);
 
-			expect(created.session.getActiveToolNames().toSorted()).toEqual(["glob", "grep", "read", "yield"]);
+			expect(created.session.getActiveToolNames().toSorted()).toEqual(["find", "read", "yield"]);
 			expect(await Bun.file(extensionMarker).exists()).toBe(false);
 		} finally {
 			try {
@@ -362,7 +362,7 @@ describe("seance startup contracts", () => {
 				agentDisplayName: "seance",
 				agentName: "seance",
 				taskDepth: 1,
-				toolNames: ["read", "grep", "glob"],
+				toolNames: ["read", "find"],
 				requireYieldTool: true,
 				...seanceIsolationOptions(cwd),
 				systemPrompt: defaultPrompt => {
@@ -418,14 +418,14 @@ describe("seance startup contracts", () => {
 				enableLsp: true,
 			});
 			const revive = await createReviver(ref);
-			if (!revive) throw new Error("Expected a cold seance reviver");
+			if (typeof revive !== "function") throw new Error("Expected a cold seance reviver");
 			revived = localSession(await revive(ref));
 			expect(revived.sessionManager.getAdditionalDirectories()).toEqual([]);
 
 			expect(revived.systemPrompt).toEqual(warmPrompt);
 			for (const markerName of markerNames) expect(revived.systemPrompt.join("\n")).not.toContain(markerName);
 			expect(await fs.readFile(sourceFile, "utf8")).toBe(sourceText);
-			expect(warmToolNames).toEqual(["glob", "grep", "read", "yield"]);
+			expect(warmToolNames).toEqual(["find", "read", "yield"]);
 			expect(revived.getActiveToolNames().toSorted()).toEqual(warmToolNames);
 			expect(extensionLoaded).toBe(false);
 		} finally {

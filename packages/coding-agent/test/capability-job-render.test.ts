@@ -1,21 +1,19 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { ToolExecutionComponent } from "@oh-my-pi/pi-tui/chat/tool-execution";
-import { initTheme } from "@oh-my-pi/pi-tui/theme";
-import { TUI } from "@oh-my-pi/pi-tui";
-import { VirtualTerminal } from "../../tui/test/virtual-terminal";
 import { MCPTool } from "../src/mcp/tool-bridge";
-
-// Minted registry names (`createMCPToolName("capability", "agentmux_capability_…")`)
-// of the capability gateway's job tools, mirrored here so the RED run exercises
-// the unmodified renderers rather than a missing module.
-const MCP_CAPABILITY_WAIT_NAME = "mcp__capability_agentmux_capability_wait";
-const MCP_CAPABILITY_RUN_COMMAND_NAME = "mcp__capability_agentmux_capability_run_command";
+import {
+	MCP_CAPABILITY_RUN_COMMAND_TOOL_NAME as MCP_CAPABILITY_RUN_COMMAND_NAME,
+	MCP_CAPABILITY_WAIT_TOOL_NAME as MCP_CAPABILITY_WAIT_NAME,
+} from "../src/tools/capability-jobs";
+import { printRows } from "../src/ui/print-rows";
+import { initTheme } from "../src/ui/theme/service";
+import { mcpPresenter } from "../src/ui/tools/mcp";
+import { ToolBlock, ToolCall, type ToolCallResult } from "../src/ui/transcript/tool-block";
 
 beforeAll(async () => {
 	resetSettingsForTest();
 	await Settings.init({ inMemory: true, cwd: process.cwd() });
-	await initTheme(false, undefined, undefined, "dark", "light");
+	initTheme();
 }, 15_000);
 
 interface ToolResultFrame {
@@ -24,18 +22,23 @@ interface ToolResultFrame {
 	isError?: boolean;
 }
 
-/** Render a settled tool call exactly as the transcript would (ANSI path). */
-function renderSettled(
-	tool: { label: string; renderCall?: unknown; renderResult?: unknown; mergeCallAndResult?: boolean },
-	name: string,
-	args: unknown,
-	result: ToolResultFrame,
-): string {
-	const tui = new TUI(new VirtualTerminal(120, 20));
-	const component = new ToolExecutionComponent(name, args, {}, tool as never, tui);
-	component.updateResult(result, false);
-	component.setTranscriptAllocation(20, { tick: 0, now: 0 });
-	return Bun.stripANSI(component.render(120).join("\n"));
+/**
+ * Render a settled tool call exactly as the transcript would (ANSI path). The
+ * legacy `ToolExecutionComponent` painted the card's whole body; the reactive
+ * `ToolCall` starts folded, so the block is expanded to paint that body here.
+ */
+function renderSettled(tool: MCPTool, name: string, args: unknown, result: ToolResultFrame): string {
+	const call = new ToolCall({
+		id: "call-1",
+		name,
+		label: tool.label,
+		args,
+		presenter: mcpPresenter(tool.label, {}),
+	});
+	call.setArgsComplete();
+	call.updateResult(result as ToolCallResult, false);
+	call.setExpanded(true);
+	return Bun.stripANSI(printRows(() => ToolBlock({ call }), 120).join("\n"));
 }
 
 function capabilityTool(serverToolName: string): MCPTool {
@@ -70,7 +73,7 @@ describe("capability gateway background-job rows", () => {
 			{ job_id: "job-123" },
 			waitResult({ status: "settled", job: { job_id: "job-123", state: "exited", exit_code: 0 }, elapsed_ms: 80 }),
 		);
-		expect(out).toContain("Background job completed [job] job-123 (exit 0)");
+		expect(out).toContain("Background job completed · job · job-123 · exit 0");
 		expect(out).not.toContain("capability/agentmux_capability_wait");
 		expect(out).not.toContain("Expand");
 		expect(out).not.toContain("Args");
@@ -83,7 +86,7 @@ describe("capability gateway background-job rows", () => {
 			{ job_id: "job-f" },
 			waitResult({ status: "settled", job: { job_id: "job-f", state: "exited", exit_code: 1 } }),
 		);
-		expect(out).toContain("Background job failed [job] job-f (exit 1)");
+		expect(out).toContain("Background job failed · job · job-f · exit 1");
 		expect(out).not.toContain("Expand");
 	});
 
@@ -107,7 +110,7 @@ describe("capability gateway background-job rows", () => {
 				elapsed_ms: 80,
 			}),
 		);
-		expect(out).toContain("Background job completed [job] job-9 (exit 0)");
+		expect(out).toContain("Background job completed · job · job-9 · exit 0");
 		expect(out).not.toContain("wt switch exited 0");
 		expect(out).not.toContain("more_pending");
 		expect(out).not.toContain("Expand");
@@ -120,7 +123,7 @@ describe("capability gateway background-job rows", () => {
 			{},
 			waitResult({ status: "settled", task: { id: "t-1", title: "Refactor renderers" } }),
 		);
-		expect(out).toContain("Background job completed [task] Refactor renderers");
+		expect(out).toContain("Background job completed · task · Refactor renderers");
 		expect(out).not.toContain("Expand");
 	});
 
@@ -156,7 +159,9 @@ describe("capability gateway background-job rows", () => {
 			waitResult({ status: "settled", wait: { wait_id: "w-1", state: "fired" } }),
 		);
 		expect(out).toContain("capability/agentmux_capability_wait");
-		expect(out).toContain("Expand");
+		// The reactive tool card shows the answering route and the structured
+		// payload, where the legacy card showed an `Expand` hint.
+		expect(out).toContain("wait_id");
 	});
 
 	it("renders a backgrounded run_command dispatch as one row with the job id and command preview", () => {

@@ -8,28 +8,27 @@ import { cfgAsyncEnabled } from "@oh-my-pi/pi-coding-agent/tools/settings";
 
 afterEach(() => vi.restoreAllMocks());
 
-it("updates async guidance when the capability wait, messaging, or background execution availability changes", async () => {
+it("updates async guidance when the native wait, messaging, or background execution availability changes", async () => {
 	vi.spyOn(discoveryModule, "discoverAgents").mockResolvedValue({ agents: [], projectAgentsDir: null });
 	const settings = Settings.isolated({ "async.enabled": true });
-	// The capability wait (MCP) replaced the built-in `wait`; guidance names it
-	// only while the capability server has mounted it in the tool registry.
-	const toolRegistry = new Map<string, unknown>();
+	// Native tools only: guidance names the built-in `wait` tool (never a retired
+	// gateway capability) while `isToolActive("wait")` says it is available.
+	let waitActive = true;
 	const tool = await TaskTool.create({
 		cwd: "/tmp/task-async-description",
 		hasUI: false,
 		settings,
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
-		toolRegistry,
+		isToolActive: (name: string) => (name === "wait" ? waitActive : true),
 	} as unknown as ToolSession);
 	for (const ircEnabled of [true, false]) {
 		cfgTaskMaxRecursionDepth.override(settings, ircEnabled ? -1 : 0);
 		for (const waitTool of [true, false]) {
-			if (waitTool) toolRegistry.set("mcp__capability_agentmux_capability_wait", {});
-			else toolRegistry.delete("mcp__capability_agentmux_capability_wait");
+			waitActive = waitTool;
 			const description = tool.description;
 			expect(description).toContain("Results auto-deliver");
-			expect(description.includes("mcp__capability_agentmux_capability_wait")).toBe(waitTool);
+			expect(description.includes("Call `wait` until it returns")).toBe(waitTool);
 			expect(description.includes("write agent://")).toBe(ircEnabled);
 			expect(description).toContain("read proc://");
 		}

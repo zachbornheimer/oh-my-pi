@@ -9,7 +9,7 @@
  * boundary (see AgentSession.deliverIrcMessage).
  */
 
-import { type IrcDeliveryReceipt, type IrcMessage } from "@oh-my-pi/pi-tui/tools/irc";
+import { type IrcDeliveryReceipt, type IrcMessage } from "./irc-types";
 import { getProjectDir, logger, Snowflake } from "@oh-my-pi/pi-utils";
 import { channelIdentity, messageArrivalEvent, recordChannelCompletion } from "../channels/records";
 import { type AgentLifecycleApi, AgentLifecycleManager } from "../registry/agent-lifecycle";
@@ -301,7 +301,7 @@ export class IrcBus implements IrcBusApi {
 		const mesh = ref || options.localOnly ? undefined : agentMesh();
 		const peer = mesh && parsePeerAddress(message.to);
 		if (mesh && peer && peer.pid !== process.pid) {
-			// Another omp instance in this project: the mesh forwards it, and the
+			// Another omp instance (any project): the mesh forwards it, and the
 			// recipient's own bus decides how it lands.
 			return mesh.send(peer, message.from, message.body, message.progress);
 		}
@@ -543,7 +543,12 @@ export class IrcBus implements IrcBusApi {
 			customType: "irc:relay",
 			content: `[IRC \`${message.from}\` → \`${message.to}\`]\n\n${message.body}`,
 			display: true,
-			details: { from: message.from, to: message.to, body: message.body },
+			details: {
+				from: message.from,
+				...(message.fromLabel ? { fromLabel: message.fromLabel } : {}),
+				to: message.to,
+				body: message.body,
+			},
 			attribution: "agent",
 			timestamp: message.ts,
 		};

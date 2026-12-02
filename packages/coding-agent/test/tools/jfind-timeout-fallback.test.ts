@@ -5,7 +5,8 @@ import * as path from "node:path";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { ChainJudge } from "@oh-my-pi/pi-coding-agent/judgment";
-import { FIND_TIMEOUT_MS, FindTool } from "@oh-my-pi/pi-coding-agent/tools/jfind";
+import { FindTool } from "@oh-my-pi/pi-coding-agent/tools/jfind";
+import { cfgFindTimeoutMs } from "@oh-my-pi/pi-coding-agent/tools/settings";
 import { __piNativesBuildVersion, type GrepOptions, type GrepResult } from "@oh-my-pi/pi-natives";
 import { removeWithRetries } from "@oh-my-pi/pi-utils";
 import nativePackage from "../../../natives/package.json";
@@ -13,6 +14,8 @@ import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 
 const addonVersion = __piNativesBuildVersion() ?? "unknown";
 const integrationLabel = `real grep integration (addon ${addonVersion}, package ${nativePackage.version})`;
+/** Default `find.timeoutMs`, the budget the tool arms when a session sets nothing (the mock matches it below). */
+const FIND_TIMEOUT_MS = cfgFindTimeoutMs.get(Settings.isolated({}));
 
 describe("find deadline literal fallback", () => {
 	let dir: string;
@@ -72,7 +75,8 @@ describe("find deadline literal fallback", () => {
 		});
 		const text = result.content.map(part => (part.type === "text" ? part.text : "")).join("\n");
 		expect(result.isError).not.toBe(true);
-		expect(text).toContain("find timed out; showing literal matches for: token.refresh()");
+		expect(text).toContain('find timed out at "');
+		expect(text).toContain("showing literal matches for: token.refresh()");
 		expect(text).toContain("scope/target.ts:1");
 		expect(text).toContain("token.refresh()");
 		expect(text).not.toContain("decoy.ts");
@@ -92,13 +96,13 @@ describe("find deadline literal fallback", () => {
 		await expectLiteralHits(findTool(true));
 	});
 
-	it("returns the timeout cause and grep/glob guidance without keywords", async () => {
+	it("returns the timeout cause and pattern/glob guidance without keywords", async () => {
 		expireDeadline();
 		const result = await findTool().execute("x", { query: "token refresh", grep_keywords: [] });
 		const text = result.content.map(part => (part.type === "text" ? part.text : "")).join("\n");
 		expect(result.isError).not.toBe(true);
 		expect(text).toContain("find timed out");
-		expect(text).toContain("grep/glob");
+		expect(text).toContain("pattern/glob");
 		expect(literalGrep).not.toHaveBeenCalled();
 	});
 
@@ -142,7 +146,7 @@ describe("find deadline literal fallback", () => {
 		const text = result.content.map(part => (part.type === "text" ? part.text : "")).join("\n");
 		expect(result.isError).not.toBe(true);
 		expect(text).toContain("find aborted");
-		expect(text).toContain("grep/glob");
+		expect(text).toContain("pattern/glob");
 		expect(literalGrep).not.toHaveBeenCalled();
 	});
 });

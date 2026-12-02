@@ -1,4 +1,4 @@
-import type { GrepToolDetails } from "@oh-my-pi/pi-tui/tools/grep";
+import type { GrepToolDetails } from "../details/grep";
 import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
@@ -25,19 +25,14 @@ import { getEditStore, NO_FULL_LINE, recordFullySeenRows } from "../../edit/stor
 import { sessionResolveContext } from "../../internal-urls/context";
 import { InternalUrlRouter } from "../../internal-urls/router";
 import { InternalUrlFilesystem } from "../../internal-urls/url-filesystem";
-import {
-	DEFAULT_MAX_BYTES,
-	DEFAULT_MAX_COLUMN,
-	type TruncationResult,
-	truncateHead,
-} from "@oh-my-pi/pi-tui/tools/streaming-output";
+import { DEFAULT_MAX_BYTES, DEFAULT_MAX_COLUMN, type TruncationResult, truncateHead } from "../streaming-output";
 import { resolveFileDisplayMode } from "../../utils/file-display-mode";
 import type { ToolSession } from "..";
 import { resolveToolTier } from "../approval";
 import { materializeReadUrlToFile, parseReadUrlTarget } from "../fetch";
 import { createFileRecorder, formatResultPath, resultSnapshotPath } from "../file-recorder";
-import { type FileMatchSection, formatFileMatches } from "@oh-my-pi/pi-tui/tools/grouped-file-output";
-import { formatMatchLine } from "@oh-my-pi/pi-tui/tools/match-line-format";
+import { type FileMatchSection, formatFileMatches } from "../grouped-file-output";
+import { formatMatchLine } from "../match-line-format";
 import {
 	expandDelimitedPathEntries,
 	formatPathRelativeToCwd,
@@ -63,12 +58,12 @@ import {
 	approvalRootCandidates,
 	searchApprovalCacheTargets,
 } from "../search-approval-targets";
-import { type LineRange, parseLineRanges, selectorLineRanges } from "@oh-my-pi/pi-tui/tools/line-ranges";
-import { isReadableUrlPath, splitPathAndSel } from "@oh-my-pi/pi-tui/tools/read";
-import { toPathList } from "@oh-my-pi/pi-tui/render/render-utils";
+import { type LineRange, parseLineRanges, selectorLineRanges } from "../line-ranges";
+import { isReadableUrlPath, splitPathAndSel } from "../details/read";
+import { toPathList } from "../../utils/render-utils";
 import { isRawSelector } from "../read-selector";
-import { formatCodeFrameLine } from "@oh-my-pi/pi-tui/render/render-utils";
-import { ToolError } from "@oh-my-pi/pi-tui/tools/tool-errors";
+import { formatCodeFrameLine } from "../../utils/render-utils";
+import { ToolError } from "../tool-errors";
 import { toolResult } from "../tool-result";
 
 import { cfgGrepContextAfter, cfgGrepContextBefore } from "../settings";
@@ -242,7 +237,7 @@ async function parsePathSpecs(rawEntries: readonly string[], cwd: string): Promi
 			});
 			continue;
 		}
-		let clean = literalFilesystemMatch ? resolveReadPath(entry, cwd) : entry;
+		let clean = literalFilesystemMatch ? await resolveReadPath(entry, cwd) : entry;
 		let ranges: [LineRange, ...LineRange[]] | undefined;
 		if (!literalFilesystemMatch && split.sel) {
 			const parsed = parseLineRanges(split.sel);
@@ -316,7 +311,7 @@ async function resolveArchiveSearchPaths(
 		const member = candidates.find(c => c.subPath !== "" && c.archivePath !== entry);
 		if (!member) continue;
 
-		const archiveAbs = resolveReadPath(member.archivePath, cwd);
+		const archiveAbs = await resolveReadPath(member.archivePath, cwd);
 		let archive = archiveCache.get(archiveAbs);
 		if (!archive) {
 			try {
@@ -600,6 +595,7 @@ export class ContentSearch {
 			skipCandidate,
 		);
 	};
+
 	readonly #contextBeforeOverride?: number;
 	readonly #contextAfterOverride?: number;
 	readonly #totalMatchLimit?: number;
@@ -736,7 +732,7 @@ export class ContentSearch {
 						// Non-archive entry; ensure the cleaned path resolves to a regular file.
 						const absKey = router.canHandle(resolved)
 							? resolved
-							: path.resolve(resolveReadPath(resolved, this.session.cwd));
+							: path.resolve(await resolveReadPath(resolved, this.session.cwd));
 						const stats = await urlFilesystem.stat(absKey).catch(() => null);
 						if (!stats) {
 							throw new ToolError(`Path not found for line-range selector: ${spec.original}`);

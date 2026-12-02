@@ -1,234 +1,160 @@
-import { afterAll, afterEach, describe, expect, it, vi } from "bun:test";
-import { resetSettingsForTest, Settings, settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { InteractiveMode } from "@oh-my-pi/pi-coding-agent/modes/interactive-mode";
-import { initTheme } from "@oh-my-pi/pi-tui/theme";
-import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
+import type { UsageReport } from "@oh-my-pi/pi-ai";
+import type { AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { Text } from "@oh-my-pi/pi-tui";
-import { TempDir } from "@oh-my-pi/pi-utils";
+import { type JSXNode, jsx } from "@oh-my-pi/pi-tui";
+import { showCommandMessage } from "../src/modes/controllers/command-controller-shared";
+import { DeferredCommand } from "../src/ui/dock/deferred";
+import { renderRows, transcriptText } from "./helpers/mode-terminal";
+import { useModeHarness } from "./helpers/tcodingagen19";
 
-type Harness = {
-	mode: InteractiveMode;
-	tempDir: TempDir;
-	setStreaming: (value: boolean) => void;
-};
-
-let harness: Harness | undefined;
-
-async function createHarness(): Promise<Harness> {
-	if (harness) {
-		harness.setStreaming(false);
-		harness.mode.clearTransientSessionUi();
-		harness.mode.chatContainer.disposeChildren();
-		return harness;
-	}
-
-	const tempDir = TempDir.createSync("@pi-deferred-notice-");
-	await Settings.init({ inMemory: true, cwd: tempDir.path() });
-	await initTheme(false);
-	const sessionManager = SessionManager.inMemory(tempDir.path());
-	await sessionManager.setSessionName("Deferred notice", "user");
-	let streaming = false;
-	const session = {
-		sessionManager,
-		settings,
-		agent: { state: { tools: [] }, metadataForProvider: () => undefined },
-		customCommands: [],
-		skills: [],
-		autoCompactionEnabled: true,
-		messages: [],
-		systemPrompt: [],
-		state: { model: undefined },
-		model: undefined,
-		thinkingLevel: undefined,
-		get isStreaming() {
-			return streaming;
-		},
-	} as unknown as AgentSession;
-	const mode = new InteractiveMode(session, "test");
-	harness = {
-		mode,
-		tempDir,
-		setStreaming: (value: boolean) => {
-			streaming = value;
-		},
-	};
-	return harness;
+/** A command's output panel. */
+function panel(text: string): () => JSXNode {
+	return () => jsx("text", { text });
 }
-
-function noticeText(mode: InteractiveMode): string {
-	return mode.deferredCommandContainer.render(120).join("\n");
-}
-
-function transcriptRowCount(mode: InteractiveMode): number {
-	return mode.chatContainer.render(120).length;
-}
-
-function transcriptText(mode: InteractiveMode): string {
-	return mode.chatContainer.render(120).join("\n");
-}
-
-afterEach(() => {
-	vi.restoreAllMocks();
-});
-
-afterAll(() => {
-	harness?.mode.stop();
-	harness?.tempDir.removeSync();
-	harness = undefined;
-	resetSettingsForTest();
-});
 
 describe("InteractiveMode deferred command preview", () => {
-	it("shows the panel immediately mid-turn without touching the transcript", async () => {
-		const { mode, setStreaming } = await createHarness();
-		setStreaming(true);
-		const transcriptBefore = transcriptRowCount(mode);
+	const h = useModeHarness({ sessionManager: dir => SessionManager.inMemory(dir) }, "all");
+	let streaming = false;
 
-		mode.presentCommandOutput(new Text("Claude 5 Hour: 62% used", 1, 0));
-
-		// The answer is visible right away, which is the whole point: before this,
-		// a command run mid-turn was indistinguishable from a dead one.
-		expect(noticeText(mode)).toContain("Claude 5 Hour: 62% used");
-		// But never via the transcript: a mid-turn transcript mount re-renders rows
-		// below the growing live block and duplicates them in native scrollback
-		// (issues #4806/#6767), which is what deferral was introduced to stop.
-		expect(transcriptRowCount(mode)).toBe(transcriptBefore);
-		expect(transcriptText(mode)).not.toContain("Claude 5 Hour");
+	beforeAll(async () => {
+		await h.session.sessionManager.setSessionName("Deferred notice", "user");
+		Object.defineProperty(h.session, "isStreaming", { configurable: true, get: () => streaming });
 	});
 
-	it("mounts mid-turn output straight into the transcript on a Tern surface", async () => {
-		const { mode, setStreaming } = await createHarness();
-		setStreaming(true);
-		// A native surface reconciles a document instead of appending scrollback,
-		// so there is nothing to duplicate and no reason to hold a clipped preview
-		// above the prompt for the rest of the turn.
-		Object.defineProperty(mode.ui, "nativeRendering", { configurable: true, get: () => true });
-		try {
-			mode.presentCommandOutput(new Text("Context 112K / 1m", 1, 0));
-		} finally {
-			Reflect.deleteProperty(mode.ui, "nativeRendering");
-		}
-
-		expect(noticeText(mode)).toBe("");
-		expect(transcriptText(mode)).toContain("Context 112K / 1m");
+	beforeEach(() => {
+		streaming = true;
+		h.mode.clearTransientSessionUi();
+		for (const block of h.mode.shell.transcript.blocks()) h.mode.shell.transcript.remove(block);
 	});
 
-	it("counts commands rather than the components each one queues", async () => {
-		const { mode, setStreaming } = await createHarness();
-		setStreaming(true);
+	/** The deferred-output preview above the prompt. */
+	const notice = () => renderRows(() => DeferredCommand({ model: h.mode.hud.deferred })).join("\n");
+	const transcript = () => transcriptText(h.mode.shell);
+	const endTurn = async () => {
+		streaming = false;
+		await h.mode.eventController.handleEvent({ type: "agent_end", messages: [] } as AgentSessionEvent);
+	};
 
-		// One command commonly queues a spacer plus its panel; that is still one
-		// command from the user's point of view.
-		mode.presentCommandOutput([new Text("spacer", 1, 0), new Text("usage panel", 1, 0)]);
-		expect(noticeText(mode)).toContain("1 command output");
-
-		mode.presentCommandOutput(new Text("advisor panel", 1, 0));
-		expect(noticeText(mode)).toContain("2 command outputs");
+	it("previews mid-turn output at once, counting commands, without touching the transcript (#4806/#6767)", () => {
+		const { mode } = h;
+		// One command commonly queues a spacer plus its panel; that is still one command.
+		mode.presentCommandOutput(() => [
+			jsx("text", { text: "spacer" }),
+			jsx("text", { text: "Claude 5 Hour: 62% used" }),
+		]);
+		expect(notice()).toContain("Claude 5 Hour: 62% used");
+		expect(notice()).toContain("1 command output");
+		mode.presentCommandOutput(panel("advisor panel"));
+		expect(notice()).toContain("2 command outputs");
+		// A mid-turn transcript mount duplicates rows in native scrollback, which deferral stops.
+		expect(mode.shell.transcript.blocks()).toHaveLength(0);
 	});
 
-	it("caps a tall panel so the prompt stays on screen", async () => {
-		const { mode, setStreaming } = await createHarness();
-		setStreaming(true);
-		const tall = Array.from({ length: 200 }, (_, i) => `row ${i}`).join("\n");
+	it("mounts mid-turn output straight into the transcript on a Tern surface", () => {
+		vi.spyOn(h.mode.shell, "native").mockReturnValue(true);
+		h.mode.presentCommandOutput(panel("Context 112K / 1m"));
+		expect(notice()).toBe("");
+		expect(transcript()).toContain("Context 112K / 1m");
+	});
 
-		mode.presentCommandOutput(new Text(tall, 1, 0));
-
-		const rows = mode.deferredCommandContainer.render(120);
+	it("caps a tall panel so the prompt stays on screen", () => {
+		h.mode.presentCommandOutput(panel(Array.from({ length: 200 }, (_, i) => `row ${i}`).join("\n")));
+		const rows = renderRows(() => DeferredCommand({ model: h.mode.hud.deferred }));
 		expect(rows.length).toBeLessThan(60);
 		expect(rows.join("\n")).toContain("row 0");
 		expect(rows.join("\n")).toContain("more rows");
-		// The tail is not silently dropped: it arrives in full at the settle.
 		expect(rows.join("\n")).not.toContain("row 199");
 	});
 
-	it("clears the preview and mounts the panels once the turn settles", async () => {
-		const { mode, setStreaming } = await createHarness();
-		setStreaming(true);
-		mode.presentCommandOutput(new Text("usage panel", 1, 0));
-		expect(noticeText(mode)).not.toBe("");
+	it("mounts deferred output once, after the live reply, when the turn ends", async () => {
+		const streamedReply = h.mode.present(panel("agent is streaming"), { live: true });
+		h.mode.presentCommandOutput(panel("Deferred Output"));
+		expect(h.mode.shell.transcript.blocks()).toEqual([streamedReply]);
 
-		setStreaming(false);
-		mode.flushPendingCommandOutput();
+		await endTurn();
 
-		expect(noticeText(mode)).toBe("");
-		expect(transcriptText(mode)).toContain("usage panel");
+		expect(notice()).toBe("");
+		expect(h.mode.shell.transcript.blocks()).toHaveLength(2);
+		expect(transcript().match(/Deferred Output/g)).toHaveLength(1);
 	});
 
 	it("hides the preview after five seconds but still mounts the panels at the settle", async () => {
-		const { mode, setStreaming } = await createHarness();
 		vi.useFakeTimers();
 		try {
-			setStreaming(true);
-			mode.presentCommandOutput(new Text("mcp reload complete", 1, 0));
-			expect(noticeText(mode)).toContain("mcp reload complete");
+			h.mode.presentCommandOutput(panel("mcp reload complete"));
+			expect(notice()).toContain("mcp reload complete");
 
 			vi.advanceTimersByTime(4_999);
-			expect(noticeText(mode)).toContain("mcp reload complete");
+			expect(notice()).toContain("mcp reload complete");
 			vi.advanceTimersByTime(1);
-			expect(noticeText(mode)).toBe("");
+			expect(notice()).toBe("");
 
 			// Hiding the preview must not drop the output: it still lands in the transcript.
-			setStreaming(false);
-			mode.flushPendingCommandOutput();
-			expect(transcriptText(mode)).toContain("mcp reload complete");
+			await endTurn();
+			expect(transcript()).toContain("mcp reload complete");
 		} finally {
 			vi.useRealTimers();
 		}
 	});
 
 	it("restarts the five second window when another command is queued", async () => {
-		const { mode, setStreaming } = await createHarness();
 		vi.useFakeTimers();
 		try {
-			setStreaming(true);
-			mode.presentCommandOutput(new Text("first panel", 1, 0));
+			h.mode.presentCommandOutput(panel("first panel"));
 			vi.advanceTimersByTime(4_000);
-			mode.presentCommandOutput(new Text("second panel", 1, 0));
+			h.mode.presentCommandOutput(panel("second panel"));
 			vi.advanceTimersByTime(4_000);
 
-			expect(noticeText(mode)).toContain("second panel");
+			expect(notice()).toContain("second panel");
 			vi.advanceTimersByTime(1_000);
-			expect(noticeText(mode)).toBe("");
+			expect(notice()).toBe("");
 		} finally {
 			vi.useRealTimers();
 		}
 	});
 
-	it("shows no preview when the agent is idle, since output mounts immediately", async () => {
-		const { mode } = await createHarness();
-
-		mode.presentCommandOutput(new Text("usage panel", 1, 0));
-
-		expect(noticeText(mode)).toBe("");
-		expect(transcriptText(mode)).toContain("usage panel");
+	it("shows no preview when the agent is idle, since output mounts immediately", () => {
+		streaming = false;
+		h.mode.presentCommandOutput(panel("usage panel"));
+		expect(notice()).toBe("");
+		expect(transcript()).toContain("usage panel");
 	});
 
-	it("drops a stale preview when the session is reset while output is queued", async () => {
-		const { mode, setStreaming } = await createHarness();
-		setStreaming(true);
-		mode.presentCommandOutput(new Text("usage panel", 1, 0));
-		expect(noticeText(mode)).not.toBe("");
+	it("a session reset drops the queued preview, so a later command previews alone", () => {
+		h.mode.presentCommandOutput(panel("stale panel"));
+		// The reset keeps the session id: nothing downstream can recognise the leftover queue as stale.
+		h.mode.clearTransientSessionUi();
+		expect(notice()).toBe("");
 
-		mode.clearTransientSessionUi();
-
-		expect(noticeText(mode)).toBe("");
+		h.mode.presentCommandOutput(panel("fresh panel"));
+		expect(notice()).toContain("fresh panel");
+		expect(notice()).not.toContain("stale panel");
+		expect(notice()).toContain("1 command output");
 	});
 
-	it("starts the queue over after a reset, so a later command previews alone", async () => {
-		const { mode, setStreaming } = await createHarness();
-		setStreaming(true);
-		mode.presentCommandOutput(new Text("stale panel", 1, 0));
+	it("drops deferred command output when the session changes before agent_end", async () => {
+		const streamedReply = h.mode.present(panel("old session is streaming"), { live: true });
+		const previousSessionId = h.session.sessionManager.getSessionId();
+		h.mode.presentCommandOutput(panel("Deferred Output"));
+		await h.session.newSession();
+		expect(h.session.sessionManager.getSessionId()).not.toBe(previousSessionId);
 
-		// The reset keeps the same session id here, so nothing downstream can
-		// recognise the leftover queue as stale; it has to be dropped at the reset.
-		mode.clearTransientSessionUi();
-		mode.presentCommandOutput(new Text("fresh panel", 1, 0));
+		await endTurn();
 
-		const notice = noticeText(mode);
-		expect(notice).toContain("fresh panel");
-		expect(notice).not.toContain("stale panel");
-		expect(notice).toContain("1 command output");
-		expect(notice).not.toContain("2 command outputs");
+		expect(h.mode.shell.transcript.blocks()).toEqual([streamedReply]);
+	});
+
+	it("opens the usage dashboard overlay without touching the transcript, even mid-stream (#6767)", async () => {
+		const reports: UsageReport[] = [{ provider: "openai-codex", fetchedAt: 0, limits: [] }];
+		const streamedReply = h.mode.present(panel("agent is streaming"), { live: true });
+		const showDashboard = vi.spyOn(h.mode, "showUsageDashboard").mockImplementation(() => {});
+
+		await h.mode.handleUsageCommand(reports);
+		expect(showDashboard).toHaveBeenCalledWith(reports, undefined);
+		expect(h.mode.shell.transcript.blocks()).toEqual([streamedReply]);
+
+		await endTurn();
+		expect(h.mode.shell.transcript.blocks()).toEqual([streamedReply]);
 	});
 });

@@ -1,7 +1,7 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
-import { Agent } from "@oh-my-pi/pi-agent-core";
-import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
+import { Agent, type AgentMessage } from "@oh-my-pi/pi-agent-core";
+import { type Args, parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { createSessionManager } from "@oh-my-pi/pi-coding-agent/main";
@@ -11,22 +11,23 @@ import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { resetSessionStorageForTesting } from "@oh-my-pi/pi-coding-agent/session/session-storage-env";
 import * as natives from "@oh-my-pi/pi-natives";
-import { initTheme } from "@oh-my-pi/pi-tui/theme";
 import * as binaryReload from "../src/session/binary-hot-reload";
 import * as remoteTarget from "../src/session/omp-remote-target";
 import * as workerClient from "../src/subprocess/worker-client";
 import { postmortem, TempDir } from "@oh-my-pi/pi-utils";
+import { initTheme } from "../src/ui/theme/service";
+import { createModeTerminal } from "./helpers/mode-terminal";
 
 describe("InteractiveMode restart", () => {
 	let tempDir: TempDir;
 	let authStorage: AuthStorage;
 	let sessionManager: SessionManager;
 	let session: AgentSession | undefined;
-	let originalArgv: string[];
+	const originalArgv = [...process.argv];
 	let originalSessionsDbUrl: string | undefined;
 
-	beforeAll(() => initTheme());
 	beforeEach(async () => {
+		initTheme();
 		resetSettingsForTest();
 		originalSessionsDbUrl = process.env.SESSIONS_DB_URL;
 		delete process.env.SESSIONS_DB_URL;
@@ -34,7 +35,6 @@ describe("InteractiveMode restart", () => {
 		tempDir = TempDir.createSync("@omp-restart-");
 		await Settings.init({ inMemory: true, cwd: tempDir.path() });
 		authStorage = await AuthStorage.create(path.join(tempDir.path(), "auth.db"));
-		originalArgv = process.argv;
 		sessionManager = SessionManager.create(tempDir.path(), path.join(tempDir.path(), "persona sessions"));
 	});
 
@@ -52,7 +52,16 @@ describe("InteractiveMode restart", () => {
 		resetSettingsForTest();
 	});
 
-	async function restart(argv: string[]): Promise<string[]> {
+	/** Persist `sessionManager`'s journal and return its file and id. */
+	async function persist(): Promise<{ file: string; id: string }> {
+		await sessionManager.ensureOnDisk();
+		const file = sessionManager.getSessionFile();
+		if (!file) throw new Error("expected persisted journal");
+		return { file, id: sessionManager.getSessionId() };
+	}
+
+	/** Restart with `argv` and parse the replacement command's arguments from `--model` on. */
+	async function restart(argv: string[]): Promise<{ parsed: Args; command: string[] }> {
 		const modelRegistry = new ModelRegistry(authStorage);
 		const model = modelRegistry.find("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("expected bundled model");
@@ -62,9 +71,15 @@ describe("InteractiveMode restart", () => {
 			settings: Settings.isolated(),
 			modelRegistry,
 		});
-		const mode = new InteractiveMode(session, "test");
-		mode.ui.requestRender = () => {};
-		mode.ui.terminal.drainInput = async () => {};
+		const mode = new InteractiveMode(
+			session,
+			"test",
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			createModeTerminal().frame,
+		);
 		process.argv = [originalArgv[0], originalArgv[1], ...argv];
 		// Stop only at the process replacement boundary; teardown and argv production run for real.
 		const exec = vi.spyOn(natives, "execReplace").mockImplementation(() => undefined as never);
@@ -75,14 +90,27 @@ describe("InteractiveMode restart", () => {
 		await mode.restart();
 		const command = process.platform === "win32" ? spawn.mock.calls[0]?.[0] : exec.mock.calls[0]?.[1];
 		if (!Array.isArray(command)) throw new Error("expected replacement command");
-		return command;
+		return { parsed: parseArgs(command.slice(command.indexOf("--model"))), command };
+	}
+
+	/** Open what the restarted process would resume and check it is the journal `file`/`id` with `messages`. */
+	async function expectResumes(parsed: Args, { file, id }: { file: string; id: string }, messages: AgentMessage[]) {
+		const resumed = await createSessionManager(parsed, tempDir.path(), Settings.isolated());
+		if (!resumed) throw new Error("expected resumed journal");
+		try {
+			expect(resumed.getSessionFile()).toBe(path.resolve(file));
+			expect(resumed.getSessionId()).toBe(id);
+			expect(resumed.buildSessionContext().messages).toEqual(messages);
+		} finally {
+			await resumed.close();
+		}
 	}
 
 	it("keeps the upstream launcher when no newer live binary is observed", async () => {
 		vi.spyOn(remoteTarget, "resolveOmpRemoteTarget").mockReturnValue(undefined);
 		vi.spyOn(binaryReload, "restartLiveExecutable").mockReturnValue(undefined);
 		vi.spyOn(workerClient, "resolveRestartCmd").mockReturnValue(["/launcher/omp"]);
-		expect((await restart(["--model", "anthropic/claude-sonnet-4-5"])).slice(0, 1)).toEqual(["/launcher/omp"]);
+		expect((await restart(["--model", "anthropic/claude-sonnet-4-5"])).command[0]).toEqual("/launcher/omp");
 	});
 
 	it("restarts onto the observed live build rather than the stale launcher", async () => {
@@ -90,7 +118,7 @@ describe("InteractiveMode restart", () => {
 		vi.spyOn(binaryReload, "restartLiveExecutable").mockReturnValue("/new-build/omp");
 		vi.spyOn(workerClient, "resolveRestartEntryCmd").mockImplementation(executable => [executable!]);
 		vi.spyOn(workerClient, "resolveRestartCmd").mockReturnValue(["/stale-launcher/omp"]);
-		expect((await restart(["--model", "anthropic/claude-sonnet-4-5"])).slice(0, 1)).toEqual(["/new-build/omp"]);
+		expect((await restart(["--model", "anthropic/claude-sonnet-4-5"])).command[0]).toEqual("/new-build/omp");
 	});
 
 	it("resumes an explicitly opened persona journal without rediscovering its ID", async () => {
@@ -112,16 +140,13 @@ describe("InteractiveMode restart", () => {
 			},
 			timestamp: 2,
 		});
-		await sessionManager.ensureOnDisk();
-		const file = sessionManager.getSessionFile();
-		if (!file) throw new Error("expected persisted journal");
-		const id = sessionManager.getSessionId();
+		const journal = await persist();
 		const transcript = sessionManager.buildSessionContext().messages;
 		await sessionManager.close();
-		sessionManager = await SessionManager.open(file);
-		const command = await restart([
+		sessionManager = await SessionManager.open(journal.file);
+		const { parsed } = await restart([
 			"--session",
-			file,
+			journal.file,
 			"--model",
 			"anthropic/claude-sonnet-4-5",
 			"--append-system-prompt",
@@ -134,18 +159,9 @@ describe("InteractiveMode restart", () => {
 			"openai-codex/gpt-6.1-sol:high",
 			"initial request",
 		]);
-		const parsed = parseArgs(command.slice(command.indexOf("--model")));
 		expect(parsed.model).toBe("openai-codex/gpt-6.1-sol:high");
 		expect(parsed.messages).toEqual([]);
-		const resumed = await createSessionManager(parsed, tempDir.path(), Settings.isolated());
-		if (!resumed) throw new Error("expected resumed journal");
-		try {
-			expect(resumed.getSessionFile()).toBe(file);
-			expect(resumed.getSessionId()).toBe(id);
-			expect(resumed.buildSessionContext().messages).toEqual(transcript);
-		} finally {
-			await resumed.close();
-		}
+		await expectResumes(parsed, journal, transcript);
 	});
 
 	it("resumes a journal created in a flag-looking relative directory", async () => {
@@ -153,29 +169,18 @@ describe("InteractiveMode restart", () => {
 		await sessionManager.close();
 		sessionManager = SessionManager.create(tempDir.path(), relativeDir.path());
 		sessionManager.appendMessage({ role: "user", content: "saved request", timestamp: 1 });
-		await sessionManager.ensureOnDisk();
-		const file = sessionManager.getSessionFile();
-		if (!file) throw new Error("expected persisted journal");
-		const id = sessionManager.getSessionId();
-		const command = await restart(["--model", "anthropic/claude-sonnet-4-5", `--session-dir=${relativeDir.path()}`]);
-		const parsed = parseArgs(command.slice(command.indexOf("--model")));
-		const resumed = await createSessionManager(parsed, tempDir.path(), Settings.isolated());
-		if (!resumed) throw new Error("expected resumed journal");
-		try {
-			expect(resumed.getSessionFile()).toBe(path.resolve(file));
-			expect(resumed.getSessionId()).toBe(id);
-			expect(resumed.buildSessionContext().messages).toEqual([
-				{ role: "user", content: "saved request", timestamp: 1 },
-			]);
-		} finally {
-			await resumed.close();
-		}
+		const journal = await persist();
+		const { parsed } = await restart([
+			"--model",
+			"anthropic/claude-sonnet-4-5",
+			`--session-dir=${relativeDir.path()}`,
+		]);
+		await expectResumes(parsed, journal, [{ role: "user", content: "saved request", timestamp: 1 }]);
 	});
 
 	it("does not resume a journal that has never materialized", async () => {
 		const file = sessionManager.getSessionFile();
-		const command = await restart(["--model", "anthropic/claude-sonnet-4-5", "initial request"]);
-		const parsed = parseArgs(command.slice(command.indexOf("--model")));
+		const { parsed } = await restart(["--model", "anthropic/claude-sonnet-4-5", "initial request"]);
 		expect(parsed.resume).toBeUndefined();
 		expect(parsed.messages).toEqual([]);
 		expect(sessionManager.isSessionOnDisk()).toBe(false);

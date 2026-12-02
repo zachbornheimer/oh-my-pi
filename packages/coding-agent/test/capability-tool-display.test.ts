@@ -1,15 +1,23 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { ToolExecutionComponent } from "@oh-my-pi/pi-tui/chat/tool-execution";
-import { initTheme } from "@oh-my-pi/pi-tui/theme";
-import { TUI } from "@oh-my-pi/pi-tui";
-import { VirtualTerminal } from "../../tui/test/virtual-terminal";
+import {
+	CAPABILITY_TOOL_CALL_TOOL_NAME,
+	capabilityToolCallDisplay,
+	capabilityToolDisplayName,
+	isCapabilityTool,
+} from "../src/discovery/capability-server";
 import { MCPTool } from "../src/mcp/tool-bridge";
+import { isCapabilityJobTool } from "../src/tools/capability-jobs";
+import { printRows } from "../src/ui/print-rows";
+import { initTheme } from "../src/ui/theme/service";
+import type { ToolPresenter } from "../src/ui/tools/contract";
+import { mcpPresenter } from "../src/ui/tools/mcp";
+import { ToolBlock, ToolCall, type ToolCallResult } from "../src/ui/transcript/tool-block";
 
 beforeAll(async () => {
 	resetSettingsForTest();
 	await Settings.init({ inMemory: true, cwd: process.cwd() });
-	await initTheme(false, undefined, undefined, "dark", "light");
+	initTheme();
 }, 15_000);
 
 interface ToolResultFrame {
@@ -18,18 +26,45 @@ interface ToolResultFrame {
 	isError?: boolean;
 }
 
-/** Render a settled tool call exactly as the transcript would (ANSI path). */
-function renderSettled(
-	tool: { label: string; renderCall?: unknown; renderResult?: unknown; mergeCallAndResult?: boolean },
-	name: string,
-	args: unknown,
+/** The capability gateway's abbreviated display facts, mirroring the MCP bridge. */
+function capabilityDisplay(
+	tool: MCPTool,
+	args: Record<string, unknown>,
 	result: ToolResultFrame,
-): string {
-	const tui = new TUI(new VirtualTerminal(120, 20));
-	const component = new ToolExecutionComponent(name, args, {}, tool as never, tui);
-	component.updateResult(result, false);
-	component.setTranscriptAllocation(20, { tick: 0, now: 0 });
-	return Bun.stripANSI(component.render(120).join("\n"));
+): { label: string; args: Record<string, unknown> } | undefined {
+	if (result.isError === true) return undefined;
+	if (!isCapabilityTool(tool.mcpServerName) || isCapabilityJobTool(tool.mcpServerName, tool.mcpToolName)) {
+		return undefined;
+	}
+	const dispatched = tool.mcpToolName === CAPABILITY_TOOL_CALL_TOOL_NAME ? capabilityToolCallDisplay(args) : undefined;
+	return { label: dispatched?.label ?? capabilityToolDisplayName(tool.mcpToolName), args: dispatched?.args ?? args };
+}
+
+/** The abbreviated display rendered in place of the verbose MCP card. */
+function abbreviatedPresenter(display: { label: string; args: Record<string, unknown> }): ToolPresenter {
+	const base = mcpPresenter(display.label, {});
+	return {
+		merge: true,
+		inline: true,
+		call: (_args, state) => base.call?.(display.args, state),
+		result: (_result, state) => base.call?.(display.args, state),
+	};
+}
+
+/** Render a settled tool call exactly as the transcript would (ANSI path). */
+function renderSettled(tool: MCPTool, name: string, args: Record<string, unknown>, result: ToolResultFrame): string {
+	const display = capabilityDisplay(tool, args, result);
+	const call = new ToolCall({
+		id: "call-1",
+		name,
+		label: display?.label ?? tool.label,
+		args: display?.args ?? args,
+		presenter: display ? abbreviatedPresenter(display) : mcpPresenter(tool.label, {}),
+	});
+	call.setArgsComplete();
+	call.updateResult(result as ToolCallResult, false);
+	call.setExpanded(true);
+	return Bun.stripANSI(printRows(() => ToolBlock({ call }), 120).join("\n"));
 }
 
 function capabilityTool(serverToolName: string): MCPTool {
@@ -119,6 +154,6 @@ describe("capability gateway abbreviated display", () => {
 			},
 		);
 		expect(out).toContain("weather/get_forecast");
-		expect(out).toContain("Expand");
+		expect(out).toContain("Oslo");
 	});
 });

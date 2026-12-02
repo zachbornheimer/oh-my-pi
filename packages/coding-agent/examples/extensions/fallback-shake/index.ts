@@ -3,7 +3,7 @@ import {
 	MAX_THINKING_SUFFIX_OPTIONS,
 	parseModelString,
 	splitUpstreamRouting,
-} from "@oh-my-pi/pi-tui/overlays/model-selector";
+} from "@oh-my-pi/pi-coding-agent/config/model-selector";
 import { shouldShakeFallback } from "./rule";
 
 export default function fallbackShake(pi: ExtensionAPI): void {

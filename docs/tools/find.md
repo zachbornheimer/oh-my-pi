@@ -10,21 +10,21 @@
 | content  | `pattern`                   | `ContentSearch` in `jfind/content-search.ts`: exact, complete regex          | [find-content-search.md](./find-content-search.md) |
 | names    | `glob` and/or `path` alone  | `NameSearch` in `jfind/name-search.ts`: exact file and directory names       | [find-name-search.md](./find-name-search.md)       |
 
-Schema (`jfind/modes.ts`): `{query?, grep_keywords?, pattern?, glob?, path?, case?, gitignore?, hidden?, limit?, skip?}`. Modes are exclusive; an argument that belongs to another mode is refused with a `ToolError` that says why and which arguments to use. Content and names results carry `details.mode` (`"content"` or `"names"`) so the renderers dispatch to `contentSearchRenderer` / `nameSearchRenderer`. The sections below describe the semantic mode unless stated otherwise.
+Schema (`jfind/modes.ts`): `{query?, grep_keywords?, pattern?, glob?, path?, case?, gitignore?, hidden?, limit?, skip?}`. `pattern` takes precedence over `query`, with a note that the query was not used. Arguments ignored by the chosen mode are reported as notes rather than silently applied; a call with no search input is refused. Content and names results carry `details.mode` (`"content"` or `"names"`), and the reactive find presenter dispatches to the content or names presenter. The sections below describe semantic mode unless stated otherwise.
 
 ## Source
 
 - Entry: `packages/coding-agent/src/tools/jfind/index.ts`
 - Model-facing prompt: `packages/coding-agent/src/prompts/tools/find.md`
 - Key collaborators:
-  - `packages/coding-agent/src/tools/jfind/cascade.ts` — the search strategy and its bounded-parallel request dispatcher
-  - `packages/coding-agent/src/tools/jfind/keywords.ts` — query → lexical keywords (quoted phrases, stopword removal, cheap stemming)
-  - `packages/coding-agent/src/tools/jfind/lexical.ts` — native grep keyword index, IDF weights, file scoring
-  - `packages/coding-agent/src/tools/jfind/tree.ts` — eligible file listing (deny lists, credential filter) and the tagged tree rendering
-  - `packages/coding-agent/src/tools/jfind/passages.ts` — byte-bounded windows, sketches, heat-range merging
-  - `packages/coding-agent/src/tools/jfind/questions.ts` — the three judgment request shapes; question text in `packages/coding-agent/src/prompts/judge/find.json`
-  - `packages/coding-agent/src/judgment/index.ts` — resolves the `judge` model role that answers every question
-  - `packages/tui/src/tools/find.ts` — transcript renderer (score gauges, hyperlinked ranges, live phase progress) and the `FindToolDetails` type
+   - `packages/coding-agent/src/tools/jfind/cascade.ts` — the search strategy and its bounded-parallel request dispatcher
+   - `packages/coding-agent/src/tools/jfind/keywords.ts` — query → lexical keywords (quoted phrases, stopword removal, cheap stemming)
+   - `packages/coding-agent/src/tools/jfind/lexical.ts` — native grep keyword index, IDF weights, file scoring
+   - `packages/coding-agent/src/tools/jfind/tree.ts` — eligible file listing (deny lists, credential filter) and the tagged tree rendering
+   - `packages/coding-agent/src/tools/jfind/passages.ts` — byte-bounded windows, sketches, heat-range merging
+   - `packages/coding-agent/src/tools/jfind/questions.ts` — the three judgment request shapes; question text in `packages/coding-agent/src/prompts/judge/find.json`
+   - `packages/coding-agent/src/judgment/index.ts` — resolves the `judge` model role that answers every question
+   - `packages/coding-agent/src/ui/tools/find.tsx` — transcript renderer (score gauges, hyperlinked ranges, live phase progress); `packages/coding-agent/src/tools/details/find.ts` — the `FindToolDetails` type
 
 The cascade follows the semantic-search strategy of [jegrep](https://github.com/can1357/jegrep): lexical pre-ranking, filename judgments, passage sketches, then full-passage verification.
 
@@ -37,14 +37,16 @@ The cascade follows the semantic-search strategy of [jegrep](https://github.com/
 | Field           | Type       | Required | Description                                                                                                                                                                                                                                                                                                                                                                                                               |
 | --------------- | ---------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `query`         | `string`   | Yes      | Plain-language description of the behavior or concept to locate. Quoted phrases are matched whole in the lexical pass. Whitespace-only queries are rejected.                                                                                                                                                                                                                                                              |
-| `grep_keywords` | `string[]` | Yes      | Extra identifiers or terms for the lexical pre-ranking, in addition to those derived from `query`. `[]` when nothing specific comes to mind.                                                                                                                                                                                                                                                                              |
+| `grep_keywords` | `string[]` | No | Extra identifiers or terms for lexical pre-ranking, in addition to those derived from `query`. Omitted or `[]` when nothing specific comes to mind. |
 | `path`          | `string`   | No       | Directory or single file to search: a host path or an internal URL (`omp://` for all harness docs, `omp://<file>.md` for one doc, `skill://<name>`, `local://notes`). Paths resolve against the session cwd (`~` expanded, a bare `/` means the workspace root). Omitted or empty defaults to the cwd. A missing path is rejected. A trailing `:start-end` selector on a URL is rejected too — `find` judges whole files. |
 
 Internal URLs are searched in place: the native listing and lexical scan and the file reads go through the session's URL filesystem (`InternalUrlFilesystem`, at the call's approval tier: `read`, or `exec` when `path` names `ssh://`, as for the other modes), which is the same one the bash tool uses. Virtual documents need no local files, and file-backed schemes resolve to their host files. Hits under a URL scope are URLs (`omp://tools/read.md`). Open them directly with `read`, including with `:start-end` selectors (`read omp://tools/read.md:50-100`). Hidden files are excluded unless the file is named as the scope. Host hit paths are cwd-relative within the session cwd and absolute outside it, not relative to the searched directory, so `read` and hyperlinks resolve without knowing the scope.
 
-`find.enabled` defaults to `auto`. It enables `find` when the first usable candidate for the `judge` role is a native judge, such as TypeSafe Jev or OpenAI Decisions. Prompted on-device and chat judges do not qualify for `auto`. `on` enables `find` regardless of the judge, and `off` disables it. Once enabled it is an essential (top-level) tool, never mounted as a tool command.
+`find.enabled` defaults to `auto`. The unified tool stays available for exact content and name searches without a judge; `off` disables it. Semantic mode still requires a usable judge model, with `auto` following native-judge availability and `on` permitting configured prompted judges. It is an essential (top-level) tool, never mounted as a tool command.
 
 `find.hitThreshold` (a number above 0, up to 1; unset keeps `0.20`) sets τ, the verified-passage probability a file needs before it is reported as a hit, which is also the floor for the line ranges listed. It applies to the tool and to `omp find`. The default suits TypeSafe Jev. Decision models calibrate differently, and a judge whose probabilities run higher on unrelated passages needs a higher τ to keep the same precision.
+
+`find.timeoutMs` (milliseconds, an integer from `1000` to `600000`; default `20000`) is the wall-clock budget of the semantic mode of one `find` tool call. A slow or serial judge, such as a self-hosted model answering one request at a time, needs a longer one; `omp find` is not bounded by it.
 
 Use `query` when the implementing location is unknown. Use `pattern` for known literals, regexes, or symbols, and `glob` for names. Scope a known subsystem and batch related questions. Scores below about `0.4` are weak evidence: widen the description or repeat with `pattern` before concluding absence. The tool has no hidden-file option in semantic mode; the CLI's `--hidden` is not a tool parameter.
 
@@ -84,14 +86,15 @@ Each judged phase drains through a dispatcher with 16 requests in flight before 
 
 - Candidates judged by name: 128; files read: 20; windows per file: 24; window size: 8 KB; sketch: 384 B; passages verified: 40; sketch cutoff 0.45; hit threshold 0.20, or `find.hitThreshold` (`packages/coding-agent/src/tools/jfind/cascade.ts`).
 - Native lexical scan timeout: 30 s. Native judgments use `NativeJudge` (10 s per attempt, up to three attempts); the tool's 20 s wall budget can abort them earlier.
-- Per-call wall-clock budget: `20_000ms` (`FIND_TIMEOUT_MS` in `packages/coding-agent/src/tools/jfind/index.ts`), so a stalled judge never blocks the turn. Running out during verification returns the hits verified so far, marked partial; running out earlier, or before any hit was verified, raises a timeout error. The `omp find` CLI is not bounded this way.
+- Per-call wall-clock budget: `find.timeoutMs` (default `20000`, an integer from `1000` to `600000`), so a stalled judge never blocks the turn. Running out during verification returns the hits verified so far, marked partial; running out earlier, or before any hit was verified, raises a timeout error. The `omp find` CLI is not bounded this way.
 - Files over 4 MB are scanned by the lexical pass only up to the native grep cap and read only up to 4 MB (trimmed to the last full line).
 
 ## Errors
 
 - `ToolError` for an empty `query`, a `path` that does not exist (`Path not found: …`) or is neither a file nor a directory, a URL `:start-end` selector, or a session without a model registry.
 - Judge failures are not thrown: a failed request leaves its entries unjudged (filename and verification) or routes them onward as unknown (sketch scoring, so an outage never prunes). Failures are listed in the footer; the result becomes an error only when every request failed.
-- ``find timed out after 20.0s at "<phase>", before any passage was verified. This is not evidence of absence; narrow `path`, or use `pattern` (exact regex, no judge).`` when the `FIND_TIMEOUT_MS` (20 s) wall-clock budget elapses with nothing verified (before any file was judged, the message instead says `before any file was judged` and suggests narrowing `path` or using `pattern`); `<phase>` is the last progress message (`lexical scan`, `filename ranking 64/128`, …). A caller abort is rethrown as-is, not converted.
+- If the `find.timeoutMs` budget expires before the cascade returns, or the caller aborts that model step, `find` reports the cause and performs a bounded literal search for nonempty `grep_keywords`. These hits are explicitly not semantically judged, stay in the requested scope, and cap at 200 matches. Without keywords the result reports the cause and suggests `find` with `pattern`/`glob` instead.
+- If a cascade returned but no passage was verified before the budget expired, a timeout error names the last phase and suggests narrowing `path` or using `pattern` (exact regex, no judge). This is not evidence of absence.
 
 ## Notes
 

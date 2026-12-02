@@ -11,7 +11,7 @@
  * for an exact one.
  */
 import { type } from "@oh-my-pi/omptype";
-import { ToolError } from "@oh-my-pi/pi-tui/tools/tool-errors";
+import { ToolError } from "../tool-errors";
 import { hasGlobPathChars } from "../path-utils";
 import type { GrepToolInput } from "./content-search";
 import type { GlobToolInput } from "./name-search";

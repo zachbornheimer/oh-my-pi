@@ -13,7 +13,7 @@ export type {
 	MCPResourceLinkContent,
 	MCPTextContent,
 	MCPToolDetails,
-} from "@oh-my-pi/pi-tui/tools/mcp";
+} from "../tools/details/mcp";
 // Client
 export * from "./binary-watch";
 export * from "./client";
