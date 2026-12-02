@@ -1,5 +1,6 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import { resolveSessionStorage } from "../session/session-storage-env";
 import type { Model } from "@oh-my-pi/pi-ai";
 import type { VcsGitRepo } from "@oh-my-pi/pi-natives";
 import * as vcs from "@oh-my-pi/pi-natives/vcs";
@@ -603,7 +604,11 @@ export class SecurityCoordinator {
 				throw new Error(`Security scan model is unavailable: ${plan.model.provider}/${plan.model.modelId}`);
 			const sessionsDirectory = path.join(store.projectDirectory, "sessions");
 			await fs.mkdir(sessionsDirectory, { recursive: true, mode: 0o700 });
-			const sessionManager = SessionManager.create(executionTarget.cwd, sessionsDirectory);
+			const sessionManager = SessionManager.create(
+				executionTarget.cwd,
+				sessionsDirectory,
+				await resolveSessionStorage(),
+			);
 			const publicationTool = createSecurityPublicationTool({
 				plan,
 				scanId: record.snapshot.scanId,

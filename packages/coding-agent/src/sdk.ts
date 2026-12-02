@@ -491,6 +491,7 @@ import {
 } from "./session/context-settings";
 import { cfgTaskBatch, cfgTaskCrossInstance, cfgTaskDisabledAgents, cfgTaskEager, ovnfsCommand } from "./task/settings";
 import { takeStartTrigger } from "./session/host-events";
+import { resolveSessionStorage } from "./session/session-storage-env";
 
 /** Agent-level tool-call switches, snapshotted by the agent loop per prompt run. */
 const cfgToolCallSwitches = combine({
@@ -2238,7 +2239,14 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 	const sessionManager =
 		options.sessionManager ??
 		(await logger.time("sessionManager", async () =>
-			SessionManager.create(cwd, await SessionManager.getDefaultSessionDirAsync(cwd, agentDir)),
+		{
+			const storage = await resolveSessionStorage();
+			return SessionManager.create(
+				cwd,
+				await SessionManager.getDefaultSessionDirAsync(cwd, agentDir, storage),
+				storage,
+			);
+		}
 		));
 	const configuredDirs = options.additionalDirectories
 		? options.additionalDirectories
@@ -2789,6 +2797,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			get findHintVisible() {
 				return session?.getFindHintVisible();
 			},
+			get seanceSourceArtifactsDir() { return sessionManager.getSeanceSourceArtifactsDir() ?? undefined; },
 			restrictToolNames,
 			allowRestrictedExtensionTools,
 			get hasEditTool() {
