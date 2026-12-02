@@ -36,6 +36,11 @@ describe("hasMultiplexerSession", () => {
 		["orca", { ORCA_PANE_KEY: ORCA.ORCA_PANE_KEY }, false],
 		["orca", { ...ORCA, ORCA_WORKTREE_ID: " " }, false],
 		["orca", { TERM_PROGRAM: "orca" }, false],
+		["tern", { TERN_PANE_SOCKET: "/tmp/tern.sock", TERN_PANE: "42" }, true],
+		["tern", { TERN_PANE_SOCKET: "/tmp/tern.sock" }, false],
+		["tern", { TERN_PANE_SOCKET: "/tmp/tern.sock", TERN_PANE: "pane-1" }, false],
+		["tern", { TERN_PANE_SOCKET: " ", TERN_PANE: "42" }, false],
+		["tern", { TERM_PROGRAM: "tern" }, false],
 	])("%s %j → %s", (id, env, expected) => {
 		expect(hasMultiplexerSession(id, env)).toBe(expected);
 	});
@@ -56,6 +61,8 @@ describe("classifyMultiplexer / insideMultiplexer", () => {
 		[{ ...ORCA, TMUX: "s" }, "tmux", true],
 		[{ ...ORCA, ZELLIJ: "0" }, "zellij", true],
 		[{ ...ORCA, TERM: "tmux-256color" }, "tmux", true],
+		// A Tern pane is a session marker only: it never classifies, so the direct render path stays.
+		[{ TERN_PANE_SOCKET: "/tmp/tern.sock", TERN_PANE: "42" }, null, false],
 		[{ TERM_PROGRAM: "orca" }, null, false],
 		[{ ORCA_WORKTREE_ID: ORCA.ORCA_WORKTREE_ID }, null, false],
 		[{ WMUX: "0" }, null, false],
@@ -66,7 +73,17 @@ describe("classifyMultiplexer / insideMultiplexer", () => {
 	});
 
 	it("lists every key classification reads, so a sanitized env classifies as a direct terminal", () => {
-		const env = { ...ORCA, HERDR_PANE_ID: "p1", TMUX: "s", STY: "x", ZELLIJ: "0", WMUX: "1", TERM: "tmux-256color" };
+		const env = {
+			...ORCA,
+			TERN_PANE_SOCKET: "/tmp/tern.sock",
+			TERN_PANE: "42",
+			HERDR_PANE_ID: "p1",
+			TMUX: "s",
+			STY: "x",
+			ZELLIJ: "0",
+			WMUX: "1",
+			TERM: "tmux-256color",
+		};
 		const sanitized: Record<string, string> = { ...env };
 		for (const key of MULTIPLEXER_ENV_KEYS) delete sanitized[key];
 		expect(classifyMultiplexer(sanitized)).toBe(null);
