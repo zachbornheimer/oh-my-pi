@@ -62,9 +62,9 @@ describe("tool path root alias", () => {
 	});
 
 	it.each([
-		["grep", { pattern: "root-alias-needle", path: "/" }, ["search.txt"]],
+		["find", { pattern: "root-alias-needle", path: "/" }, ["search.txt"]],
 		["read", { path: "/" }, ["search.txt", "sample.ts"]],
-		["glob", { path: "/" }, ["search.txt", "sample.ts"]],
+		["find", { path: "/" }, ["search.txt", "sample.ts"]],
 		["ast_grep", { pat: "rootAliasSymbol", path: "/**/*.ts" }, ["sample.ts"]],
 	] as const)("%s uses the session cwd for a slash-rooted path", async (name, args, files) => {
 		const tools = await createTools(createTestSession(tempDir));
