@@ -40,6 +40,29 @@ import { type MCPFetchInit, mcpFetch, withoutHeader } from "./header-policy";
 const HTTP_SSE_CONNECT_TIMEOUT_MS = 1_000;
 const DEFAULT_SSE_RETRY_MS = 3_000;
 
+const MAX_HTTP_DATE_WAIT_MS = 86_400_000;
+
+/**
+ * The wait an HTTP 429 names, in milliseconds: its `Retry-After` header (delta-seconds or HTTP-date),
+ * else a `retryAfter` or `requestsResetAt` field in the body. Undefined when it names no wait.
+ */
+export function rateLimitDelayMs(headers: Headers, body: string, nowMs: number): number | undefined {
+	const header = headers.get("Retry-After");
+	if (header !== null) {
+		if (header.trim() !== "" && Number.isFinite(Number(header))) return Math.max(0, Number(header) * 1000);
+		const date = Date.parse(header);
+		if (Number.isFinite(date)) return Math.max(0, Math.min(date - nowMs, MAX_HTTP_DATE_WAIT_MS));
+	}
+	const retryAfter = /"retryAfter"\s*:\s*(\d+)/.exec(body);
+	if (retryAfter !== null) return Math.max(0, Number(retryAfter[1]) * 1000);
+	const resetAt = /"requestsResetAt"\s*:\s*"([^"]+)"/.exec(body);
+	if (resetAt !== null) {
+		const at = Date.parse(resetAt[1]);
+		if (Number.isFinite(at)) return Math.max(0, Math.min(at - nowMs, MAX_HTTP_DATE_WAIT_MS));
+	}
+	return undefined;
+}
+
 interface SSEResumeState {
 	lastEventId: string | null;
 	retryMs: number;
@@ -521,7 +544,12 @@ export class HttpTransport implements MCPTransport {
 					stage,
 					failure: "http_status",
 					message: `HTTP ${response.status}: ${text}${suffix}`,
-					retryable: response.status === 404 || response.status === 502 || response.status === 503,
+					retryable:
+						response.status === 404 ||
+						response.status === 429 ||
+						response.status === 502 ||
+						response.status === 503,
+					retryAfterMs: response.status === 429 ? rateLimitDelayMs(response.headers, text, Date.now()) : undefined,
 					code: response.status,
 					traceId,
 				});
@@ -832,7 +860,12 @@ export class HttpTransport implements MCPTransport {
 					stage,
 					failure: "http_status",
 					message: `HTTP ${response.status}: ${text}`,
-					retryable: response.status === 404 || response.status === 502 || response.status === 503,
+					retryable:
+						response.status === 404 ||
+						response.status === 429 ||
+						response.status === 502 ||
+						response.status === 503,
+					retryAfterMs: response.status === 429 ? rateLimitDelayMs(response.headers, text, Date.now()) : undefined,
 					code: response.status,
 					traceId,
 				});

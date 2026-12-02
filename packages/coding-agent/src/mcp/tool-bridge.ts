@@ -28,7 +28,7 @@ import { formatApprovalArguments } from "../tools/approval";
 import { ToolAbortError, throwIfAborted } from "../tools/tool-errors";
 import { schemaDeclaresIntentField } from "../utils/tool-schema";
 import { callTool } from "./client";
-import { formatMCPToolFailure, MCPTransportError } from "./errors";
+import { formatMCPToolFailure, MCPTransportError, mcpRateLimitDelayMs } from "./errors";
 import { describeMCPCall, describeMCPResult, renderMCPCall, renderMCPResult } from "@oh-my-pi/pi-tui/tools/mcp";
 import type {
 	MCPAuthChallenge,
@@ -39,6 +39,9 @@ import type {
 	MCPToolDefinition,
 } from "./types";
 import type { MCPContent } from "@oh-my-pi/pi-tui/tools/mcp";
+
+/** The longest an HTTP 429 may hold a tool call before its error is surfaced with the reset. */
+const MAX_RATE_LIMIT_WAIT_MS = 120_000;
 
 /** Reconnect callback: tears down a stale connection, optionally authorizing first. */
 export type MCPReconnect = (options?: { authChallenge?: MCPAuthChallenge }) => Promise<MCPServerConnection | null>;
@@ -79,7 +82,10 @@ export function isRetriableConnectionError(error: unknown): boolean {
 		) {
 			return error.retryable;
 		}
-		if (error.failure === "http_status" && (error.code === 404 || error.code === 502 || error.code === 503))
+		if (
+			error.failure === "http_status" &&
+			(error.code === 404 || error.code === 429 || error.code === 502 || error.code === 503)
+		)
 			return true;
 		// An expired HTTP session (`-32001 Unknown or expired session`) never ran the call: re-initialize and retry.
 		return (error.failure === "http_status" || error.failure === "json_rpc") && EXPIRED_SESSION.test(error.message);
@@ -892,6 +898,13 @@ export class MCPTool implements CustomTool<TSchema, MCPToolDetails> {
 			);
 		} catch (error) {
 			rethrowIfAborted(error, signal);
+			const rateLimitWaitMs = mcpRateLimitDelayMs(error);
+			if (rateLimitWaitMs !== undefined && rateLimitWaitMs > MAX_RATE_LIMIT_WAIT_MS) {
+				return buildErrorResult(error, this.connection.name, this.tool.name, provider, providerName);
+			}
+			if (this.reconnect !== undefined && rateLimitWaitMs !== undefined && rateLimitWaitMs > 0) {
+				await untilAborted(signal, () => new Promise<void>(resolve => setTimeout(resolve, rateLimitWaitMs)));
+			}
 			if (this.reconnect && isRetriableConnectionError(error)) {
 				const newConn = await reconnectWithAbort(this.reconnect, signal);
 				if (newConn) {

@@ -28,6 +28,8 @@ interface MCPTransportErrorOptions {
 	code?: string | number;
 	data?: string;
 	traceId?: string;
+	/** Milliseconds a 429 asked to wait before re-sending, when it named one. */
+	retryAfterMs?: number;
 	cause?: unknown;
 }
 
@@ -61,6 +63,8 @@ export class MCPTransportError extends Error {
 	readonly data: string | undefined;
 	/** Safe server trace or request identifier. */
 	readonly traceId: string | undefined;
+	/** Milliseconds a 429 asked to wait before re-sending, when it named one. */
+	readonly retryAfterMs: number | undefined;
 
 	constructor(options: MCPTransportErrorOptions) {
 		super(
@@ -75,6 +79,7 @@ export class MCPTransportError extends Error {
 		this.code = options.code;
 		this.data = options.data;
 		this.traceId = options.traceId;
+		this.retryAfterMs = options.retryAfterMs;
 	}
 }
 
@@ -90,8 +95,16 @@ export function nonRetryableMCPTransportError(error: MCPTransportError): MCPTran
 		code: error.code,
 		data: error.data,
 		traceId: error.traceId,
+		retryAfterMs: error.retryAfterMs,
 		cause: error,
 	});
+}
+
+/** The delay an HTTP 429 asked for, in milliseconds; undefined for any other failure. */
+export function mcpRateLimitDelayMs(error: unknown): number | undefined {
+	if (!(error instanceof MCPTransportError)) return undefined;
+	if (error.failure !== "http_status" || error.code !== 429) return undefined;
+	return error.retryAfterMs ?? 0;
 }
 
 function errorCode(error: unknown): string | number | undefined {
