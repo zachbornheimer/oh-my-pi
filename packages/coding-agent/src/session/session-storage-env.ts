@@ -120,6 +120,7 @@ function redactCredentials(url: string, reason: string): string {
 }
 
 let sqlStorage: Promise<SqlSessionStorage> | undefined;
+let resolvedStorage: SqlSessionStorage | undefined;
 let sleep: (ms: number) => Promise<void> = ms => Bun.sleep(ms);
 
 /**
@@ -150,10 +151,29 @@ export function resolveSessionStorage(): Promise<SessionStorage> {
 	if (sqlStorage) return sqlStorage;
 	const creation = createSqlSessionStorage(url);
 	sqlStorage = creation;
-	creation.catch(() => {
-		if (sqlStorage === creation) sqlStorage = undefined;
-	});
+	creation.then(
+		storage => {
+			if (sqlStorage === creation) resolvedStorage = storage;
+		},
+		() => {
+			if (sqlStorage === creation) sqlStorage = undefined;
+		},
+	);
 	return creation;
+}
+
+/**
+ * The process-wide storage for the synchronous `SessionManager` entry points, which cannot await a
+ * connection. {@link resolveSessionStorage} must have settled first (every CLI, SDK and task entry point
+ * awaits it before building a manager); a caller that skipped it gets an error naming the missing step,
+ * never a local-file store: Neon is the exclusive session transcript location.
+ */
+export function requireResolvedSessionStorage(): SessionStorage {
+	if (resolvedStorage) return resolvedStorage;
+	throw new Error(
+		"Session storage is not resolved yet: await resolveSessionStorage() (SESSIONS_DB_URL) before creating a SessionManager, " +
+			"or pass a storage explicitly. Local-only session transcripts are a defect.",
+	);
 }
 
 async function createSqlSessionStorage(url: string): Promise<SqlSessionStorage> {
@@ -180,5 +200,6 @@ async function createSqlSessionStorage(url: string): Promise<SqlSessionStorage> 
 /** Reset cached process-wide storage for tests; `sleep` replaces the real backoff wait. */
 export function resetSessionStorageForTesting(options?: { sleep?: (ms: number) => Promise<void> }): void {
 	sqlStorage = undefined;
+	resolvedStorage = undefined;
 	sleep = options?.sleep ?? (ms => Bun.sleep(ms));
 }

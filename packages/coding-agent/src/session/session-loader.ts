@@ -26,6 +26,7 @@ import type { FileEntry, RawFileEntry, SessionEntry, SessionHeader } from "./ses
 import { migrateToCurrentVersion } from "./session-migrations";
 import { isExternalizableImagePosition, isPersistenceTruncatedString } from "./session-persistence";
 import { FileSessionStorage, type SessionStorage } from "./session-storage";
+import { requireResolvedSessionStorage } from "./session-storage-env";
 import { enotdir } from "./session-storage-errors";
 import { SESSION_HEADER_READ_LIMIT, sessionHeaderIdFromPrefix } from "./session-header-id";
 import {
@@ -193,8 +194,15 @@ const HEADER_INCOMPLETE = Symbol("header-incomplete");
  * {@link SESSION_HEADER_FIRST_READ} bytes, and up to
  * {@link SESSION_HEADER_READ_LIMIT} only when the first record runs past them.
  */
-export async function readSessionHeaderId(filePath: string): Promise<string | undefined> {
+export async function readSessionHeaderId(
+	filePath: string,
+	storage?: SessionStorage,
+): Promise<string | undefined> {
 	try {
+		if (storage && !(storage instanceof FileSessionStorage)) {
+			const [head] = await storage.readTextSlices(filePath, SESSION_HEADER_READ_LIMIT, 0);
+			return sessionHeaderIdFromPrefix(head) ?? undefined;
+		}
 		const id = await peekFile(filePath, SESSION_HEADER_FIRST_READ, prefix =>
 			prefix.length < SESSION_HEADER_FIRST_READ
 				? sessionHeaderIdFromPrefix(prefix)
@@ -511,7 +519,7 @@ export async function hasFileAsPathComponent(filePath: string): Promise<boolean>
 /** Load and validate a session while retaining malformed-record diagnostics. */
 export async function loadSessionFile(
 	filePath: string,
-	storage: SessionStorage = new FileSessionStorage(),
+	storage: SessionStorage = requireResolvedSessionStorage(),
 	options: LoadSessionOptions = {},
 ): Promise<SessionLoadResult> {
 	try {
@@ -551,7 +559,7 @@ export async function loadSessionFile(
  */
 export async function loadEntriesFromFile(
 	filePath: string,
-	storage: SessionStorage = new FileSessionStorage(),
+	storage: SessionStorage = requireResolvedSessionStorage(),
 	options?: { throwIfMissing?: boolean },
 ): Promise<FileEntry[]> {
 	return (await loadSessionFile(filePath, storage, options)).entries;
@@ -564,7 +572,7 @@ export async function loadEntriesFromFile(
 export async function visitEntriesFromFile(
 	filePath: string,
 	visit: (entry: FileEntry) => void | boolean,
-	storage: SessionStorage = new FileSessionStorage(),
+	storage: SessionStorage = requireResolvedSessionStorage(),
 ): Promise<void> {
 	const size = storage.statSync(filePath).size;
 	if (shouldStreamEntries(storage, size)) {

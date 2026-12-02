@@ -596,6 +596,7 @@ export function createAcpSessionFactory(args: AcpSessionFactoryOptions): AcpSess
 		const nextSessionManager = SessionManager.create(
 			cwd,
 			args.sessionDir ?? (await SessionManager.getDefaultSessionDirAsync(cwd)),
+			await resolveSessionStorage(),
 		);
 		// The launch-cwd title prompt does not apply: re-discover `TITLE_SYSTEM.md` for this workspace (PR #3736).
 		const titleSystemPrompt = await resolvePromptInput(discoverTitleSystemPromptFile(cwd), "title system prompt");
