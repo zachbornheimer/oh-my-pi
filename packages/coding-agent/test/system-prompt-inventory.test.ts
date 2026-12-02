@@ -118,7 +118,13 @@ function inventoryFrom(text: string): string {
 
 /** Tool names on the compact inventory line. */
 const inventoryNames = (text: string) =>
-	inventoryFrom(text).split(/\r?\n/).slice(1).join("\n").trim().split(",").map(name => name.trim());
+	inventoryFrom(text)
+		.split(/\r?\n/)
+		.slice(1)
+		.join("\n")
+		.trim()
+		.split(",")
+		.map(name => name.trim());
 
 describe("system prompt tool inventory", () => {
 	let tempDir = "";
