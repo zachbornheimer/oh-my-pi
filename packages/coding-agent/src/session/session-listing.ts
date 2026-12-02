@@ -136,14 +136,6 @@ function getSessionScanCache(storage: SessionStorage): SessionScanCache {
  * next listing rebuilds what it needs; a hibernating process calls this to
  * return the scanned `SessionInfo` records to the allocator.
  */
-export function clearSessionListingCache(): void {
-	fileSessionScanCache.clear();
-	for (const ref of storageScanCaches) {
-		const cache = ref.deref();
-		if (cache) cache.clear();
-		else storageScanCaches.delete(ref);
-	}
-}
 
 function sanitizeSessionName(value: string | undefined): string | undefined {
 	if (!value) return undefined;
