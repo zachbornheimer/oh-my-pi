@@ -173,6 +173,8 @@ export interface FileChangeReport {
 export interface ToolSession {
 	/** Current working directory */
 	cwd: string;
+	/** Source artifacts directory of a read-only seance fork; undefined for ordinary sessions. */
+	readonly seanceSourceArtifactsDir?: string;
 	/** Agent-owned database references, released independently from other sessions. */
 	[DSM_REFERENCES]?: DsmReferenceOwner;
 	/** Cost gate of the session tree, forwarded to subagents. */
@@ -632,7 +634,7 @@ export type ToolName = BuiltinToolName;
 
 /**
  * Built-ins whose registration follows live settings through the session's built-in
- * reconcile. Memory-backend tools other than `learn` follow `memory.backend` through
+ * reconcile. Memory-backend tools other than `autolearn_learn` follow `memory.backend` through
  * the memory backend's own tool replacement instead.
  */
 export const SETTINGS_GATED_BUILTIN_TOOL_NAMES: readonly BuiltinToolName[] = (
@@ -782,12 +784,12 @@ async function buildBuiltinToolPlan(
 		// (taskDepth 0): the controller only runs there, so a subagent's explicit
 		// tool whitelist must never be silently widened with write-capable tools.
 		if (cfgAutolearnEnabled.get(session.settings) && (session.taskDepth ?? 0) === 0) {
-			if (!requestedTools.includes("manage_skill")) requestedTools.push("manage_skill");
+			if (!requestedTools.includes("autolearn_manage_skill")) requestedTools.push("autolearn_manage_skill");
 			if (
 				["hindsight", "mnemopi", "local"].includes(cfgMemoryBackend.get(session.settings)) &&
-				!requestedTools.includes("learn")
+				!requestedTools.includes("autolearn_learn")
 			) {
-				requestedTools.push("learn");
+				requestedTools.push("autolearn_learn");
 			}
 		}
 	}
@@ -840,12 +842,12 @@ async function buildBuiltinToolPlan(
 			return ["hindsight", "mnemopi"].includes(cfgMemoryBackend.get(session.settings));
 		}
 		if (name === "memory_edit") return cfgMemoryBackend.get(session.settings) === "mnemopi";
-		if (name === "manage_skill")
+		if (name === "autolearn_manage_skill")
 			return (
 				cfgAutolearnEnabled.get(session.settings) &&
 				((session.taskDepth ?? 0) === 0 || requestedTools !== undefined)
 			);
-		if (name === "learn") {
+		if (name === "autolearn_learn") {
 			return (
 				cfgAutolearnEnabled.get(session.settings) &&
 				((session.taskDepth ?? 0) === 0 || requestedTools !== undefined) &&

@@ -96,6 +96,7 @@ import { INTERRUPTED_TURN_ERROR } from "../session/exit-diagnostics";
 import { SKILL_PROMPT_MESSAGE_TYPE, usageContextTokens } from "../session/messages";
 import type { CompletionJournal } from "../session/model-usage-journal";
 import { hasConversationalHistory, SessionManager } from "../session/session-manager";
+import type { SessionStorage } from "../session/session-storage";
 import { truncateTail } from "../tools/streaming-output";
 import {
 	AUTO_THINKING,
@@ -652,6 +653,8 @@ export interface ExecutorOptions {
 	 * artifacts directory (no per-subagent subdir).
 	 */
 	parentArtifactManager?: ArtifactManagerApi;
+	/** Storage backend for this subagent's session. Subagents inherit this from their parent. */
+	sessionStorage?: SessionStorage;
 	parentHindsightSessionState?: HindsightSessionStateApi;
 	parentMnemopiSessionState?: MnemopiSessionStateApi;
 	/**

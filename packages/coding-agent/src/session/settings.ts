@@ -45,6 +45,7 @@ const EMPTY_STRING_RECORD: Record<string, string> = {};
 // the minted capability wait, not the removed built-in `wait`.
 const DEFAULT_TOOL_CALL_LOOP_EXEMPT_TOOLS: string[] = [
 	createMCPToolName(CAPABILITY_SERVER_NAME, CAPABILITY_WAIT_TOOL_NAME),
+	"vibe_wait",
 ];
 
 /** Scope of the resume picker's current-folder list. */

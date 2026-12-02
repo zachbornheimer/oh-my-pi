@@ -10,10 +10,6 @@
  *   const isolated = Settings.isolated({ "compaction.enabled": false });
  */
 
-import { AsyncLocalStorage } from "node:async_hooks";
-import { randomUUID } from "node:crypto";
-import * as fs from "node:fs";
-import * as path from "node:path";
 import { roleDefaultModels } from "@oh-my-pi/pi-catalog/compat/behavior";
 import { type GeneratedProvider, getBundledModels } from "@oh-my-pi/pi-catalog/models";
 import { type Api, type Model, modelKind } from "@oh-my-pi/pi-catalog/types";
@@ -22,8 +18,8 @@ import {
 	getAgentDbPath,
 	getAgentDir,
 	getLastChangelogVersionPath,
-	getProjectDir,
 	getProjectAgentDir,
+	getProjectDir,
 	isEnoent,
 	isRecord,
 	logger,
@@ -34,6 +30,8 @@ import {
 import { pollFile } from "@oh-my-pi/pi-natives/file-poll";
 import { withFileLock } from "@oh-my-pi/pi-utils/file-lock";
 import { JSONC, YAML } from "bun";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { configOverlayPaths, readConfigOverlay } from "./config-overlays";
 import { invalidate as invalidateCapabilityFsCache } from "../capability/fs";
 import { type Settings as SettingsCapabilityItem, settingsCapability } from "../capability/settings";
@@ -43,10 +41,9 @@ import { AgentStorage, type AgentStorageApi } from "../session/agent-storage";
 import { type CompactionMethod, DEFAULT_COMPACTION_METHOD_ORDER } from "../session/compaction-methods";
 import { writeFileAtomically } from "../utils/atomic-file";
 import { isRegisteredSearchEngine } from "../web/search/provider";
-import { stringifyYamlConfig } from "@oh-my-pi/pi-utils/yaml-config";
 import {
-	type AnySetting,
 	all as allSettings,
+	type AnySetting,
 	bindEffects,
 	inheritWarnings,
 	lookup as lookupSetting,
@@ -57,9 +54,13 @@ import {
 } from "./registry";
 // Registers every setting before any instance is read (definitions live next to their domains).
 import "./all-settings";
-import { cfgDisabledProviders, cfgModelRoles, cfgModelRoleStorage } from "./model-settings";
 import { cfgShellPath } from "../exec/settings";
+import { cfgModelRoles } from "./model-settings";
 import { isLightTheme } from "../ui/theme/service";
+import { cfgDisabledProviders, cfgModelRoleStorage } from "./model-settings";
+import { stringifyYamlConfig } from "@oh-my-pi/pi-utils/yaml-config";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Types
@@ -1920,12 +1921,12 @@ export class Settings {
 		return [...this.#configFiles];
 	}
 
-	/** The global settings file this instance reads; `null` for an in-memory instance. */
+	/** The global settings file this instance reads (`config.yml`, or an existing `config.yaml`); `null` for an in-memory instance. */
 	getGlobalConfigPath(): string | null {
 		return this.#configPath;
 	}
 
-	/** Files the project layer was merged from (project settings providers). */
+	/** Files the project layer was merged from (project settings providers; the native `.omp/config.yml` model roles are read separately). */
 	getProjectSourcePaths(): readonly string[] {
 		return [...this.#projectSourcePaths];
 	}
@@ -2838,7 +2839,9 @@ export class Settings {
 			await fs.promises.rename(filePath, backupPath);
 		} catch (error) {
 			throw new Error(
-				`Settings config is invalid and could not be moved aside: ${filePath}; refusing to overwrite it: ${String(error)}`,
+				`Settings config is invalid and could not be moved aside: ${filePath}; refusing to overwrite it: ${String(
+					error,
+				)}`,
 			);
 		}
 		logger.warn("Settings: moved invalid config aside", {
@@ -2857,7 +2860,9 @@ export class Settings {
 				return result.settings;
 			case "invalid":
 				throw new Error(
-					`Settings config is invalid: ${filePath}${result.backupPath ? ` (moved to ${result.backupPath})` : ""}: ${String(result.error)}`,
+					`Settings config is invalid: ${filePath}${result.backupPath ? ` (moved to ${result.backupPath})` : ""}: ${String(
+						result.error,
+					)}`,
 				);
 			case "unreadable":
 				throw new Error(`Failed to read settings config ${filePath}: ${String(result.error)}`);

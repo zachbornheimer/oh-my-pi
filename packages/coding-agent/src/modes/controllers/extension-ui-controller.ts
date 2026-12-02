@@ -1,3 +1,4 @@
+import { extensionErrorTopic } from "../../session/notice-topics";
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 import { createRoot, effect, type JSXNode, onCleanup, type Signal, signal, type UiNode } from "@oh-my-pi/pi-tui";
 import { bubblePaste, pathTo } from "@oh-my-pi/pi-tui/dispatch";

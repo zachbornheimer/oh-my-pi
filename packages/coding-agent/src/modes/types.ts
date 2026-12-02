@@ -5,6 +5,7 @@ import type { Accessor, JSXNode, KeyEvent, Signal, UiNode } from "@oh-my-pi/pi-t
 
 import type { TspText, TspTone } from "@oh-my-pi/pi-wire";
 import type { CollabController } from "../collab/controller";
+import type { SessionInfo } from "../session/session-listing";
 import type { CollabGuestLink } from "../collab/guest";
 import type { CollabHost } from "../collab/host";
 import type { CollabSessionState } from "../collab/protocol";
@@ -441,6 +442,13 @@ export interface ShowStatusOptions {
 	collapse?: boolean;
 }
 
+export interface SelectOnlyModelSelectorOptions {
+	/** Use the selected `provider/id` for the caller's operation without mutating session defaults. */
+	onSelect: (selector: string) => void | Promise<void>;
+	/** `provider/id` initially highlighted in the picker. */
+	currentSelector?: string;
+}
+
 export interface AgentHubOpenOptions {
 	requireContent?: boolean;
 	armCloseTap?: boolean;
@@ -821,6 +829,20 @@ export interface InteractiveModeContext {
 	showWarning(message: string, options?: { hideWithToolActivity?: boolean }): void;
 	/** The provider's `active-notice` line when the viewed session moves onto a new model of that provider. */
 	showActiveModelNotice(): void;
+	/**
+	 * Show a notice that stays current: the previous block of `topic` is retracted first, and every
+	 * topic in `clears` is retracted too. A block already committed to scrollback cannot be retracted.
+	 */
+	showTopicNotice(
+		level: "info" | "warning" | "error",
+		message: string,
+		topic: string | undefined,
+		clears?: readonly string[],
+	): void;
+	/** Mount `content` as the one block of `topic`, retracting the previous one. */
+	presentTopic(topic: string, content: () => JSXNode): void;
+	/** Retract the blocks of `topics` that have not yet been committed to scrollback. */
+	retractTopics(topics: readonly string[]): void;
 	showNewVersionNotification(newVersion: string): void;
 	clearEditor(): void;
 	updatePendingMessagesDisplay(): void;

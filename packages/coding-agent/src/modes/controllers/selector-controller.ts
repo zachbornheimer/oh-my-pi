@@ -38,6 +38,7 @@ import {
 	getPluginsCacheDir,
 	MarketplaceManager,
 } from "../../extensibility/plugins/marketplace";
+
 import type {
 	AgentHubOpenOptions,
 	InteractiveModeContext,
@@ -65,7 +66,6 @@ import type { SessionEntry, SessionTreeNode } from "../../session/session-entrie
 import { findSessionContinuation, readSessionInfo, type SessionInfo } from "../../session/session-listing";
 import { SessionManager } from "../../session/session-manager";
 import { loadPinnedSessionIds, setSessionPinned } from "../../session/session-pins";
-import { FileSessionStorage } from "../../session/session-storage";
 import { listLogoutAccounts, logoutCredential } from "../../slash-commands/helpers/logout";
 import { connectedProviderName } from "../view-model/chrome/format";
 import type { LogoutAccount, LogoutAccountAction } from "../view-model/overlays/logout-account-selector";
@@ -86,6 +86,7 @@ import { AskTool } from "../../tools/ask";
 import { cfgTodoBackend, NATIVE_TODO_BACKEND } from "../../tools/settings";
 import { type AskToolDetails } from "../../tools/details/ask";
 import { sanitizeDisplayWarnings, shortenPath } from "../../utils/render-utils";
+import { sanitizeErrorLine } from "../view-model/chrome/error-block";
 import { ToolAbortError } from "../../tools/tool-errors";
 import { captureBrowserSession } from "../../utils/browser-session";
 import { copyToClipboard } from "../../utils/clipboard";
@@ -912,7 +913,7 @@ export class SelectorController {
 		const closeOpenMenu = (kind: MenuKind) => {
 			const open = this.#openMenus.get(kind);
 			if (!open) return;
-			this.#closeMenu(open);
+			open.handle?.close();
 			this.#releaseMenu(kind, open);
 		};
 		if (selectOnly) {
@@ -953,8 +954,19 @@ export class SelectorController {
 		const size = this.ctx.shell.size;
 		const callbacks: ModelPickerProps["callbacks"] = {
 			onPick: async (model, selector, { overContext, thinkingLevel }) => {
+				if (!isCurrent()) return;
+				// Selection-only callers get the selector, never a session switch.
+				if (selectOnly) {
+					done();
+					try {
+						await selectOnly.onSelect(selector);
+					} catch (error) {
+						this.ctx.showError(sanitizeErrorLine(error));
+					}
+					return;
+				}
 				const key = `model:${selector}:${thinkingLevel ?? ""}`;
-				if (!isCurrent() || pickInFlightKey === key) return;
+				if (pickInFlightKey === key) return;
 				pickInFlightKey = key;
 				const pickId = ++latestPickId;
 				const prev = pickQueue;
@@ -988,6 +1000,8 @@ export class SelectorController {
 				}
 			},
 			onPickRole: async entry => {
+				// A selection-only picker picks a model, not a role or task override.
+				if (!isCurrent() || selectOnly) return;
 				const key = `role:${entry.role}`;
 				if (selectOnly || !isCurrent() || pickInFlightKey === key) return;
 				pickInFlightKey = key;
@@ -2083,7 +2097,7 @@ export class SelectorController {
 				SessionManager.listForPicker(
 					this.ctx.sessionManager.getCwd(),
 					this.ctx.sessionManager.getSessionDir(),
-					undefined,
+					this.ctx.sessionManager.getStorage(),
 					cfgSessionWorktreeScope.get(this.ctx.settings),
 					this.ctx.settings,
 				),
@@ -2096,60 +2110,69 @@ export class SelectorController {
 				: undefined;
 			onSelectSession = session => this.handleResumeSession(session.path, { followContinuation: true });
 			selectorOptions = {
-				onDelete: async session => {
-					if (!(await this.#detachActiveSessionBeforeDeletion(session.path))) {
-						return false;
-					}
-					const storage = new FileSessionStorage();
-					try {
-						await storage.deleteSessionWithArtifacts(session.path);
-						return true;
-					} catch (error) {
-						throw new Error(
-							`Failed to delete session: ${error instanceof Error ? error.message : String(error)}`,
-							{ cause: error },
-						);
-					}
-				},
-				onRename: async (session, title): Promise<string | undefined> => {
-					if (this.ctx.sessionManager.getSessionFile() === session.path) {
-						// A session that has only been read does not hold
-						// its ownership lease, so another omp process can
-						// claim it; the live rename would then fork onto
-						// a sibling and still report success, leaving the
-						// row here pointing at the old path. Claim the
-						// lease up front and refuse while it is held by
-						// someone else.
-						const claim = new FileSessionStorage().claimSession(session.id, session.path);
-						if (!claim) {
-							throw new Error("Failed to rename session: it is currently in use by another omp process");
+				...(!onSelect
+					? {
+							onDelete: async (session: SessionInfo) => {
+								if (!(await this.#detachActiveSessionBeforeDeletion(session.path))) {
+									return false;
+								}
+								const storage = this.ctx.sessionManager.getStorage();
+								try {
+									await storage.deleteSessionWithArtifacts(session.path);
+									return true;
+								} catch (error) {
+									throw new Error(
+										`Failed to delete session: ${error instanceof Error ? error.message : String(error)}`,
+										{ cause: error },
+									);
+								}
+							},
+							onRename: async (session: SessionInfo, title: string): Promise<string | undefined> => {
+								if (this.ctx.sessionManager.getSessionFile() === session.path) {
+									// A session that has only been read does not hold
+									// its ownership lease, so another omp process can
+									// claim it; the live rename would then fork onto
+									// a sibling and still report success, leaving the
+									// row here pointing at the old path. Claim the
+									// lease up front and refuse while it is held by
+									// someone else.
+									const claim = this.ctx.sessionManager.getStorage().claimSession?.(session.id, session.path);
+									if (!claim) {
+										throw new Error(
+											"Failed to rename session: it is currently in use by another omp process",
+										);
+									}
+									try {
+										const renamed = await this.ctx.sessionManager.setSessionName(title, "user");
+										return renamed ? this.ctx.sessionManager.getSessionName() : undefined;
+									} finally {
+										claim();
+									}
+								}
+								const renamed = await SessionManager.renameSessionTitle(session.path, title, {
+									cwd: session.cwd,
+								});
+								// The picker renders the failure itself; throwing
+								// hands it the reason so it can show one message
+								// instead of two.
+								if (!renamed) {
+									throw new Error("Failed to rename session: it is currently in use or no longer available");
+								}
+								return renamed;
+							},
+							onSetPinned: async (session: SessionInfo, pinned: boolean) => {
+								await setSessionPinned(session.id, pinned);
+								this.ctx.applySessionPin(session.id, pinned);
+							},
 						}
-						try {
-							const renamed = await this.ctx.sessionManager.setSessionName(title, "user");
-							return renamed ? this.ctx.sessionManager.getSessionName() : undefined;
-						} finally {
-							claim();
-						}
-					}
-					const renamed = await SessionManager.renameSessionTitle(session.path, title, {
-						cwd: session.cwd,
-					});
-					// The picker renders the failure itself; throwing
-					// hands it the reason so it can show one message
-					// instead of two.
-					if (!renamed) {
-						throw new Error("Failed to rename session: it is currently in use or no longer available");
-					}
-					return renamed;
-				},
-				onSetPinned: async (session, pinned) => {
-					await setSessionPinned(session.id, pinned);
-					this.ctx.applySessionPin(session.id, pinned);
-				},
+					: {
+							title: "Select a Session to Consult",
+							showCwd: true,
+						}),
 				historyMatcher,
 				projectName: path.basename(getProjectDir()),
 				completeSessions: listing.complete,
-				loadAllSessions: () => SessionManager.listAllForPicker(),
+				loadAllSessions: () => SessionManager.listAllForPicker(this.ctx.sessionManager.getStorage()),
 				pinnedIds,
 				// Tolerant of partial contexts and in-memory sessions (undefined file means no marker).
 				currentSessionPath: this.ctx.sessionManager.getSessionFile?.() ?? undefined,
@@ -2177,6 +2200,17 @@ export class SelectorController {
 							if (locked.peek()) return;
 							locked.set(true);
 							void (async () => {
+								if (onSelect) {
+									// Selection-only callers may open a follow-up picker; remove this
+									// fullscreen overlay before invoking them.
+									done();
+									try {
+										await onSelect(session as SessionInfo);
+									} catch (error) {
+										this.ctx.showError(sanitizeErrorLine(error));
+									}
+									return;
+								}
 								let keepOpen = false;
 								try {
 									keepOpen = !(await onSelectSession(session as SessionInfo));
@@ -2252,7 +2286,9 @@ export class SelectorController {
 		// The conversation may have gone on in a sibling file while another process held this one.
 		const continuation =
 			options?.continuation ??
-			(options?.followContinuation ? await findSessionContinuation(sessionPath) : undefined);
+			(options?.followContinuation
+				? await findSessionContinuation(sessionPath, this.ctx.sessionManager.getStorage())
+				: undefined);
 		const target = await this.#relocateStranded(continuation?.session.path ?? sessionPath);
 		await this.ctx.prepareSessionSwitch();
 		// AgentSession owns the transaction. It restores the complete source state
@@ -2330,11 +2366,12 @@ export class SelectorController {
 		if (sessionManager.getSessionFile() === sessionPath) return { sessionPath };
 		const cwd = sessionManager.getCwd();
 		const sessionDir = sessionManager.getSessionDir();
-		const info = await readSessionInfo(sessionPath);
+		const storage = sessionManager.getStorage();
+		const info = await readSessionInfo(sessionPath, storage);
 		if (!info || !(await SessionManager.isStrandedIn(info, cwd, sessionDir, this.ctx.settings)))
 			return { sessionPath };
 		try {
-			const relocated = await SessionManager.openRelocated(sessionPath, info.cwd, cwd, sessionDir);
+			const relocated = await SessionManager.openRelocated(sessionPath, info.cwd, cwd, sessionDir, storage);
 			const movedPath = relocated.getSessionFile() ?? sessionPath;
 			await relocated.close();
 			return { sessionPath: movedPath, movedFrom: info.cwd };
@@ -2354,7 +2391,7 @@ export class SelectorController {
 		}
 
 		// Check if session file exists (may not exist for brand new sessions)
-		const storage = new FileSessionStorage();
+		const storage = this.ctx.sessionManager.getStorage();
 		const fileExists = await storage.exists(sessionFile);
 		if (!fileExists) {
 			this.ctx.showError("Session has not been saved yet");
