@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Added the `keepAliveOnDisconnect` terminal start option: when set, a terminal disconnect still marks the terminal dead and tears the TUI down but leaves the process running instead of raising SIGHUP and exiting 129.
+
 ## [19.0.0] - 2026-11-18
 
 ### Breaking Changes

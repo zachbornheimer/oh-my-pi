@@ -8,6 +8,8 @@
 
 ### Added
 
+- Added the `autostop_after` setting: `never` (default) keeps an interactive session alive when its terminal goes away, so in-flight work survives and the session stays resumable; a duration such as 30m, 1h or 8h restores the terminal-disconnect exit (SIGHUP -> 129).
+
 - Added recovery to missing-path errors from `find` and `read`: the message now names the unique workspace file whose trailing path matches, the same name in its real case, or what the nearest existing directory holds, so the next call needs no listing turn
 - Added a note to an empty case-sensitive `find` content search when a differently cased match exists, naming `case: false` instead of leaving the miss to read as absence
 

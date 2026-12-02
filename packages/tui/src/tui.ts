@@ -845,6 +845,15 @@ export function coalesceAdjacentSgr(line: string): string {
  */
 export class TUI extends Container {
 	terminal: Terminal;
+	/**
+	 * When true, a terminal disconnect marks the terminal dead and tears the TUI
+	 * down without stopping the process (see
+	 * {@link TerminalStartOptions.keepAliveOnDisconnect}). The owning app sets
+	 * this from its config; start() forwards a predicate that reads it at
+	 * disconnect time, so a change after start() still takes effect.
+	 */
+	keepAliveOnDisconnect = false;
+
 	#frameProvider: TerminalFrameProvider | undefined;
 	#acceptedHistoryBatchId = 0;
 	// Screen row where the provider's mutable viewport begins (0-based); rows
@@ -1702,7 +1711,11 @@ export class TUI extends Container {
 				this.#beginResizeAltPaint();
 			},
 			() => this.stop(),
-			{ deferInput: this.#inputDeferred, isLoopStalled: () => this.#watchdog.isStalled() },
+			{
+				deferInput: this.#inputDeferred,
+				isLoopStalled: () => this.#watchdog.isStalled(),
+				keepAliveOnDisconnect: () => this.keepAliveOnDisconnect,
+			},
 		);
 		// ProcessTerminal.start() resets the previous owner's RGB. Seed only
 		// after that reset so an identical OSC 11 reply still repaints fallback rows.

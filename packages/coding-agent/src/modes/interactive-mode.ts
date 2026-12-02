@@ -415,6 +415,7 @@ import { materializeImageChipLinks, UiHelpers } from "./utils/ui-helpers";
 
 import {
 	askTimeoutMs,
+	cfgAutostopAfter,
 	cfgAutocompleteMaxVisible,
 	cfgComposerPredictionAlternatives,
 	cfgComposerPredictions,
@@ -2901,6 +2902,15 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.#eventBusUnsubscribers.push(startMacOSAppearanceReprobeFallback(this.ui.terminal));
 		}
 
+		// `never` keeps this session alive when its terminal goes away: the process
+		// runs on so in-flight work survives and the session stays resumable. A
+		// duration restores the terminal-disconnect exit (SIGHUP -> 129).
+		this.ui.keepAliveOnDisconnect = cfgAutostopAfter.get(this.settings) === "never";
+		this.#eventBusUnsubscribers.push(
+			cfgAutostopAfter.listen(this.settings, value => {
+				this.ui.keepAliveOnDisconnect = value === "never";
+			}),
+		);
 		// A prepaint Composer may already own raw mode and the render loop.
 		if (!this.#ownsStartedUi) {
 			this.composer.start({

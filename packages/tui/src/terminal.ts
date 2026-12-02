@@ -439,6 +439,12 @@ export interface TerminalStartOptions {
 	 * probe every such burst is treated as an input-method commit.
 	 */
 	isLoopStalled?: () => boolean;
+	/**
+	 * Consulted at disconnect time: when it returns true, a terminal disconnect
+	 * marks the terminal dead and tears the TUI down but does NOT raise SIGHUP or
+	 * exit; the process keeps running. Omitted or false = today's exit-129.
+	 */
+	keepAliveOnDisconnect?: () => boolean;
 }
 /** Identity of an accepted explicit terminal appearance refresh request. */
 export type TerminalAppearanceRequestToken = number;
@@ -819,6 +825,8 @@ export class ProcessTerminal implements Terminal {
 		this.#markTerminalDisconnected("stdin failed", err);
 	};
 	#dead = false;
+	// Consulted at disconnect time; see {@link TerminalStartOptions}.
+	#keepAliveOnDisconnect?: () => boolean;
 	#active = false;
 	// Last cursor visibility written to the terminal, sniffed from every
 	// outgoing sequence (frame buffers embed their own ?25h/?25l), so
@@ -1095,6 +1103,7 @@ export class ProcessTerminal implements Terminal {
 		this.#resizeHandler = onResize;
 		this.#disconnectHandler = onDisconnect;
 		this.#isLoopStalled = options?.isLoopStalled;
+		this.#keepAliveOnDisconnect = options?.keepAliveOnDisconnect;
 		// The host terminal's cursor visibility is unknown until we write it.
 		this.#cursorVisible = undefined;
 
@@ -2776,6 +2785,10 @@ export class ProcessTerminal implements Terminal {
 			logger.error("Terminal disconnect handler failed; exiting anyway", { err: handlerErr });
 		}
 
+		if (this.#keepAliveOnDisconnect?.() === true) {
+			logger.info("terminal disconnected; keeping the session alive", { reason });
+			return;
+		}
 		if (process.platform === "win32") {
 			void postmortem.quit(129, { drainStdout: false });
 			return;

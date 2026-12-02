@@ -156,7 +156,9 @@ function reportInterceptedShutdown(windows: ReadonlyMap<string, number>): void {
 	const who = [...windows.keys()].join(", ") || "an extension/hook module";
 	if (reportedInterceptedShutdowns.has(who)) return;
 	reportedInterceptedShutdowns.add(who);
-	process.stderr.write(`[omp] extension loading was still guarded for ${who} at shutdown; exiting through the native exit.\n`);
+	process.stderr.write(
+		`[omp] extension loading was still guarded for ${who} at shutdown; exiting through the native exit.\n`,
+	);
 }
 export function exitProcess(code: number): never {
 	logger.flush();
