@@ -183,6 +183,38 @@ function handlerTimeoutForEvent(eventType: string): number {
 	return eventType === "session_shutdown" ? sessionShutdownHandlerTimeoutMs : extensionHandlerTimeoutMs;
 }
 
+/**
+ * Deadline for one registered handler: its `pi.on` `timeoutMs` when that was a
+ * positive finite number, otherwise the event default. A missing map (fixtures
+ * that build `handlers` by hand) is the event default for every handler.
+ */
+function registeredHandlerTimeout(
+	ext: Extension,
+	handler: (...args: unknown[]) => unknown,
+	eventType: string,
+): number {
+	const registered = ext.handlerTimeouts?.get(handler);
+	return registered !== undefined ? registered : handlerTimeoutForEvent(eventType);
+}
+
+/**
+ * Longest declared deadline among this extension's handlers for the event, or
+ * the event default when none declared one. The delivery queue waits this long
+ * so a handler that asked for more than the default is not skipped after 30s.
+ */
+function deliveryTimeoutForExtension(ext: Extension, eventType: string): number {
+	const handlers = ext.handlers.get(eventType);
+	if (!handlers || handlers.length === 0) return handlerTimeoutForEvent(eventType);
+	let timeoutMs = handlerTimeoutForEvent(eventType);
+	const registered = ext.handlerTimeouts;
+	if (!registered) return timeoutMs;
+	for (const handler of handlers) {
+		const declared = registered.get(handler);
+		if (declared !== undefined && declared > timeoutMs) timeoutMs = declared;
+	}
+	return timeoutMs;
+}
+
 const EXTENSION_HANDLER_TIMEOUT = Symbol("extensionHandlerTimeout");
 const EXTENSION_HANDLER_ABORTED = Symbol("extensionHandlerAborted");
 
@@ -2042,26 +2074,32 @@ export class ExtensionRunner {
 		let result: SessionBeforeEventResult | SessionCompactingResult | SessionStopEventResult | undefined;
 
 		if (this.#isSessionShutdownEvent(event)) {
-			const timeoutMs = handlerTimeoutForEvent(event.type);
 			const promises: Promise<unknown>[] = [];
 			for (const ext of extensions) {
 				const handlers = ext.handlers.get(event.type);
 				if (!handlers || handlers.length === 0) continue;
 				ctx ??= this.createContext();
 				for (const handler of handlers) {
-					promises.push(this.#runHandlerWithTimeout(handler, event, ctx, ext, timeoutMs));
+					promises.push(
+						this.#runHandlerWithTimeout(
+							handler,
+							event,
+							ctx,
+							ext,
+							registeredHandlerTimeout(ext, handler, event.type),
+						),
+					);
 				}
 			}
 			if (promises.length > 0) await Promise.all(promises);
 			return result as RunnerEmitResult<TEvent>;
 		}
 
-		const timeoutMs = handlerTimeoutForEvent(event.type);
 		const signal =
 			RELEASING_SIGNAL_EVENTS[event.type] && "signal" in event && event.signal instanceof AbortSignal
 				? event.signal
 				: undefined;
-		const turns = this.#reserveDeliveryTurns(extensions, event.type, timeoutMs);
+		const turns = this.#reserveDeliveryTurns(extensions, event.type);
 		try {
 			for (const ext of extensions) {
 				const handlers = ext.handlers.get(event.type);
@@ -2071,13 +2109,19 @@ export class ExtensionRunner {
 					logger.warn("Extension still handling an earlier event; delivering out of order", {
 						extensionPath: ext.path,
 						event: event.type,
-						timeoutMs,
+						timeoutMs: deliveryTimeoutForExtension(ext, event.type),
 					});
 				}
 				ctx ??= this.createContext();
 
 				for (const handler of handlers) {
-					const handlerResult = await this.#runHandlerWithTimeout(handler, event, ctx, ext, timeoutMs);
+					const handlerResult = await this.#runHandlerWithTimeout(
+						handler,
+						event,
+						ctx,
+						ext,
+						registeredHandlerTimeout(ext, handler, event.type),
+					);
 
 					if (this.#isSessionBeforeEvent(event) && handlerResult) {
 						result = handlerResult as SessionBeforeEventResult;
@@ -2137,10 +2181,12 @@ export class ExtensionRunner {
 	 * `tool_execution_start` handler lets the call's `tool_execution_end` reach
 	 * later extensions first (#17680). Load order within one event is kept.
 	 *
-	 * An event waits for the extension's earlier deliveries at most `timeoutMs`
-	 * after it was emitted, then runs out of order. Each handler run is capped
-	 * by the same budget, so an extension that stalls on a stream of events
-	 * (`tool_execution_update`) cannot build an unbounded serial backlog.
+	 * An event waits for the extension's earlier deliveries at most that
+	 * extension's longest declared handler deadline for the event (the event
+	 * default when none declared one) after it was emitted, then runs out of
+	 * order. Each handler run is capped by its own deadline, so an extension
+	 * that stalls on a stream of events (`tool_execution_update`) cannot build
+	 * an unbounded serial backlog.
 	 *
 	 * Emits made inside a running handler (open handler scope) skip the queue:
 	 * that handler may be awaiting them (`ctx.newSession()` from `agent_end`),
@@ -2150,14 +2196,13 @@ export class ExtensionRunner {
 	#reserveDeliveryTurns(
 		extensions: readonly Extension[],
 		type: string,
-		timeoutMs: number,
 	): Map<Extension, DeliveryTurn> | undefined {
 		const scope = this.#toolRegistrationScope.getStore();
 		if (scope && !scope.closed) return undefined;
-		const deadline = performance.now() + timeoutMs;
 		let turns: Map<Extension, DeliveryTurn> | undefined;
 		for (const ext of extensions) {
 			if (!ext.handlers.get(type)?.length) continue;
+			const deadline = performance.now() + deliveryTimeoutForExtension(ext, type);
 			const ready = this.#deliveryTails.get(ext);
 			const { promise, resolve } = Promise.withResolvers<void>();
 			this.#deliveryTails.set(ext, promise);

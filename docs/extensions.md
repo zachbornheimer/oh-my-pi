@@ -1506,7 +1506,7 @@ Provide `renderCall` / `renderResult` on `registerTool` definitions for custom t
 
 - Session actions are unavailable during extension load; registration methods, `getFlag`, and `exec` are available.
 - `tool_call` errors and timeouts block execution (fail-closed). Its budget is `extensionHandlers.toolCallTimeoutMs` (default 30,000 ms), paused during extension UI waits.
-- Most dispatched handlers have a 30-second budget; `session_shutdown` handlers run concurrently with a 2-second budget. Timing out stops waiting and cancels handler UI, but cannot undo arbitrary extension side effects.
+- Most dispatched handlers have a 30-second budget; `session_shutdown` handlers run concurrently with a 2-second budget. Timing out stops waiting and cancels handler UI, but cannot undo arbitrary extension side effects. A third argument to `pi.on` replaces that event default for one handler: `pi.on("session_stop", handler, { timeoutMs: 500 })`. `timeoutMs` must be a positive finite number of milliseconds; anything else is ignored and the event default applies. The timeout error names the deadline that actually ran. `tool_call` keeps its own setting and does not read this argument.
 - Command name conflicts with built-ins are skipped with diagnostics.
 - Reserved shortcuts are ignored (`ctrl+c`, `ctrl+d`, `ctrl+z`, `ctrl+k`, `ctrl+p`, `ctrl+l`, `ctrl+o`, `ctrl+t`, `ctrl+g`, `ctrl+q`, `alt+m`, `shift+tab`, `shift+ctrl+p`, `alt+enter`, `escape`, `enter`); `getShortcutConflict` reports them as `reserved`.
 - Treat `ctx.reload()` as terminal for the current command handler frame.

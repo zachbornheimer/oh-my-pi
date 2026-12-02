@@ -1964,6 +1964,88 @@ describe("ExtensionRunner", () => {
 			});
 		});
 
+		it("honours a per-registration timeoutMs over the event constant", async () => {
+			const extensionPath = path.join(tempDir.path(), "session-stop-declared-timeout.ts");
+			fs.writeFileSync(
+				extensionPath,
+				`
+					export default function(pi) {
+						pi.on("session_stop", async () => {
+							await new Promise(r => setTimeout(r, 60));
+							return { decision: "block", reason: "late" };
+						}, { timeoutMs: 500 });
+					}
+				`,
+			);
+
+			const result = await loadTestExtensions([extensionPath]);
+			const runner = new ExtensionRunner(
+				result.extensions,
+				result.runtime,
+				tempDir.path(),
+				sessionManager,
+				modelRegistry,
+			);
+			const errors: ExtensionError[] = [];
+			runner.onError(error => {
+				errors.push(error);
+			});
+			testSetExtensionHandlerTimeoutMs(10);
+
+			const stopResult = await runner.emitSessionStop({
+				messages: [],
+				turn_id: 1,
+				session_id: "session-declared-timeout",
+				stop_hook_active: false,
+				signal: new AbortController().signal,
+			});
+
+			expect(stopResult).toEqual({ decision: "block", reason: "late" });
+			expect(errors).toEqual([]);
+		});
+
+		it("kills a handler at its declared timeoutMs while the event constant is larger", async () => {
+			const extensionPath = path.join(tempDir.path(), "session-start-declared-timeout.ts");
+			fs.writeFileSync(
+				extensionPath,
+				`
+					export default function(pi) {
+						pi.on("session_start", async () => {
+							await Promise.withResolvers().promise;
+						}, { timeoutMs: 10 });
+					}
+				`,
+			);
+
+			const result = await loadTestExtensions([extensionPath]);
+			const runner = new ExtensionRunner(
+				result.extensions,
+				result.runtime,
+				tempDir.path(),
+				sessionManager,
+				modelRegistry,
+			);
+			const errors: ExtensionError[] = [];
+			runner.onError(error => {
+				errors.push(error);
+			});
+			testSetExtensionHandlerTimeoutMs(EXTENSION_HANDLER_TIMEOUT_MS);
+
+			const startedAt = performance.now();
+			await runner.emit({ type: "session_start" });
+			const elapsedMs = performance.now() - startedAt;
+
+			expect(elapsedMs).toBeGreaterThanOrEqual(8);
+			expect(elapsedMs).toBeLessThan(150);
+			expect(errors).toEqual([
+				{
+					extensionPath,
+					event: "session_start",
+					error: "handler timed out after 10ms",
+				},
+			]);
+		});
+
 		it("uses the configured tool_call timeout and fails closed so a hung extension cannot block execution (#3948)", async () => {
 			const hangExtensionPath = path.join(tempDir.path(), "hang-tool-call.ts");
 			fs.writeFileSync(

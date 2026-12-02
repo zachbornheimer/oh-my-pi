@@ -237,10 +237,16 @@ class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 		}
 	}
 
-	on<F extends HandlerFn>(event: string, handler: F): void {
+	on<F extends HandlerFn>(event: string, handler: F, options?: { timeoutMs?: number }): void {
 		const list = this.extension.handlers.get(event) ?? [];
 		list.push(handler);
 		this.extension.handlers.set(event, list);
+		const timeoutMs = options?.timeoutMs;
+		if (typeof timeoutMs === "number" && Number.isFinite(timeoutMs) && timeoutMs > 0) {
+			const timeouts = this.extension.handlerTimeouts ?? new WeakMap<(...args: unknown[]) => unknown, number>();
+			timeouts.set(handler, timeoutMs);
+			this.extension.handlerTimeouts = timeouts;
+		}
 	}
 
 	registerTool<TParams extends TSchema = TSchema, TDetails = unknown>(tool: ToolDefinition<TParams, TDetails>): void {

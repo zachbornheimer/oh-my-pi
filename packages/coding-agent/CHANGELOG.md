@@ -8,6 +8,7 @@
 
 ### Added
 
+- Added a per-registration handler deadline: `pi.on(event, handler, { timeoutMs })` uses that positive finite millisecond budget instead of the event default (30s, or 2s for `session_shutdown`), including for `session_stop`. An invalid value is ignored. The delivery queue waits for the longest declared deadline among that extension's handlers for the event, and a timeout error names the deadline that ran. `tool_call` still uses `extensionHandlers.toolCallTimeoutMs`.
 - Added recovery to missing-path errors from `find` and `read`: the message now names the unique workspace file whose trailing path matches, the same name in its real case, or what the nearest existing directory holds, so the next call needs no listing turn
 - Added a note to an empty case-sensitive `find` content search when a differently cased match exists, naming `case: false` instead of leaving the miss to read as absence
 
