@@ -144,6 +144,8 @@ export interface HostStopHold {
 	/** State of the work now; the same value on consecutive stops means no progress. */
 	progress: string;
 	detail: string;
+	/** The host is re-checking the work right now: its record is kept, but this stop does not count against it. */
+	inFlight?: true;
 }
 
 /**
@@ -161,6 +163,7 @@ export function reconcileHostHolds(
 	};
 	let pause: string | undefined;
 	for (const hold of holds) {
+		if (hold.inFlight) continue;
 		const recorded = recordStopBlock(next, HOST_STOP_OBLIGATION_ISSUER, hold, hold.detail);
 		next = recorded.state;
 		if (recorded.plan.kind === "pause") pause ??= recorded.plan.detail;

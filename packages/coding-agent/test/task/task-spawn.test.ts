@@ -1,3 +1,12 @@
+import * as ataskModule from "@oh-my-pi/pi-coding-agent/task/atask";
+import * as ataskRestoreModule from "@oh-my-pi/pi-coding-agent/task/atask-restore";
+const ROUTING_TASK_ID = "at-carry-routing-fixture";
+beforeEach(() => {
+	vi.spyOn(ataskRestoreModule, "recordAtaskTaskRestore").mockResolvedValue(undefined);
+	vi.spyOn(ataskModule, "runAtaskTask").mockImplementation(async (options, body) =>
+		body(options.task, options.cwd, options.taskId ?? ROUTING_TASK_ID, options.signal ?? new AbortController().signal),
+	);
+});
 // Contracts: task tool spawn routing (rework-contracts.md §3): detached job delivery and the
 // task.maxConcurrency spawn semaphore. Param validation lives in task-schema.test.ts.
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "bun:test";
@@ -11,7 +20,7 @@ import { IrcBus } from "@oh-my-pi/pi-coding-agent/irc/bus";
 import { createAgentsHubDeps } from "@oh-my-pi/pi-coding-agent/modes/agents-hub-deps";
 import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
 import { AgentRegistry, type RegisterInput } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
-import { TaskTool } from "@oh-my-pi/pi-coding-agent/task";
+import { AgentOutputManager, TaskTool } from "@oh-my-pi/pi-coding-agent/task";
 import * as discoveryModule from "@oh-my-pi/pi-coding-agent/task/discovery";
 import * as executorModule from "@oh-my-pi/pi-coding-agent/task/executor";
 import * as isolationRunner from "@oh-my-pi/pi-coding-agent/task/isolation-runner";
@@ -30,7 +39,7 @@ const taskAgent: AgentDefinition = {
 };
 
 function makeResult(id: string, overrides: Partial<SingleResult> = {}): SingleResult {
-	return {
+	return { ataskId: ROUTING_TASK_ID,
 		index: 0,
 		id,
 		agent: "task",
@@ -144,7 +153,7 @@ describe("task spawn routing", () => {
 		} as unknown as ToolSession;
 		const tool = await TaskTool.create(session);
 		const spawn = async (name: string, params: Partial<TaskParams> = {}) => {
-			const result = await tool.execute(`tc-${name}`, { agent: "task", name, task: `Work ${name}.`, ...params });
+			const result = await tool.execute(`tc-${name}`, { ataskId: ROUTING_TASK_ID, agent: "task", name, task: `Work ${name}.`, ...params });
 			const job = manager.getJob(result.details?.async?.jobId ?? "");
 			if (!job) throw new Error(`${name} did not spawn`);
 			return job;
@@ -172,11 +181,105 @@ describe("task spawn routing", () => {
 		IrcBus.resetGlobalForTests();
 	});
 
+	it("counts a settled child once when terminal progress delivery fails", async () => {
+		const pending = Promise.withResolvers<void>();
+		vi.spyOn(executorModule, "runSubprocess").mockImplementation(async options => {
+			if (options.id === "Pending") await pending.promise;
+			return makeResult(options.id ?? "?");
+		});
+		const { manager, tool } = await setup({ "task.batch": true });
+		const register = manager.register.bind(manager);
+		let reportingFailed = false;
+		vi.spyOn(manager, "register").mockImplementation((type, label, jobBody, options) =>
+			register(
+				type,
+				label,
+				context =>
+					jobBody({
+						...context,
+						reportProgress: async (text, details) => {
+							if (text.includes("Reporting complete.") && !reportingFailed) {
+								reportingFailed = true;
+								throw new Error("Progress transport unavailable");
+							}
+							await context.reportProgress(text, details);
+						},
+					}),
+				options,
+			),
+		);
+		try {
+			const response = await tool.execute("tc-reporting", {
+				context: "Keep the batch running while its second child is pending.",
+				tasks: [
+					{
+						ataskId: ROUTING_TASK_ID,
+						name: "Reporting",
+						agent: "task",
+						task: "Report",
+						solutionSpace: "One result",
+					},
+					{ ataskId: ROUTING_TASK_ID, name: "Pending", agent: "task", task: "Wait", solutionSpace: "One result" },
+				],
+			});
+			if (response.isError) throw new Error(getFirstText(response));
+			const reporting = manager.getJob("Reporting")!;
+			await reporting.promise;
+			expect(reportingFailed).toBe(true);
+			expect(manager.getJob("Pending")?.status).toBe("running");
+			expect(reporting.latestDetails?.async).toMatchObject({ state: "running" });
+		} finally {
+			pending.resolve();
+			await Promise.all(manager.getAllJobs().map(job => job.promise));
+		}
+	});
+
+	it("returns a stable blocker when native state lookup fails", async () => {
+		const lookup = vi
+			.spyOn(ataskModule, "readAtaskTaskState")
+			.mockRejectedValue(new Error("Native state unavailable"));
+		const { manager, session } = await setup();
+		session.sessionManager = { getSessionId: () => "native-setup-error" } as ToolSession["sessionManager"];
+		const tool = await TaskTool.create(session);
+		const request = {
+			name: "StateFailure",
+			task: "Preserve the invariant",
+			proof: async () => true,
+			regression: async () => true,
+		};
+		const first = await tool.runHostTask(request);
+		expect(first.status).toBe("blocked");
+		expect(first.blocker).toBe("Native state unavailable");
+		expect(await tool.runHostTask(request, { refresh: false })).toEqual(first);
+		expect(lookup).toHaveBeenCalledTimes(1);
+		expect(manager.getAllJobs()).toHaveLength(0);
+	});
+
+	it("returns a blocker when native output allocation fails", async () => {
+		vi.spyOn(ataskModule, "readAtaskTaskState").mockResolvedValue(undefined);
+		const { manager, session } = await setup();
+		session.sessionManager = { getSessionId: () => "native-allocation-error" } as ToolSession["sessionManager"];
+		session.agentOutputManager = new AgentOutputManager(() => null);
+		vi.spyOn(session.agentOutputManager, "allocate").mockRejectedValue(new Error("Output storage unavailable"));
+		const tool = await TaskTool.create(session);
+		const request = {
+			name: "AllocationFailure",
+			task: "Preserve the invariant",
+			proof: async () => true,
+			regression: async () => true,
+		};
+		const result = await tool.runHostTask(request);
+		expect(result.status).toBe("blocked");
+		expect(result.blocker).toBe("Output storage unavailable");
+		expect(await tool.runHostTask(request, { refresh: false })).toEqual(result);
+		expect(manager.getAllJobs()).toHaveLength(0);
+	});
+
 	it("returns immediately on spawn and delivers the follow-up hint when the job completes", async () => {
 		useAgent({ model: ["anthropic/claude-sonnet-4"] });
 		const runs = mockGatedRuns();
-		const { manager, tool } = await setup({ "task.agentModelOverrides": { task: "openai/gpt-4.1-mini" } });
-		const result = await tool.execute("tc-spawn", { agent: "task", name: "Spawnling", task: "Do the thing." });
+		const { manager, tool } = await setup({ "task.agentModelOverrides": { ataskId: ROUTING_TASK_ID, task: "openai/gpt-4.1-mini" } });
+		const result = await tool.execute("tc-spawn", { ataskId: ROUTING_TASK_ID, agent: "task", name: "Spawnling", task: "Do the thing." });
 		const text = result.content.find(part => part.type === "text")?.text ?? "";
 		const jobId = result.details!.async!.jobId;
 		expect(text).toContain("Spawned agent `Spawnling`");
@@ -233,7 +336,7 @@ describe("task spawn routing", () => {
 				configuredLevel: "user",
 				mode: "explicit-only",
 			}));
-			cfgTaskAgentModelOverrides.override(session.settings, { task: "anthropic/claude-opus-5" });
+			cfgTaskAgentModelOverrides.override(session.settings, { ataskId: ROUTING_TASK_ID, task: "anthropic/claude-opus-5" });
 			await settle("Old");
 			deps.setAgentOverride("model", "task", "anthropic/claude-opus-5-5");
 			await settle("New");

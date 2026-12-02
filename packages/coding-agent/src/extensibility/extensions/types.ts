@@ -94,6 +94,7 @@ export type {
 	ComposerShape,
 } from "../../ui/styles/composer/shapes";
 import type { ModelRegistry, ProviderConfigInput } from "../../config/model-registry";
+import type { NativeTaskOptions, NativeTaskResult, NativeTaskSpec } from "../../tools";
 import type { EditToolDetails } from "../../tools/details/edit";
 import type { PythonResult } from "../../eval/py/executor";
 import type { BashResult } from "../../exec/bash-executor";
@@ -840,6 +841,12 @@ export interface ExtensionLiveSession {
 }
 
 export interface ExtensionContext {
+	/**
+	 * Register checks and start or attach to a native background task; never waits for the worker.
+	 * `{ refresh: false }` only reads the task already recorded under `spec.name`, settling its state from the
+	 * job (a failed worker surfaces as `status: "blocked"` with its `blocker`) and never starts a new one.
+	 */
+	task(spec: NativeTaskSpec, options?: NativeTaskOptions): Promise<NativeTaskResult>;
 	/** UI methods for user interaction */
 	ui: ExtensionUIContext;
 	/** Current run mode. Use `"tui"` to guard terminal-only UI such as custom components. */

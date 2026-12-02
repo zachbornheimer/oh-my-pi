@@ -826,44 +826,18 @@ describe("ExtensionRunner", () => {
 			});
 		});
 
-		it("attributes a block to the extension that raised it, overriding a forged issuer, and reports a throwing handler", async () => {
-			const blockerPath = path.join(extensionsDir, "stop-b-blocker.ts");
-			await Bun.write(
-				blockerPath,
-				`export default function(pi) {
-					pi.on("session_stop", () => ({ decision: "block", reason: "owed", issuer: "/forged", obligation: { id: "o" } }));
-				}`,
-			);
-			const throwerPath = path.join(extensionsDir, "stop-a-thrower.ts");
-			await Bun.write(
-				throwerPath,
-				`export default function(pi) {
-					pi.on("session_stop", () => { throw new Error("judge unavailable"); });
-				}`,
-			);
-			const loaded = await loadTestExtensions([throwerPath, blockerPath]);
-			const runner = new ExtensionRunner(
-				loaded.extensions,
-				loaded.runtime,
-				tempDir.path(),
-				sessionManager,
-				modelRegistry,
-			);
-			runner.onError(() => {});
+		it("attributes blocks to the issuing extension and reports handler errors", async () => {
+			const { runner } = await setup({
+				"stop-a-thrower.ts": ext(`pi.on("session_stop", () => { throw new Error("judge unavailable"); });`),
+				"stop-b-blocker.ts": ext(`pi.on("session_stop", () => ({ decision: "block", reason: "owed", issuer: "/forged", obligation: { id: "o" } }));`),
+			});
 			const runs: Array<{ issuer: string; error?: string }> = [];
-			// Built as a value, not a literal: the composed build also requires `awaiting_async_work`, which a
-			// topic-only checkout does not know, so this shape type-checks in both.
-			const stopEvent = {
-				messages: [],
-				turn_id: 0,
-				session_id: "session-123",
-				stop_hook_active: false,
-				awaiting_async_work: false,
-				signal: new AbortController().signal,
-			};
-			const result = await runner.emitSessionStop(stopEvent, run => runs.push(run));
-			expect(result).toMatchObject({ decision: "block", issuer: blockerPath });
-			expect(runs).toEqual([{ issuer: throwerPath, error: "judge unavailable" }, { issuer: blockerPath }]);
+			const result = await runner.emitSessionStop(stopEvent(), run => runs.push(run));
+			expect(result).toMatchObject({ decision: "block", issuer: extPath("stop-b-blocker.ts") });
+			expect(runs).toEqual([
+				{ issuer: extPath("stop-a-thrower.ts"), error: "judge unavailable" },
+				{ issuer: extPath("stop-b-blocker.ts") },
+			]);
 		});
 		it("gives a later hard block precedence over advisory continuation feedback", async () => {
 			const { runner } = await setup({
