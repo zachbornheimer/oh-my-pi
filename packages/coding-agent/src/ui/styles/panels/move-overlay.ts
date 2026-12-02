@@ -1,13 +1,10 @@
-/**
- * The move dialog in the terminal: a box titled `Move to directory` with the
- * path field, the suggestions (`▶` and the accent on the highlighted one) or
- * the empty notice, and the dim key hints.
- */
+/** The move dialog: a `Move to directory` box with the path field, the suggestions and the key hints. */
 import { type Block, defineRolePainter, EMPTY_BLOCK } from "@oh-my-pi/pi-tui/term/paint";
 import { styledText } from "@oh-my-pi/pi-tui/term/painters/layout";
 import { inputLine } from "@oh-my-pi/pi-tui/term/painters/prefs";
 import { truncate } from "@oh-my-pi/pi-tui/text/width";
 import type { TspCardProps, TspInputProps, TspItemProps, TspListProps } from "@oh-my-pi/pi-wire";
+import { keyLabel } from "../../keys/hints";
 import { bindingGlyph, boxRows, findNode, plainText, propsOf, selectNavGlyphs } from "./common";
 
 defineRolePainter("card", "omp.dialog.move", (node, cx): Block => {
@@ -41,7 +38,7 @@ defineRolePainter("card", "omp.dialog.move", (node, cx): Block => {
 		truncate(
 			theme.fg(
 				"dim",
-				`Type to filter · ${selectNavGlyphs()} navigate · ⇥ accept · ${bindingGlyph("tui.select.confirm", "enter")} confirm · ${bindingGlyph("tui.select.cancel", "escape")} cancel`,
+				`Type to filter · ${selectNavGlyphs(theme)} navigate · ${keyLabel(theme, "tab")} accept · ${bindingGlyph("tui.select.confirm", "enter", theme)} confirm · ${bindingGlyph("tui.select.cancel", "escape", theme)} cancel`,
 			),
 			inner,
 			"…",

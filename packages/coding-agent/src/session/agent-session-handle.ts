@@ -22,7 +22,7 @@ import type { ExtensionRunner } from "../extensibility/extensions";
 import type { ContextUsage } from "../extensibility/extensions/types";
 import type { Skill } from "../extensibility/skills";
 import type { GoalModeState } from "../goals/state";
-import type { TokenRateMeter } from "../utils/token-rate";
+import type { TokenRateReading } from "../utils/token-rate";
 import type { AgentDefinition } from "../task/types";
 import type { WorkPoolYieldItem } from "../task/workpool-yield";
 import { currentThreadId } from "../thread/identity";
@@ -92,6 +92,23 @@ export interface AgentSessionAdvisorOverview {
 	advisors: AdvisorStatusOverviewEntry[];
 }
 
+/** Model patterns selected from an authorized task agent kind. */
+export interface AgentKindModelChange {
+	kind: string;
+	patterns: string[];
+	thinkingLevel?: ConfiguredThinkingLevel;
+	defaultThinkingLevel?: ConfiguredThinkingLevel;
+}
+
+/** A session-only change authorized by the calling agent's URL write. */
+export type AgentModelChange = AgentKindModelChange | { effort: ConfiguredThinkingLevel };
+
+/** Model and configured effort after the home session applies a control write. */
+export interface AgentModelSelectionState {
+	model: string;
+	effort: ConfiguredThinkingLevel | undefined;
+}
+
 /** The surface other agents' code uses on a session obtained from the registry, lifecycle, or IRC delivery. */
 export interface AgentSessionHandle {
 	/** Cross-thread identity token: `${homeThreadId}:${snowflake}`, unique per session object. */
@@ -156,7 +173,10 @@ export interface AgentSessionHandle {
 		reason?: string;
 		preserveCompaction?: boolean;
 		deliverQueuedMessages?: boolean;
+		detachTools?: boolean;
 	}): Promise<void>;
+	/** Apply a validated agent URL change on the session's home thread. */
+	applyAgentModelChange(change: AgentModelChange): Promise<AgentModelSelectionState>;
 	/** Replace the pooled-turn yield contract. */
 	setWorkPoolYieldItems(items: readonly WorkPoolYieldItem[]): Promise<void>;
 	/** Dispose the session and release its resources. */
@@ -265,7 +285,7 @@ export interface AgentViewSession extends AgentSessionHandle {
 	/** Stable session id. */
 	readonly sessionId: string;
 	/** Generation tok/s meter of this session. */
-	readonly tokenRate: TokenRateMeter;
+	readonly tokenRate: TokenRateReading;
 	/** TTSR rule manager, when rules are loaded. */
 	readonly ttsrManager: AgentViewRuleSource | undefined;
 	/** Whether the transcript ends in a tool call that was aborted before its result. */

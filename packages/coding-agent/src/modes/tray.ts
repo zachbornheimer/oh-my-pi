@@ -2,8 +2,9 @@
  * The tray: on a native host whose `hello` advertises `tray`, a row of live
  * cards over the composer, one per running subagent and background job, in
  * place of the HUD pill. The status row above it is its header (its caption
- * while the main agent is idle). Tern owns selection, order, paging and motion; this module owns the
- * data, the words, and which card is looked at closer.
+ * while the main agent is idle). Tern owns selection, paging and motion; this module owns the
+ * data, the words, the cards' order (which Tern's cards, scrubber and dots all follow), and which
+ * card is looked at closer.
  *
  * {@link buildTrayItems} turns plain inputs into flat item faces; the
  * describers turn faces into nodes; {@link Tray} keeps what the faces need to
@@ -11,23 +12,32 @@
  * counter) and memoises each card's node by its face, so an unchanged card is
  * the same node reference and the reconciler skips it.
  */
+import * as path from "node:path";
 import { type TspTrayMain, type TspTrayStatus, toolIntentLabel } from "@oh-my-pi/pi-wire";
 import { hubModel } from "../ui/overlays/pickers/agent-hub-model";
-import type {
-	TrayAgentDetail,
-	TrayAgentItem,
-	TrayDoneEntry,
-	TrayDoneItem,
-	TrayEvent,
-	TrayItem,
-	TrayJobItem,
-	TrayModel,
+import {
+	type TrayAgentDetail,
+	type TrayAgentItem,
+	type TrayDoing,
+	type TrayDoneEntry,
+	type TrayDoneItem,
+	type TrayEvent,
+	type TrayItem,
+	type TrayJobItem,
+	type TrayModel,
+	trayDoingText,
 } from "../ui/dock";
 import { formatCost } from "./view-model/overlays/agent-hub-renderer";
 import { type AgentRecordLike, MAIN_AGENT_ID } from "../registry/agent-hub-types";
 import { stripInlineMarkdown } from "../plan-mode/plan-toc";
 import type { ObservableSession } from "../task/session-observer-registry";
-import { previewLine, shortenEmbeddedPaths, shortenToolArgumentPaths, TRUNCATE_LENGTHS } from "../utils/render-utils";
+import {
+	HomeTextMemo,
+	previewLine,
+	shortenEmbeddedPaths,
+	shortenToolArgumentPaths,
+	TRUNCATE_LENGTHS,
+} from "../utils/render-utils";
 import { replaceTabs } from "../utils/text-width";
 import { jobWidgetGlance } from "../ui/tools/jobs/widget";
 import { type JobWidgetView } from "../tools/details/job-widget";
@@ -148,12 +158,13 @@ export class TrayMemory {
 	/** Card keys the user dismissed. */
 	readonly dismissed = new Set<string>();
 	readonly agents = new Map<string, AgentMemory>();
-	/** The done card's last entries and their signature, so an unchanged list keeps its array. */
-	doneEntries: { key: string; entries: readonly TrayDoneEntry[] } | undefined;
+	/** The done card's last entries, so an unchanged list keeps its array. */
+	doneEntries: readonly TrayDoneEntry[] | undefined;
 	/**
 	 * Each agent's place, pinned the first time the tray sees it: its creation
 	 * time (spawn order; an agent restored from disk by when it was made), then
-	 * the order it was seen in. Nothing that happens to an agent later moves it.
+	 * the order it was seen in. Nothing that happens to an agent later moves it
+	 * within its group (live or settled, see {@link buildTrayItems}).
 	 */
 	readonly places = new Map<string, { at: number; seq: number }>();
 	#seq = 0;
@@ -163,6 +174,9 @@ export class TrayMemory {
 	 * dot into a done one. Forgotten when it runs again.
 	 */
 	readonly settled = new Map<string, "done" | "failed" | "stopped">();
+	/** Card text derived from an agent's inputs, by derivation and agent (see {@link derive}). */
+	readonly #derived = new Map<string, { deps: readonly unknown[]; value: unknown; build: number }>();
+	#build = 0;
 
 	/** Agent `id`'s pinned place (see {@link places}), pinning it at `at` on first sight. */
 	place(id: string, at: number): { at: number; seq: number } {
@@ -172,6 +186,28 @@ export class TrayMemory {
 			this.places.set(id, place);
 		}
 		return place;
+	}
+
+	/**
+	 * `derive()`, remembered under `key` while each of `deps` (every input it reads) stays the same
+	 * value or object: an agent's observer snapshot and registry facts are replaced, never edited, so
+	 * an agent nothing happened to since the last build keeps its text without deriving it again.
+	 */
+	derive<T>(key: string, deps: readonly unknown[], derive: () => T): T {
+		const known = this.#derived.get(key);
+		if (known && known.deps.length === deps.length && known.deps.every((dep, i) => Object.is(dep, deps[i]))) {
+			known.build = this.#build;
+			return known.value as T;
+		}
+		const value = derive();
+		this.#derived.set(key, { deps, value, build: this.#build });
+		return value;
+	}
+
+	/** End a build: forget what it did not derive (agents gone, or no longer shown that way). */
+	sweep(): void {
+		for (const [key, entry] of this.#derived) if (entry.build !== this.#build) this.#derived.delete(key);
+		this.#build++;
 	}
 }
 
@@ -199,9 +235,29 @@ function agentStatus(session: ObservableSession | undefined, running: boolean): 
 	}
 }
 
+/**
+ * The memo in `memos` for `key`, made on first use: card text is rebuilt for every agent on every
+ * refresh, so each derivation runs once per distinct source instead.
+ */
+function memoFor<K>(memos: Map<K, HomeTextMemo>, key: K, derive: (source: string, key: K) => string): HomeTextMemo {
+	let memo = memos.get(key);
+	if (!memo) {
+		memo = new HomeTextMemo(source => derive(source, key));
+		memos.set(key, memo);
+	}
+	return memo;
+}
+
+/** {@link line}'s memos, by width. */
+const lineMemos = new Map<number, HomeTextMemo>();
+
+function deriveLine(value: string, width: number): string {
+	return previewLine(shortenEmbeddedPaths(replaceTabs(sanitizeText(value))), width);
+}
+
 /** One line of model-written or tool text, sanitised for a card. */
 function line(value: string, width: number = TRUNCATE_LENGTHS.CONTENT): string {
-	return previewLine(shortenEmbeddedPaths(replaceTabs(sanitizeText(value))), width);
+	return memoFor(lineMemos, width, deriveLine).get(value);
 }
 
 /** The first non-blank line of `value`. */
@@ -234,6 +290,9 @@ function plainLine(lines: readonly string[]): string {
 	return "";
 }
 
+/** {@link plainLine} of multi-line `text`, memoised by it. */
+const plainTexts = new HomeTextMemo(text => plainLine(text.split("\n")));
+
 /**
  * What a finished agent last said: its newest output line (the observer keeps
  * them newest first), else, for one restored from disk, its saved summary
@@ -244,78 +303,130 @@ function outcomeLine(session: ObservableSession | undefined, ref: AgentRecordLik
 	const progress = session?.progress;
 	const said = progress?.recentOutput.length
 		? plainLine(progress.recentOutput)
-		: session
+		: session || !ref?.activity
 			? ""
-			: plainLine(ref?.activity?.split("\n") ?? []);
+			: plainTexts.get(ref.activity);
 	if (said) return said;
 	const asked = session?.description ?? progress?.description ?? progress?.assignment;
-	return asked ? plainLine(asked.split("\n")) : "";
+	return asked ? plainTexts.get(asked) : "";
+}
+
+/** Agent `id`'s {@link outcomeLine}, derived again only once what it reads changed. */
+function agentOutcome(
+	memory: TrayMemory,
+	id: string,
+	session: ObservableSession | undefined,
+	ref: AgentRecordLike | undefined,
+): string {
+	return memory.derive(
+		`outcome:${id}`,
+		[session !== undefined, session?.progress, session?.description, ref?.activity],
+		() => outcomeLine(session, ref),
+	);
+}
+
+/** {@link callDetail} of a call's intent. */
+const intentDetails = new HomeTextMemo(intent =>
+	previewLine(shortenEmbeddedPaths(replaceTabs(toolIntentLabel(intent))), TRUNCATE_LENGTHS.CONTENT),
+);
+/** {@link callDetail} of a call's arguments, by argument key. */
+const argsDetails = new Map<string | undefined, HomeTextMemo>();
+
+function deriveArgsDetail(args: string, argsKey: string | undefined): string {
+	return previewLine(shortenToolArgumentPaths(replaceTabs(args), argsKey), TRUNCATE_LENGTHS.CONTENT);
 }
 
 /** A call's detail as the ANSI live preview words it: its own intent, else its arguments, paths shortened. */
 function callDetail(intent: string | undefined, args: string | undefined, argsKey: string | undefined): string {
-	if (intent) return previewLine(shortenEmbeddedPaths(replaceTabs(toolIntentLabel(intent))), TRUNCATE_LENGTHS.CONTENT);
-	if (args) return previewLine(shortenToolArgumentPaths(replaceTabs(args), argsKey), TRUNCATE_LENGTHS.CONTENT);
+	if (intent) return intentDetails.get(intent);
+	if (args) return memoFor(argsDetails, argsKey, deriveArgsDetail).get(args);
 	return "";
 }
 
+/** A card line that names no call. */
+function plainDoing(text: string): TrayDoing {
+	return { tool: "", text, added: 0, removed: 0, callFailed: false };
+}
+
+/** A tool's name as a card's verb: `edit` → `Edit`, `ast_grep` → `Ast grep`. */
+const callVerbs = new HomeTextMemo(tool => {
+	const words = line(tool.replace(/_+/g, " "), TRUNCATE_LENGTHS.SHORT);
+	return words.charAt(0).toUpperCase() + words.slice(1);
+});
+
+/** {@link callSubject}'s memos, by argument key. */
+const callSubjects = new Map<string | undefined, HomeTextMemo>();
+
+function deriveCallSubject(args: string, argsKey: string | undefined): string {
+	const text = replaceTabs(args);
+	const shown =
+		argsKey === "path" || argsKey === "file_path"
+			? text
+					.split(", ")
+					.map(file => path.basename(file) || file)
+					.join(", ")
+			: shortenToolArgumentPaths(text, argsKey);
+	return previewLine(shown, TRUNCATE_LENGTHS.CONTENT);
+}
+
+/** What a call acts on, for a card: the file names a path argument lists, else the argument. */
+function callSubject(args: string | undefined, argsKey: string | undefined): string {
+	return args ? memoFor(callSubjects, argsKey, deriveCallSubject).get(args) : "";
+}
+
+/** A call as a card's line; a finished one carries the lines it changed, or its failure. */
+function callDoing(
+	tool: string,
+	args: string | undefined,
+	argsKey: string | undefined,
+	outcome?: { readonly added?: number; readonly removed?: number; readonly isError?: boolean },
+): TrayDoing {
+	return {
+		tool: callVerbs.get(tool),
+		text: callSubject(args, argsKey),
+		added: outcome?.added ?? 0,
+		removed: outcome?.removed ?? 0,
+		callFailed: outcome?.isError === true,
+	};
+}
+
 /**
- * What a running agent is doing: the call it runs, else what its model is producing (a call it is
- * writing, the newest line of its prose, its reasoning), else its last call, else a word.
+ * What a running agent is doing: the call it runs, else the call it is writing, else its last
+ * call (reasoning and prose between calls leave it shown); before its first call, a word.
  */
-function runningDoing(
-	progress: AgentProgress | undefined,
-	activity: string | undefined,
-): { tool: string; text: string } {
+function runningDoing(progress: AgentProgress | undefined, activity: string | undefined): TrayDoing {
 	const current = progress?.currentTool;
-	if (current) {
-		return {
-			tool: line(current, TRUNCATE_LENGTHS.SHORT),
-			text: callDetail(progress.currentToolIntent, progress.currentToolArgs, progress.currentToolArgsKey),
-		};
-	}
+	if (current) return callDoing(current, progress.currentToolArgs, progress.currentToolArgsKey);
 	const streaming = progress?.streaming;
-	if (streaming?.kind === "call") {
-		return {
-			tool: line(streaming.tool, TRUNCATE_LENGTHS.SHORT),
-			text: callDetail(streaming.intent, streaming.args, streaming.argsKey),
-		};
-	}
-	if (streaming?.kind === "thinking") return { tool: "", text: "Thinking" };
-	if (streaming?.kind === "text") {
-		const said = plainLine(progress?.recentOutput ?? []);
-		if (said) return { tool: "", text: said };
-	}
+	if (streaming?.kind === "call") return callDoing(streaming.tool, streaming.args, streaming.argsKey);
 	const recent = progress?.recentTools[0];
-	if (recent)
-		return {
-			tool: line(recent.tool, TRUNCATE_LENGTHS.SHORT),
-			text: callDetail(recent.intent, recent.args, recent.argsKey),
-		};
-	return { tool: "", text: activity ? line(activity) : "Thinking" };
+	if (recent) return callDoing(recent.tool, recent.args, recent.argsKey, recent);
+	return plainDoing(activity ? line(activity) : "Thinking");
 }
 
 function agentDoing(
+	memory: TrayMemory,
+	id: string,
 	status: TspTrayStatus,
 	session: ObservableSession | undefined,
 	ref: AgentRecordLike | undefined,
 	job: AsyncJob | undefined,
-): { tool: string; text: string } {
+): TrayDoing {
 	const progress = session?.progress;
 	switch (status) {
 		case "queued":
-			return { tool: "", text: "Queued" };
+			return plainDoing("Queued");
 		case "running":
 			// A revived agent's observer snapshot is its previous run's; the registry's gist is current.
 			return runningDoing(session?.status === "active" ? progress : undefined, ref?.activity);
 		case "done":
-			return { tool: "", text: outcomeLine(session, ref) || "Done" };
+			return plainDoing(agentOutcome(memory, id, session, ref) || "Done");
 		case "failed": {
 			const error = job?.errorText ?? progress?.retryFailure?.errorMessage ?? "Failed";
-			return { tool: "", text: line(firstLine(error)) };
+			return plainDoing(line(firstLine(error)));
 		}
 		default:
-			return { tool: "", text: "Stopped" };
+			return plainDoing("Stopped");
 	}
 }
 
@@ -356,6 +467,25 @@ function servedModel(session: ObservableSession | undefined, ref: AgentRecordLik
 	const served = session?.progress?.resolvedThinkingLevel;
 	const level = served ? (served !== "off" && served !== "inherit" ? served : undefined) : chip.level;
 	return line(level ? `${chip.text} · ${level}` : chip.text, TRUNCATE_LENGTHS.TITLE);
+}
+
+/**
+ * Agent `id`'s model badge: {@link agentModel} while it is `live`, else {@link servedModel};
+ * derived again only once what those read changed.
+ */
+function cardModel(
+	memory: TrayMemory,
+	id: string,
+	live: boolean,
+	session: ObservableSession | undefined,
+	ref: AgentRecordLike | undefined,
+): string {
+	const handle = ref?.session;
+	return memory.derive(
+		`model:${id}`,
+		[live, session?.progress, ref?.history, handle?.model, handle?.thinkingLevel, handle?.servingModel],
+		() => (live ? agentModel(session, ref) : servedModel(session, ref)),
+	);
 }
 
 /** `22%` (context fill) when known, else `12K tok`; empty when neither is. */
@@ -463,7 +593,7 @@ function agentItem(
 	}
 	const name = agentTitle(id);
 	const type = agentType(id, session, ref, name);
-	const doing = agentDoing(status, session, ref, job);
+	const doing = agentDoing(memory, id, status, session, ref, job);
 	const tools = session?.progress?.toolCount;
 	// A revived agent's observer snapshot is its previous run's: only a live session says what it is in now.
 	const waiting = status === "running" && session?.status === "active" && isWaitingOnOwnWork(session.progress);
@@ -471,7 +601,7 @@ function agentItem(
 		name,
 		type,
 		waiting ? "waiting" : status,
-		`${doing.tool ? `${doing.tool} · ` : ""}${doing.text}`,
+		trayDoingText(doing),
 		tools !== undefined ? formatCount("tool", tools) : "",
 	];
 	return {
@@ -484,26 +614,32 @@ function agentItem(
 		acted: remembered.acted,
 		waiting,
 		unread: input.unread(id),
-		tool: doing.tool,
-		text: doing.text,
+		...doing,
 		type,
-		model: isLive(status) ? agentModel(session, ref) : servedModel(session, ref),
+		model: cardModel(memory, id, isLive(status), session, ref),
 		tools,
 		stats: agentStats(session?.progress),
 		start: remembered.start,
 		duration: remembered.duration,
 		openable: ref !== undefined && input.canOpen(ref),
-		look: agentHasLook(session, doing.text),
+		look: agentHasLook(memory, id, session, doing.text),
 	};
 }
 
 /**
- * Whether an agent's closer look adds to its card: a task line other than
- * what the card says, or operations to list.
+ * Whether an agent's closer look ({@link trayAgentDetail}) adds to its card: operations to
+ * list, or a task line other than what the card says.
  */
-function agentHasLook(session: ObservableSession | undefined, text: string): boolean {
-	const detail = trayAgentDetail(session, 0);
-	return detail.tail.length > 0 || (detail.task !== "" && detail.task !== text);
+function agentHasLook(memory: TrayMemory, id: string, session: ObservableSession | undefined, text: string): boolean {
+	const progress = session?.progress;
+	if (
+		progress &&
+		(progress.recentTools.length > 0 ||
+			(session.status === "active" && (progress.currentTool || progress.streaming?.kind === "call")))
+	)
+		return true;
+	const task = memory.derive(`task:${id}`, [session?.description, progress], () => agentTask(session));
+	return task !== "" && task !== text;
 }
 
 /** How a finished agent ended, by its observer session and its registry ref, as first seen (see {@link TrayMemory.settled}). */
@@ -543,7 +679,10 @@ function finishedAgentItem(
 	const status = finishedStatus(memory, id, session, ref, job);
 	const name = agentTitle(id);
 	const type = agentType(id, session, ref, name);
-	const text = status === "failed" ? agentDoing(status, session, ref, job).text : outcomeLine(session, ref);
+	const text =
+		status === "failed"
+			? agentDoing(memory, id, status, session, ref, job).text
+			: agentOutcome(memory, id, session, ref);
 	const progress = session?.progress;
 	const metrics = ref?.history?.metrics;
 	const duration = progress?.durationMs || metrics?.durationMs || undefined;
@@ -574,16 +713,15 @@ function finishedAgentItem(
 		acted,
 		waiting: false,
 		unread: input.unread(id),
-		tool: "",
-		text,
+		...plainDoing(text),
 		type,
-		model: servedModel(session, ref),
+		model: cardModel(memory, id, false, session, ref),
 		tools,
 		stats,
 		start: acted - (duration ?? 0),
 		duration,
 		openable: ref !== undefined && input.canOpen(ref),
-		look: agentHasLook(session, text),
+		look: agentHasLook(memory, id, session, text),
 	};
 }
 
@@ -648,27 +786,36 @@ function doneEntry(
 	session: ObservableSession | undefined,
 ): TrayDoneEntry {
 	const status = finishedStatus(memory, ref.id, session, ref, input.agentJob(ref.id));
+	const openable = input.canOpen(ref);
 	const progress = session?.progress;
-	const metrics = ref.history?.metrics;
-	const duration = progress?.durationMs || metrics?.durationMs || 0;
-	const tools = progress?.toolCount || metrics?.tools || 0;
-	const cost = progress?.cost || metrics?.cost || 0;
-	const meta = [
-		servedModel(session, ref),
-		duration > 0 ? formatDuration(duration) : "",
-		tools > 0 ? formatCount("tool", tools) : "",
-		cost > 0 ? formatCost(cost) : "",
-	]
-		.filter(Boolean)
-		.join(" · ");
-	return {
-		id: ref.id,
-		name: agentTitle(ref.id),
+	const handle = ref.session;
+	const deps = [
 		status,
-		meta,
-		line: outcomeLine(session, ref),
-		openable: input.canOpen(ref),
-	};
+		openable,
+		session !== undefined,
+		progress,
+		session?.description,
+		ref.history,
+		ref.activity,
+		handle?.model,
+		handle?.thinkingLevel,
+		handle?.servingModel,
+	];
+	return memory.derive(`done:${ref.id}`, deps, () => {
+		const metrics = ref.history?.metrics;
+		const duration = progress?.durationMs || metrics?.durationMs || 0;
+		const tools = progress?.toolCount || metrics?.tools || 0;
+		const cost = progress?.cost || metrics?.cost || 0;
+		const meta = [
+			servedModel(session, ref),
+			duration > 0 ? formatDuration(duration) : "",
+			tools > 0 ? formatCount("tool", tools) : "",
+			cost > 0 ? formatCost(cost) : "",
+		]
+			.filter(Boolean)
+			.join(" · ");
+		return { id: ref.id, name: agentTitle(ref.id), status, meta, line: outcomeLine(session, ref), openable };
+	});
 }
 
 /** Finished agents (not Main, not at work) that have no card of their own, in their pinned places. */
@@ -677,7 +824,9 @@ function finishedRefs(input: TrayInput, memory: TrayMemory, carded: ReadonlySet<
 		.filter(
 			ref => ref.id !== MAIN_AGENT_ID && ref.kind !== "main" && !registryRunning(input, ref) && !carded.has(ref.id),
 		)
-		.sort((a, b) => byPlace(memory.place(a.id, a.createdAt), memory.place(b.id, b.createdAt)));
+		.map(ref => ({ ref, place: memory.place(ref.id, ref.createdAt) }))
+		.sort((a, b) => byPlace(a.place, b.place))
+		.map(placed => placed.ref);
 }
 
 /** Pinned places in order: creation time, then first sight. */
@@ -705,8 +854,9 @@ function doneItem(
 	const entries = newest
 		.slice(0, TRAY_DONE_LIST_LIMIT)
 		.map(ref => doneEntry(input, memory, ref, sessions.get(ref.id)));
-	const key = JSON.stringify(entries);
-	if (memory.doneEntries?.key !== key) memory.doneEntries = { key, entries };
+	const previous = memory.doneEntries;
+	if (previous?.length !== entries.length || previous.some((entry, i) => !sameFace(entry, entries[i]!)))
+		memory.doneEntries = entries;
 	const names = newest.map(ref => agentTitle(ref.id));
 	const shown = names.slice(0, TRAY_DONE_NAMES).join(", ");
 	const summary = names.length > TRAY_DONE_NAMES ? `${shown} +${names.length - TRAY_DONE_NAMES}` : shown;
@@ -720,7 +870,7 @@ function doneItem(
 		aria: `${name}, finished and delivered, ${summary}`,
 		count: done.length,
 		names: summary,
-		entries: memory.doneEntries.entries,
+		entries: memory.doneEntries!,
 		look: true,
 	};
 }
@@ -737,17 +887,26 @@ export interface TrayBuild {
 }
 
 /**
- * The tray's cards in wire order: agents, then the session's background jobs
- * by start time, then the done card. Every card keeps its place for its life:
- * agents stand in their pinned places (see {@link TrayMemory.places}), never
- * by activity, so a new card only appends after the last of its kind. While
- * anything is live the done card stands for every finished agent without a
- * card. While nothing is (quiet) finished agents are not grouped: the newest
+ * The tray's cards in wire order: live cards (queued, running), then settled
+ * ones (done, failed, stopped) still waiting to be delivered or dismissed,
+ * then the done card. Within each group agents come first, in their pinned
+ * places (see {@link TrayMemory.places}), never by activity, then the
+ * session's background jobs by start time; so a new card only appends after
+ * the last of its kind, and settling moves a card once, into its place among
+ * the settled. While anything is live the done card stands for every finished
+ * agent without a card. While nothing is (quiet) finished agents are not grouped: the newest
  * {@link TRAY_QUIET_CARD_LIMIT} each get a settled card, and the done card
  * stands only for the earlier ones and dismissed ones. A card keeps its key
  * across the switch.
  */
 export function buildTrayItems(input: TrayInput, memory: TrayMemory): TrayBuild {
+	const build = buildCards(input, memory);
+	memory.sweep();
+	return build;
+}
+
+/** {@link buildTrayItems} before it ends the build. */
+function buildCards(input: TrayInput, memory: TrayMemory): TrayBuild {
 	const agents: TrayAgentItem[] = [];
 	const jobs: TrayItem[] = [];
 	const seen = new Set<string>();
@@ -755,7 +914,7 @@ export function buildTrayItems(input: TrayInput, memory: TrayMemory): TrayBuild 
 	const refs = new Map<string, AgentRecordLike>();
 	const sessions = new Map<string, ObservableSession>();
 	const place = (id: string): { at: number; seq: number } =>
-		memory.place(id, refs.get(id)?.createdAt ?? sessions.get(id)?.lastUpdate ?? input.now);
+		memory.places.get(id) ?? memory.place(id, refs.get(id)?.createdAt ?? sessions.get(id)?.lastUpdate ?? input.now);
 	if (input.showAgents) {
 		for (const ref of input.refs) refs.set(ref.id, ref);
 		for (const session of input.sessions) if (session.kind === "subagent") sessions.set(session.id, session);
@@ -771,7 +930,8 @@ export function buildTrayItems(input: TrayInput, memory: TrayMemory): TrayBuild 
 		};
 		for (const session of sessions.values()) add(session.id, session);
 		for (const ref of input.refs) if (!seen.has(ref.id) && registryRunning(input, ref)) add(ref.id, undefined);
-		agents.sort((a, b) => byPlace(place(a.ref), place(b.ref)));
+		const placed = agents.map(item => ({ item, place: place(item.ref) })).sort((a, b) => byPlace(a.place, b.place));
+		for (let i = 0; i < placed.length; i++) agents[i] = placed[i]!.item;
 	} else {
 		memory.doneEntries = undefined;
 	}
@@ -782,11 +942,13 @@ export function buildTrayItems(input: TrayInput, memory: TrayMemory): TrayBuild 
 		const item = jobItem(input, memory, job);
 		if (item) jobs.push(item);
 	}
-	const quiet = ![...agents, ...jobs].some(item => isLive(item.status) || item.status === "failed");
-	if (!input.showAgents) return { items: jobs, quiet };
+	const cards: TrayItem[] = [...agents, ...jobs];
+	const quiet = !cards.some(item => isLive(item.status) || item.status === "failed");
+	const grouped = [...cards.filter(item => isLive(item.status)), ...cards.filter(item => !isLive(item.status))];
+	if (!input.showAgents) return { items: grouped, quiet };
 	if (!quiet) {
 		const done = doneItem(input, memory, finishedRefs(input, memory, carded), sessions, false);
-		return { items: [...agents, ...jobs, ...(done ? [done] : [])], quiet };
+		return { items: done ? [...grouped, done] : grouped, quiet };
 	}
 	// Quiet: every finished agent, carded or not, in its place; the newest get cards of their own,
 	// the earlier and the dismissed ones go to the done card.
@@ -796,38 +958,61 @@ export function buildTrayItems(input: TrayInput, memory: TrayMemory): TrayBuild 
 	].sort((a, b) => byPlace(place(a.id), place(b.id)));
 	const shown = finished.filter(agent => !memory.dismissed.has(`agent:${agent.id}`));
 	const own = new Set(shown.slice(-TRAY_QUIET_CARD_LIMIT).map(agent => agent.id));
-	const cards: TrayItem[] = [];
+	const settled: TrayItem[] = [];
 	const rest: AgentRecordLike[] = [];
 	for (const agent of finished) {
-		if (own.has(agent.id)) cards.push(finishedAgentItem(input, memory, agent.id, sessions.get(agent.id), agent.ref));
+		if (own.has(agent.id))
+			settled.push(finishedAgentItem(input, memory, agent.id, sessions.get(agent.id), agent.ref));
 		else if (agent.ref) rest.push(agent.ref);
 	}
 	const done = doneItem(input, memory, rest, sessions, true);
-	return { items: [...cards, ...jobs, ...(done ? [done] : [])], quiet };
+	return { items: [...settled, ...jobs, ...(done ? [done] : [])], quiet };
 }
 
-/** Whether two builds show the same cards, in the same order, with the same faces (flat, compared field by field). */
-function sameFaces(a: readonly TrayItem[], b: readonly TrayItem[]): boolean {
-	if (a.length !== b.length) return false;
-	for (let i = 0; i < a.length; i++) {
-		const x = a[i] as unknown as Record<string, unknown>;
-		const y = b[i] as unknown as Record<string, unknown>;
-		const keys = Object.keys(x);
-		if (keys.length !== Object.keys(y).length || keys.some(key => x[key] !== y[key])) return false;
+/** Whether two flat faces (cards, done entries) show the same, compared field by field. */
+function sameFace(a: object, b: object): boolean {
+	if (a === b) return true;
+	const x = a as Record<string, unknown>;
+	const y = b as Record<string, unknown>;
+	let count = 0;
+	for (const key in x) {
+		if (x[key] !== y[key]) return false;
+		count++;
 	}
-	return true;
+	for (const _ in y) count--;
+	return count === 0;
+}
+
+/**
+ * `next` with every card whose face is unchanged since `previous` kept as the previous object, so
+ * the dock keeps that card's node; `previous` itself when nothing changed.
+ */
+function keepFaces(previous: readonly TrayItem[], next: TrayItem[]): readonly TrayItem[] {
+	const byKey = new Map<string, TrayItem>();
+	for (const item of previous) byKey.set(item.key, item);
+	let same = previous.length === next.length;
+	for (let i = 0; i < next.length; i++) {
+		const old = byKey.get(next[i]!.key);
+		if (old && sameFace(old, next[i]!)) next[i] = old;
+		same &&= next[i] === previous[i];
+	}
+	return same ? previous : next;
 }
 
 function isLive(status: TspTrayStatus): boolean {
 	return status === "queued" || status === "running";
 }
 
+/** The task line of an agent's closer look: what it was asked, as plain text. */
+function agentTask(session: ObservableSession | undefined): string {
+	const progress = session?.progress;
+	return plainTexts.get(session?.description ?? progress?.description ?? progress?.assignment ?? progress?.task ?? "");
+}
+
 /** An agent's task and last operations, from its observer session. */
 export function trayAgentDetail(session: ObservableSession | undefined, now: number): TrayAgentDetail {
 	const progress = session?.progress;
-	const task = plainLine(
-		(session?.description ?? progress?.description ?? progress?.assignment ?? progress?.task ?? "").split("\n"),
-	);
+	const task = agentTask(session);
 	if (!progress) return { task, tail: [] };
 	const active = session?.status === "active";
 	const current = active ? progress.currentTool : undefined;
@@ -1054,10 +1239,13 @@ export class TrayFeed {
 	/** Rebuild the cards and the closer look's detail; true when anything shown changed. */
 	refresh(): boolean {
 		const input = this.#host.input();
-		const { items, quiet } = buildTrayItems(input, this.#memory);
+		const build = buildTrayItems(input, this.#memory);
 		const model = this.#model;
+		const quiet = build.quiet;
+		const previous = model.items.peek();
+		const items = keepFaces(previous, build.items);
 		let changed = false;
-		if (!sameFaces(model.items.peek(), items)) {
+		if (items !== previous) {
 			model.items.set(items);
 			changed = true;
 		}
