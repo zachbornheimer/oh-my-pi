@@ -3,8 +3,9 @@
  * pipes and as the shell of a pseudo-terminal. Real worker processes drive
  * these.
  */
-import { describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
+import * as os from "node:os";
 import * as path from "node:path";
 import { PtySession } from "@oh-my-pi/pi-natives";
 import { TempDir } from "@oh-my-pi/pi-utils";
@@ -24,6 +25,30 @@ async function run(spec: ShellProcessSpec, stdin = ""): Promise<{ stdout: string
 		child.exited,
 	]);
 	return { stdout, stderr, exitCode };
+}
+
+/**
+ * Run `command` as a shell process on pipes, send it `signal` once it printed
+ * a first line, and collect everything it printed until its output closed.
+ */
+async function terminate(command: string, signal: NodeJS.Signals): Promise<{ exitCode: number; printed: string }> {
+	const { application, args } = shellProcessCommand({ command });
+	const child = Bun.spawn([application, ...args], { stdout: "pipe", stderr: "pipe" });
+	const reader = child.stdout.getReader();
+	const decoder = new TextDecoder();
+	let printed = "";
+	while (!printed.includes("\n")) {
+		const { value, done } = await reader.read();
+		if (done) break;
+		printed += decoder.decode(value, { stream: true });
+	}
+
+	child.kill(signal);
+	const exitCode = await child.exited;
+	for (let read = await reader.read(); !read.done; read = await reader.read()) {
+		printed += decoder.decode(read.value, { stream: true });
+	}
+	return { exitCode, printed };
 }
 
 /** A shell process on a pseudo-terminal it leads. */
@@ -116,30 +141,31 @@ describe("shell process on pipes", () => {
 	it.skipIf(process.platform === "win32")(
 		"ends its command and exits 143 when terminated",
 		async () => {
-			const { application, args } = shellProcessCommand({
-				command: "/bin/sh -c 'echo $$; exec sleep 60'; echo after",
-			});
-			const child = Bun.spawn([application, ...args], { stdout: "pipe", stderr: "pipe" });
-			const reader = child.stdout.getReader();
-			const decoder = new TextDecoder();
 			// The program prints its pid once it runs.
-			let printed = "";
-			while (!printed.includes("\n")) {
-				const { value, done } = await reader.read();
-				if (done) break;
-				printed += decoder.decode(value, { stream: true });
-			}
-
-			child.kill("SIGTERM");
-			const exitCode = await child.exited;
-			for (let read = await reader.read(); !read.done; read = await reader.read()) {
-				printed += decoder.decode(read.value, { stream: true });
-			}
+			const { exitCode, printed } = await terminate("/bin/sh -c 'echo $$; exec sleep 60'; echo after", "SIGTERM");
 
 			expect(exitCode).toBe(143);
 			// Nothing after the program ran, and the program is gone with its shell.
 			expect(printed).toMatch(/^\d+\n$/);
 			expect(() => process.kill(Number(printed), 0)).toThrow();
+		},
+		60_000,
+	);
+
+	it.skipIf(process.platform === "win32").each([
+		["SIGTERM", 143],
+		["SIGHUP", 129],
+	] as const)(
+		"stays on %s until its command's TERM trap ran to the end, then exits %d",
+		async (signal, status) => {
+			// The trap takes far longer than a process that exits on the signal
+			// itself, without waiting for the cancel to end its command.
+			const { exitCode, printed } = await terminate(
+				"trap 'sleep 0.3; echo trapped' TERM; echo started; sleep 60; echo after",
+				signal,
+			);
+
+			expect({ exitCode, printed }).toEqual({ exitCode: status, printed: "started\ntrapped\n" });
 		},
 		60_000,
 	);
@@ -193,10 +219,19 @@ describe.skipIf(process.platform === "win32")("shell process URL paths", () => {
 		return { source, local, skill };
 	}
 
+	let tempDir: TempDir;
+	let root: string;
+	let source: string;
+	let local: string;
+	let skill: string;
+	beforeEach(async () => {
+		tempDir = TempDir.createSync("@omp-shell-process-urls-");
+		root = await fs.realpath(tempDir.path());
+		({ source, local, skill } = await fixture(root));
+	});
+	afterEach(() => tempDir.removeSync());
+
 	it("reads, lists and writes local:// in its root, which exists even before anything was written", async () => {
-		using tempDir = TempDir.createSync("@omp-shell-process-local-");
-		const root = await fs.realpath(tempDir.path());
-		const { source, local } = await fixture(root);
 		const fresh = path.join(root, "fresh-session");
 
 		const used = await run({
@@ -214,16 +249,13 @@ describe.skipIf(process.platform === "win32")("shell process URL paths", () => {
 	}, 60_000);
 
 	it("reads a skill's instructions at its bare name and runs the files beside them", async () => {
-		using tempDir = TempDir.createSync("@omp-shell-process-skill-");
-		const { source } = await fixture(await fs.realpath(tempDir.path()));
-
-		const skill = await run({
+		const result = await run({
 			command:
 				"cat skill://review; skill://review/scripts/a.sh direct; /bin/sh skill://review/scripts/a.sh by-sh; cat skill://plugin/lint skill://plugin/lint/rules.txt",
 			source,
 		});
 
-		expect(skill).toEqual({
+		expect(result).toEqual({
 			stdout: "# Review\nran-script direct\nran-script by-sh\n# Lint\nno-tabs\n",
 			stderr: "",
 			exitCode: 0,
@@ -231,9 +263,6 @@ describe.skipIf(process.platform === "win32")("shell process URL paths", () => {
 	}, 60_000);
 
 	it("refuses every write to skill:// and a read-only local://", async () => {
-		using tempDir = TempDir.createSync("@omp-shell-process-ro-");
-		const root = await fs.realpath(tempDir.path());
-		const { source, local, skill } = await fixture(root);
 		// What `shellMounts` writes for a command approved below the tier `local://` writes need.
 		const readOnlySource = path.join(root, "read-only.sh");
 		await fs.writeFile(
@@ -263,8 +292,6 @@ describe.skipIf(process.platform === "win32")("shell process URL paths", () => {
 	}, 60_000);
 
 	it("reads a spill through the local:// mount and attachment://N from its image file", async () => {
-		using tempDir = TempDir.createSync("@omp-shell-process-spill-");
-		const { source, local } = await fixture(await fs.realpath(tempDir.path()));
 		// Written after the mount script: spills land in the mounted root, not per-id mounts.
 		await fs.writeFile(path.join(local, "7.log"), "spill-seven\n");
 
@@ -277,9 +304,6 @@ describe.skipIf(process.platform === "win32")("shell process URL paths", () => {
 	}, 60_000);
 
 	it("finds nothing above a scheme's root and nothing under a scheme it has no files for", async () => {
-		using tempDir = TempDir.createSync("@omp-shell-process-escape-");
-		const { source } = await fixture(await fs.realpath(tempDir.path()));
-
 		const escaped = await run({
 			command:
 				"cat local://../x.txt; echo up=$?; cat local://sub/../../x.txt; echo deep=$?; cat local://%2e%2e/x.txt; echo encoded=$?",
@@ -294,9 +318,6 @@ describe.skipIf(process.platform === "win32")("shell process URL paths", () => {
 	}, 60_000);
 
 	it("hands an external program the host file behind a URL, and any other URL as written", async () => {
-		using tempDir = TempDir.createSync("@omp-shell-process-external-");
-		const { source, local, skill } = await fixture(await fs.realpath(tempDir.path()));
-
 		const external = await run({
 			command: `/bin/cat local://x.txt; /bin/sh -c 'printf "%s\\n" "$@"' sh local://x.txt skill://review https://example.com/a memory://x`,
 			source,
@@ -310,8 +331,6 @@ describe.skipIf(process.platform === "win32")("shell process URL paths", () => {
 	}, 60_000);
 
 	it("runs its command without mounts when the script it was started with is gone", async () => {
-		using tempDir = TempDir.createSync("@omp-shell-process-gone-");
-		const { source } = await fixture(await fs.realpath(tempDir.path()));
 		await fs.rm(source);
 
 		const relaunched = await run({ command: "cat local://x.txt; echo status=$?; echo ran", source });
@@ -321,22 +340,20 @@ describe.skipIf(process.platform === "win32")("shell process URL paths", () => {
 	}, 60_000);
 
 	it("keeps its command line short however many skills the session has", async () => {
-		using tempDir = TempDir.createSync("@omp-shell-process-many-");
-		const root = await fs.realpath(tempDir.path());
 		const last = path.join(root, "skills", "skill-1999");
 		await fs.mkdir(last, { recursive: true });
 		await fs.writeFile(path.join(last, "SKILL.md"), "# Last of two thousand\n");
 		const skills = Array.from({ length: 2000 }, (_, index) =>
 			skillAt(`skill-${index}`, path.join(root, "skills", `skill-${index}`)),
 		);
-		const source = await mountScript(root, path.join(root, "session"), skills);
-		const spec = { command: "cat skill://skill-1999; urlmap | wc -l", source };
+		const many = await mountScript(root, path.join(root, "session"), skills);
+		const spec = { command: "cat skill://skill-1999; urlmap | wc -l", source: many };
 
 		const { args } = shellProcessCommand(spec);
 		const result = await run(spec);
 
 		// The mounts alone are past what one Windows command line holds (about 32K characters).
-		expect((await fs.stat(source)).size).toBeGreaterThan(64_000);
+		expect((await fs.stat(many)).size).toBeGreaterThan(64_000);
 		expect(args.join(" ").length).toBeLessThan(2000);
 		expect(result.stdout.replace(/ +/g, "")).toBe("#Lastoftwothousand\n4002\n");
 		expect(result.exitCode).toBe(0);
@@ -345,10 +362,9 @@ describe.skipIf(process.platform === "win32")("shell process URL paths", () => {
 
 describe.skipIf(process.platform === "win32")("shell process on a pseudo-terminal", () => {
 	it("is the terminal's shell: its programs see a terminal and reach it through /dev/tty", async () => {
-		using tempDir = TempDir.createSync("@omp-shell-process-tty-");
 		const shell = onTerminal(
 			`[ -t 0 ] && [ -t 1 ] && echo stdio-tty; /bin/sh -c 'echo via-dev-tty > /dev/tty'; exit 3`,
-			tempDir.path(),
+			os.tmpdir(),
 		);
 
 		expect(await shell.done).toBe(3);
@@ -356,8 +372,7 @@ describe.skipIf(process.platform === "win32")("shell process on a pseudo-termina
 	}, 60_000);
 
 	it("stops at an interrupt that kills its foreground program", async () => {
-		using tempDir = TempDir.createSync("@omp-shell-process-int-");
-		const shell = onTerminal("echo started; sleep 60; echo after", tempDir.path());
+		const shell = onTerminal("echo started; sleep 60; echo after", os.tmpdir());
 		await shell.seen("started");
 
 		shell.session.write("\x03");
@@ -367,11 +382,10 @@ describe.skipIf(process.platform === "win32")("shell process on a pseudo-termina
 	}, 60_000);
 
 	it("goes on after an interrupt its foreground program handles", async () => {
-		using tempDir = TempDir.createSync("@omp-shell-process-trap-");
 		// The program takes the interrupt itself, as a REPL or an editor does, and outlives by
 		// its own clock the moment a killed program would have ended the command.
 		const handler = `/bin/sh -c 'trap "echo caught; got=1" INT; echo ready; while [ -z "$got" ]; do sleep 0.05; done; sleep 0.6; echo finished'`;
-		const shell = onTerminal(`${handler}; echo after`, tempDir.path());
+		const shell = onTerminal(`${handler}; echo after`, os.tmpdir());
 		await shell.seen("ready");
 
 		shell.session.write("\x03");
