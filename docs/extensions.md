@@ -1408,13 +1408,13 @@ The built-in shapes in `packages/coding-agent/src/ui/styles/composer/shapes.ts` 
 pi.on("session_start", (_event, ctx) => {
 	const composer = ctx.ui.composer;
 	if (!composer) return;
-	// Keys reach handlers before the composer's own bindings; true takes the key.
-	composer.addKeyHandler(key => {
+	// Keys reach handlers before the composer's own bindings; true takes the key. The handler gets the
+	// draft it edits: text(), cursor(), replaceRange(from, to, insert), setCursor(offset), one undo step.
+	composer.addKeyHandler((key, draft) => {
 		if (key.id !== "ctrl+u") return false;
-		ctx.ui.setEditorText("");
+		draft.replaceRange(0, draft.cursor(), "");
 		return true;
 	});
-	// Style ranges of the draft (span style tokens), re-run on every edit.
 	composer.addDecorator(text =>
 		[...text.matchAll(/#\w+/g)].map(match => ({ from: match.index, to: match.index + match[0].length, s: "accent" })),
 	);
@@ -1425,7 +1425,7 @@ pi.on("session_start", (_event, ctx) => {
 });
 ```
 
-`addKeyHandler` and `addDecorator` return their removal. There is one submit transform: setting it replaces the previous one, `undefined` removes it.
+`addKeyHandler` runs on both surfaces — the focused composer and the draft an overlay owns (an ask above the composer) — and hands the handler the draft it edits. It and `addDecorator` return their removal. There is one submit transform: setting it replaces the previous one, `undefined` removes it.
 
 ## Custom message renderer
 
