@@ -22,10 +22,9 @@ const { ModelRegistry } = await import("@oh-my-pi/pi-coding-agent/config/model-r
 const { Settings } = await import("@oh-my-pi/pi-coding-agent/config/settings");
 const { SessionManager } = await import("@oh-my-pi/pi-coding-agent/session/session-manager");
 const { InteractiveMode } = await import("@oh-my-pi/pi-coding-agent/modes/interactive-mode");
-const { Composer } = await import("@oh-my-pi/pi-tui/prompt/composer");
-const { Text } = await import("@oh-my-pi/pi-tui");
-const { initTheme } = await import("@oh-my-pi/pi-tui/theme");
-const { VirtualTerminal } = await import("../../../tui/test/virtual-terminal");
+const { jsx } = await import("@oh-my-pi/pi-tui");
+const { initTheme } = await import("../../src/ui/theme/service");
+const { createModeTerminal, renderRows } = await import("../helpers/mode-terminal");
 const { SelectorController } = await import("@oh-my-pi/pi-coding-agent/modes/controllers/selector-controller");
 
 await mkdir(join(root, "agent"), { recursive: true });
@@ -87,8 +86,8 @@ const { session } = await createAgentSession({
 	enableMCP: false,
 	enableLsp: false,
 });
-await initTheme(false);
-const term = new VirtualTerminal(140, 32);
+initTheme();
+const term = createModeTerminal({ columns: 140, rows: 32 });
 const mode = new InteractiveMode(
 	session,
 	"reauth-proof",
@@ -96,39 +95,36 @@ const mode = new InteractiveMode(
 	undefined,
 	undefined,
 	undefined,
-	new Composer({ terminal: term }),
+	term.frame,
 );
 const evidence: string[] = [];
-const screen = () =>
-	term
-		.getViewport()
-		.map(row => Bun.stripANSI(row).trimEnd())
-		.join("\n");
+const screen = () => term.screen().join("\n");
+const notices = () => renderRows(mode.shell.dock.slot("credentialNotices").view).join("\n");
 try {
 	await mode.init({ suppressWelcomeIntro: true });
 	void mode.getUserInput();
-	await term.waitForRender(() => screen().includes("alice@example.test") && screen().includes("bob@example.test"));
+	await term.waitFor(() => screen().includes("alice@example.test") && screen().includes("bob@example.test"));
 	evidence.push(`STARTUP\n${screen()}`);
 	// Drive real terminal overflow + resize, not only component.render().
-	for (let i = 0; i < 60; i++) mode.chatContainer.addChild(new Text(`ordinary transcript row ${i}`, 0, 0));
-	mode.ui.requestRender();
-	await term.waitForRender(() => screen().includes("ordinary transcript row 59"));
+	for (let i = 0; i < 60; i++) mode.present(() => jsx("text", { text: `ordinary transcript row ${i}` }));
+	await term.waitFor(() => screen().includes("ordinary transcript row 59"));
 	term.resize(120, 28);
-	await term.waitForRender(() => screen().includes("alice@example.test") && screen().includes("bob@example.test"));
+	await term.waitFor(() => screen().includes("alice@example.test") && screen().includes("bob@example.test"));
 	evidence.push(`REDRAW_AND_RESIZE\n${screen()}`);
 	if ((await storage.keys.get("reauth-fixture", "proof-fallback")) !== "fixture-healthy@example.test")
 		throw new Error("healthy fallback unavailable");
 	// The exact controller used by /login invokes broker-backed OAuth login.
 	await new SelectorController(mode).showOAuthSelector("login", "reauth-fixture");
-	await term.waitForRender(
+	await term.waitFor(
 		() =>
-			!mode.credentialNoticeContainer.render(120).join("\n").includes("alice@example.test") &&
+			!notices().includes("alice@example.test") &&
+			!screen().includes("account alice@example.test was signed out") &&
 			screen().includes("bob@example.test"),
 	);
 	evidence.push(`AFTER_LOGIN_ALICE\n${screen()}`);
-	if (mode.credentialNoticeContainer.render(120).join("\n").includes("alice@example.test"))
+	if (notices().includes("alice@example.test"))
 		throw new Error("restored account remains pinned");
-	if (!mode.credentialNoticeContainer.render(120).join("\n").includes("bob@example.test"))
+	if (!notices().includes("bob@example.test"))
 		throw new Error("unrestored account disappeared");
 	console.log(
 		"PASS: startup → transcript overflow/terminal resize → healthy fallback → /login controller/broker upload → account-specific clear",
@@ -140,6 +136,7 @@ try {
 	} else console.log(evidence.join("\n\n"));
 } finally {
 	mode.stop();
+	term.dispose();
 	await session.dispose();
 	storage.close();
 	await server.close();

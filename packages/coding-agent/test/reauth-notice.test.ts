@@ -12,7 +12,8 @@ import {
 import { AuthBrokerClient, RemoteAuthCredentialStore, startAuthBroker } from "@oh-my-pi/pi-ai/auth-broker";
 import { CredentialDisabledNotices } from "@oh-my-pi/pi-coding-agent/session/credential-disabled-notice";
 import { EventController } from "@oh-my-pi/pi-coding-agent/modes/controllers/event-controller";
-import { initTheme } from "@oh-my-pi/pi-tui/theme";
+import { initTheme } from "../src/ui/theme/service";
+import { renderRows } from "./helpers/mode-terminal";
 import { createInteractiveModeContext } from "./helpers/interactive-mode-context";
 
 const oauth = (email: string, orgId = "org-a"): OAuthCredential => ({
@@ -24,7 +25,7 @@ const oauth = (email: string, orgId = "org-a"): OAuthCredential => ({
 	orgId,
 });
 const cause = "oauth refresh failed: invalid_grant";
-beforeAll(() => initTheme(false));
+beforeAll(() => { initTheme(); });
 const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
 	for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -82,7 +83,7 @@ async function fixture() {
 		await notices.reconcile();
 		await Promise.all(dispatched);
 	};
-	const render = () => ctx.credentialNoticeContainer.render(120).join("\n");
+	const render = () => renderRows(ctx.shell.dock.slot("credentialNotices").view).join("\n");
 	return { store, storage, brokerStorage, remote, ctx, controller, notices, settle, render, published };
 }
 
@@ -96,7 +97,7 @@ describe("persistent account recovery notice", () => {
 		expect(f.render()).not.toContain("invalid_grant");
 		await f.controller.handleEvent({ type: "notice", level: "info", message: "ordinary status" });
 		await f.controller.handleEvent({ type: "agent_start" });
-		f.ctx.statusContainer.clear();
+		f.ctx.shell.dock.slot("status").clear();
 		expect(f.render()).toContain("alice@example.test");
 		expect(f.render()).toContain("bob@example.test");
 		await f.settle();

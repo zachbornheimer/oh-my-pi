@@ -8,11 +8,16 @@
  * this file only re-exports the shapes the extension shares with it.
  */
 import type { ImageContent } from "@oh-my-pi/pi-wire";
-import type { OverlayInput, PanelCollabHost, PanelInstall } from "../../coding-agent/src/tools/browser/relay/protocol";
+import type {
+	OverlayInput,
+	PanelCollabHost,
+	PanelInstall,
+	PanelPastSession,
+} from "../../coding-agent/src/tools/browser/relay/protocol";
 
 export { NATIVE_HOST, OVERLAY_HOST_TAG } from "../../coding-agent/src/tools/browser/relay/protocol";
 export type { FromNativeHost, ToNativeHost } from "../../coding-agent/src/tools/browser/relay/protocol";
-export type { OverlayInput, PanelCollabHost, PanelInstall };
+export type { OverlayInput, PanelCollabHost, PanelInstall, PanelPastSession };
 
 // ---- shared shapes -------------------------------------------------------------
 
@@ -87,6 +92,11 @@ export interface RelayStatus {
 	connected: boolean;
 	/** omp version stamped into the running worker script; undefined in an unstamped dev build. */
 	extensionVersion: string | undefined;
+	/**
+	 * While unlinked: the browser's reason the last native host port closed (`chrome.runtime.lastError`), e.g. the host
+	 * is not installed or native messaging is blocked by policy; undefined when the browser gave none.
+	 */
+	hostError: string | undefined;
 }
 
 /** A worker-owned `omp --mode rpc` session behind the native host. */
@@ -95,8 +105,10 @@ export interface RpcSessionInfo {
 	cwd: string;
 	title: string;
 	startedAt: number;
-	/** Tabs this conversation works in; the first is its main tab. */
+	/** Tabs this conversation works in; the first is its main tab. A tab belongs to one running session at a time. */
 	tabIds: number[];
+	/** omp's session id once the session reported it: the {@link PanelPastSession.id} this conversation is saved as. */
+	sessionId?: string;
 	/** Set once the native host process exited. */
 	exited?: { code: number | null; stderr: string };
 }
@@ -201,11 +213,14 @@ export interface PanelRequestMap {
 	focusTab: [{ tabId: number }, void];
 	/** Group tabs under `title`, reusing `groupId` when given. */
 	groupTabs: [{ tabIds: number[]; title: string; groupId?: number }, { groupId: number }];
-	rpcOpen: [{ cwd: string; title: string; tabIds: number[] }, RpcSessionInfo];
+	/** Starts a session that takes `tabIds` from any other; with `resume`, it continues that session file. */
+	rpcOpen: [{ cwd: string; title: string; tabIds: number[]; resume?: string }, RpcSessionInfo];
 	/** One rpc JSON command line for the session's `omp --mode rpc` stdin. */
 	rpcSend: [{ sessionKey: string; line: string }, void];
 	rpcClose: [{ sessionKey: string }, void];
 	rpcSessions: [{}, RpcSessionInfo[]];
+	/** Forwarded to the relay as the `pastSessions` call. */
+	pastSessions: [{ cwds: string[] }, PanelPastSession[]];
 	teachStart: [{ tabId: number }, void];
 	/** Stops recording and returns every step since `teachStart`. */
 	teachStop: [{}, TeachStep[]];
