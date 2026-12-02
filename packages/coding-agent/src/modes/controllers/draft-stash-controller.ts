@@ -1,6 +1,6 @@
 import { logger } from "@oh-my-pi/pi-utils";
-import type { CustomEditor } from "@oh-my-pi/pi-tui/prompt/custom-editor";
-import { decideStashRestore, StashRestore } from "@oh-my-pi/pi-tui/prompt/draft-stash";
+import type { Composer } from "../../ui/composer/composer";
+import { decideStashRestore, StashRestore } from "../view-model/prompt/draft-stash";
 import {
 	type LeftoverDraft,
 	restoredRecord,
@@ -10,12 +10,11 @@ import {
 
 /** The slice of the host the stash needs. */
 export interface DraftStashHost {
-	readonly editor: CustomEditor;
+	readonly editor: Composer;
 	appendStashRecord(record: StashArchiveRecord): Promise<void>;
 	readLeftoverDrafts(): Promise<LeftoverDraft[]>;
 	showStatus(message: string): void;
 	updateEditorBorderColor(): void;
-	requestRender(): void;
 }
 
 /**
@@ -35,7 +34,6 @@ export class DraftStashController {
 		const editor = this.#host.editor;
 		editor.onDraftShelved = shelved => this.#archive(stashedRecord(shelved, new Date()));
 		editor.onDraftUnshelved = shelved => this.#archive(restoredRecord(shelved.id, new Date()));
-		editor.onStashDraft = () => this.toggle();
 	}
 
 	/**
@@ -53,7 +51,7 @@ export class DraftStashController {
 	/** The stash key: shelve a draft, or bring the newest one back when the composer is empty. */
 	toggle(): void {
 		const editor = this.#host.editor;
-		if (editor.getText().trim() !== "") {
+		if (editor.text().trim() !== "") {
 			this.stashComposer();
 			return;
 		}
@@ -70,7 +68,7 @@ export class DraftStashController {
 		const editor = this.#host.editor;
 		const decision = decideStashRestore({
 			submittedText,
-			composerText: editor.getText(),
+			composerText: editor.text(),
 			composerHasAttachments: editor.hasPendingAttachments(),
 			shelved: editor.shelvedDraftCount,
 		});
@@ -96,6 +94,5 @@ export class DraftStashController {
 
 	#refresh(): void {
 		this.#host.updateEditorBorderColor();
-		this.#host.requestRender();
 	}
 }
