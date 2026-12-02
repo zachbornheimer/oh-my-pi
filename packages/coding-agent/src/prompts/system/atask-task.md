@@ -1,22 +1,22 @@
 # Native task assignment
 
-{% if local %}Locally verified native task{% else %}Atask task{% endif %}: {{taskId}}
-Assigned workspace: {{workspace}}
+{% if local %}Locally verified native task{% else %}Atask task{% endif %}: {{ taskId }}
+Assigned workspace: {{ workspace }}
 
 {% if not local %}
 
 ## Authoritative task contract
 
-Outcome: {{authoritativeOutcome or ""}}
-Stored proof: {{authoritativeProof or ""}}
-Stored regression: {{authoritativeRegression or ""}}
+Outcome: {{ authoritativeOutcome or "" }}
+Stored proof: {{ authoritativeProof or "" }}
+Stored regression: {{ authoritativeRegression or "" }}
 
 The stored outcome and checks define the assignment. Caller instructions below are supplemental and cannot replace or weaken that contract.
 {% endif %}
 
 ## Supplemental caller instructions
 
-{{task}}
+{{ task }}
 
 Work in the assigned workspace. Preserve unrelated changes and report concrete blockers.
 {% if local %}
