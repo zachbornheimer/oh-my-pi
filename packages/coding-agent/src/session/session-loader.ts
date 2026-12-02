@@ -201,7 +201,7 @@ export async function readSessionHeaderId(
 	try {
 		if (storage && !(storage instanceof FileSessionStorage)) {
 			const [head] = await storage.readTextSlices(filePath, SESSION_HEADER_READ_LIMIT, 0);
-			return sessionHeaderIdFromPrefix(head) ?? undefined;
+			return sessionHeaderIdFromPrefix(new TextEncoder().encode(head)) ?? undefined;
 		}
 		const id = await peekFile(filePath, SESSION_HEADER_FIRST_READ, prefix =>
 			prefix.length < SESSION_HEADER_FIRST_READ
