@@ -2464,7 +2464,8 @@ export class ExtensionRunner {
 	 * context can never fire for another session sharing this process.
 	 */
 	disposeFileFallbacks(): void {
-		for (const dispose of this.#fileFallbackDisposers.splice(0)) dispose();
+		for (const disposers of this.#fileFallbackDisposers.values()) for (const dispose of disposers) dispose();
+		this.#fileFallbackDisposers.clear();
 	}
 
 	/** Build the context for a command or shortcut, attributing widgets when it has an extension owner. */

@@ -1790,7 +1790,18 @@ export const cfgSessionWarnCost = register({
 	validate: validateCostThreshold("session.warnCost"),
 });
 
-/** Master switch for live session hot-reload across all subsystems (`hotReload.enabled`). */
+/** The whole `hotReload` block, read together (the coordinator polls several switches). */
+export function hotReloadSettings(settings: Parameters<typeof cfgHotReloadEnabled.get>[0]) {
+	return {
+		enabled: cfgHotReloadEnabled.get(settings),
+		tools: cfgHotReloadTools.get(settings),
+		skills: cfgHotReloadSkills.get(settings),
+		extensions: cfgHotReloadExtensions.get(settings),
+		mcpConfig: cfgHotReloadMcpConfig.get(settings),
+		mcpServers: cfgHotReloadMcpServers.get(settings),
+		binary: cfgHotReloadBinary.get(settings),
+	};
+}/** Master switch for live session hot-reload across all subsystems (`hotReload.enabled`). */
 export const cfgHotReloadEnabled = register({
 	id: "hotReload.enabled",
 	type: "boolean",

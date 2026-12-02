@@ -185,6 +185,9 @@ import {
 	setProgramStatusSupported,
 	settleStartupRun,
 } from "../utils/run-status";
+import { createBinaryHotReloadSubsystem, readBinaryReloadFacts } from "../session/binary-hot-reload";
+import { remoteRestartArgv, resolveOmpRemoteTarget } from "../session/omp-remote-target";
+import { hotReloadSettings } from "../session/settings";
 import { buildResumeArgv, clearProgramResume, disposeProgramResume, initProgramResume } from "../utils/program-resume";
 import { getProgramResumeToken, OSC_7577_TOKEN_ENV } from "../utils/program-resume-token";
 import {
@@ -1890,6 +1893,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				this.#pendingLoopIterations > 0);
 		this.#idleMaintenanceActivity.presentRecap = recap => this.#eventController.presentIdleRecap(recap);
 		this.syncIdleMaintenanceView();
+		this.#startBinaryHotReload();
 
 		// A previous stop left the old lifetime aborted; queued approvals must prompt on a live signal.
 		this.#dialogLifetime.abort();
@@ -5948,7 +5952,11 @@ export class InteractiveMode implements InteractiveModeContext {
 		}
 
 		const sessionFile = this.sessionManager.isSessionOnDisk() ? this.sessionManager.getSessionFile() : undefined;
-		const cmd = buildResumeArgv(sessionFile);
+		// On a remote target the relaunch replaces this process with ssh, which execs the far side's latest omp.
+		const remoteTarget = resolveOmpRemoteTarget(Bun.env);
+		const cmd = remoteTarget
+			? remoteRestartArgv(remoteTarget.host, buildResumeArgv(sessionFile))
+			: buildResumeArgv(sessionFile);
 		const resumeToken = getProgramResumeToken();
 		await postmortem.cleanup();
 		await postmortem.drainStdout();
@@ -5978,6 +5986,26 @@ export class InteractiveMode implements InteractiveModeContext {
 			process.stderr.write(`${chalk.red(`Restart spawn failed: ${errorMessage(err)}`)}\n`);
 			await postmortem.quit(1);
 		}
+	}
+
+	/** Unregisters the live binary hot-reload subsystem; set while one is running. */
+	#stopBinaryHotReload?: () => void;
+
+	/**
+	 * Watch the omp executable this session would launch next (PATH, or mise `build-latest` inside
+	 * herdr/tmux, or the remote host's build-latest) and re-exec when it differs from the running
+	 * binary. A change during a turn is deferred by the coordinator until the turn ends.
+	 */
+	#startBinaryHotReload(): void {
+		this.#stopBinaryHotReload?.();
+		const unregister = this.session.registerHotReloadSubsystem(
+			createBinaryHotReloadSubsystem({
+				enabled: () => hotReloadSettings(this.session.settings).binary,
+				observe: () => readBinaryReloadFacts(Bun.env, hotReloadSettings(this.session.settings).binary),
+				restart: () => this.restart(),
+			}),
+		);
+		this.#stopBinaryHotReload = unregister;
 	}
 
 	/** Session id only when its file was written (persistence is lazy; `--resume` needs the file, #8860). */
