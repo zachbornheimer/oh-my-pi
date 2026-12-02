@@ -2,16 +2,15 @@
  * Process-wide session storage selection for the CLI, and the fail-closed
  * guard that keeps a declared store from silently degrading to local files.
  *
- * `SESSIONS_DB_URL` declares the machine's session store: every session-bearing
- * call site resolves through it, so one process uses a single warmed index and
- * publish queue. Unset, callers get the pre-existing per-call
- * {@link FileSessionStorage} behavior — that is the only case in which sessions
- * live on local disk.
+ * `SESSIONS_DB_URL` must be set: Neon is the exclusive session transcript
+ * location. Every session-bearing call site resolves through it, so one process
+ * uses a single warmed index and publish queue. Tests and SDK callers can opt
+ * into embedded storage by explicitly declaring a SQLite URL.
  *
  * `OMP_SESSION_PATH_PREFIX_ALIAS` (`"<localPrefix>=<storagePrefix>"`) rewrites
  * that store's row keys between this machine's home prefix and the canonical
  * one, so a machine mirroring the same layout under a different absolute root
- * shares rows; unset (or `SESSIONS_DB_URL` unset) changes nothing.
+ * shares rows; unset changes nothing.
  *
  * A declared store that cannot be reached is an error, not a downgrade: a
  * machine that meant to share its sessions with every other arm must not keep
@@ -21,10 +20,10 @@
  */
 import { SQL } from "bun";
 import { parseSessionPathPrefixAlias } from "./session-path-alias";
-import { FileSessionStorage, type SessionStorage } from "./session-storage";
+import type { SessionStorage } from "./session-storage";
 import { SqlSessionStorage } from "./sql-session-storage";
 
-/** Connection URL of a SQL-backed session storage; unset keeps sessions on local files. */
+/** Required connection URL of the machine's session transcript store. */
 export const SESSIONS_DB_URL_ENV = "SESSIONS_DB_URL";
 /** Overrides the SQL session table name (default: `omp_session_files`). */
 const SESSIONS_DB_TABLE_ENV = "SESSIONS_DB_TABLE";
@@ -93,7 +92,7 @@ export class SessionStoreUnreachableError extends Error {
 		super(
 			`Session store unreachable: ${envVar} names ${target}, which could not be reached (${reason}). ` +
 				`Refusing to continue — sessions would be written to local files instead of the declared store. ` +
-				`Fix the store address or unset ${envVar} to use local files.`,
+				`Fix ${envVar} to point to the reachable Neon session transcript store.`,
 			{ cause },
 		);
 		this.name = "SessionStoreUnreachableError";
@@ -137,8 +136,8 @@ let sqlStorage: Promise<SqlSessionStorage> | undefined;
 let sleep: (ms: number) => Promise<void> = ms => Bun.sleep(ms);
 
 /**
- * The process-wide session storage: the shared `SqlSessionStorage` when
- * `SESSIONS_DB_URL` is declared, otherwise a fresh `FileSessionStorage`.
+ * The process-wide session storage: a shared `SqlSessionStorage` selected by
+ * the required `SESSIONS_DB_URL` declaration.
  *
  * The SQL instance and its client are created once per process — two storages
  * over the same rows would race through separate pools — and concurrent callers
@@ -152,7 +151,15 @@ let sleep: (ms: number) => Promise<void> = ms => Bun.sleep(ms);
  */
 export function resolveSessionStorage(): Promise<SessionStorage> {
 	const url = process.env[SESSIONS_DB_URL_ENV]?.trim();
-	if (!url) return Promise.resolve(new FileSessionStorage());
+	if (!url) {
+		return Promise.reject(
+			new Error(
+				`${SESSIONS_DB_URL_ENV} must be set: Neon is the exclusive session transcript location. ` +
+					`Set ${SESSIONS_DB_URL_ENV} to the Neon connection URL before running sessions; ` +
+					`local-only session transcripts are a defect. Tests and SDK callers may explicitly use sqlite::memory:.`,
+			),
+		);
+	}
 	if (sqlStorage) return sqlStorage;
 	const creation = createSqlSessionStorage(url);
 	sqlStorage = creation;
