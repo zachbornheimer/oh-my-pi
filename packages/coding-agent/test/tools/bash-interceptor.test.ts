@@ -110,7 +110,7 @@ describe("compound command interception", () => {
 });
 
 describe("default rules", () => {
-	const tools = ["write", "read", "grep", "bash"];
+	const tools = ["write", "read", "find", "bash"];
 
 	it.each<[string, string | undefined]>([
 		// echo/printf redirects
@@ -176,14 +176,14 @@ describe("default rules", () => {
 		["cat 2>&1 1>out.txt", "write"],
 		["cat 2>/dev/null <<'EOF'\nx\nEOF", undefined],
 		// grep: standalone and first-stage searches block; stdin consumers do not.
-		["grep pattern path", "grep"],
-		["rg pattern src", "grep"],
-		["grep x file | wc -l", "grep"],
+		["grep pattern path", "find"],
+		["rg pattern src", "find"],
+		["grep x file | wc -l", "find"],
 		["printf 'x\\n' | grep x", undefined],
 		["tr -d '\\r' < input.log | grep -v '^ *foo'", undefined],
 		["printf 'x\\n' |\n # filter\n grep x", undefined],
 		["printf 'x\\n' |& grep x", undefined],
-		["printf log | tr a b && grep err file", "grep"],
+		["printf log | tr a b && grep err file", "find"],
 		// Long-running commands go to named bash service mode; finite ones pass.
 		["bun run dev", "bash"],
 		["vite --host 0.0.0.0", "bash"],
@@ -263,7 +263,7 @@ describe("BashTool argument validation", () => {
 });
 
 describe("pre-approval refusal gate", () => {
-	const createSession = (settingsOverrides: Record<string, unknown> = {}, toolNames = ["read", "grep", "bash"]) =>
+	const createSession = (settingsOverrides: Record<string, unknown> = {}, toolNames = ["read", "find", "bash"]) =>
 		({
 			cwd: process.cwd(),
 			hasUI: true,
@@ -296,7 +296,7 @@ describe("pre-approval refusal gate", () => {
 
 	const alwaysAskCtx = {
 		settings: Settings.isolated({ "tools.approvalMode": "always-ask" }),
-		toolNames: ["read", "grep", "bash"],
+		toolNames: ["read", "find", "bash"],
 	} as unknown as AgentToolContext;
 
 	it("rejects an intercepted command in always-ask mode without prompting", async () => {
