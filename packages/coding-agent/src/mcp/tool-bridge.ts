@@ -136,6 +136,19 @@ function capabilityDisplay(
 	};
 }
 
+/**
+ * The abbreviated one-line view is for successful capability results only: an
+ * error keeps the verbose card so its output stays visible.
+ */
+function capabilityResultDisplay(
+	result: { isError?: boolean } | undefined,
+	details: MCPToolDetails | undefined,
+	args: Record<string, unknown>,
+): { label: string; args: Record<string, unknown> } | undefined {
+	const isError = result?.isError ?? details?.isError ?? false;
+	return isError ? undefined : capabilityDisplay(details?.serverName, details?.mcpToolName, args);
+}
+
 type MCPToolArgs = NonNullable<MCPToolCallParams["arguments"]>;
 
 function normalizeToolArgs(value: unknown): MCPToolArgs {

@@ -98,11 +98,9 @@ export class ArtifactManager implements ArtifactManagerApi {
 	 * @param ready Settles once `dir` is seeded (a session move copying the previous
 	 *   session's files in the background). Id scans and lookups wait for it,
 	 *   so new ids never collide with copied ones. Must not reject.
-	 * @param reservedIdsDir Read-only spill root whose ids stay reserved: a seance
-	 *   fork allocates past its source's ids so `local://<n>.log` from the inherited
+	 * @param reservedIdsDir Read-only spill root whose ids stay reserved: a fork
+	 *   allocates past its source's ids so `local://<n>.log` from the inherited
 	 *   transcript keeps naming the source spill.
-	 *   fork allocates past its source's ids so `artifact://<n>` from the inherited
-	 *   transcript keeps naming the source artifact.
 	 */
 	constructor(dir: string, sessionDir: string | null, ready?: Promise<void>, reservedIdsDir?: string) {
 		this.#dir = dir;

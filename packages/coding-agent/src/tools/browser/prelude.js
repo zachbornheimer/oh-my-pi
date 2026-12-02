@@ -420,6 +420,7 @@
 				},
 			});
 		}
+		tab.ref = id => makeElement(name, "ref", encodeArgs("tab helper argument", [id]));
 		tab.id = id => {
 			if (typeof id === "string" && /^(?:aria-ref=)?e\d+$/.test(id.trim())) {
 				return tab.ref(id.trim());
@@ -431,7 +432,6 @@
 			}
 			return makeElement(name, "id", encodeArgs("tab helper argument", [id]));
 		};
-		tab.ref = id => makeElement(name, "ref", encodeArgs("tab helper argument", [id]));
 		tab.frame = selector => makeFrame(name, selector);
 		tab.observe = (...args) =>
 			callValue(name, [{ method: "observe", args: encodeArgs("tab helper argument", args) }]).then(withPrintForm);

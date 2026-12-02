@@ -223,7 +223,6 @@ export class TanCommandController {
 					repairInterruptedTail: true,
 				},
 			);
-			cloneManager.appendCustomEntry(TAN_FORK_BOUNDARY_CUSTOM_TYPE, cloneManager.getSessionId());
 
 			jobId = manager.register(
 				"task",

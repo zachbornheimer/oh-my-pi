@@ -78,11 +78,11 @@ import { rewriteGitWorktreeAdd } from "./bash-worktree-rewrite";
 import { canUseInteractiveBashPty } from "./bash-pty-selection";
 import { invalidateGithubCacheForBashCommand, invalidateGithubCacheForBashResult } from "./gh-cache-invalidation";
 import { serviceLogs, startService, type ServiceReady } from "../launch/services";
+import { O2CTL_COMMAND, runO2ctlCommand } from "../launch/o2ctl-command";
+import { findHintVisible } from "./jfind";
 import { brokerJobOwner, spawnBrokerJob, waitBrokerJob } from "./job-owner";
 import { PARKED_TOOL_CALL_CUSTOM_TYPE } from "../session/exit-diagnostics";
-import { O2CTL_COMMAND, runO2ctlCommand } from "../launch/o2ctl-command";
-import { formatArtifactErrorNotice } from "./output-meta-format";
-import { formatOutputNotice } from "./output-meta-format";
+import { formatArtifactErrorNotice, formatOutputNotice } from "./output-meta-format";
 import { outputMeta, resolveInlineByteCapBudget } from "./output-meta";
 import { resolveShellDirectory } from "./path-utils";
 import {
@@ -1094,6 +1094,11 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		}
 		return [`Command: ${truncateForPrompt(command)}`];
 	};
+	/** Live namespace installed by this executor; not executables on PATH. */
+	getToolCommandNames(): readonly string[] {
+		return toolCommandNames(this.session);
+	}
+
 	readonly label = "Bash";
 	readonly loadMode = "essential";
 	get description(): string {
@@ -1210,9 +1215,9 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 	#sessionEnv(toolCallId: string): Record<string, string> {
 		const sessionId = owningSessionId(this.session) ?? "";
 		return {
+			...(this.session.taskDepth ? { ATASK_SESSION: "" } : {}),
 			...sessionShellEnv({ id: sessionId, file: this.session.getSessionFile() }),
-			// Membership tag for processes the call leaves running, scoped to this omp process
-			// (session-processes.ts).
+			// Membership tag for processes the call leaves running, scoped to this omp process.
 			[BASH_SESSION_ENV]: bashSessionTag(sessionId),
 			PI_TOOL_CALL_ID: toolCallId,
 		};

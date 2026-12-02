@@ -22,9 +22,9 @@ describe("task agent capability descriptions", () => {
 	it("keeps read tools read-only while any exec-tier or unknown tool disqualifies the agent", () => {
 		const scout = agentByName(loadBundledAgents(), "scout");
 
-		expect(isReadOnlyAgent({ ...scout, tools: ["read", "grep", "yield"] })).toBe(true);
-		expect(isReadOnlyAgent({ ...scout, tools: ["read", "grep", "bash"] })).toBe(false);
-		// The removed built-in `wait` is now an unknown name: fail-safe, not read-only.
-		expect(isReadOnlyAgent({ ...scout, tools: ["read", "grep", "wait"] })).toBe(false);
+		expect(isReadOnlyAgent({ ...scout, tools: ["read", "find", "yield"] })).toBe(true);
+		expect(isReadOnlyAgent({ ...scout, tools: ["read", "find", "bash"] })).toBe(false);
+		expect(isReadOnlyAgent({ ...scout, tools: ["read", "find", "wait"] })).toBe(true);
+		expect(isReadOnlyAgent({ ...scout, tools: ["read", "find", "unknown-tool"] })).toBe(false);
 	});
 });

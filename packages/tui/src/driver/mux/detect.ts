@@ -26,8 +26,7 @@ const SESSION_MARKERS: Record<MultiplexerId, (env: Env) => boolean> = {
 	wmux: env => env.WMUX === "1" || Boolean(env.WMUX_SURFACE_ID),
 	// Orca terminals expose paired, nonempty pane/worktree ids.
 	orca: env => Boolean(env.ORCA_PANE_KEY?.trim() && env.ORCA_WORKTREE_ID?.trim()),
-	// Tern owns a pane but uses the direct-terminal renderer; it exports its socket and pane
-	// block id into every pane. Both must be present, and the pane id must be a block id.
+	// Tern exports a pane socket and a numeric pane id into every pane; it keeps the direct-terminal path.
 	tern: env => Boolean(env.TERN_PANE_SOCKET?.trim() && /^\d+$/u.test(env.TERN_PANE?.trim() ?? "")),
 };
 

@@ -46,6 +46,7 @@ import {
 	type ThinkingLevel,
 	type ToolChoiceDirective,
 	wireToolsFingerprint,
+	Tokenizer,
 } from "@oh-my-pi/pi-agent-core";
 import {
 	calculatePromptTokens,
@@ -54,6 +55,8 @@ import {
 	type CompactionResult,
 	generateBranchSummary,
 	getMessageFromEntry,
+	type ShakeConfig,
+	promptBudgetTokens,
 } from "@oh-my-pi/pi-agent-core/compaction";
 import type {
 	AnthropicFallbackCreditHandle,
@@ -182,6 +185,17 @@ import type {
 } from "../extensibility/extensions";
 import { emitSessionShutdownEvent, TOP_LEVEL_AGENT, UNAVAILABLE_ANNOTATIONS } from "../extensibility/extensions";
 import { extensionEventFromSessionEvent } from "../extensibility/extensions/lifecycle-mirror";
+import { runStopObligationAction } from "./stop-obligation-action";
+import { settleStopPass } from "./stop-obligation-pass";
+import {
+	cancelStopObligations,
+	EMPTY_STOP_OBLIGATION_STATE,
+	type HostStopHold,
+	parseStopObligationState,
+	STOP_OBLIGATIONS_CUSTOM_TYPE,
+	type StopObligationRecord,
+	type StopObligationState,
+} from "./stop-obligations";
 import { ManagedTimers } from "../extensibility/extensions/managed-timers";
 import { createExtensionModelQuery } from "../extensibility/extensions/model-api";
 import type { CompactOptions, ContextUsage } from "../extensibility/extensions/types";
@@ -217,7 +231,7 @@ import { getMnemopiSessionState, type MnemopiSessionState, setMnemopiSessionStat
 import { MAGIC_KEYWORDS, type MagicKeywordContext, type MagicKeywordId } from "../modes/magic-keywords";
 import { containsMagicKeyword } from "./magic-keywords";
 import { parseTurnBudget } from "../modes/turn-budget";
-import { computeNonMessageTokens, type SystemPromptSources } from "./context-usage";
+import { computeNonMessageTokens, type SystemPromptSources, estimateContextToolSchemaTokens } from "./context-usage";
 import { type PlanApprovalDetails, resolveApprovedPlan } from "../plan-mode/approved-plan";
 import { listPlanFiles, readPlanFile, resolvePlanFilePath } from "../plan-mode/plan-files";
 import { loadOverallPlanReference } from "../plan-mode/plan-handoff";
@@ -261,7 +275,7 @@ import {
 } from "../thinking/levels";
 import { type ConfiguredThinkingLevel } from "../utils/render-utils";
 import { isAttachmentOnlyTitleInput, isLowSignalTitleInput } from "../tiny/text";
-import type { ImageAttachmentEntry, ToolSession } from "../tools";
+import type { ImageAttachmentEntry, NativeTaskOptions, NativeTaskResult, NativeTaskSpec, ToolSession } from "../tools";
 import { resolveApproval } from "../tools/approval";
 import { type AskToolDetails } from "../tools/details/ask";
 import { WorkPoolRegistry } from "../task/workpool";
@@ -586,6 +600,7 @@ export * from "./agent-session-types";
 export type { AdvisorStats, AdvisorStatusOverviewEntry, PerAdvisorStat } from "./session-advisors";
 
 const SESSION_STOP_CONTINUATION_CAP = 8;
+const STOP_OBLIGATION_NOTICE_SOURCE = "stop-obligations";
 /** Assistant thinking+reply words a deferred auto-title waits for before retitling from context. */
 const DEFERRED_TITLE_MIN_WORDS = 40;
 /** Cap on the forked title request itself (measured p90 2.3s). */
@@ -616,7 +631,7 @@ import {
 	cfgThemeDark,
 	cfgThemeLight,
 } from "../modes/settings";
-import { cfgTaskDisabledAgents, perCallModelEnabled } from "../task/settings";
+import { cfgTaskBatch, cfgTaskDisabledAgents, perCallModelEnabled } from "../task/settings";
 import { cfgBrowserEnabled, cfgBrowserFreezeOnTurnEnd, cfgBrowserIdleCloseSec } from "../tools/browser/settings";
 import {
 	cfgArchiveEnabled,
@@ -680,7 +695,9 @@ import {
 	claimBrokerOutcome,
 	releaseParkedBrokerWait,
 } from "../tools/job-owner";
-import { cfgTodoBackend, NATIVE_TODO_BACKEND } from "../tools/settings";
+import { NATIVE_TODO_BACKEND, cfgTodoBackend } from "../tools/settings";
+import { openAIResponsesReplaysNativeHistory } from "@oh-my-pi/pi-ai/providers/openai-responses-state";
+import { resolveModelCompactionSettings } from "./model-compaction-threshold";
 
 /** Advisor settings whose edit toggles or rebuilds a running advisor. */
 const cfgAdvisorRuntimeInputs = combine({
@@ -855,6 +872,20 @@ interface LoopEnd {
 	paused: boolean;
 }
 
+export interface NativeTaskHold {
+	status: "running" | "blocked";
+	tasks: NativeTaskResult[];
+}
+
+interface NativeTaskRegistration {
+	spec: NativeTaskSpec;
+	result: NativeTaskResult;
+	/**
+	 * Turn whose dispatch produced a `blocked` result. The task is re-verified once the parent advances
+	 * past that turn, so a repair it made is observed without re-running a failing proof forever.
+	 */
+	blockedAtTurn?: number;
+}
 type PostPromptSkipReason = "aborted" | "stale-generation";
 
 /** Request inputs outside the transcript that are part of the prompt cache key. */
@@ -1107,6 +1138,72 @@ export function cutsTurnOff(reason: postmortem.Reason | undefined): boolean {
 		default:
 			return true;
 	}
+}
+
+/**
+ * Drops the `xd://` / `omp/` prefix a `/force` token may carry.
+ */
+function forcedToolBareName(token: string): string {
+	return token.replace(/^(?:xd:\/\/|omp\/)/, "");
+}
+
+/**
+ * The active tool a `/force` token names, accepting the `xd://` prefix and hyphen/underscore spellings.
+ *
+ * Returns `undefined` when no active tool matches, so the caller can report the name against the active set.
+ */
+function resolveForcedToolName(token: string, activeNames: readonly string[]): string | undefined {
+	const bare = forcedToolBareName(token);
+	const candidates = [token, bare, bare.replaceAll("-", "_"), bare.replaceAll("_", "-")];
+	for (const candidate of candidates) if (activeNames.includes(candidate)) return candidate;
+	const lowered = activeNames.map(name => name.toLowerCase());
+	for (const candidate of candidates) {
+		const index = lowered.indexOf(candidate.toLowerCase());
+		if (index >= 0) return activeNames[index];
+	}
+	return undefined;
+}
+
+/** Active tool names closest to an unknown `/force` token, best first; an unrelated name scores 0. */
+function closestForcedToolNames(token: string, activeNames: readonly string[], limit = 5): string[] {
+	const needle = forcedToolBareName(token).toLowerCase();
+	const needleParts = new Set(needle.split(/[^a-z0-9]+/).filter(Boolean));
+	const scored = activeNames.flatMap(name => {
+		const lower = name.toLowerCase();
+		let score: number;
+		if (lower === needle) score = 1000;
+		else if (lower.includes(needle) || needle.includes(lower)) score = 500 + Math.min(lower.length, needle.length);
+		else {
+			score = 0;
+			for (const part of lower.split(/[^a-z0-9]+/)) if (part && needleParts.has(part)) score += 20;
+			let prefix = 0;
+			while (prefix < lower.length && prefix < needle.length && lower[prefix] === needle[prefix]) prefix++;
+			score += prefix;
+		}
+		return score > 0 ? [{ name, score }] : [];
+	});
+	scored.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+	return scored.slice(0, limit).map(entry => entry.name);
+}
+
+/**
+ * What a `/force` of a name that is not an active tool reports.
+ *
+ * `Tool "<name>" is not currently active.` reads like a transient state, so a name that was never a
+ * tool looks like a tool that is merely switched off. Naming the closest active tools shows the fix.
+ */
+function unknownForcedToolMessage(token: string, activeNames: readonly string[]): string {
+	const quoted = closestForcedToolNames(token, activeNames).map(name => `\`${name}\``);
+	const closest =
+		quoted.length === 0
+			? ""
+			: quoted.length === 1
+				? ` The closest active tool is ${quoted[0]}.`
+				: ` The closest active tools are ${quoted.join(", ")}.`;
+	return (
+		`No tool is registered under the name "${token}", so nothing was forced.${closest}` +
+		" Run /force <tool> with one of those names, or tool_search for a tool by need."
+	);
 }
 
 export class AgentSession implements SettingsScope, AgentViewSession {
@@ -1363,6 +1460,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	readonly #ownedAsyncJobManager: AsyncJobManager | undefined;
 	/** Manager of this session's root, used for its own job queries and deliveries. */
 	readonly #asyncJobManager: AsyncJobManagerApi | undefined;
+	readonly #nativeTasks = new Map<string, NativeTaskRegistration>();
+	#nativeTaskStopPending = false;
+	#nativeTaskStopRecheck = false;
+	#nativeTaskRefresh: Promise<void> | undefined;
+	#nativeTaskDispatches = 0;
+	#nativeTaskDispatchesSettled: PromiseWithResolvers<void> | undefined;
 	/** Clears this session's owner delivery sink registration; set when a manager + agent id exist. */
 	#unregisterAsyncDeliverySink: (() => void) | undefined;
 	/**
@@ -1604,6 +1707,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#skippedPostTurnSpeculationCompletion: Promise<void> | undefined;
 	#inFlightSettledCallbacks: Array<() => void | Promise<void>> = [];
 	#sessionStopContinuationCount = 0;
+	#stopActionToolContext?: AgentSessionConfig["stopActionToolContext"];
+	readonly #hostStopHolds = new Set<() => readonly HostStopHold[]>();
 	#sessionStopHookActive = false;
 	#obfuscator: SecretObfuscator | undefined;
 	/** Last `skillful` value applied to this session; dedupes {@link setSkillful} and its setting watch. */
@@ -2364,6 +2469,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.restrictToolNames = config.restrictToolNames === true;
 		this.memoryEnabled = config.memoryEnabled ?? true;
 		this.#modelRegistry = config.modelRegistry;
+		this.#stopActionToolContext = config.stopActionToolContext;
+		this.addHostStopHolds(() => this.#failedNativeTaskHolds());
 		this.#allowSessionModelFallback = config.allowSessionModelFallback === true;
 		this.#disableModelFallback = config.disableModelFallback === true;
 		this.#interactivePrompts = config.interactivePrompts !== false;
@@ -3055,7 +3162,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// agent. Each may end a paused run that no longer has anything to wait on, change
 		// {@link hasPendingWake}, or leave an agent blocked on this one (the stall guard).
 		if (this.#asyncJobManager) {
-			this.#disposers.push(this.#asyncJobManager.onJobSettled(() => this.#notifyWakeState()));
+			this.#disposers.push(
+				this.#asyncJobManager.onJobSettled(() => {
+					void this.#refreshNativeTasks();
+					this.#notifyWakeState();
+				}),
+			);
 		}
 		const registry = this.#agentRegistry;
 		if (registry && this.#agentId) {
@@ -3735,7 +3847,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	setForcedToolChoice(toolName: string): string {
 		const resolvedToolName = this.#tools.activateRegisteredToolForForce(toolName);
 		if (!resolvedToolName) {
-			throw new Error(`Tool "${toolName}" is not currently active.`);
+			throw new Error(unknownForcedToolMessage(toolName, this.getActiveToolNames()));
 		}
 
 		const forced = buildNamedToolChoice(resolvedToolName, this.model);
@@ -3964,6 +4076,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// queued, so a prior session's background job cannot inject into the next
 		// transcript.
 		this.#asyncDeliveryEpoch += 1;
+		this.#nativeTasks.clear();
+		this.#nativeTaskStopPending = false;
 		this.yieldQueue.clear("async-result");
 		this.yieldQueue.clear(ASYNC_NOTIFY_MESSAGE_TYPE);
 	}
@@ -4186,6 +4300,141 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		}
 	}
 
+	/** Native host tasks keep the run open without scheduling another model turn. */
+	get nativeTaskHold(): NativeTaskHold | undefined {
+		const tasks: NativeTaskResult[] = [];
+		let status: NativeTaskHold["status"] = "running";
+		for (const registration of this.#nativeTasks.values()) {
+			if (registration.result.status === "completed") continue;
+			tasks.push(registration.result);
+			if (registration.result.status === "blocked") status = "blocked";
+		}
+		return tasks.length > 0 ? { status, tasks } : undefined;
+	}
+
+	/**
+	 * Native tasks whose verification failed. Their progress is constant while they stay failed, so a writer that
+	 * cannot repair one is held twice and then paused (non-success) rather than looped; a passing recheck drops the hold.
+	 */
+	#failedNativeTaskHolds(): HostStopHold[] {
+		const holds: HostStopHold[] = [];
+		for (const { result } of this.#nativeTasks.values()) {
+			if (result.status === "running") {
+				// A re-check in flight keeps an earlier failure's count; it neither clears nor advances it.
+				holds.push({
+					id: result.taskId ?? result.key,
+					progress: "verification-failed",
+					detail: "",
+					inFlight: true,
+				});
+				continue;
+			}
+			if (result.status !== "blocked") continue;
+			holds.push({
+				id: result.taskId ?? result.key,
+				progress: "verification-failed",
+				detail: `Native task verification failed: ${result.blocker ?? "authoritative completion unavailable"}`,
+			});
+		}
+		return holds;
+	}
+
+	async recheckNativeTaskHooks(): Promise<void> {
+		if (this.#isDisposed || this.#agentKind === "sub" || !this.#extensionRunner?.hasHandlers("session_stop")) return;
+		await this.#extensionRunner.emitSessionStop({
+			awaiting_async_work: false,
+			messages: [...this.agent.state.messages],
+			turn_id: Math.max(0, this.#turnIndex - 1),
+			session_id: this.sessionId,
+			session_file: this.sessionFile,
+			stop_hook_active: false,
+			signal: this.#postPromptTasksAbortController.signal,
+		});
+		if (this.nativeTaskHold) this.#nativeTaskStopPending = true;
+	}
+
+	async task(spec: NativeTaskSpec, options?: NativeTaskOptions): Promise<NativeTaskResult> {
+		const epoch = this.#asyncDeliveryEpoch;
+		this.#nativeTaskDispatches++;
+		try {
+			let result: NativeTaskResult;
+			try {
+				const dispatch = this.#evalToolSession?.runHostTask;
+				if (!dispatch || this.#isDisposed) throw new Error(`Native task host unavailable for ${spec.name}`);
+				result = await dispatch(spec, options ?? { refresh: !this.#nativeTaskStopRecheck });
+			} catch (error) {
+				result = {
+					key: `${this.sessionId}:${spec.name}`,
+					status: "blocked",
+					blocker: error instanceof Error ? error.message : String(error),
+				};
+			}
+			if (epoch !== this.#asyncDeliveryEpoch || this.#isDisposed) return result;
+			this.#recordNativeTask(spec, result);
+			return result;
+		} finally {
+			if (--this.#nativeTaskDispatches === 0) {
+				this.#nativeTaskDispatchesSettled?.resolve();
+				this.#nativeTaskDispatchesSettled = undefined;
+				void this.#refreshNativeTasks();
+			}
+		}
+	}
+	#recordNativeTask(spec: NativeTaskSpec, result: NativeTaskResult): void {
+		const previous = this.#nativeTasks.get(result.key)?.result;
+		this.#nativeTasks.set(result.key, {
+			spec,
+			result,
+			...(result.status === "blocked" ? { blockedAtTurn: this.#turnIndex } : {}),
+		});
+		if (result.status === "blocked" && (previous?.status !== "blocked" || previous.blocker !== result.blocker)) {
+			this.emitNotice(
+				"error",
+				`Native task ${spec.name} blocked: ${result.blocker ?? "authoritative completion unavailable"}`,
+				"native-task",
+			);
+		}
+	}
+
+	#refreshNativeTasks(): Promise<void> {
+		if (this.#nativeTaskRefresh) return this.#nativeTaskRefresh;
+		const epoch = this.#asyncDeliveryEpoch;
+		const refresh = async (): Promise<void> => {
+			for (const { spec, result, blockedAtTurn } of this.#nativeTasks.values()) {
+				if (result.status !== "running" && result.status !== "blocked") continue;
+				// The host could not run the check at all, and one turn must not re-run the same failing check twice.
+				if (
+					result.status === "blocked" &&
+					(result.blocker?.includes("unavailable") || blockedAtTurn === this.#turnIndex)
+				)
+					continue;
+				if (result.jobId && this.#asyncJobManager?.getJob(result.jobId)?.status === "running") continue;
+				await this.task(spec, { refresh: false });
+				if (epoch !== this.#asyncDeliveryEpoch || this.#isDisposed) return;
+			}
+			if (this.#nativeTaskStopPending && this.nativeTaskHold?.status !== "running") {
+				this.#nativeTaskStopPending = false;
+				this.#schedulePostPromptTask(
+					async () => {
+						this.#nativeTaskStopRecheck = true;
+						try {
+							await this.#emitSessionStopEvent([...this.agent.state.messages]);
+						} finally {
+							this.#nativeTaskStopRecheck = false;
+						}
+					},
+					{ generation: this.#promptGeneration },
+				);
+			}
+		};
+		this.#nativeTaskRefresh = Promise.resolve()
+			.then(refresh)
+			.finally(() => {
+				this.#nativeTaskRefresh = undefined;
+				this.#scheduleRunCheck();
+			});
+		return this.#nativeTaskRefresh;
+	}
 	/**
 	 * Delivery sink for async jobs owned by this agent: format the result
 	 * (spilling oversized output to an artifact), enqueue it as an async-result
@@ -4201,6 +4450,15 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	): Promise<void> {
 		if (this.#isDisposed) return;
 		if (manager.isDeliverySuppressed(jobId)) return;
+		if (this.#nativeTaskDispatches > 0) {
+			this.#nativeTaskDispatchesSettled ??= Promise.withResolvers<void>();
+			await this.#nativeTaskDispatchesSettled.promise;
+		}
+		for (const { result } of this.#nativeTasks.values()) {
+			if (result.jobId !== jobId) continue;
+			await this.#refreshNativeTasks();
+			return;
+		}
 		const tanRequest = job?.request;
 		if (job && tanRequest !== undefined) {
 			await this.#deliverTanResult(jobId, job, tanRequest);
@@ -4371,6 +4629,16 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				});
 			}
 		}
+	}
+
+	readonly #persistentNotices = new Map<string, Extract<AgentSessionEvent, { type: "notice" }>>();
+
+	/** Empty message clears just this account; retained notices replay to newly attached modes. */
+	setPersistentNotice(key: string, message: string, source: string): void {
+		const event = { type: "notice" as const, level: "warning" as const, message, source, persistentKey: key };
+		if (message) this.#persistentNotices.set(key, event);
+		else this.#persistentNotices.delete(key);
+		this.#emit(event);
 	}
 
 	/**
@@ -5856,8 +6124,15 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			// rewind/todo/session_stop passes: any reminder or hook continuation we append
 			// here would race the retry, auto-continue prompt, queued-message drain, or
 			// the explicit pause that is preventing a compaction loop.
-			if (compactionResult.continuationScheduled || compactionResult.automaticContinuationBlocked) {
-				endLoop(compactionResult.continuationScheduled ? { continuing: true } : undefined);
+			if (compactionResult.continuationScheduled) {
+				endLoop({ continuing: true });
+				return;
+			}
+			if (compactionResult.automaticContinuationBlocked) {
+				// No further model turn may start, but the required stop checks still decide whether the run succeeded:
+				// skipping them would end the run as a success that nothing verified.
+				await this.#emitSessionStopEvent(activeMessages, msg, false);
+				endLoop();
 				return;
 			}
 			// A capped empty stop still has stopReason "stop"; built-in reminders
@@ -5885,7 +6160,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				}
 				// Ahead of the wake-source pause and the stop hooks: agents blocked on this one stay
 				// blocked once nothing wakes it (a subagent's job that waits on it included).
-				if (this.#continueForStalledWaiters()) {
+				if (!this.nativeTaskHold && this.#continueForStalledWaiters()) {
 					maintenanceRoute("stalled-waiters-notice");
 					endLoop({ continuing: true });
 					return;
@@ -5895,6 +6170,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			// queued peer message): the run pauses until it does, so stop hooks wait for a loop that
 			// actually ends the run (the todo reminder above defers the same way).
 			if (this.#wakeSources()) {
+				if (this.nativeTaskHold) this.#nativeTaskStopPending = true;
 				endLoop();
 				return;
 			}
@@ -6524,6 +6800,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			yielded: true,
 			paused: false,
 		};
+		// Only a running task keeps the run open; a failed one is a stop obligation that held the model or paused the run.
+		if (this.nativeTaskHold?.status === "running") {
+			this.#pauseLoop(this.#loopEnd, true);
+			return;
+		}
 		// An agent may start blocking on this one after its loop stopped (a paused run): the
 		// stall guard's notice turn then continues the run, as at the loop's end.
 		if (this.#lastTurnSettledCleanly() && this.#continueForStalledWaiters()) {
@@ -6564,10 +6845,54 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		ended?.resolve();
 	}
 
+	/** Obligations `session_stop` hooks raised that no hook has cleared; any of them means the work is not done. */
+	get stopObligations(): readonly StopObligationRecord[] {
+		return this.#readStopObligationState().records;
+	}
+
+	/**
+	 * Cancel obligations on the user's explicit instruction (the `/obligations cancel` command). The issuing
+	 * hook hears of it on its next stop as `cancelled_obligations`. Never reachable from a model tool call.
+	 */
+	cancelStopObligations(selector: { id?: string; issuer?: string }): StopObligationRecord[] {
+		const cancelled = cancelStopObligations(this.#readStopObligationState(), selector);
+		if (cancelled.removed.length > 0) this.#writeStopObligationState(cancelled.state);
+		return cancelled.removed;
+	}
+
+	/**
+	 * Register a host subsystem's report of required work it knows is unfinished (a failed native task). Each stop
+	 * counts these like a hook's block: unchanged progress pauses the session, never a loop; only the host
+	 * ceasing to report one satisfies it. @returns a function that unregisters the provider.
+	 */
+	addHostStopHolds(provide: () => readonly HostStopHold[]): () => void {
+		this.#hostStopHolds.add(provide);
+		return () => {
+			this.#hostStopHolds.delete(provide);
+		};
+	}
+
+	#readStopObligationState(): StopObligationState {
+		const branch = this.sessionManager.getBranch();
+		for (let index = branch.length - 1; index >= 0; index--) {
+			const entry = branch[index];
+			if (entry?.type === "custom" && entry.customType === STOP_OBLIGATIONS_CUSTOM_TYPE) {
+				return parseStopObligationState(entry.data);
+			}
+		}
+		return EMPTY_STOP_OBLIGATION_STATE;
+	}
+
+	#writeStopObligationState(state: StopObligationState): void {
+		this.sessionManager.appendCustomEntry(STOP_OBLIGATIONS_CUSTOM_TYPE, state);
+	}
+
 	/** @returns true when a hidden session_stop continuation turn was scheduled. */
 	async #emitSessionStopEvent(
 		messages: AgentMessage[],
 		lastAssistantMessage = this.getLastAssistantMessage(),
+		/** False when no model turn may follow (compaction blocked continuation): unfinished work then pauses. */
+		continuationAllowed = true,
 	): Promise<boolean> {
 		if (this.#abortInProgress || this.#isDisposed || this.#activeAgentPromptGeneration !== this.#promptGeneration) {
 			this.#resetSessionStopContinuationState();
@@ -6577,27 +6902,102 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			return false;
 		}
 		const generation = this.#promptGeneration;
-		const result = await this.#extensionRunner.emitSessionStop({
-			messages,
-			turn_id: Math.max(0, this.#turnIndex - 1),
-			last_assistant_message: lastAssistantMessage,
-			session_id: this.sessionId,
-			session_file: this.sessionFile,
-			stop_hook_active: this.#sessionStopHookActive,
-			// A pending async wake returns above, so this settle is the terminal stop.
-			awaiting_async_work: false,
-			signal: this.#postPromptTasksAbortController.signal,
+		if (!this.#nativeTaskStopRecheck) {
+			for (const { spec, result } of this.#nativeTasks.values()) {
+				if (result.status === "blocked") await this.task(spec);
+			}
+		}
+		const runner = this.#extensionRunner;
+		const outcome = await settleStopPass({
+			readState: () => this.#readStopObligationState(),
+			openHolds: () => [...this.#hostStopHolds].flatMap(provide => provide()),
+			writeState: state => this.#writeStopObligationState(state),
+			emit: (pending, cancelled, onHandlerRun) =>
+				runner.emitSessionStop(
+					{
+						messages,
+						turn_id: Math.max(0, this.#turnIndex - 1),
+						last_assistant_message: lastAssistantMessage,
+						session_id: this.sessionId,
+						session_file: this.sessionFile,
+						stop_hook_active: this.#sessionStopHookActive,
+						// A pending async wake returns above, so this settle is the terminal stop.
+						awaiting_async_work: false,
+						pending_obligations: pending,
+						cancelled_obligations: cancelled,
+						signal: this.#postPromptTasksAbortController.signal,
+					},
+					onHandlerRun,
+				),
+			runAction: (issuer, action) =>
+				runStopObligationAction({
+					action,
+					issuer,
+					findHandler: (owner, name) => runner.getStopAction(owner, name),
+					registeredBy: toolName => runner.getRegisteredTool(toolName)?.extensionPath,
+					findTool: toolName => this.getToolByName(toolName),
+					context: this.#stopActionToolContext?.(),
+					signal: this.#postPromptTasksAbortController.signal,
+					toolCallId: `stop-obligation-${Bun.randomUUIDv7()}`,
+				}),
+			notice: (level, message) => this.emitNotice(level, message, STOP_OBLIGATION_NOTICE_SOURCE),
 		});
 		if (this.#promptGeneration !== generation || this.#abortInProgress || this.#isDisposed) {
 			this.#resetSessionStopContinuationState();
 			return false;
 		}
+		if (outcome.kind === "paused") {
+			this.#resetSessionStopContinuationState();
+			this.emitNotice(
+				"error",
+				`Required work is still pending and the session stopped without completing it (not a success): ${outcome.detail}. Run /obligations to review or cancel.`,
+				STOP_OBLIGATION_NOTICE_SOURCE,
+			);
+			return false;
+		}
+		if (this.nativeTaskHold?.status === "running") {
+			// The host is re-verifying a task: the run stays open for its result instead of taking another turn.
+			this.#nativeTaskStopPending = true;
+			this.#resetSessionStopContinuationState();
+			return false;
+		}
+		this.#nativeTaskStopPending = false;
+		if (!continuationAllowed) {
+			this.#resetSessionStopContinuationState();
+			if (outcome.kind !== "settled") {
+				this.emitNotice(
+					"error",
+					`Required work is still pending and no further turn can run because the context could not be compacted (not a success). Run /obligations to review or cancel.`,
+					STOP_OBLIGATION_NOTICE_SOURCE,
+				);
+			}
+			return false;
+		}
+		if (outcome.kind === "held") {
+			this.#sessionStopHookActive = true;
+			this.#queueHiddenNextTurnMessage(
+				{
+					role: "custom",
+					customType: "session-stop-continuation",
+					content: `Required work is unfinished and this turn must continue; do not report completion:\n${outcome.detail}`,
+					display: false,
+					attribution: "agent",
+					timestamp: Date.now(),
+				},
+				true,
+			);
+			return true;
+		}
+		const result = outcome.result;
+		// A failed native task is a host-held obligation (settleStopPass), so only a hook's own block reaches here.
 		const additionalContext = this.#sessionStopContinuationContext(result);
 		if (!additionalContext) {
 			this.#resetSessionStopContinuationState();
 			return false;
 		}
-		if (result?.decision !== "block" && this.#sessionStopContinuationCount >= SESSION_STOP_CONTINUATION_CAP) {
+		// Hard `block` counts toward the same cap as advisory continuation. A hook
+		// that keeps blocking used to restart forever; eight continuations is the limit.
+		if (this.#sessionStopContinuationCount >= SESSION_STOP_CONTINUATION_CAP) {
 			logger.warn("session_stop continuation cap reached", {
 				providerSessionId: this.sessionId,
 				cap: SESSION_STOP_CONTINUATION_CAP,
@@ -6605,7 +7005,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.#resetSessionStopContinuationState();
 			return false;
 		}
-		if (result?.decision !== "block") this.#sessionStopContinuationCount++;
+		this.#sessionStopContinuationCount++;
 		this.#sessionStopHookActive = true;
 		this.#queueHiddenNextTurnMessage(
 			{
@@ -6649,6 +7049,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	subscribe(listener: AgentSessionEventListener): () => void {
 		// Copy-on-write: `#emit` iterates the array it read without copying it.
 		this.#eventListeners = [...this.#eventListeners, listener];
+		for (const notice of this.#persistentNotices.values()) listener(notice);
 
 		// Return unsubscribe function for this specific listener
 		return () => {
@@ -9563,6 +9964,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// A user turn owns the next decision; drop a queued forced choice from
 		// a reminder continuation this prompt just preempted.
 		this.#toolChoiceQueue.removeByLabel("plan-mode-decision");
+		// A new human prompt starts a fresh session_stop chain, including after the
+		// continuation cap stopped the previous one.
+		this.#resetSessionStopContinuationState();
 	}
 
 	async #prompt(text: string, options?: PromptOptions): Promise<boolean> {
@@ -10688,6 +11092,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			resolvePlanReview: () => false,
 			getPendingPlanReview: () => undefined,
 			openPlanReview: async () => false,
+			task: spec => this.task(spec),
 			getContextUsage: () => this.getContextUsage(),
 			getAsyncJobSnapshot: () => this.getAsyncJobSnapshot(),
 			cancelAsyncJob: id => this.cancelAsyncJob(id),
@@ -14885,9 +15290,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				throw new Error(`${field} must be a positive safe integer.`);
 			}
 		}
-		const cappedBudgetThinking =
-			args.maxTokens !== undefined &&
-			(model.thinking?.mode === "budget" || model.thinking?.mode === "anthropic-budget-effort");
 		const maxTokensRejection = args.maxTokens !== undefined ? ephemeralMaxTokensRejection(model) : undefined;
 		if (maxTokensRejection) {
 			throw new Error(
@@ -14909,29 +15311,17 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		const usageReporter =
 			args.onUsage ?? (args.purpose ? journalCompletion(this.sessionManager, { purpose: args.purpose }) : undefined);
 		const snapshot = this.#buildEphemeralSnapshot(args.promptText, history, promptImages, args.conversationKey);
-		const llmMessages = await this.convertMessagesToLlm(snapshot, args.signal, model);
+		const initialRequest = await this.#buildEphemeralRequest(snapshot, model, args);
 		assertEphemeralTurnReady();
-		const sideContext = await this.agent.buildSideRequestContext(llmMessages, undefined, args.signal);
-		const toolHistory = sideContext.messages.some(
-			message =>
-				message.role === "toolResult" ||
-				(message.role === "assistant" &&
-					Array.isArray(message.content) &&
-					message.content.some(block => block.type === "toolCall")),
-		);
+		const toolHistory = initialRequest.toolHistory;
 		if (args.tools === false && requiresToolFreeHistoryForToolOptOut(model) && toolHistory) {
 			throw new Error(
 				`Model ${modelDescription} cannot support tools: false with historical tool calls. Omit tools: false or start from tool-free history.`,
 			);
 		}
-		// Apply after context transforms, without mutating a potentially shared context.
-		const context = obfuscateProviderContext(
-			this.#obfuscator,
-			args.tools === false ? { ...sideContext, tools: [] } : sideContext,
-		);
 		if (
 			args.maxContextBytes !== undefined &&
-			Buffer.byteLength(JSON.stringify(context), "utf8") > args.maxContextBytes
+			Buffer.byteLength(JSON.stringify(initialRequest.context), "utf8") > args.maxContextBytes
 		) {
 			throw new Error(`Ephemeral turn context exceeds the configured ${args.maxContextBytes}-byte limit.`);
 		}
@@ -14940,40 +15330,78 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// an `error` event) would leave the transport streaming: still burning
 		// inference and queueing output nobody reads. Abort the request ourselves when
 		// we stop consuming it, without touching the caller's signal.
-		const streamAbort = new AbortController();
+		let streamAbort = new AbortController();
 		const sideSessionId = args.conversationKey
 			? `${cacheSessionId}:side:conversation:${args.conversationKey}`
 			: `${cacheSessionId}:side:${Snowflake.next()}`;
-		const options = this.prepareSimpleStreamOptions(
-			{
-				apiKey: this.#modelRegistry.resolver(model, cacheSessionId),
-				// Side-channel turns must not share OpenAI/Codex append-only
-				// conversation state with the main agent turn: IRC and /btw can run
-				// while the main turn is mid-tool-call. Keep the prompt-cache key
-				// stable, but isolate provider routing from the main conversation.
-				// Serialized BTW follow-ups reuse a topic-specific lineage; standalone
-				// side requests retain their unique request lineage.
-				sessionId: sideSessionId,
-				// Request controls (OpenAI effort updates) still replay the main
-				// conversation's, so the side request keeps its cached prefix.
-				parentSessionId: cacheSessionId,
-				promptCacheKey: this.getPromptCacheKeyForModel(model) ?? this.agent.sessionId,
-				preferWebsockets: resolveWebsocketPreference(this.settings, model),
-				providerSessionState: this.#providerSessionState,
-				reasoning: toReasoningEffort(this.thinkingLevel),
-				minimizeEffort: args.minimizeEffort,
-				// Budget-thinking transports can raise explicit caps to make room for their
-				// default thinking budget. A side turn's cap is a hard resource boundary.
-				disableReasoning: shouldDisableReasoning(this.thinkingLevel) || cappedBudgetThinking,
-				hideThinkingSummary: this.agent.hideThinkingSummary,
-				serviceTier: this.#models.effectiveServiceTier(model),
-				maxTokens: args.maxTokens,
-				signal: args.signal ? AbortSignal.any([args.signal, streamAbort.signal]) : streamAbort.signal,
-			},
-			model.provider,
-		);
-
-		if (args.tools === false) options.toolChoice = "none";
+		let route: { model: Model; thinkingLevel: ThinkingLevel | undefined; pinnedRole?: string } = {
+			model,
+			thinkingLevel: this.thinkingLevel,
+		};
+		const tried = new Set<string>();
+		let context = initialRequest.context;
+		/**
+		 * The exact request for one route, rebuilt from the captured snapshot and
+		 * that route's model, so a fallback never resends context converted for
+		 * the primary model (snapcompact reasoning and image views are per model).
+		 * Cached per route: selection builds it once to judge fit, and the attempt
+		 * that follows reuses those same bytes without mutating the parent model.
+		 */
+		const requestsByRoute = new Map<string, { context: Context; toolHistory: boolean }>([
+			[formatModelStringWithRouting(model), initialRequest],
+		]);
+		const requestFor = async (requestModel: Model) => {
+			const key = formatModelStringWithRouting(requestModel);
+			const cached = requestsByRoute.get(key);
+			if (cached) return cached;
+			assertEphemeralTurnReady();
+			const request = await this.#buildEphemeralRequest(snapshot, requestModel, args);
+			requestsByRoute.set(key, request);
+			return request;
+		};
+		// Eligibility judges the frozen side request, not the live parent context:
+		// the parent's messages and provider usage do not describe what this turn sends.
+		const fitsFrozenSideContext = async (candidate: Model): Promise<boolean> => {
+			const request = await requestFor(candidate);
+			if (
+				args.maxContextBytes !== undefined &&
+				Buffer.byteLength(JSON.stringify(request.context), "utf8") > args.maxContextBytes
+			) {
+				return false;
+			}
+			return this.#frozenSideContextFitsModel(candidate, request.context);
+		};
+		const makeOptions = (requestModel: Model) =>
+			this.prepareSimpleStreamOptions(
+				{
+					apiKey: this.#modelRegistry.resolver(requestModel, cacheSessionId),
+					// Side-channel turns must not share OpenAI/Codex append-only
+					// conversation state with the main agent turn: IRC and /btw can run
+					// while the main turn is mid-tool-call. Keep the prompt-cache key
+					// stable, but isolate provider routing from the main conversation.
+					// Serialized BTW follow-ups reuse a topic-specific lineage; standalone
+					// side requests retain their unique request lineage.
+					sessionId: sideSessionId,
+					// Request controls (OpenAI effort updates) still replay the main
+					// conversation's, so the side request keeps its cached prefix.
+					parentSessionId: cacheSessionId,
+					promptCacheKey: this.getPromptCacheKeyForModel(requestModel) ?? this.agent.sessionId,
+					preferWebsockets: resolveWebsocketPreference(this.settings, requestModel),
+					providerSessionState: this.#providerSessionState,
+					reasoning: toReasoningEffort(route.thinkingLevel),
+					minimizeEffort: args.minimizeEffort,
+					disableReasoning:
+						shouldDisableReasoning(route.thinkingLevel) ||
+						(args.maxTokens !== undefined &&
+							(requestModel.thinking?.mode === "budget" ||
+								requestModel.thinking?.mode === "anthropic-budget-effort")),
+					hideThinkingSummary: this.agent.hideThinkingSummary,
+					serviceTier: this.#models.effectiveServiceTier(requestModel),
+					maxTokens: args.maxTokens,
+					signal: args.signal ? AbortSignal.any([args.signal, streamAbort.signal]) : streamAbort.signal,
+				},
+				requestModel.provider,
+			);
 
 		let providerReplyText = "";
 		let emittedReplyText = "";
@@ -14988,41 +15416,114 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				});
 			}
 		};
+		const acceptsSideModel = (candidate: Model): boolean =>
+			!(args.maxTokens !== undefined && ephemeralMaxTokensRejection(candidate)) &&
+			!(
+				args.tools === false &&
+				(requiresNativeTools(candidate) || (toolHistory && requiresToolFreeHistoryForToolOptOut(candidate)))
+			);
 		assertEphemeralTurnReady();
 		try {
-			const stream = await this.#sideStreamFn(model, context, options);
-			for await (const event of stream) {
-				if (event.type === "text_delta") {
-					providerReplyText += event.delta;
-					if (args.onTextDelta) {
-						const readyText = this.#deobfuscatedProviderTextReadyForDelta(providerReplyText);
-						if (readyText.length > emittedReplyText.length) {
-							const delta = readyText.slice(emittedReplyText.length);
-							emittedReplyText = readyText;
-							await args.onTextDelta(delta);
+			while (!assistantMessage) {
+				assertEphemeralTurnReady();
+				tried.add(formatModelStringWithRouting(route.model));
+				const request = await requestFor(route.model);
+				context = request.context;
+				assertEphemeralTurnReady();
+				const options = makeOptions(route.model);
+				if (args.tools === false) options.toolChoice = "none";
+				let failure: AssistantMessage | undefined;
+				let consumerFailed = false;
+				try {
+					const stream = await this.#sideStreamFn(route.model, context, options);
+					for await (const event of stream) {
+						if (event.type === "text_delta") {
+							providerReplyText += event.delta;
+							if (args.onTextDelta) {
+								const readyText = this.#deobfuscatedProviderTextReadyForDelta(providerReplyText);
+								if (readyText.length > emittedReplyText.length) {
+									const delta = readyText.slice(emittedReplyText.length);
+									emittedReplyText = readyText;
+									try {
+										await args.onTextDelta(delta);
+									} catch (error) {
+										consumerFailed = true;
+										throw error;
+									}
+								}
+							}
+							continue;
+						}
+						if (event.type === "done") {
+							// A well-formed provider "done" event carries `content: AssistantContentBlock[]`,
+							// but a proxy/wrapper (custom extension providers, gateway-wrapped OAuth streams,
+							// see #4323) can hand back a message whose `content` was dropped or replaced with
+							// `undefined`. Downstream `.content.filter` at the sanitize step below would then
+							// crash the recap turn with `TypeError: undefined is not an object (evaluating
+							// 'H.content.filter')`. Normalize to `[]` so the recap surfaces an empty reply
+							// instead of turning a malformed side-channel response into a session-mute crash.
+							const rawContent = Array.isArray(event.message.content) ? event.message.content : [];
+							assistantMessage = this.#obfuscator?.hasSecrets()
+								? { ...event.message, content: deobfuscateAssistantContent(this.#obfuscator, rawContent) }
+								: { ...event.message, content: rawContent };
+							reportUsage(assistantMessage);
+							break;
+						}
+						if (event.type === "error") {
+							reportUsage(event.error);
+							failure = event.error;
+							break;
 						}
 					}
-					continue;
+				} catch (error) {
+					// A rejected consumer delivery is the caller's failure, not the provider's:
+					// surface it unchanged and never replay the turn.
+					if (consumerFailed) {
+						streamAbort.abort();
+						throw error;
+					}
+					// An abort or user interrupt stays a cancellation, never a fallback trigger.
+					const errorId = AIError.classify(error);
+					if (
+						args.signal?.aborted ||
+						AIError.is(errorId, AIError.Flag.Abort) ||
+						AIError.is(errorId, AIError.Flag.UserInterrupt)
+					) {
+						streamAbort.abort();
+						throw error;
+					}
+					// A terminal failure need not close a custom provider's iterator; release
+					// the transport before judging fallback eligibility.
+					streamAbort.abort();
+					// A transport can reject instead of resolving an `error` event
+					// (`EventStream.fail` on credential/upstream failures). Normalize it to
+					// the same failure shape so fallback eligibility covers both paths.
+					// No usage reporter runs for a thrown attempt (there is no settled reply
+					// to account) and the normalization carries zero usage, so a fallback
+					// attempt cannot double-count quota.
+					failure = this.#providerFailureMessage(route.model, error);
 				}
-				if (event.type === "done") {
-					// A well-formed provider "done" event carries `content: AssistantContentBlock[]`,
-					// but a proxy/wrapper (custom extension providers, gateway-wrapped OAuth streams,
-					// see #4323) can hand back a message whose `content` was dropped or replaced with
-					// `undefined`. Downstream `.content.filter` at the sanitize step below would then
-					// crash the recap turn with `TypeError: undefined is not an object (evaluating
-					// 'H.content.filter')`. Normalize to `[]` so the recap surfaces an empty reply
-					// instead of turning a malformed side-channel response into a session-mute crash.
-					const rawContent = Array.isArray(event.message.content) ? event.message.content : [];
-					assistantMessage = this.#obfuscator?.hasSecrets()
-						? { ...event.message, content: deobfuscateAssistantContent(this.#obfuscator, rawContent) }
-						: { ...event.message, content: rawContent };
-					reportUsage(assistantMessage);
-					break;
-				}
-				if (event.type === "error") {
-					reportUsage(event.error);
-					throw new Error(event.error.errorMessage || "Ephemeral turn failed");
-				}
+				if (!failure) break;
+				// A terminal error event need not close a custom provider's iterator.
+				streamAbort.abort();
+				streamAbort = new AbortController();
+				// Never append a second answer after text has already reached the panel.
+				const next =
+					!providerReplyText &&
+					(await this.#recovery.nextSideRequestFallback(
+						failure,
+						route,
+						tried,
+						args.signal,
+						acceptsSideModel,
+						fitsFrozenSideContext,
+					));
+				assertEphemeralTurnReady();
+				if (!next)
+					throw new Error(
+						`${failure.errorMessage || "Ephemeral turn failed"}. No eligible fallback remains; retry /btw or check retry.fallbackChains and provider credentials.`,
+					);
+				route = next;
 			}
 		} catch (error) {
 			streamAbort.abort();
@@ -15054,6 +15555,93 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			replyText:
 				args.dedupeReply === false ? replyText.trim() : dedupeEphemeralReply(replyText.trim(), args.replyMaxBytes),
 			assistantMessage: sanitizedMessage,
+		};
+	}
+
+	/**
+	 * Build the exact provider request for one side-turn route from the captured
+	 * snapshot. The snapshot is the original AgentMessage list, so per-model
+	 * conversion (snapcompact reasoning/image views) and the shared context
+	 * transforms are applied to it, never to context converted for another model.
+	 */
+	async #buildEphemeralRequest(
+		snapshot: AgentMessage[],
+		requestModel: Model,
+		args: EphemeralTurnOptions,
+	): Promise<{ context: Context; toolHistory: boolean }> {
+		const llmMessages = await this.convertMessagesToLlm(snapshot, args.signal, requestModel);
+		const sideContext = await this.agent.buildSideRequestContext(llmMessages, undefined, args.signal);
+		const toolHistory = sideContext.messages.some(
+			message =>
+				message.role === "toolResult" ||
+				(message.role === "assistant" &&
+					Array.isArray(message.content) &&
+					message.content.some(block => block.type === "toolCall")),
+		);
+		// Apply after context transforms, without mutating a potentially shared context.
+		const context = obfuscateProviderContext(
+			this.#obfuscator,
+			args.tools === false ? { ...sideContext, tools: [] } : sideContext,
+		);
+		return { context, toolHistory };
+	}
+
+	/**
+	 * Whether the frozen side request fits `model`'s usable window. Counts the
+	 * exact system prompt, tool schemas and messages this route would send, read
+	 * through `model`'s tokenizer, against the same reserve policy compaction
+	 * uses (`promptBudgetTokens`). The live parent context and its provider
+	 * usage describe a different request and must not decide this.
+	 */
+	#frozenSideContextFitsModel(model: Model, context: Context): boolean {
+		const contextWindow = model.contextWindow ?? 0;
+		if (contextWindow <= 0) return true;
+		const budget = promptBudgetTokens(contextWindow, resolveModelCompactionSettings(this.settings, model));
+		const tokenizerOptions = {
+			nativeHistoryReplay: openAIResponsesReplaysNativeHistory(model, this.#providerSessionState),
+		};
+		const tokenizer = this.agent.tokenizer.countsAlike(model, tokenizerOptions)
+			? this.agent.tokenizer
+			: new Tokenizer(model, tokenizerOptions);
+		const nonMessageTokens =
+			tokenizer.countTokens(context.systemPrompt ?? []) +
+			estimateContextToolSchemaTokens(context.tools ?? [], tokenizer, model, {
+				sourceRevision: this.settings.revision,
+				pruneDescriptions: this.agent.prunesToolDescriptions?.(model) === true,
+			});
+		const messageTokens = tokenizer.countMessages(context.messages, { excludeEncryptedReasoning: true });
+		return nonMessageTokens + messageTokens <= budget;
+	}
+
+	/** A thrown provider failure in the shape `nextSideRequestFallback` classifies. */
+	#providerFailureMessage(model: Model, error: unknown): AssistantMessage {
+		const carriedMessage = (error as { errorMessage?: unknown } | null)?.errorMessage;
+		const errorMessage =
+			typeof carriedMessage === "string" && carriedMessage.length > 0
+				? carriedMessage
+				: error instanceof Error
+					? error.message
+					: String(error);
+		const errorStatus = AIError.status(error);
+		return {
+			role: "assistant",
+			content: [],
+			errorMessage,
+			...(errorStatus !== undefined ? { errorStatus } : {}),
+			errorId: AIError.classify(error),
+			api: model.api,
+			provider: model.provider,
+			model: model.id,
+			usage: {
+				input: 0,
+				output: 0,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: 0,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+			},
+			stopReason: "error",
+			timestamp: Date.now(),
 		};
 	}
 
@@ -15499,6 +16087,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			if (previousSessionState.sessionId !== this.sessionManager.getSessionId()) {
 				this.#notifySessionChangeCallbacks();
 			}
+			if (switchingToDifferentSession) this.sessionManager.appendHostEvent("resume", "command");
 			generationSettled.resolve();
 			this.#sessionGenerationSettled = previousSessionGenerationSettled;
 			if (modelFallbackWarning) {

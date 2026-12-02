@@ -96,8 +96,8 @@ import {
 	cfgLaunchEnabled,
 	cfgSecurityEnabled,
 	cfgTodoEnabled,
-	cfgToolsDisabledNames,
 	cfgToolsCommands,
+	cfgToolsDisabledNames,
 	cfgWebSearchEnabled,
 } from "./settings";
 import { cfgAutolearnEnabled } from "../autolearn/settings";
@@ -167,10 +167,39 @@ export interface FileChangeReport {
 	agent?: { agent: string; parent?: string };
 }
 
+/** Parent-memory checks are never part of the model-facing task schema. */
+export interface NativeTaskSpec {
+	name: string;
+	task: string;
+	proof: () => Promise<boolean>;
+	regression: () => Promise<boolean>;
+	/**
+	 * Durable shell checks a host may file instead of the closures. The dispatcher stores them on atask as-is, so
+	 * authoritative verification still runs the same predicate after the dispatching process (and its check bridge) ends.
+	 */
+	proofCommand?: string;
+	regressionCommand?: string;
+}
+
+export interface NativeTaskOptions {
+	refresh?: boolean;
+}
+
+export interface NativeTaskResult {
+	backend?: "atask" | "local";
+	localTaskId?: string;
+	key: string;
+	status: "running" | "completed" | "blocked";
+	jobId?: string;
+	taskId?: string;
+	blocker?: string;
+}
 /** Session context for tool factories */
 export interface ToolSession {
 	/** Current working directory */
 	cwd: string;
+	/** Dispatch directly through this session's native TaskTool instance. */
+	runHostTask?: (spec: NativeTaskSpec, options?: NativeTaskOptions) => Promise<NativeTaskResult>;
 	/** Agent-owned database references, released independently from other sessions. */
 	[DSM_REFERENCES]?: DsmReferenceOwner;
 	/** Cost gate of the session tree, forwarded to subagents. */
@@ -687,9 +716,6 @@ async function buildBuiltinToolPlan(
 	const restrictToolNames = session.restrictToolNames === true;
 	const includeYield = session.requireYieldTool === true;
 	const enableLsp = session.enableLsp ?? true;
-	// `tools.disabled` removes a built-in from every surface: default set, explicit
-	// lists, auto-includes, and the live settings reconcile all consult this set.
-	const disabledToolNames = new Set(cfgToolsDisabledNames.get(session.settings));
 	const requestedTools = restrictToolNames
 		? normalizeToolNames(toolNames ?? [])
 		: toolNames
@@ -799,8 +825,11 @@ async function buildBuiltinToolPlan(
 		}
 	}
 	const editDisabled = cfgEditMode.get(session.settings) === "none";
+	// `tools.disabled` removes a built-in from every surface: default set, explicit
+	// lists, auto-includes, and the live settings reconcile all consult this set.
+	const disabledTools = new Set(cfgToolsDisabledNames.get(session.settings).map(normalizeToolName));
 	const isToolAllowed = (name: string) => {
-		if (disabledToolNames.has(name)) return false;
+		if (disabledTools.has(normalizeToolName(name))) return false;
 		// Never in the default set. Explicitly activatable while goal.enabled and
 		// no goal record exists yet — /guided-goal enables it so the agent can
 		// finish the interview with `goal create`, which turns goal mode on. Once
@@ -842,11 +871,8 @@ async function buildBuiltinToolPlan(
 				cfgLaunchEnabled.get(session.settings)
 			);
 		}
-		if (name === "retain" || name === "recall") {
+		if (name === "retain" || name === "recall" || name === "reflect") {
 			return ["hindsight", "mnemopi", "archive"].includes(cfgMemoryBackend.get(session.settings));
-		}
-		if (name === "reflect") {
-			return ["hindsight", "mnemopi"].includes(cfgMemoryBackend.get(session.settings));
 		}
 		if (name === "memory_edit") return cfgMemoryBackend.get(session.settings) === "mnemopi";
 		if (name === "autolearn_manage_skill")
@@ -878,7 +904,7 @@ async function buildBuiltinToolPlan(
 	const isAllowedForCreation =
 		initialAutoFind === undefined || cfgFindEnabled.get(session.settings) !== "auto"
 			? isToolAllowed
-			: (name: string) => (name === "find" ? initialAutoFind : isToolAllowed(name));
+			: (name: string) => (name === "find" ? !disabledTools.has(name) && initialAutoFind : isToolAllowed(name));
 	const names = requestedTools?.filter(
 		name => (name in BUILTIN_TOOLS || name in HIDDEN_TOOLS) && isAllowedForCreation(name),
 	) ?? [
@@ -901,6 +927,12 @@ export function createToolCommandState(
 		tools,
 		mountedNames,
 		builtInNames,
+		commandNames: () => {
+			const executor = tools.get("bash");
+			if (session.isToolActive?.("bash") !== true || !executor) return [];
+			if (!("getToolCommandNames" in executor) || typeof executor.getToolCommandNames !== "function") return [];
+			return executor.getToolCommandNames();
+		},
 		isActive: name => session.isToolActive?.(name) === true,
 		// Card rendering reads the same predicate as execution: mounted commands
 		// plus active top-level tools.

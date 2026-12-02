@@ -558,9 +558,10 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 				await assertNotExistingBaseSelectorMisfire(writeTarget, basePath =>
 					entries.has(basePath.startsWith(archivePrefix) ? basePath.slice(archivePrefix.length) : basePath),
 				);
-				await assertCompleteReadProjection(writeTarget, rawContent, content, async () =>
-					existing instanceof Uint8Array ? (decodeUtf8Text(existing) ?? undefined) : undefined,
-				);
+				await assertCompleteReadProjection(writeTarget, rawContent, content, async () => {
+					const bytes = existing instanceof Blob ? new Uint8Array(await existing.arrayBuffer()) : existing;
+					return bytes instanceof Uint8Array ? (decodeUtf8Text(bytes) ?? undefined) : bytes;
+				});
 				entries.set(archiveSubPath, content);
 
 				// Publish atomically under the lock; a unique temp path avoids stale leftovers.

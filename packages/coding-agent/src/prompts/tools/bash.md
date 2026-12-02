@@ -19,6 +19,7 @@ Long-lived services:
 - `detached`: broker-owned, survives omp exiting; its exit is delivered to this session when it resumes. No pty.
 - `o2ctl services add <name> <pid|%job>` adopts a job you intentionally backgrounded. NEVER adopt another tool's self-managed daemon.
 - `o2ctl services list`, `status <name>`, `logs <name> [--lines N]`, `restart <name>`, `stop <name>`, `detach <name>` (unregisters an adopted service without stopping it).
+- `detached`: broker-owned, survives omp exiting; its exit is delivered to this session when it resumes. No pty.
 {% endif %}
 {% if autoBackgroundEnabled %}
 Non-`pty` calls still running after {{autoBackgroundSeconds}}s (or 1s before `timeout`, if sooner) usually move to background job `bg_N` and keep running to `timeout`.

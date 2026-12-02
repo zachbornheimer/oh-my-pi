@@ -102,6 +102,7 @@ import { formatModelSelectorValue, parseModelString } from "./config/model-selec
 import { loadPromptTemplates as loadPromptTemplatesInternal, type PromptTemplate } from "./config/prompt-templates";
 import { getConfigDirPaths } from "./config";
 import { bindEffects, combine } from "./config/registry";
+import { buildServiceTierByFamily } from "./config/service-tier";
 import { Settings } from "./config/settings";
 import type { CursorMcpResourceAdapter } from "./cursor";
 import type * as CursorBridgeTools from "./cursor-bridge-tools";
@@ -109,19 +110,7 @@ import { daemonMutex } from "./daemon/modules/mutex";
 import { CAPABILITY_SERVER_NAME } from "./discovery/capability-server";
 import "./discovery";
 import { formatLocalCalendarDate } from "./utils/local-date";
-import {
-	AUTO_THINKING,
-	concreteThinkingLevel,
-	newSessionThinkingLevel,
-	parseConfiguredThinkingLevel,
-	parseThinkingLevel,
-	resolveConfiguredThinkingLevel,
-	shouldDisableReasoning,
-	toReasoningEffort,
-} from "./thinking/levels";
-import { type ConfiguredThinkingLevel } from "./utils/render-utils";
 import type { EditMode } from "./tools/details/edit";
-import type { StructuredSubagentSchemaMode } from "./task/task-details";
 import { createArchivePrelude } from "./archive/prelude-definition";
 import { LiveImageUrlService } from "./blob-broker/live-service";
 import { resolveProviderFileCredential } from "./blob-broker/provider-file-credential";
@@ -196,15 +185,6 @@ import type { HindsightSessionStateApi } from "./hindsight/state";
 import { LocalProtocolHandler, type LocalProtocolOptions, outRepliesActive } from "./internal-urls";
 import { onJudgeRejection } from "./judgment";
 import { isIrcEnabled } from "./irc/messaging";
-import {
-	createModelJobCaptionWriter,
-	createModelJobWidgetAuthor,
-	type JobCaptionWriter,
-	type JobWidgetAuthor,
-	JobWidgets,
-	type ModelJobWidgetAuthorOptions,
-	resolveToolCallIntent,
-} from "./job-widgets";
 import { holdSharedLsp } from "./lsp/client";
 import { holdSharedMcp } from "./mcp/host/access";
 import { LSP_STARTUP_EVENT_CHANNEL, type LspStartupEvent } from "./lsp/startup-events";
@@ -270,10 +250,7 @@ import {
 } from "./session/auth-broker-config";
 import type { AuthStorage } from "./session/auth-storage";
 import { CostCapError, type CostGateApi, guardStreamFn } from "./session/cost-gate";
-import {
-	CREDENTIAL_DISABLED_NOTICE_SOURCE,
-	formatCredentialDisabledNotice,
-} from "./session/credential-disabled-notice";
+import { CREDENTIAL_DISABLED_NOTICE_SOURCE, CredentialDisabledNotices } from "./session/credential-disabled-notice";
 import {
 	createSessionDateCwdReminderJournal,
 	type DateCwdReminderJournal,
@@ -356,47 +333,66 @@ import { sessionDelegationBias } from "./task/prompt-policy";
 import { wrapStreamFnWithProviderConcurrency } from "./task/provider-concurrency";
 import { isScoutSpawnable } from "./task/spawn-policy";
 import type { AgentDefinition } from "./task/types";
-import { BashTool } from "./tools/bash";
-import { ReadTool } from "./tools/read";
 import { isMainThread } from "./thread/identity";
+import type { StructuredSubagentSchemaMode } from "./task/task-details";
+import {
+	AUTO_THINKING,
+	concreteThinkingLevel,
+	newSessionThinkingLevel,
+	parseConfiguredThinkingLevel,
+	parseThinkingLevel,
+	resolveConfiguredThinkingLevel,
+	shouldDisableReasoning,
+	toReasoningEffort,
+} from "./thinking/levels";
+import { type ConfiguredThinkingLevel } from "./utils/render-utils";
+import { EditTool } from "./edit";
 import { getEditStore } from "./edit/store";
+import { discoverStartupLspServers, type LspStartupServerInfo, warmupLspServers } from "./lsp/servers";
+import { TaskTool } from "./task";
+import { WebSearchTool } from "./web/search";
+import { BashTool } from "./tools/bash";
+import { releaseComputerSessionsForOwner } from "./tools/computer/owner-state";
+import { defaultLoadModeForToolName } from "./tools/essential-tools";
+import { EvalTool } from "./tools/eval";
+import { ReadTool } from "./tools/read";
 import {
 	BUILTIN_TOOLS,
-	compileToolCommandGlobs,
 	createTools,
 	createToolCommandState,
-	defaultLoadModeForToolName,
 	type DeferredDiagnosticsEntry,
-	discoverStartupLspServers,
-	EditTool,
-	EvalTool,
 	HIDDEN_TOOLS,
 	isBuiltinTaskPlanned,
+	resolveBuiltinToolPlan,
+	SETTINGS_GATED_BUILTIN_TOOL_NAMES,
+	type Tool,
+	type ToolSession,
+} from "./tools/registry";
+import { SPECIAL_TOOL_NAMES, specialToolApplies } from "./tools/special-tools";
+import { supportsExternalThinking } from "./tools/think";
+import {
 	isMountableAsToolCommand,
-	type LspStartupServerInfo,
 	listToolCommands,
 	planToolCommandPromptDocs,
-	releaseComputerSessionsForOwner,
 	renderToolCommandPromptDocs,
-	resolveBuiltinToolPlan,
 	resolveMountedToolCommandExecutable,
-	SETTINGS_GATED_BUILTIN_TOOL_NAMES,
-	SPECIAL_TOOL_NAMES,
-	specialToolApplies,
-	supportsExternalThinking,
-	type Tool,
-	type ToolFactory,
-	type ToolSession,
-	warmupLspServers,
-	TaskTool,
-	ToolConversationState,
-	WebSearchTool,
-	WriteTool,
 	toolCommandEntries,
-} from "./tools";
-import { createBrowserPrelude } from "./tools/browser";
+	toolCommandHostAvailable,
+	apiOnlyToolNames,
+} from "./tools/tool-commands";
+import { ToolConversationState } from "./tools/tool-state";
+import { WriteTool } from "./tools/write";
+import {
+	createModelJobCaptionWriter,
+	createModelJobWidgetAuthor,
+	type JobCaptionWriter,
+	type JobWidgetAuthor,
+	JobWidgets,
+	type ModelJobWidgetAuthorOptions,
+	resolveToolCallIntent,
+} from "./job-widgets";
+import { createBrowserPrelude } from "./tools/browser/host-prelude";
 import { isMCPToolName, normalizeToolNames, presentationOrder } from "./tools/builtin-names";
-import { toolCommandHostAvailable } from "./tools/tool-commands";
 import { ToolContextStore } from "./tools/context";
 import { imageGenTool } from "./tools/image-gen";
 import { isFindEnabled } from "./tools/jfind";
@@ -510,6 +506,9 @@ import {
 	cfgToolsCommandInline,
 	cfgToolsCommands,
 } from "./tools/settings";
+import type { ToolFactory } from "./tools/registry";
+import { compileToolCommandGlobs } from "./tools/tool-commands";
+import { takeStartTrigger } from "./session/host-events";
 
 /** Agent-level tool-call switches, snapshotted by the agent loop per prompt run. */
 const cfgToolCallSwitches = combine({
@@ -1933,7 +1932,7 @@ export function createAutoLearnCaptureRunner(
 				if (event.type !== "tool_execution_end" || event.isError) return;
 				const details = toolResultDetails(event.result);
 				if (!details) return;
-				if (event.toolName !== "learn" && event.toolName !== "manage_skill") return;
+				if (event.toolName !== "autolearn_learn" && event.toolName !== "autolearn_manage_skill") return;
 				const mutation = skillMutationFromDetails(details);
 				if (mutation) report(mutation);
 			});
@@ -2089,11 +2088,17 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 	let credentialDisabledTarget: ExtensionRunner | undefined;
 	// Set once the session exists; the built-in warning covers disables from then on.
 	let credentialNoticeSession: AgentSession | undefined;
+	const startupCredentialNotices = new Map<string, string>();
+	const credentialNotices = new CredentialDisabledNotices(authStorage.credentials, (key, message) => {
+		if (credentialNoticeSession)
+			credentialNoticeSession.setPersistentNotice(key, message, CREDENTIAL_DISABLED_NOTICE_SOURCE);
+		else if (message) startupCredentialNotices.set(key, message);
+		else startupCredentialNotices.delete(key);
+	});
+	startupCleanup.defer(() => credentialNotices.close());
+	void credentialNotices.reconcile();
 	const unsubscribeCredentialDisabled = authStorage.credentials.onDisabled(event => {
-		if (credentialNoticeSession) {
-			const notice = formatCredentialDisabledNotice(event);
-			if (notice) credentialNoticeSession.emitNotice("warning", notice, CREDENTIAL_DISABLED_NOTICE_SOURCE);
-		}
+		credentialNotices?.disabled(event);
 		if (credentialDisabledTarget) {
 			// Discard return: any handler error is routed through runner.onError listeners.
 			void credentialDisabledTarget.emitCredentialDisabled(event);
@@ -2386,6 +2391,11 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		deobfuscateSessionContext(sessionManager.buildSessionContext(), obfuscator),
 	);
 	const hasExistingSession = existingBranch.length > 0;
+	if (hasExistingSession) {
+		// A binary hot reload restores the session in the new process; that is a reload, not a resume.
+		if (takeStartTrigger() === "hot-reload") sessionManager.appendHostEvent("omp", "hot-reload");
+		else sessionManager.appendHostEvent("resume", "cli");
+	}
 	const hasThinkingEntry = existingBranch.some(entry => entry.type === "thinking_level_change");
 	const hasServiceTierEntry = existingBranch.some(entry => entry.type === "service_tier_change");
 
@@ -3172,19 +3182,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			if (event.type === "connecting" && event.serverNames.length === 0) return;
 			eventBus.emit(MCP_CONNECTION_STATUS_EVENT_CHANNEL, event);
 		};
-		// Provider, never a stored value: inherited child policy remains linked to
-		// the owning session, while top-level sessions materialize their own live
-		// settings on every discovery call.
-		function buildSessionExtensionRoots(): EffectiveExtensionRoots {
-			return (
-				options.extensionRoots?.() ?? {
-					explicit: options.additionalExtensionPaths ?? [],
-					mode: options.disableExtensionDiscovery ? "explicit-only" : "merge",
-					configured: cfgExtensions.get(settings),
-					configuredLevel: settings.extensionsSourceLevel(),
-				}
-			);
-		}
 		// Harness stamps the capability server with this root's session identity
 		// (design §6): the server adopts it via CAPABILITY_SESSION_ID so its wait
 		// reads the records this session writes. Children reuse the root's stamped
@@ -4273,6 +4270,15 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// Expose the native built-ins to same-tool `ctx.invokeTool` on re-registered tools. Set after
 		// the override loop so the map holds the natives, not the extension replacements. The context
 		// factory is the loop's own tool context, so a delegated native call sees ordinary session state.
+		toolSession.runHostTask = (spec, options) => {
+			const nativeTask = nativeToolsByName.get("task");
+			if (!(nativeTask instanceof TaskTool)) throw new Error(`Native task tool unavailable for ${spec.name}`);
+			return nativeTask.runHostTask(spec, options);
+		};
+		extensionRunner.setHostTaskDispatcher((spec, options) => {
+			if (!hasSession) throw new Error(`Native task session unavailable for ${spec.name}`);
+			return session.task(spec, options);
+		});
 		extensionRunner.setNativeToolResolver(name => {
 			const tool = nativeToolsByName.get(name);
 			return tool ? { tool, makeContext: () => toolContextStore.getContext() } : undefined;
@@ -4816,8 +4822,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			// Mounted reader commands stay out of the direct inventory, but their skill
 			// capability still drives catalog/URI guidance: project them into the
 			// compact metadata map (inventory rendering stays driven by `toolNames`).
-			const mountedPromptToolNames =
-				toolCommands && !toolCommandDocsNone ? toolCommandEntries(toolCommands).map(entry => entry.name) : [];
+			const mountedPromptCommands = toolCommands && !toolCommandDocsNone ? toolCommandEntries(toolCommands) : [];
+			const mountedPromptToolNames = mountedPromptCommands.map(entry => entry.name);
 			const promptTools = projectSystemPromptToolMetadata(
 				tools,
 				nativeTools && !inlineToolDescriptors
@@ -4829,7 +4835,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				additionalWorkspaceRoots: sessionManager.getAdditionalDirectories(),
 				noContextFiles: options.noContextFiles,
 				excludeAgentsMd,
-				mountedCommands: toolCommands && !toolCommandDocsNone ? toolCommandEntries(toolCommands) : [],
+				mountedCommands: mountedPromptCommands,
+				apiOnlyTools: toolCommands ? apiOnlyToolNames(toolCommands) : [],
 				toolCommandDocs: toolCommandPromptDocs
 					? renderToolCommandPromptDocs(toolCommandPromptDocs, routedCatalogNames)
 					: "",
@@ -5863,6 +5870,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			// reads the mode and per-tool policies only from the execute-time
 			// context — the primary bridge passes the same store.
 			advisorGetToolContext: toolCall => toolContextStore.getContext(toolCall),
+			stopActionToolContext: toolCall => toolContextStore.getContext(toolCall),
 			// Same live connections the primary bridge reads; an advisor's
 			// resource frame would otherwise report every server as empty.
 			advisorMcpResources: cursorMcpResources,
@@ -5873,6 +5881,10 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// The session now owns its cost gate; the interactive TUI starts compression after its first frame.
 		if (options.deferHintCompression !== true) session.startHintCompression();
 		credentialNoticeSession = session;
+		for (const [key, message] of startupCredentialNotices) {
+			session.setPersistentNotice(key, message, CREDENTIAL_DISABLED_NOTICE_SOURCE);
+		}
+		startupCredentialNotices.clear();
 		// Tool state belongs to one conversation: /new and switchSession fire the
 		// change callbacks, so start a fresh one there. Stale hashline tags would
 		// otherwise surface as "issued in this session" in mismatch diagnostics
@@ -6571,6 +6583,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 					}
 					unregisterUnlessParked();
 					unsubscribeCredentialDisabled();
+					credentialNotices?.close();
 					unbindSessionEffects?.();
 					restoreProviderToggles?.();
 					unsubscribeMcpNotifications?.();

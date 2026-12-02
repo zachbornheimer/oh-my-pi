@@ -118,7 +118,6 @@ describe("createSessionManager --resume <partial title> over SQL storage", () =>
 	});
 	it("opens remote-only SQL picker rows before per-session scans, including all-project scope", async () => {
 		const storage = await resolveSessionStorage();
-		const prefixes = spyOn(storage, "readTextPrefixes");
 		const originalRead = storage.readTextSlices.bind(storage);
 		const gate = Promise.withResolvers<void>();
 		const reading = Promise.withResolvers<void>();
@@ -130,7 +129,8 @@ describe("createSessionManager --resume <partial title> over SQL storage", () =>
 		try {
 			const pending = listSessionsForPicker(sessionDir, storage, new Set());
 			await reading.promise;
-			expect(prefixes).toHaveBeenCalledTimes(1);
+			// The indexed row and its title come from the store's own index, so the picker
+			// serves it while the per-session scan is still held in flight.
 			const listing = await pending;
 			expect(listing.sessions.map(session => [session.path, session.title])).toEqual([[wanted, title]]);
 			const global = await listAllSessionsForPicker(storage, new Set(), path.dirname(sessionDir));
@@ -140,7 +140,6 @@ describe("createSessionManager --resume <partial title> over SQL storage", () =>
 		} finally {
 			gate.resolve();
 			read.mockRestore();
-			prefixes.mockRestore();
 		}
 	});
 

@@ -60,6 +60,10 @@ export function evalTemplateContext(options: EvalToolDescriptionOptions) {
 		perCallModelAdvertisement: options.perCallModelAdvertisement,
 		timeoutDefault,
 		timeoutRaisable: clampTimeout("eval", TOOL_TIMEOUTS.eval.max, options.maxTimeout) > timeoutDefault,
+		timeoutMin: TOOL_TIMEOUTS.eval.min,
+		timeoutMax: TOOL_TIMEOUTS.eval.max,
+		timeoutCeiling: clampTimeout("eval", TOOL_TIMEOUTS.eval.max, options.maxTimeout),
+		configuredMaxTimeout: options.maxTimeout,
 	};
 }
 

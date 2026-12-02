@@ -48,20 +48,6 @@ describe("HookToolWrapper", () => {
 		return new HookRunner(hooks, temp.path(), SessionManager.inMemory(), registry);
 	}
 
-	function toolRecord(executed: unknown[]): AgentTool {
-		return {
-			name: "bash",
-			label: "Bash",
-			description: "Test bash tool",
-			parameters: Type.Object({ command: Type.String() }),
-			strict: true,
-			async execute(_id: string, params: unknown) {
-				executed.push(params);
-				return { content: secret, isError: false };
-			},
-		} as AgentTool;
-	}
-
 	function execute(hooks: LoadedHook[], outcome: "success" | "error" | Error = "success") {
 		const executed: unknown[] = [];
 		const delivered: string[] = [];
@@ -168,9 +154,9 @@ describe("HookToolWrapper", () => {
 			callHook({ input: { command: "echo revised" }, additionalContext: "must not leak" }),
 			callHook({ block: true, reason: "nope" }),
 		]);
-		const actual = await result;
-		expect(actual.isError).toBe(true);
-		expect(actual.content).toEqual([{ type: "text", text: "nope" }]);
+		const blocked = await result;
+		expect(blocked.isError).toBe(true);
+		expect(blocked.content).toEqual([{ type: "text", text: "nope" }]);
 		expect(executed).toEqual([]);
 		expect(delivered).toEqual([]);
 	});
@@ -178,20 +164,25 @@ describe("HookToolWrapper", () => {
 	it("returns an error result naming the refused MCP route instead of throwing", async () => {
 		const executed: unknown[] = [];
 		const mcpTool = {
-			...toolRecord(executed),
+			name: "run_command",
+			label: "Run command",
+			description: "Test MCP tool",
+			parameters: Type.Object({ command: Type.String() }),
+			strict: true,
 			mcpServerName: "capability",
 			mcpToolName: "run_command",
+			async execute(_id: string, params: unknown) {
+				executed.push(params);
+				return { content: secret };
+			},
 		} as AgentTool;
-		const wrapped = new HookToolWrapper(
-			mcpTool,
-			runner([hook("tool_call", () => ({ block: true, reason: "off-topic" }))]),
-		);
+		const wrapped = new HookToolWrapper(mcpTool, runner([callHook({ block: true, reason: "off-topic" })]));
 
-		const result = await wrapped.execute("call-blocked", { command: "echo nope" } as never);
+		const blocked = await wrapped.execute("call-blocked", command as never);
 
-		expect(result.isError).toBe(true);
-		expect(result.content).toEqual([{ type: "text", text: "off-topic" }]);
-		expect(result.details).toMatchObject({
+		expect(blocked.isError).toBe(true);
+		expect(blocked.content).toEqual([{ type: "text", text: "off-topic" }]);
+		expect(blocked.details).toMatchObject({
 			serverName: "capability",
 			mcpToolName: "run_command",
 			isError: true,
@@ -202,13 +193,23 @@ describe("HookToolWrapper", () => {
 	});
 
 	it("marks a blocked call without an MCP route as blocked without inventing one", async () => {
-		const wrapped = new HookToolWrapper(toolRecord([]), runner([hook("tool_call", () => ({ block: true }))]));
+		const tool = {
+			name: "bash",
+			label: "Bash",
+			description: "Test bash tool",
+			parameters: Type.Object({ command: Type.String() }),
+			strict: true,
+			async execute(_id: string, params: unknown) {
+				return { content: secret };
+			},
+		} as AgentTool;
+		const wrapped = new HookToolWrapper(tool, runner([callHook({ block: true })]));
 
-		const result = await wrapped.execute("call-blocked-bare", {} as never);
+		const blocked = await wrapped.execute("call-blocked-bare", command as never);
 
-		expect(result.isError).toBe(true);
-		expect(result.content).toEqual([{ type: "text", text: "Tool execution was blocked by a hook" }]);
-		expect(result.details).toEqual({
+		expect(blocked.isError).toBe(true);
+		expect(blocked.content).toEqual([{ type: "text", text: "Tool execution was blocked by a hook" }]);
+		expect(blocked.details).toEqual({
 			isError: true,
 			blocked: true,
 			blockReason: "Tool execution was blocked by a hook",

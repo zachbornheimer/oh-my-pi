@@ -38,19 +38,6 @@ const CHILDREN: Record<string, (marker: string) => Promise<void> | void> = {
 		for (let i = 0; i < 64; i++) process.stdout.write(`${"x".repeat(64 * 1024)}\n`);
 		await hang();
 	},
-	// A real write to a stderr whose consumer closed the pipe (a headless run whose launcher dropped its stderr
-	// reader) surfaces on process.stderr's own `error` event. Diagnostics are best-effort: the session must
-	// outlive it, and no explicit exit is taken, so a fatal path armed by the failed write still sets the exit code.
-	"stderr-disconnect": async marker => {
-		postmortem.registerStdioDisconnectHandling();
-		const settled = Promise.withResolvers<void>();
-		const payload = "x".repeat(64 * 1024) + "\n";
-		for (let i = 0; i < 64; i++) {
-			process.stderr.write(payload, i === 63 ? () => settled.resolve() : undefined);
-		}
-		await settled.promise;
-		await Bun.write(marker, "survived stderr disconnect");
-	},
 	// A write EPIPE that did not come from stdout (a closed subprocess stdin or socket) stays fatal even while
 	// stdout-disconnect handling is active, so an unrelated failure is never masked as a clean exit.
 	"attribution-write-epipe": async () => {
@@ -67,6 +54,22 @@ const CHILDREN: Record<string, (marker: string) => Promise<void> | void> = {
 		process.stdout.emit("error", pipeError("EIO", { code: "EIO", syscall: "write" }));
 		await Bun.write(marker, "survived");
 		process.exit(0);
+	},
+	// A real write to a stderr whose consumer already closed the pipe (a headless
+	// run whose launcher dropped its stderr reader) surfaces on process.stderr's
+	// own `error` event. stderr carries best-effort diagnostics, never session
+	// output, so the session must outlive it. The last write's callback settles
+	// once the stream has resolved the failure.
+	"stderr-disconnect": async marker => {
+		postmortem.registerStdioDisconnectHandling();
+		const settled = Promise.withResolvers<void>();
+		for (let i = 0; i < 64; i++) {
+			process.stderr.write(`${"x".repeat(64 * 1024)}\n`, i === 63 ? () => settled.resolve() : undefined);
+		}
+		await settled.promise;
+		await Bun.write(marker, "survived stderr disconnect");
+		// No explicit process.exit: a fatal path armed by the failed write must be
+		// allowed to run to completion and set the exit code.
 	},
 	"socket-closed": () => {
 		const err = pipeError("Socket is closed", { code: "ERR_SOCKET_CLOSED" });
@@ -174,11 +177,7 @@ if (childIndex !== -1) {
 			const marker = path.join(tmpDir, "survived");
 			try {
 				const script = `"${process.execPath}" run "${import.meta.path}" --child stderr-disconnect "${marker}" 2>&1 >/dev/null | true; echo "\${PIPESTATUS[0]}"`;
-				const proc = Bun.spawn(["bash", "-c", script], {
-					stdout: "pipe",
-					stderr: "pipe",
-					stdin: "ignore",
-				});
+				const proc = Bun.spawn(["bash", "-c", script], { stdout: "pipe", stderr: "pipe", stdin: "ignore" });
 				const [, pipestatusText] = await Promise.all([proc.exited, new Response(proc.stdout).text()]);
 				expect(Number(pipestatusText.trim())).toBe(0);
 				expect(await fs.readFile(marker, "utf8")).toBe("survived stderr disconnect");

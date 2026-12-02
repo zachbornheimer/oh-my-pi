@@ -21,7 +21,7 @@ import { renderBlock } from "@oh-my-pi/pi-tui/term/render";
 import { memoryTerminal } from "@oh-my-pi/pi-tui/testing/memory-terminal";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import { formatBytes, getProjectDir, logger, TempDir } from "@oh-my-pi/pi-utils";
-import { VERSION_LABEL } from "@oh-my-pi/pi-utils/dirs";
+import { VERSION, VERSION_LABEL } from "@oh-my-pi/pi-utils/dirs";
 import { ModelRegistry } from "../config/model-registry";
 import { Settings } from "../config/settings";
 import { cfgBashReapBackground } from "../exec/settings";

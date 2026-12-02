@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import * as os from "node:os";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
@@ -25,13 +24,6 @@ function session(cwd: string): ToolSession {
 		getSessionSpawns: () => "*",
 		settings: Settings.isolated({}),
 	} as ToolSession;
-}
-
-async function makeWorkspace(): Promise<string> {
-	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "write-selector-misfire-"));
-	await fs.mkdir(path.join(dir, "src/components"), { recursive: true });
-	await Bun.write(path.join(dir, "src/components/LoraSelector.tsx"), "export const x = 1;\n");
-	return dir;
 }
 
 describe("write refuses read-selector misfires", () => {
@@ -60,9 +52,9 @@ describe("write refuses read-selector misfires", () => {
 	posixIt(
 		"lets non-empty content deliberately create a selector-shaped filename when no base file exists",
 		async () => {
-			const literal = "src/components/NoBaseFile.tsx:1-260:raw";
-			await write.execute("c", { path: literal, content: "hi" });
-			expect(await Bun.file(path.join(dir, literal)).text()).toBe("hi");
+			const target = "src/components/NoBaseFile.tsx:1-260:raw";
+			await write.execute("c", { path: target, content: "hi" });
+			expect(await Bun.file(path.join(dir, target)).text()).toBe("hi");
 		},
 	);
 
@@ -78,38 +70,29 @@ describe("write refuses read-selector misfires", () => {
 	});
 
 	posixIt("refuses a non-empty write to an existing file line-range path and creates nothing", async () => {
-		const dir = await makeWorkspace();
-		const write = new WriteTool(session(dir));
 		const target = "src/components/LoraSelector.tsx:393";
 		await expect(write.execute("c", { path: target, content: "x" })).rejects.toThrow(
 			/line-range selector ':393'.*LoraSelector\.tsx' is an existing file.*edit tool/s,
 		);
 		expect(await Bun.file(path.join(dir, target)).exists()).toBe(false);
-		await fs.rm(dir, { recursive: true, force: true });
 	});
 
 	posixIt(
 		"refuses a non-empty write to an existing file line-range path (multi-line) and creates nothing",
 		async () => {
-			const dir = await makeWorkspace();
-			const write = new WriteTool(session(dir));
 			const target = "src/components/LoraSelector.tsx:390-394";
 			await expect(write.execute("c", { path: target, content: "x" })).rejects.toThrow(
 				/line-range selector ':390-394'.*edit tool/s,
 			);
 			expect(await Bun.file(path.join(dir, target)).exists()).toBe(false);
-			await fs.rm(dir, { recursive: true, force: true });
 		},
 	);
 
 	posixIt("still writes a selector-shaped filename when the base file does not exist", async () => {
-		const dir = await makeWorkspace();
-		const write = new WriteTool(session(dir));
 		const target = "src/components/Missing.tsx:393";
 		const res = await write.execute("c", { path: target, content: "x" });
 		expect(res.isError).toBeUndefined();
 		expect(await Bun.file(path.join(dir, target)).text()).toBe("x");
-		await fs.rm(dir, { recursive: true, force: true });
 	});
 
 	it("rejects a missing selector-suffixed archive member without mutating the archive", async () => {
@@ -128,13 +111,11 @@ describe("write refuses read-selector misfires", () => {
 	});
 
 	posixIt("refuses a non-empty write to an existing archive member line-range path", async () => {
-		const dir = await makeWorkspace();
 		const archivePath = path.join(dir, "bundle.zip");
 		const member = "src/foo.ts";
 		const archiveEntries: Array<readonly [string, string]> = [[member, "export const x = 1;\n"]];
 		await writeArchive(archivePath, "zip", archiveEntries);
 		const before = await Bun.file(archivePath).bytes();
-		const write = new WriteTool(session(dir));
 		const target = `bundle.zip:${member}:12-20`;
 		await expect(write.execute("c", { path: target, content: "patched" })).rejects.toThrow(
 			/line-range selector ':12-20'.*edit tool/s,
@@ -142,7 +123,6 @@ describe("write refuses read-selector misfires", () => {
 		expect(await Bun.file(archivePath).bytes()).toEqual(before);
 		const entries = await readArchiveEntries({ bytes: before, format: "zip" });
 		expect(entries.has("src/foo.ts:12-20")).toBe(false);
-		await fs.rm(dir, { recursive: true, force: true });
 	});
 
 	it("keeps an existing literal selector-shaped archive member writable", async () => {

@@ -140,6 +140,10 @@ describe("worktree isolation helpers", () => {
 		] as const;
 		const kinds = [undefined, K.Apfs, K.Btrfs, K.Zfs, K.LinuxReflink, K.Overlayfs, K.Projfs, K.WindowsBlockClone];
 		expect(settings.map(setting => parseIsolationBackend(setting))).toEqual([...kinds, K.Rcopy]);
+
+		// `"command"` is not a PAL backend: it is intercepted upstream and must
+		// never be handed to the native resolver.
+		expect(parseIsolationBackend("command")).toBeUndefined();
 	});
 
 	// #17644: a failed unmount used to be followed by `rm -rf` through the live mount.

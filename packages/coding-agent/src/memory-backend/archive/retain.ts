@@ -289,7 +289,7 @@ export async function archiveWriteFact(
 /** The slice of a session the retainer reads; `AgentSession` satisfies it. */
 export interface ArchiveRetainSession {
 	subscribe(listener: (event: AgentSessionEvent) => void): () => void;
-	readonly sessionManager: { getEntries(): readonly SessionEntry[]; getSessionFile(): string | undefined };
+	readonly sessionManager: { getEntries(): SessionEntry[] } & { getSessionFile(): string | undefined };
 }
 
 export interface ArchiveRetainerOptions extends ArchiveWriteOptions {
@@ -342,13 +342,12 @@ export class ArchiveRetainer {
 			if (!this.#options.enabled() || client.url === undefined) return 0;
 			const sessionPath = session.sessionManager.getSessionFile();
 			if (sessionPath === undefined) return 0;
-			const entries = session.sessionManager.getEntries();
-			const turns = countUserTurns(entries);
+			const turns = countUserTurns(session.sessionManager.getEntries());
 			const threshold = Math.max(1, Math.floor(this.#options.everyNTurns()));
 			if (turns <= this.#lastRetainedTurn || (!force && turns - this.#lastRetainedTurn < threshold)) return 0;
 
 			const cursor = await archiveCursorOf(client, sessionPath);
-			const fresh = archiveFreshChunks(extractMessages(entries), cursor);
+			const fresh = archiveFreshChunks(extractMessages(session.sessionManager.getEntries()), cursor);
 			const landed = await archiveWriteChunks(
 				client,
 				{ sessionPath, repository: this.#options.repository, scope: this.#options.scope },

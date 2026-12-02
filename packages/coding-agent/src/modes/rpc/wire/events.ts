@@ -179,6 +179,10 @@ export const eventDefs = {
 		"source?": "string",
 		"topic?": doc("string", "A UI that keeps notices on screen shows only the latest of a topic."),
 		"clears?": doc("string[]", "Topics this notice makes stale; a UI retracts those blocks."),
+		"persistentKey?": doc(
+			"string",
+			"Retained UI notice identity; an empty message clears only this key. Replayed when a mode subscribes.",
+		),
 	},
 	ThinkingLevelChangedEvent: doc(
 		{

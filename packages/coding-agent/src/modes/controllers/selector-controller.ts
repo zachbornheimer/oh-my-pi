@@ -38,13 +38,14 @@ import {
 	getPluginsCacheDir,
 	MarketplaceManager,
 } from "../../extensibility/plugins/marketplace";
+
 import type {
 	AgentHubOpenOptions,
 	InteractiveModeContext,
 	ResumeSessionOptions,
-	SubmittedUserInput,
 	SelectOnlyModelSelectorOptions,
 	SessionPickHandler,
+	SubmittedUserInput,
 } from "../../modes/types";
 import type { SessionOAuthAccountList } from "../../session/agent-session-types";
 import type { AiuTotals } from "../../session/aiu-billing";
@@ -906,8 +907,8 @@ export class SelectorController {
 	 * bottom-anchored overlay over the transcript. The current model is
 	 * highlighted and preselected; a leading `@` searches ctrl+p quick roles.
 	 */
-	#showModelPicker(options?: { selectOnly?: SelectOnlyModelSelectorOptions }): void {
-		const selectOnly = options?.selectOnly;
+	#showModelPicker(pickerArgs?: { selectOnly?: SelectOnlyModelSelectorOptions }): void {
+		const selectOnly = pickerArgs?.selectOnly;
 		const menuKind = selectOnly ? "model-picker-select" : "model-picker";
 		const closeOpenMenu = (kind: MenuKind) => {
 			const open = this.#openMenus.get(kind);
@@ -954,6 +955,7 @@ export class SelectorController {
 		const callbacks: ModelPickerProps["callbacks"] = {
 			onPick: async (model, selector, { overContext, thinkingLevel }) => {
 				if (!isCurrent()) return;
+				// Selection-only callers get the selector, never a session switch.
 				if (selectOnly) {
 					done();
 					try {
@@ -989,9 +991,10 @@ export class SelectorController {
 				}
 			},
 			onPickRole: async entry => {
+				// A selection-only picker picks a model, not a role or task override.
 				if (!isCurrent() || selectOnly) return;
 				const key = `role:${entry.role}`;
-				if (pickInFlightKey === key) return;
+				if (selectOnly || !isCurrent() || pickInFlightKey === key) return;
 				pickInFlightKey = key;
 				const pickId = ++latestPickId;
 				const prev = pickQueue;
@@ -2155,7 +2158,10 @@ export class SelectorController {
 								this.ctx.applySessionPin(session.id, pinned);
 							},
 						}
-					: {}),
+					: {
+							title: "Select a Session to Consult",
+							showCwd: true,
+						}),
 				historyMatcher,
 				projectName: path.basename(getProjectDir()),
 				completeSessions: listing.complete,
@@ -2188,15 +2194,19 @@ export class SelectorController {
 							if (locked.peek()) return;
 							locked.set(true);
 							void (async () => {
+								if (onSelect) {
+									// Selection-only callers may open a follow-up picker; remove this
+									// fullscreen overlay before invoking them.
+									done();
+									try {
+										await onSelect(session as SessionInfo);
+									} catch (error) {
+										this.ctx.showError(sanitizeErrorLine(error));
+									}
+									return;
+								}
 								let keepOpen = false;
 								try {
-									if (onSelect) {
-										// Selection-only callers may open a follow-up picker; this
-										// fullscreen overlay must close before invoking them.
-										done();
-										await onSelect(session);
-										return;
-									}
 									keepOpen = !(await onSelectSession(session as SessionInfo));
 								} catch (error) {
 									this.ctx.showError(error instanceof Error ? error.message : String(error));

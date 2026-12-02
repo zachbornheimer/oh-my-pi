@@ -53,7 +53,8 @@ export class MemoryRetainTool implements AgentTool<MemoryRetainSchema, MemoryRet
 	constructor(private readonly session: ToolSession) {}
 
 	static createIf(session: ToolSession): MemoryRetainTool | null {
-		return hasRecallBackend(session) ? new MemoryRetainTool(session) : null;
+		const servesRetain = hasRecallBackend(session) || cfgMemoryBackend.get(session.settings) === "archive";
+		return servesRetain ? new MemoryRetainTool(session) : null;
 	}
 
 	async execute(toolCallId: string, params: MemoryRetainParams): Promise<AgentToolResult<MemoryRetainDetails>> {
@@ -64,7 +65,7 @@ export class MemoryRetainTool implements AgentTool<MemoryRetainSchema, MemoryRet
 			const context = { agentDir: this.session.settings.getAgentDir(), cwd: this.session.cwd };
 			const sessionPath = this.session.getSessionFile() ?? undefined;
 			const storedIds: string[] = [];
-			for (const [index, item] of params.items.entries()) {
+			for (const [index, item] of items.entries()) {
 				try {
 					const saved = await archiveBackend.save?.(context, {
 						content: item.content,
@@ -83,17 +84,13 @@ export class MemoryRetainTool implements AgentTool<MemoryRetainSchema, MemoryRet
 						storedIds.length === 0
 							? "Nothing was stored."
 							: `Stored before the failure and kept: ${storedIds.map((storedId, storedIndex) => `item ${storedIndex + 1} (id ${storedId})`).join(", ")}.`;
-					const untried = index + 1 < params.items.length ? " Later items were not attempted." : "";
-					throw new Error(
-						`Archive did not store item ${index + 1} of ${params.items.length}: ${reason}. ${kept}${untried}`,
-						{ cause: error },
-					);
+					const untried = index + 1 < count ? " Later items were not attempted." : "";
+					throw new Error(`Archive did not store item ${index + 1} of ${count}: ${reason}. ${kept}${untried}`, {
+						cause: error,
+					});
 				}
 			}
-			return {
-				content: [{ type: "text", text: `${formatCount("memory", count)} stored.` }],
-				details: { count },
-			};
+			return { content: [{ type: "text", text: `${formatCount("memory", count)} stored.` }], details: { count } };
 		}
 		if (cfgMemoryBackend.get(this.session.settings) === "mnemopi") {
 			const state = requireMnemopi(this.session);

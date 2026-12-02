@@ -29,12 +29,13 @@ export class MemoryRecallTool implements AgentTool<typeof memoryRecallSchema> {
 	constructor(private readonly session: ToolSession) {}
 
 	static createIf(session: ToolSession): MemoryRecallTool | null {
-		return hasRecallBackend(session) ? new MemoryRecallTool(session) : null;
+		const servesRecall = hasRecallBackend(session) || cfgMemoryBackend.get(session.settings) === "archive";
+		return servesRecall ? new MemoryRecallTool(session) : null;
 	}
 
 	async execute(_id: string, params: MemoryRecallParams, signal?: AbortSignal): Promise<AgentToolResult> {
 		return untilAborted(signal, async () => {
-			const found = await this.#recall(params.query);
+			const found = await this.#recall(params.query, signal);
 			if (!found)
 				return { content: [{ type: "text", text: "No relevant memories found." }], details: {}, useless: true };
 			const text = `Found ${found.count} relevant ${pluralize("memory", found.count)} (as of ${formatCurrentTime()} UTC):\n\n${found.formatted}`;
@@ -43,7 +44,27 @@ export class MemoryRecallTool implements AgentTool<typeof memoryRecallSchema> {
 	}
 
 	/** The backend's matches, formatted; `undefined` when nothing matched. */
-	#recall(query: string): Promise<{ count: number; formatted: string } | undefined> {
+	#recall(query: string, signal?: AbortSignal): Promise<{ count: number; formatted: string } | undefined> {
+		if (cfgMemoryBackend.get(this.session.settings) === "archive") {
+			return logFailure("recall", { backend: "archive" }, async () => {
+				const result = await archiveBackend.search?.(
+					{ agentDir: this.session.settings.getAgentDir(), cwd: this.session.cwd },
+					query,
+					{ signal },
+				);
+				const items = result?.items ?? [];
+				if (items.length === 0) return undefined;
+				const formatted = items
+					.map(item => {
+						const meta = [item.id ? `id:${item.id}` : undefined, item.source, item.timestamp]
+							.filter(Boolean)
+							.join(" · ");
+						return meta ? `- [${meta}] ${item.content}` : `- ${item.content}`;
+					})
+					.join("\n\n");
+				return { count: items.length, formatted };
+			});
+		}
 		if (cfgMemoryBackend.get(this.session.settings) === "mnemopi") {
 			const state = requireMnemopi(this.session);
 			return logFailure("recall", { backend: "mnemopi", bank: state.config.bank }, async () => {

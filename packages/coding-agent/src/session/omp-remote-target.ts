@@ -32,7 +32,7 @@ export interface OmpRemoteTarget {
 
 export function resolveOmpRemoteTarget(
 	env: NodeJS.ProcessEnv = Bun.env,
-	platform: NodeJS.Platform | undefined = undefined,
+	platform: NodeJS.Platform = process.platform,
 ): OmpRemoteTarget | undefined {
 	const raw = (env[OMP_REMOTE_ENV] ?? "").trim();
 	if (raw === "" || raw === "0" || raw.toLowerCase() === "false" || env[OMP_REMOTE_ACTIVE_ENV] === "1") {

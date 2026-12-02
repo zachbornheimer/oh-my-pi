@@ -336,7 +336,7 @@ export async function restoreSeanceSession(context: {
 		init.resolvedModel.trim().length === 0 ||
 		!Array.isArray(init.tools) ||
 		!init.tools.every(tool => typeof tool === "string") ||
-		// `grep.enabled`/`glob.enabled` may have trimmed the spawn's list; `read` is the minimum.
+		// `find.enabled` may have trimmed the spawn's list; `read` is the minimum.
 		!init.tools.includes("read") ||
 		typeof cwd !== "string" ||
 		cwd.trim().length === 0

@@ -903,9 +903,9 @@ async function loadPlanReference(
 }
 
 /**
- * Isolated runs `session` spawns work in external worktrees, ovnfs checkouts
- * (which record it) when `isolation.backend` is auto and ovnfs is found, else in
- * native clones.
+ * Isolated runs `session` spawns work in ovnfs checkouts, which record it, when
+ * `isolation.backend` is auto and ovnfs is found, in an external command worktree
+ * when the backend is `command`, else in native clones.
  */
 function openIsolatedWorkspace(session: ToolSession): OpenWorkspace {
 	const backend = cfgIsolationBackend.get(session.settings);

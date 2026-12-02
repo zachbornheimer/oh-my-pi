@@ -33,8 +33,8 @@ describe("autolearn tool gating", () => {
 		{ name: "disabled", expected: [] },
 		{ name: "no memory", memory: "off", expected: ["autolearn_manage_skill"] },
 		{ name: "mnemopi", memory: "mnemopi", expected: both },
-		{ name: "archive", memory: "archive", expected: both },
 		{ name: "local", memory: "local", expected: both },
+		{ name: "archive", memory: "archive", expected: both },
 		{ name: "narrow main session", memory: "mnemopi", names: ["read"], expected: both },
 		{ name: "narrow without memory", memory: "off", names: ["read"], expected: ["autolearn_manage_skill"] },
 		{ name: "narrow with local memory", memory: "local", names: ["read"], expected: both },
@@ -52,12 +52,12 @@ describe("autolearn tool gating", () => {
 		for (const tool of available) expect(tool.loadMode).toBe("essential");
 	});
 
-	it("registers the archive backend's durable memory tools and not reflect", async () => {
-		const archiveSession = makeSession({ "autolearn.enabled": true, "memory.backend": "archive" });
-		await createTools(archiveSession);
-		expect(archiveSession.toolRegistry?.has("retain")).toBe(true);
-		expect(archiveSession.toolRegistry?.has("recall")).toBe(true);
-		expect(archiveSession.toolRegistry?.has("reflect")).toBe(false);
+	it("registers the archive-backed memory tools the carried backend serves", async () => {
+		const session = makeSession({ "autolearn.enabled": true, "memory.backend": "archive" });
+		await createTools(session);
+		expect(session.toolRegistry?.has("retain")).toBe(true);
+		expect(session.toolRegistry?.has("recall")).toBe(true);
+		expect(session.toolRegistry?.has("reflect")).toBe(false);
 	});
 });
 
@@ -79,7 +79,7 @@ function withManagedSkills(resetSkills = false): () => string {
 	return () => home;
 }
 
-describe("autolearn_manage_skill execute", () => {
+describe("manage_skill execute", () => {
 	const home = withManagedSkills(true);
 
 	const tool = () => ManageSkillTool.createIf(makeSession({ "autolearn.enabled": true }))!;

@@ -313,7 +313,6 @@ describe("isolated auto-learn capture", () => {
 		});
 		const readTool: AgentTool = { ...tool("read", "Read files"), concurrency: "shared", intent: "require" };
 		const learnTool = tool("autolearn_learn", "Remember a fact");
-		const manageSkillTool = tool("autolearn_manage_skill", "Manage reusable skills");
 		const sourceAgent = source(mock, [readTool, learnTool, manageSkillTool], {
 			streamFn: mock.stream,
 			sessionId: "primary-session",
@@ -364,10 +363,15 @@ describe("isolated auto-learn capture", () => {
 			responses: [
 				{
 					content: [
-						{ type: "toolCall", id: "call_create", name: "manage_skill", arguments: { name: "fresh" } },
-						{ type: "toolCall", id: "call_shadow", name: "manage_skill", arguments: { name: "authored" } },
-						{ type: "toolCall", id: "call_learn", name: "learn", arguments: { name: "kept" } },
-						{ type: "toolCall", id: "call_lesson", name: "learn", arguments: {} },
+						{ type: "toolCall", id: "call_create", name: "autolearn_manage_skill", arguments: { name: "fresh" } },
+						{
+							type: "toolCall",
+							id: "call_shadow",
+							name: "autolearn_manage_skill",
+							arguments: { name: "authored" },
+						},
+						{ type: "toolCall", id: "call_learn", name: "autolearn_learn", arguments: { name: "kept" } },
+						{ type: "toolCall", id: "call_lesson", name: "autolearn_learn", arguments: {} },
 					],
 				},
 				{ content: ["Stopping."] },
@@ -382,7 +386,7 @@ describe("isolated auto-learn capture", () => {
 				details: { action: "create", name, shadowed: name === "authored" },
 			}),
 		} as AgentTool;
-		const learnTool = tool("learn", "Remember a fact", {
+		const learnTool = tool("autolearn_learn", "Remember a fact", {
 			parameters: type({ "name?": "string" }),
 			execute: async (_id, params) => ({
 				content: text("record lesson"),
@@ -694,8 +698,10 @@ describe("isolated auto-learn capture", () => {
 });
 
 describe("buildAutoLearnInstructions", () => {
-	it.each([true, false])("requires autolearn_manage_skill (learn=%s)", learn => {
-		expect(buildAutoLearnInstructions({ manageSkill: false, learn })).toBeNull();
+	it("returns null when autolearn_manage_skill is not in the active tool set", () => {
+		expect(buildAutoLearnInstructions({ manageSkill: false, learn: false })).toBeNull();
+		// learn without autolearn_manage_skill still yields no guidance (autolearn_manage_skill gates it).
+		expect(buildAutoLearnInstructions({ manageSkill: false, learn: true })).toBeNull();
 	});
 
 	it("includes the learn addendum and information-vs-actions guidance when the autolearn_learn tool is present", () => {

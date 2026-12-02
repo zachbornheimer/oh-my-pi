@@ -10,7 +10,7 @@ import { localBackend } from "../memory-backend/local-backend";
 import { cfgMemoryBackend } from "../memory-backend/settings";
 import learnDescription from "../prompts/tools/learn.md" with { type: "text" };
 import type { ToolSession } from ".";
-import { hasRecallBackend, rememberToolFact, requireHindsight, requireMnemopi } from "./memory-tool-support";
+import { hasRecallBackend, requireHindsight, requireMnemopi } from "./memory-tool-support";
 
 const lessonFields = {
 	memory: type("string").describe("the durable, self-contained lesson to remember (what, when, why)"),
@@ -56,11 +56,8 @@ function isClaimedSkillName(name: string): boolean {
 }
 
 /**
- * Orchestrating "autolearn_learn" tool: persists a lesson to long-term memory and,
- * given a `skill` payload, mints/enhances a managed skill via the shared
- * `writeManagedSkill` primitive. Gated behind `autolearn.enabled` plus a live
- * memory backend — `hindsight`/`mnemopi` (remote/SQLite), `archive`, or `local`
- * (the file-based rollout backend, where lessons append to `learned.md`).
+ * Persists a lesson to long-term memory and, given a `skill` payload, mints/enhances a managed skill.
+ * Gated behind `autolearn.enabled` plus a `hindsight`, `mnemopi`, `local`, or `archive` memory backend.
  */
 export class LearnTool implements AgentTool<LearnSchema> {
 	readonly name = "autolearn_learn";
@@ -86,7 +83,8 @@ export class LearnTool implements AgentTool<LearnSchema> {
 
 	static createIf(session: ToolSession): LearnTool | null {
 		if (!cfgAutolearnEnabled.get(session.settings)) return null;
-		const stores = cfgMemoryBackend.get(session.settings) === "local" || hasRecallBackend(session);
+		const backend = cfgMemoryBackend.get(session.settings);
+		const stores = backend === "local" || backend === "archive" || hasRecallBackend(session);
 		return stores ? new LearnTool(session) : null;
 	}
 
@@ -136,12 +134,31 @@ export class LearnTool implements AgentTool<LearnSchema> {
 			// Resolved before writing, so an unsupported scoping mode is not reported as a storage failure.
 			const target = params.scope === "global" ? state.getGlobalRetainTarget() : undefined;
 			try {
-				rememberToolFact(state, params.memory, { tool: "learn", importance: 0.8, context: params.context }, target);
+				state.rememberScoped(
+					params.memory,
+					{
+						source: "coding-agent-learn",
+						importance: 0.8,
+						metadata: {
+							session_id: state.sessionId,
+							cwd: state.session.sessionManager.getCwd(),
+							context: params.context ?? null,
+							tool: "autolearn_learn",
+						},
+						scope: "bank",
+						extract: true,
+						extractEntities: true,
+						veracity: "tool",
+						memoryType: "fact",
+					},
+					target,
+				);
 			} catch (error) {
 				throw new Error(`Mnemopi did not store the lesson: ${errorMessage(error)}`, { cause: error });
 			}
 			return "Lesson stored";
-		} else if (backend === "archive") {
+		}
+		if (backend === "archive") {
 			let result: Awaited<ReturnType<NonNullable<typeof archiveBackend.save>>> | undefined;
 			try {
 				result = await archiveBackend.save?.(
@@ -155,8 +172,7 @@ export class LearnTool implements AgentTool<LearnSchema> {
 					},
 				);
 			} catch (error) {
-				const reason = error instanceof Error ? error.message : String(error);
-				throw new Error(`Archive did not store the lesson: ${reason}`, { cause: error });
+				throw new Error(`Archive did not store the lesson: ${errorMessage(error)}`, { cause: error });
 			}
 			if (!result || result.stored === 0) {
 				throw new Error("Lesson was empty after sanitization; nothing stored.");

@@ -145,8 +145,15 @@ describe("prepared extension rebinding", () => {
 
 				// The SDK factory ran again, against the child's own ExtensionAPI.
 				expect(bindings).toHaveLength(2);
-				expect(bindings[0]?.events).toBe(parentEventBus);
-				expect(bindings[1]?.events).toBe(childEventBus);
+				// Each binding gets a scoped view of its own session's bus (so a reload can retire its listeners):
+				// a listener on the view hears that session's bus, and only that one.
+				const heard: string[] = [];
+				bindings[0]?.events.on("probe", () => heard.push("parent"));
+				bindings[1]?.events.on("probe", () => heard.push("child"));
+				parentEventBus.emit("probe", {});
+				expect(heard).toEqual(["parent"]);
+				childEventBus.emit("probe", {});
+				expect(heard).toEqual(["parent", "child"]);
 				// Only the top-level session announced itself to Warp; the child never did.
 				expect(warpEventSessionIds(write.mock.calls)).toEqual([parent.sessionManager.getSessionId()]);
 			} finally {

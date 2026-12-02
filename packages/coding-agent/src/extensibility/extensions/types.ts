@@ -94,6 +94,7 @@ export type {
 	ComposerShape,
 } from "../../ui/styles/composer/shapes";
 import type { ModelRegistry, ProviderConfigInput } from "../../config/model-registry";
+import type { NativeTaskOptions, NativeTaskResult, NativeTaskSpec } from "../../tools";
 import type { EditToolDetails } from "../../tools/details/edit";
 import type { PythonResult } from "../../eval/py/executor";
 import type { BashResult } from "../../exec/bash-executor";
@@ -106,6 +107,7 @@ import type { MemoryRuntimeContext } from "../../memory-backend";
 import type { AsyncJobSnapshot, SendUserMessageOptions } from "../../session/agent-session";
 import type { EphemeralTurnOptions, EphemeralTurnResult } from "../../session/agent-session-types";
 import type { CompactMode } from "../../session/compact-modes";
+import type { SessionGoalsProvider } from "../../session/host-events";
 import type { CustomMessagePayload } from "../../session/messages";
 import type { ReadonlySessionManager, SessionManager } from "../../session/session-manager";
 import type { ExtensionShakeOptions, ShakeMode, ShakeOptions, ShakeResult } from "../../session/shake-types";
@@ -841,6 +843,12 @@ export interface ExtensionLiveSession {
 }
 
 export interface ExtensionContext {
+	/**
+	 * Register checks and start or attach to a native background task; never waits for the worker.
+	 * `{ refresh: false }` only reads the task already recorded under `spec.name`, settling its state from the
+	 * job (a failed worker surfaces as `status: "blocked"` with its `blocker`) and never starts a new one.
+	 */
+	task(spec: NativeTaskSpec, options?: NativeTaskOptions): Promise<NativeTaskResult>;
 	/** UI methods for user interaction */
 	ui: ExtensionUIContext;
 	/** Current run mode. Use `"tui"` to guard terminal-only UI such as custom components. */
@@ -1315,6 +1323,11 @@ export type {
 	AgentStartEvent,
 	SessionStopEvent,
 	SessionStopEventResult,
+	StopHandlerRun,
+	StopObligationAction,
+	StopObligationCancellationView,
+	StopObligationClaim,
+	StopObligationView,
 	TurnEndEvent,
 	TurnStartEvent,
 } from "../shared-events";
@@ -1937,7 +1950,7 @@ export interface RegisteredCommand {
 	 * reported against this path, so the same reload that replaces the extension
 	 * retracts the error line it left behind.
 	 */
-	extensionPath?: string;
+	extensionPath: string;
 	description?: string;
 	getArgumentCompletions?: (argumentPrefix: string) => AutocompleteItem[] | null;
 	handler: (args: string, ctx: ExtensionCommandContext) => Promise<void>;
@@ -2142,6 +2155,12 @@ export interface ExtensionAPI {
 	/** Register a tool that the LLM can call. */
 	registerTool<TParams extends TSchema = TSchema, TDetails = unknown>(tool: ToolDefinition<TParams, TDetails>): void;
 
+	/** Host-only required-work execution; never enters a model tool registry or catalog. */
+	registerStopAction(
+		name: string,
+		execute: (args: Record<string, unknown>, signal: AbortSignal, ctx: ExtensionContext) => Promise<void>,
+	): void;
+
 	/**
 	 * Register a fallback writer consulted when a native `write`/`edit` byte-write is
 	 * denied with a permission error (`EPERM`/`EACCES`/`EROFS`). Every other write
@@ -2317,6 +2336,13 @@ export interface ExtensionAPI {
 	 * keeps it; once that id is selected, the others are reported as extension errors.
 	 */
 	registerTodoBackend(definition: TodoBackendDefinition): void;
+
+	/**
+	 * Report the goals this extension is working toward, so `/session` lists them under "Goals" with
+	 * who set each (`source`, e.g. `user`, `autogoal`) and when. The provider is called each time the
+	 * panel opens, so return the current state. A second call replaces this extension's provider.
+	 */
+	registerSessionGoals(provider: SessionGoalsProvider): void;
 
 	// =========================================================================
 	// Actions
@@ -2722,6 +2748,10 @@ export interface Extension {
 	label?: string;
 	handlers: Map<string, HandlerFn[]>;
 	tools: Map<string, RegisteredTool<any, any>>;
+	stopActions?: Map<
+		string,
+		(args: Record<string, unknown>, signal: AbortSignal, ctx: ExtensionContext) => Promise<void>
+	>;
 	toolRegistrationListeners?: Set<ToolRegistrationListener>;
 	assistantThinkingRenderers: AssistantThinkingRenderer[];
 	assistantTextRenderers: AssistantTextRenderer[];
@@ -2735,6 +2765,8 @@ export interface Extension {
 	composerShapes: Map<string, ComposerShape>;
 	/** Backends registered with `registerTodoBackend`, by id; absent until the first one. */
 	todoBackends?: Map<string, TodoBackendDefinition>;
+	/** Provider registered with `registerSessionGoals`; absent until the extension calls it. */
+	sessionGoals?: SessionGoalsProvider;
 	commands: Map<string, RegisteredCommand>;
 	flags: Map<string, ExtensionFlag>;
 	shortcuts: Map<KeyId, ExtensionShortcut>;

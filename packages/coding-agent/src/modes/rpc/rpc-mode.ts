@@ -128,6 +128,7 @@ import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import type { ExtensionTheme } from "../../extensibility/extensions/render-types";
 import { extensionTheme } from "../../ui/extensions/render-output";
+import { recordHostLoad } from "../../session/host-events";
 
 const INVALID_TEXT_CURSOR_ERROR = "cursor must be an integer UTF-16 offset within text";
 
@@ -2096,6 +2097,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 		await session.refreshSkillsAndCommands();
 		await session.refreshCustomTools({ retryFailed: true });
 		await session.refreshExtensions();
+		recordHostLoad(session.sessionManager, "skills", "reload-plugins");
 		await emitAvailableCommandsUpdate();
 	};
 	const emitAvailableCommandsUpdate = async () => {
@@ -2542,6 +2544,12 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 				await goalController.settled();
 				const queuedMessages = session.getQueuedMessages();
 				const state: RpcSessionState = {
+					stopObligations: session.stopObligations.map(({ issuer, id, status, detail }) => ({
+						issuer,
+						id,
+						status,
+						detail,
+					})),
 					model: session.model,
 					thinkingLevel: session.thinkingLevel,
 					configuredThinkingLevel: session.configuredThinkingLevel(),

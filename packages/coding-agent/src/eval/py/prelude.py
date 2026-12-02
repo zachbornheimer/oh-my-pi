@@ -7,6 +7,7 @@ if "__omp_prelude_loaded__" not in globals():
     # Private aliases: cell code may rebind `asyncio`/`inspect` in the shared namespace.
     import asyncio as _omp_asyncio
     import collections.abc
+    import contextvars
     import inspect as _omp_inspect
     import json
     import math

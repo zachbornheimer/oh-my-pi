@@ -28,6 +28,7 @@ import {
 	reportUnrecognizedFlags,
 	validateGoalLaunch,
 	validateGoalStartup,
+	validateOutputSchemaLaunch,
 	validateRestoreLaunch,
 	validateRestorePrompt,
 	validateToolNames,
@@ -35,6 +36,7 @@ import {
 import { applyExtensionFlags, type ExtensionFlagSink } from "./cli/extension-flags";
 import type * as FileProcessor from "./cli/file-processor";
 import { buildInitialMessage } from "./cli/initial-message";
+import { loadOutputSchema } from "./modes/output-schema";
 import { KeybindingsManager } from "./config/keybindings/keybindings";
 import { formatKeyHint } from "./ui/keys/hints";
 import type { SessionPickerOptions } from "./modes/view-model/apps/session-picker";
@@ -975,11 +977,12 @@ async function openResumeTarget(
 	askToMoveSession: SessionPrompt,
 ): Promise<SessionManager | undefined> {
 	const sourceCwd = session.cwd;
-	if (!sourceCwd || fsSync.existsSync(sourceCwd)) return SessionManager.open(session.path, sessionDir);
+	if (!sourceCwd || fsSync.existsSync(sourceCwd))
+		return SessionManager.open(session.path, sessionDir, await resolveSessionStorage());
 	// Filed under this folder (or a removed worktree of it): the session belongs here, no question to ask.
 	if (!(await SessionManager.isStrandedIn(session, cwd, sessionDir))) {
 		const answer = await askToMoveSession(session);
-		if (answer === "keep") return SessionManager.open(session.path, sessionDir);
+		if (answer === "keep") return SessionManager.open(session.path, sessionDir, await resolveSessionStorage());
 		if (answer === "unavailable") {
 			throw new SessionResolutionError(
 				`Session "${sessionArg}" belongs to a directory that no longer exists (${sourceCwd}); run interactively to move it into the current project.`,
@@ -1296,11 +1299,12 @@ export async function createSessionManager(
 	if (parsed.fork) {
 		if (parsed.noSession) throw new SessionResolutionError("--fork requires session persistence");
 		const forkSource = parsed.fork;
+		const storage = await resolveSessionStorage();
 		const isPath = isSessionPathArg(forkSource);
-		const match = isPath ? undefined : await resolveResumableSession(forkSource, cwd, sessionDir);
+		const match = isPath ? undefined : await resolveResumableSession(forkSource, cwd, sessionDir, storage);
 		if (!isPath && !match) throw sessionNotFound(forkSource);
 		try {
-			return await SessionManager.forkFrom(match?.session.path ?? forkSource, cwd, sessionDir, undefined, {
+			return await SessionManager.forkFrom(match?.session.path ?? forkSource, cwd, sessionDir, storage, {
 				repairInterruptedTail: true,
 			});
 		} catch (err) {
@@ -1319,8 +1323,7 @@ export async function createSessionManager(
 		const sessionArg = parsed.resume;
 		const looksLikePath = isSessionPathKey(sessionArg);
 		const pathStorage = looksLikePath ? await resolveSessionStorage() : undefined;
-		// A key with a slash is a title as often as a path (`~/.agents`, `owner/repo`): it is a path only when that
-		// file or row exists; otherwise it resolves as an id prefix or title like any other key.
+		// Slash-containing titles are paths only when a matching file or store row exists.
 		if (pathStorage && (await sessionPathExists(pathStorage, sessionArg))) {
 			// The conversation may have gone on in a sibling file while another process held this one.
 			const storage = pathStorage;
@@ -1328,7 +1331,7 @@ export async function createSessionManager(
 			if (continuation) options.onSessionContinuation?.(continuation);
 			let manager: SessionManager;
 			try {
-				manager = await SessionManager.open(continuation?.session.path ?? sessionArg, parsed.sessionDir, storage, {
+				manager = await SessionManager.open(continuation?.session.path ?? sessionArg, sessionDir, storage, {
 					throwIfMissing: true,
 				});
 			} catch (err) {
@@ -1338,8 +1341,6 @@ export async function createSessionManager(
 			// A copy whose conversation moved to another machine continues as a fork.
 			return await forkIfMovedAway(manager, sessionDir);
 		}
-		// An id (or file name) prefix first; otherwise the best-fitting title. A key with a space or punctuation
-		// cannot prefix an id, so a title is never first looked up, and re-indexed, as one.
 		const lookupStorage = await resolveSessionStorage();
 		const mayBeId = /^[\w-]+$/.test(sessionArg);
 		const target =
@@ -1368,7 +1369,7 @@ export async function createSessionManager(
 	}
 	const continueRecent = async () =>
 		forkIfMovedAway(
-			await SessionManager.continueRecent(cwd, sessionDir, undefined, {
+			await SessionManager.continueRecent(cwd, sessionDir, await resolveSessionStorage(), {
 				onSessionContinuation: options.onSessionContinuation,
 			}),
 			sessionDir,
@@ -1379,16 +1380,8 @@ export async function createSessionManager(
 		if (manager.getEntries().length === 0) parsed.continue = false;
 		return manager;
 	}
-	// --resume without value is handled separately (needs picker UI)
-	// If --session-dir provided without --continue/--resume, create new session there
-	if (parsed.sessionDir) {
-		return SessionManager.create(cwd, parsed.sessionDir, await resolveSessionStorage());
-	}
-	// Auto-resume: behave like --continue if the setting is enabled and a prior
-	// session exists. When a prior session is resumed, mark parsed.continue so
-	// buildSessionOptions restores the session's model/thinking instead of
-	// overriding them with CLI defaults.
-	// An explicit startup goal starts fresh even when implicit auto-resume is configured.
+	if (sessionDir) return SessionManager.create(cwd, sessionDir, await resolveSessionStorage());
+	// Auto-resume behaves like --continue; an explicit startup goal starts fresh.
 	if (parsed.goal === undefined && cfgAutoResume.get(activeSettings)) {
 		const manager = await forkIfMovedAway(
 			await SessionManager.continueRecent(cwd, parsed.sessionDir, await resolveSessionStorage(), {
@@ -1840,7 +1833,16 @@ export async function runRootCommand(
 		// Before session resolution, so a usage error leaves no forked/imported transcript behind.
 		validateGoalLaunch(parsedArgs, isInteractive);
 		validateRestoreLaunch(parsedArgs, isInteractive);
-		// An argv prompt is settled only by the post-extension reparse; fail early only when unambiguous.
+		validateOutputSchemaLaunch(parsedArgs, isInteractive);
+		// A malformed, unreadable or unsupported schema fails here, before any session, tool or model call.
+		const outputSchema = parsedArgs.outputSchema
+			? (await loadOutputSchema(parsedArgs.outputSchema)).schema
+			: undefined;
+		// Without piped text the prompt must come from argv, which only the
+		// post-extension reparse can settle: an extension string flag's value
+		// (`--spawn-peer reviewer`) looks like a prompt here, and a boolean flag
+		// shadowing a built-in (`--mode compact`) hides one. Fail early only for
+		// an unambiguous argv; otherwise the recheck there decides.
 		const autoPrintNeedsArgPrompt = autoPrint && pipedInput === undefined;
 		if (
 			autoPrintNeedsArgPrompt &&
@@ -2047,6 +2049,12 @@ export async function runRootCommand(
 						{
 							nativeFlagOwnership: "preliminary",
 							onSessionContinuation: continuation => resumedContinuations.push(continuation),
+							fallbackToPicker: isInteractive,
+							onTitleMatch: title => {
+								const notice = `Resumed session titled "${title}" (matched "${String(parsedArgs.resume)}").`;
+								if (isInteractive) notifs.push({ kind: "info", message: notice });
+								else writeStartupNotice(parsedArgs, `${chalk.dim(notice)}\n`);
+							},
 						},
 					),
 		);
@@ -2114,20 +2122,8 @@ export async function runRootCommand(
 				...(parsedArgs.resumeQuery ? { initialQuery: parsedArgs.resumeQuery, initialScope: "all" as const } : {}),
 			});
 			resumeStartupWatchdog();
-			if (!picked) {
-				writeStartupNotice(parsedArgs, `${chalk.dim("No session selected")}\n`);
-				// Quit instead of returning: startup already armed long-lived handles
-				// (theme watcher + SIGWINCH/macOS appearance listeners via initTheme,
-				// settings save timer, model registry) that keep the event loop alive,
-				// so a bare return hangs the process after the picker leaves the alt
-				// screen. No session was built here, so there is nothing to flush. The
-				// in-session `/resume` picker (selector-controller.ts) takes a different
-				// onCancel that just closes the overlay — only this startup path exits.
-				stopStartupWatchdog();
-				process.exit(0);
-			}
-			// A preliminary row (indexed title, no content read) lacks the recorded
-			// cwd the stranded-session check below needs.
+			if (!picked) exitWithNotice(parsedArgs, "No session selected");
+			// The indexed row lacks the recorded cwd needed for stranded-session detection.
 			const selected = (await readSessionInfo(picked.path, storage)) ?? picked;
 			const continuation = await findSessionContinuation(selected.path, storage);
 			if (continuation) resumedContinuations.push(continuation);
@@ -2701,6 +2697,7 @@ export async function runRootCommand(
 				initialCommandStart,
 				printThoughts: initialArgs.printThoughts,
 				planYolo: parsedArgs.planYolo,
+				outputSchema,
 				mcpManager,
 				deadline: sessionOptions.deadline,
 			});

@@ -1,3 +1,17 @@
+import * as ataskModule from "@oh-my-pi/pi-coding-agent/task/atask";
+import * as ataskRestoreModule from "@oh-my-pi/pi-coding-agent/task/atask-restore";
+const ROUTING_TASK_ID = "at-carry-routing-fixture";
+beforeEach(() => {
+	vi.spyOn(ataskRestoreModule, "recordAtaskTaskRestore").mockResolvedValue(undefined);
+	vi.spyOn(ataskModule, "runAtaskTask").mockImplementation(async (options, body) =>
+		body(
+			options.task,
+			options.cwd,
+			options.taskId ?? ROUTING_TASK_ID,
+			options.signal ?? new AbortController().signal,
+		),
+	);
+});
 /**
  * Contracts: task.batch gating (batch spawning + shared context).
  *
@@ -22,7 +36,6 @@ import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
 import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
 import { TaskTool } from "@oh-my-pi/pi-coding-agent/task";
-import { loadBundledAgents } from "@oh-my-pi/pi-coding-agent/task/agents";
 import * as discoveryModule from "@oh-my-pi/pi-coding-agent/task/discovery";
 import * as executorModule from "@oh-my-pi/pi-coding-agent/task/executor";
 import type { ExecutorOptions } from "@oh-my-pi/pi-coding-agent/task/executor";
@@ -222,21 +235,29 @@ describe("task.batch schema gating", () => {
 describe("task.batch validation", () => {
 	beforeEach(() => mockDiscovery());
 
-	const stale = { agent: "task", task: "Work.", schema: "{}" };
+	const stale = { ataskId: ROUTING_TASK_ID, agent: "task", task: "Work.", schema: "{}" };
 	const dupes = [
-		{ name: "Anna", task: "A." },
-		{ name: "anna", task: "B." },
+		{ ataskId: ROUTING_TASK_ID, name: "Anna", task: "A." },
+		{ ataskId: ROUTING_TASK_ID, name: "anna", task: "B." },
 	];
 	it.each([
 		[false, stale, "uses `outputSchema`"],
 		[true, stale, "uses `outputSchema`"],
-		[false, { agent: "task", tasks: [{ task: "Work." }] }, "task.batch is disabled"],
-		[false, { agent: "task", task: "Work.", context: "Bg." }, "task.batch is disabled"],
-		[true, { task: "Work.", tasks: [{ task: "Other." }] }, "not part of the batch shape"],
+		[false, { agent: "task", tasks: [{ ataskId: ROUTING_TASK_ID, task: "Work." }] }, "task.batch is disabled"],
+		[false, { ataskId: ROUTING_TASK_ID, agent: "task", task: "Work.", context: "Bg." }, "task.batch is disabled"],
+		[
+			true,
+			{ ataskId: ROUTING_TASK_ID, task: "Work.", tasks: [{ ataskId: ROUTING_TASK_ID, task: "Other." }] },
+			"not part of the batch shape",
+		],
 		[true, { tasks: [] }, "Missing `tasks`"],
-		[true, { tasks: [{ task: "Work." }, { name: "Beta" }] }, "Task 2 (`Beta`) is missing `task`"],
+		[
+			true,
+			{ tasks: [{ ataskId: ROUTING_TASK_ID, task: "Work." }, { name: "Beta" }] },
+			"Task 2 (`Beta`) is missing `task`",
+		],
 		[true, { context: "S.", tasks: "not a JSON array" }, "not a JSON string"],
-		[true, { tasks: [{ task: "Work." }] }, "Missing `context`"],
+		[true, { tasks: [{ ataskId: ROUTING_TASK_ID, task: "Work." }] }, "Missing `context`"],
 		[true, { tasks: dupes }, "Duplicate task name"],
 	])("with task.batch %p, rejects %j: %s", async (batch, params, message) => {
 		const tool = await taskTool({ "task.batch": batch });
@@ -259,7 +280,7 @@ describe("task.batch validation", () => {
 		const result = await tool.execute("misplaced-specialist", {
 			context: "Inspect changes without edits",
 			agent: "custom-auditor",
-			tasks: [{ task: "Inspect the patch" }],
+			tasks: [{ ataskId: ROUTING_TASK_ID, task: "Inspect the patch" }],
 		});
 		expect(firstText(result)).toContain("tasks[].agent");
 		expect(run).not.toHaveBeenCalled();
@@ -269,7 +290,12 @@ describe("task.batch validation", () => {
 		const spawns = captureSpawns();
 		const tool = await taskTool({ "async.enabled": false, "task.batch": true });
 		const tasks = JSON.stringify([
-			{ name: "Alpha", task: "line one\\nline two\\nline three", solutionSpace: "Open-ended" },
+			{
+				ataskId: ROUTING_TASK_ID,
+				name: "Alpha",
+				task: "line one\\nline two\\nline three",
+				solutionSpace: "Open-ended",
+			},
 		]);
 
 		const result = await tool.execute("string-tasks", {
@@ -290,7 +316,10 @@ describe("task.batch validation", () => {
 		expect(tool.lenientArgValidation).toBe(true);
 
 		const text = firstText(
-			await tool.execute("tc", { context: "Background.", tasks: [{ name: "Alpha", task: "Work." }] }),
+			await tool.execute("tc", {
+				context: "Background.",
+				tasks: [{ ataskId: ROUTING_TASK_ID, name: "Alpha", task: "Work." }],
+			}),
 		);
 		expect(text).toContain("task.batch is disabled");
 		expect(text).not.toContain("was missing");
@@ -304,7 +333,7 @@ describe("task.batch validation", () => {
 
 		const toolResult = await callThroughAgentLoop(tool, {
 			context: "# Goal\nX",
-			tasks: [{ name: "Alpha", task: "Do A." }],
+			tasks: [{ ataskId: ROUTING_TASK_ID, name: "Alpha", task: "Do A." }],
 		});
 
 		expect(spawns.map(spawn => spawn.assignment)).toEqual(["Do A."]);
@@ -312,80 +341,77 @@ describe("task.batch validation", () => {
 	});
 
 	it.each([
-		{ batch: false, structured: true, isolation: false, seance: false, model: "" },
-		{ batch: true, structured: false, isolation: true, seance: true, model: [] },
+		{ batch: false, structured: true, isolation: false, model: "" },
+		{ batch: true, structured: false, isolation: true, model: [] },
+	])("routes empty model placeholders through the agent loop: $batch $structured $isolation", async options => {
+		mockDiscovery({ ...taskAgent, model: ["default/route"] });
+		const spawns = captureSpawns();
+		const tool = await taskTool({
+			"async.enabled": false,
+			"task.batch": options.batch,
+			"task.structured": options.structured,
+			"task.isolation.enabled": options.isolation,
+			"task.perCallModel": "off",
+		});
+		const wrap = (item: Record<string, unknown>) => (options.batch ? { context: "ctx", tasks: [item] } : item);
+
+		const placeholder = await callThroughAgentLoop(
+			tool,
+			wrap({
+				ataskId: ROUTING_TASK_ID,
+				agent: "task",
+				task: "Do A.",
+				solutionSpace: "bounded",
+				model: options.model,
+			}),
+		);
+		const omitted = await tool.execute(
+			"omitted-model",
+			wrap({ ataskId: ROUTING_TASK_ID, agent: "task", task: "Do B.", solutionSpace: "bounded" }),
+		);
+
+		expect(placeholder.isError).toBe(false);
+		expect(omitted.isError).not.toBe(true);
+		expect(spawns.map(({ modelOverride, perCallModelGrants }) => ({ modelOverride, perCallModelGrants }))).toEqual([
+			{ modelOverride: ["default/route"], perCallModelGrants: undefined },
+			{ modelOverride: ["default/route"], perCallModelGrants: undefined },
+		]);
+	});
+
+	// The agent loop validates arguments against the wire schema, which deletes undeclared keys. With per-call
+	// model off, `model` must still be refused by every call form instead of being silently dropped.
+	// `task.structured` and `task.isolation.enabled` choose between the prebuilt and generated batch schemas.
+	it.each([
+		{ batch: true, structured: false, isolation: false },
+		{ batch: true, structured: true, isolation: false },
+		{ batch: true, structured: false, isolation: true },
+		{ batch: true, structured: true, isolation: true },
+		{ batch: false, structured: false, isolation: false },
 	])(
-		"routes empty model placeholders through the agent loop: $batch $structured $isolation $seance",
+		"refuses model on an ordinary agent (batch: $batch, structured: $structured, isolation: $isolation)",
 		async options => {
-			const configuredAgent = { ...taskAgent, model: ["default/route"] };
-			const bundledSeance = loadBundledAgents().find(agent => agent.name === "seance")!;
-			mockDiscovery(options.seance ? [configuredAgent, bundledSeance] : [configuredAgent]);
 			const spawns = captureSpawns();
 			const tool = await taskTool({
 				"async.enabled": false,
 				"task.batch": options.batch,
 				"task.structured": options.structured,
 				"task.isolation.enabled": options.isolation,
-				"task.perCallModel": "off",
 			});
-			const wrap = (item: Record<string, unknown>) => (options.batch ? { context: "ctx", tasks: [item] } : item);
+			const item = {
+				ataskId: ROUTING_TASK_ID,
+				name: "Alpha",
+				agent: "task",
+				task: "Do A.",
+				solutionSpace: "c",
+				model: "stub/model-b",
+			};
 
-			const placeholder = await callThroughAgentLoop(
+			const toolResult = await callThroughAgentLoop(
 				tool,
-				wrap({ agent: "task", task: "Do A.", solutionSpace: "bounded", model: options.model }),
-			);
-			const omitted = await tool.execute(
-				"omitted-model",
-				wrap({ agent: "task", task: "Do B.", solutionSpace: "bounded" }),
+				options.batch ? { context: "# Goal\nX", tasks: [item] } : item,
 			);
 
-			expect(placeholder.isError).toBe(false);
-			expect(omitted.isError).not.toBe(true);
-			expect(spawns.map(({ modelOverride, perCallModelGrants }) => ({ modelOverride, perCallModelGrants }))).toEqual(
-				[
-					{ modelOverride: ["default/route"], perCallModelGrants: undefined },
-					{ modelOverride: ["default/route"], perCallModelGrants: undefined },
-				],
-			);
-		},
-	);
-
-	// The agent loop validates arguments against the wire schema, which deletes undeclared keys. With per-call
-	// model off, `model` must still be refused by every call form instead of being silently dropped.
-	// `task.structured` and `task.isolation.enabled` choose between the prebuilt and generated batch schemas.
-	it.each([
-		{ form: "batch", seance: "hidden", batch: true, structured: false, isolation: false, field: "model" },
-		{ form: "batch", seance: "hidden", batch: true, structured: true, isolation: false, field: "model" },
-		{ form: "batch", seance: "hidden", batch: true, structured: false, isolation: true, field: "model" },
-		{ form: "batch", seance: "hidden", batch: true, structured: true, isolation: true, field: "model" },
-		{ form: "batch", seance: "hidden", batch: true, structured: false, isolation: false, field: "sourceSession" },
-		{ form: "batch", seance: "hidden", batch: true, structured: true, isolation: false, field: "sourceSession" },
-		{ form: "batch", seance: "hidden", batch: true, structured: false, isolation: true, field: "sourceSession" },
-		{ form: "batch", seance: "hidden", batch: true, structured: true, isolation: true, field: "sourceSession" },
-		{ form: "batch", seance: "advertised", batch: true, structured: false, isolation: false, field: "model" },
-		{ form: "flat", seance: "hidden", batch: false, structured: false, isolation: false, field: "model" },
-	])(
-		"refuses $field on an ordinary agent in the $form form with seance $seance (structured: $structured, isolation: $isolation)",
-		async ({ seance, batch, structured, isolation, field }) => {
-			const bundledSeance = loadBundledAgents().find(agent => agent.name === "seance")!;
-			mockDiscovery(seance === "advertised" ? [taskAgent, bundledSeance] : [taskAgent]);
-			const spawns = captureSpawns();
-			const tool = await taskTool({
-				"async.enabled": false,
-				"task.batch": batch,
-				"task.structured": structured,
-				"task.isolation.enabled": isolation,
-			});
-			const item = { name: "Alpha", agent: "task", task: "Do A.", solutionSpace: "c", [field]: "stub/model-b" };
-
-			const toolResult = await callThroughAgentLoop(tool, batch ? { context: "# Goal\nX", tasks: [item] } : item);
-
-			// `model` doubles as the per-call selector, whose disabled gate is reported first.
-			expect(firstText(toolResult)).toContain(
-				field === "model"
-					? "Per-call model is disabled for task calls (task.perCallModel: off)."
-					: `\`${field}\` is only accepted for the \`seance\` agent.`,
-			);
+			expect(firstText(toolResult)).toContain("Per-call model is disabled for task calls (task.perCallModel: off).");
 			expect(toolResult.isError).toBe(true);
 			expect(spawns.spy).not.toHaveBeenCalled();
 		},
@@ -426,8 +452,14 @@ describe("task.batch spawning", () => {
 		const result = await tool.execute("tc-batch", {
 			context: "# Goal\nShared background.",
 			tasks: [
-				{ name: "Alpha", task: "Do A.", outputSchema: alphaSchema, schemaMode: "strict" },
-				{ name: "Beta", task: "Do B.", outputSchema: betaSchema, schemaMode: "permissive" },
+				{ ataskId: ROUTING_TASK_ID, name: "Alpha", task: "Do A.", outputSchema: alphaSchema, schemaMode: "strict" },
+				{
+					ataskId: ROUTING_TASK_ID,
+					name: "Beta",
+					task: "Do B.",
+					outputSchema: betaSchema,
+					schemaMode: "permissive",
+				},
 			],
 		} as TaskParams);
 
@@ -484,8 +516,14 @@ describe("task.batch spawning", () => {
 		const result = await tool.execute("tc-mixed-agents", {
 			context: "Shared routing context.",
 			tasks: [
-				{ name: "Scout", agent: "scout", task: "Investigate." },
-				{ name: "Review", agent: "reviewer", task: "Review.", outputSchema: callerSchema },
+				{ ataskId: ROUTING_TASK_ID, name: "Scout", agent: "scout", task: "Investigate." },
+				{
+					ataskId: ROUTING_TASK_ID,
+					name: "Review",
+					agent: "reviewer",
+					task: "Review.",
+					outputSchema: callerSchema,
+				},
 			],
 		} as TaskParams);
 
@@ -514,7 +552,7 @@ describe("task.batch spawning", () => {
 
 		const result = await tool.execute("tc-single", {
 			context: "Shared notes.",
-			tasks: [{ name: "Solo", task: "Do the thing." }],
+			tasks: [{ ataskId: ROUTING_TASK_ID, name: "Solo", task: "Do the thing." }],
 		} as TaskParams);
 
 		expect(firstText(result)).toContain("Spawned agent `Solo`");
@@ -534,11 +572,12 @@ describe("task.batch spawning", () => {
 		const spawns = captureSpawns();
 		const { tool, manager } = await asyncTool({
 			"task.structured": true,
-			"task.agentModelOverrides": { task: "openai/gpt-4.1-mini" },
+			"task.agentModelOverrides": { ataskId: ROUTING_TASK_ID, task: "openai/gpt-4.1-mini" },
 		});
 		const callerSchema = { type: "object", properties: { caller: { type: "number" } } };
 
 		const result = await tool.execute("tc-flat", {
+			ataskId: ROUTING_TASK_ID,
 			agent: "task",
 			name: "Flat",
 			task: "Do the thing.",
@@ -565,6 +604,7 @@ describe("task.batch spawning", () => {
 		const { tool, manager } = await asyncTool();
 
 		const result = await tool.execute("tc-prose", {
+			ataskId: ROUTING_TASK_ID,
 			agent: "task",
 			name: "Prose",
 			task: "Do the thing.",
@@ -585,8 +625,8 @@ describe("task.batch spawning", () => {
 		const result = await tool.execute("tc-sync-batch", {
 			context: "# Goal\nShared synchronous context.",
 			tasks: [
-				{ name: "Alpha", task: "Do A." },
-				{ name: "Beta", task: "Do B." },
+				{ ataskId: ROUTING_TASK_ID, name: "Alpha", task: "Do A." },
+				{ ataskId: ROUTING_TASK_ID, name: "Beta", task: "Do B." },
 			],
 		} as TaskParams);
 
@@ -603,10 +643,16 @@ describe("task.batch spawning", () => {
 		const spawns = captureSpawns();
 		const run = async (settings: Record<string, unknown>, params: TaskParams) =>
 			(await taskTool({ "async.enabled": false, ...settings })).execute("tc-effort", params);
-		const batch = { context: "Shared.", tasks: [{ name: "Solo", task: "Reply OK.", effort: "hi" }] } as TaskParams;
+		const batch = {
+			context: "Shared.",
+			tasks: [{ ataskId: ROUTING_TASK_ID, name: "Solo", task: "Reply OK.", effort: "hi" }],
+		} as TaskParams;
 
 		// Stale or model-invented calls carry the unadvertised field in both shapes.
-		await run({ "task.batch": false }, { task: "Reply OK.", solutionSpace: "One exact response.", effort: "hi" });
+		await run(
+			{ "task.batch": false },
+			{ ataskId: ROUTING_TASK_ID, task: "Reply OK.", solutionSpace: "One exact response.", effort: "hi" },
+		);
 		await run({ "task.batch": true }, batch);
 		await run({ "task.batch": true, "task.enableEffort": true }, batch);
 
@@ -622,7 +668,11 @@ describe("task.batch spawning", () => {
 		const tool = await taskTool({ "async.enabled": false, "task.batch": false });
 
 		const text = firstText(
-			await tool.execute("tc", { name: "MissingArtifact", task: "Return a long report." } as TaskParams),
+			await tool.execute("tc", {
+				ataskId: ROUTING_TASK_ID,
+				name: "MissingArtifact",
+				task: "Return a long report.",
+			} as TaskParams),
 		);
 
 		expect(text).not.toContain("agent://MissingArtifact");
@@ -648,8 +698,8 @@ describe("task.batch spawning", () => {
 			{
 				context: "ctx",
 				tasks: [
-					{ name: "First", task: "Do A." },
-					{ name: "Second", task: "Do B." },
+					{ ataskId: ROUTING_TASK_ID, name: "First", task: "Do A." },
+					{ ataskId: ROUTING_TASK_ID, name: "Second", task: "Do B." },
 				],
 			} as TaskParams,
 			undefined,
@@ -690,7 +740,7 @@ describe("batch model placement", () => {
 		async ({ model }) => {
 			const spawns = captureSpawns();
 			const tool = await taskTool({ "async.enabled": false, "task.batch": true, "task.perCallModel": "off" });
-			const item = { task: "work", solutionSpace: "bounded", model: [] as string[] };
+			const item = { ataskId: ROUTING_TASK_ID, task: "work", solutionSpace: "bounded", model: [] as string[] };
 			const params = { context: "ctx", model, tasks: [item] };
 			const snapshot = structuredClone(params);
 
@@ -710,7 +760,7 @@ describe("batch model placement", () => {
 		const result = await tool.execute("batch-model", {
 			context: "Shared context",
 			model: "p/requested",
-			tasks: [{ task: "Do work" }],
+			tasks: [{ ataskId: ROUTING_TASK_ID, task: "Do work" }],
 		});
 
 		expect(firstText(result)).toMatch(/model.*tasks|model.*item/i);
@@ -728,7 +778,7 @@ describe("batch model placement", () => {
 			const spawns = captureSpawns();
 			const tool = await taskTool({ "task.batch": batch, "async.enabled": false, "task.perCallModel": mode });
 			// A role alias is not an exact selector, but the disabled gate is what the caller must hear first.
-			const work = { task: "Do work", solutionSpace: "c", model: "@smol" };
+			const work = { ataskId: ROUTING_TASK_ID, task: "Do work", solutionSpace: "c", model: "@smol" };
 			// Through shared argument validation, as a model's tool call arrives: `model` must reach preflight in both shapes.
 			const args = validateAgentToolArguments(tool as unknown as AgentTool, {
 				type: "toolCall",

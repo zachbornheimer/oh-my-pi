@@ -55,7 +55,14 @@ function forceSession(cwd: string, prompts: string[], calledTools: string[], bas
 		},
 		prompt: async (text: string) => {
 			prompts.push(text);
-			subscriber?.({ type: "turn_end", toolResults: calledTools.map(toolName => ({ toolName })) });
+			subscriber?.({
+				type: "turn_end",
+				message: {
+					role: "assistant",
+					content: calledTools.map(toolName => ({ type: "toolCall", name: toolName, arguments: {} })),
+				},
+				toolResults: calledTools.map(toolName => ({ toolName })),
+			});
 		},
 		setForcedToolChoice: setForced,
 	} as unknown as AgentSession;

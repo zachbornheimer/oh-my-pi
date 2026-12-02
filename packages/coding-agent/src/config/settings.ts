@@ -58,8 +58,9 @@ import {
 // Registers every setting before any instance is read (definitions live next to their domains).
 import "./all-settings";
 import { cfgShellPath } from "../exec/settings";
+import { cfgModelRoles } from "./model-settings";
 import { isLightTheme } from "../ui/theme/service";
-import { cfgDisabledProviders, cfgModelRoles, cfgModelRoleStorage } from "./model-settings";
+import { cfgDisabledProviders, cfgModelRoleStorage } from "./model-settings";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Types

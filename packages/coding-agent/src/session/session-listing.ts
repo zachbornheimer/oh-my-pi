@@ -14,12 +14,12 @@ import { toError } from "@oh-my-pi/pi-utils/type-guards";
 import { EVAL_STATE_CONTEXT_TYPE } from "../eval/state";
 import { parseSessionOrigin, type SessionOrigin } from "./session-entries";
 import { visitEntriesFromFile } from "./session-loader";
-import { computeDefaultSessionDir, computeDefaultSessionDirAsync } from "./session-paths";
+import { computeDefaultSessionDirAsync } from "./session-paths";
 import { FileSessionStorage, type SessionStorage, type SessionStorageStat } from "./session-storage";
 import { listSessionTitles, lookupSessionTitle, recordSessionTitle, recordSessionTitles } from "./session-index";
 import { resolveSessionStorage } from "./session-storage-env";
+import { overlapsWindow, type TimeWindow } from "./time-window";
 import { fillIndexedSessionCwds } from "./transcript-index";
-import { inWindow, type TimeWindow } from "./time-window";
 
 /**
  * Coarse lifecycle status of a session, derived from its last persisted message.
@@ -502,6 +502,23 @@ function getSessionListWorkerCount(fileCount: number): number {
 		os.availableParallelism(),
 		Math.ceil(fileCount / SESSION_LIST_PARALLEL_THRESHOLD),
 	);
+}
+
+/** Header `origin` of a session file from its 4 KB prefix alone; undefined when it has none or cannot be read. */
+async function readSessionOrigin(file: string, storage: SessionStorage): Promise<SessionOrigin | undefined> {
+	try {
+		const [content] = await storage.readTextSlices(file, SESSION_LIST_PREFIX_BYTES, 0);
+		return parseSessionListHeader(content, parseJsonlLenient<Record<string, unknown>>(content))?.origin;
+	} catch {
+		return undefined;
+	}
+}
+
+/** Whether `info`'s activity, from creation (else last write) to last write, overlaps `window`. */
+function sessionInWindow(info: SessionInfo, window: TimeWindow | undefined): boolean {
+	const modified = info.modified.getTime();
+	const created = info.created.getTime();
+	return overlapsWindow(Number.isNaN(created) ? modified : created, modified, window);
 }
 
 /**
@@ -1789,6 +1806,8 @@ export interface RecentSessionsQuery {
 	files?: readonly string[];
 	/** Only sessions whose activity, from creation to last write, overlaps this window. */
 	window?: TimeWindow;
+	/** Session storage to read; default: the environment's storage ({@link resolveSessionStorage}). */
+	storage?: SessionStorage;
 	/** Only sessions this client started (header `origin`); see {@link isForeignSession}. */
 	origin?: SessionOrigin;
 }
@@ -1800,16 +1819,17 @@ export interface RecentSessionsQuery {
  * {@link listAllSessions} scans everything.
  */
 export async function listRecentSessions(query: RecentSessionsQuery, storage?: SessionStorage): Promise<SessionInfo[]> {
-	const resolvedStorage = storage ?? (await resolveSessionStorage());
-	let files: StatedSessionFile[];
-	if (query.files) files = await statNewestFirst(query.files);
-	else if (query.sessionDir) files = await newestSessionFiles(query.sessionDir, "*.jsonl", resolvedStorage);
-	else files = await newestSessionFiles(query.sessionsRoot ?? getSessionsDir(), "*/*.jsonl", resolvedStorage);
+	const resolvedStorage = storage ?? query.storage ?? (await resolveSessionStorage());
+	const files = query.files ? await statNewestFirst(query.files) : await listStatedSessionFiles(query);
 	const sessions: SessionInfo[] = [];
 	for (const { file, stat } of files) {
-		if (sessions.length >= query.limit) break;
+		// Newest mtime first: every later file went quiet before the window opened.
+		const since = query.window?.since;
+		if (sessions.length >= query.limit || (since !== undefined && stat.mtimeMs < since)) break;
+		// Another client's sessions are usually a few among many: rule them out on the prefix alone.
+		if (query.origin !== undefined && (await readSessionOrigin(file, resolvedStorage)) !== query.origin) continue;
 		const info = await scanSessionFile(file, resolvedStorage, true, stat);
-		if (info && !isEmptySession(info)) sessions.push(info);
+		if (info && !isEmptySession(info) && sessionInWindow(info, query.window)) sessions.push(info);
 	}
 	return sessions;
 }
@@ -1858,7 +1878,7 @@ export interface RecentProjectsOptions {
 	sessionsRoot?: string;
 	/** Only sessions active within this window count: a project's `sessionCount` counts files written since `since`. */
 	window?: TimeWindow;
-	/** Storage backend holding the session files. Default: the resolved session storage. */
+	/** Session storage to read; default: the environment's storage ({@link resolveSessionStorage}). */
 	storage?: SessionStorage;
 }
 
@@ -1870,16 +1890,15 @@ export interface RecentProjectsOptions {
  */
 export async function listRecentProjects(
 	limit: number,
-	options: RecentProjectsOptions = {},
+	{ sessionsRoot = getSessionsDir(), window, storage }: RecentProjectsOptions = {},
 ): Promise<ProjectSummary[]> {
-	const sessionsRoot = options.sessionsRoot ?? getSessionsDir();
-	const resolvedStorage = options.storage ?? (await resolveSessionStorage());
-	const window = options.window;
+	const resolvedStorage = storage ?? (await resolveSessionStorage());
 	// Insertion order follows the newest-first file order, so directories come
 	// out ordered by their newest session file.
 	const byDir = new Map<string, StatedSessionFile[]>();
 	for (const entry of await newestSessionFiles(sessionsRoot, "*/*.jsonl", resolvedStorage)) {
-		if (window && !inWindow(entry.stat.mtimeMs, window)) continue;
+		// Newest mtime first: every later file went quiet before the window opened.
+		if (window?.since !== undefined && entry.stat.mtimeMs < window.since) break;
 		const dir = path.dirname(entry.file);
 		const files = byDir.get(dir);
 		if (files) files.push(entry);
@@ -1891,7 +1910,7 @@ export async function listRecentProjects(
 		if (projects.length >= limit) break;
 		for (const { file, stat } of files) {
 			const info = await scanSessionFile(file, resolvedStorage, true, stat);
-			if (!info || isEmptySession(info)) continue;
+			if (!info || isEmptySession(info) || !sessionInWindow(info, window)) continue;
 			if (info.cwd && !listed.has(info.cwd)) {
 				listed.add(info.cwd);
 				projects.push({ cwd: info.cwd, sessionCount: files.length, latest: info });
@@ -2188,7 +2207,7 @@ export async function resolveResumableSession(
 	const resolvedOptions = explicitStorage
 		? options
 		: ((storageOrOptions as ResolveResumableSessionOptions | undefined) ?? {});
-	const localSessionDir = sessionDir ?? computeDefaultSessionDir(cwd, storage);
+	const localSessionDir = sessionDir ?? (await computeDefaultSessionDirAsync(cwd, storage));
 	const localMatch = await findResumableSessionInDir(localSessionDir, sessionArg, storage);
 	if (localMatch) {
 		return { session: localMatch, scope: "local" };

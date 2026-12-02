@@ -120,7 +120,7 @@ function createHost(
 }
 
 describe("TurnRecovery ZYS-1910: <=3000ms retry-after-ms lock handling", () => {
-	const model = getBundledModel("openrouter", "deepseek/deepseek-r1");
+	const model = getBundledModel("openrouter", "deepseek/deepseek-r1-0528");
 	const fallbackModel = getBundledModel("openai", "gpt-4o-mini");
 	if (!model || !fallbackModel) throw new Error("Expected bundled models");
 

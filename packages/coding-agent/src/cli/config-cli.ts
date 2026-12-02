@@ -23,11 +23,7 @@ export interface ConfigCommandArgs {
 		scope?: ConfigScope;
 		/** Extra `config.yml` overlays layered for `get`/`list`; `set`/`reset` always write global config. */
 		config?: string[];
-		/** `validate` checks these `--config` overlays too. */
-		configFiles?: string[];
-		/** `validate` loads these `-e/--extension` paths as a launch would. */
 		extensionPaths?: string[];
-		/** `validate` mirrors `--no-extensions`: only `extensionPaths` load. */
 		noExtensions?: boolean;
 	};
 }
@@ -106,31 +102,17 @@ async function printEntries(entries: [AnySetting, unknown][], json: boolean | un
 	}
 }
 
-/** Preflight: check every settings layer, extension and custom tool a launch would load; exits non-zero on any error. */
-async function handleValidate(flags: ConfigCommandArgs["flags"]): Promise<void> {
-	const report = await validateConfig({
-		cwd: process.cwd(),
-		configFiles: flags.configFiles ?? flags.config,
-		extensionPaths: flags.extensionPaths,
-		noExtensions: flags.noExtensions,
-	});
-	await writeStdout(flags.json ? `${JSON.stringify(report, null, 2)}\n` : formatConfigValidationReport(report));
-	if (!report.ok) process.exit(1);
-}
-
 export async function runConfigCommand(cmd: ConfigCommandArgs): Promise<void> {
 	if (cmd.flags.scope !== undefined && cmd.action !== "list") fail("--scope applies to `config list` only");
-	if (cmd.action === "validate") {
-		await handleValidate(cmd.flags);
-		return;
+	if (cmd.action !== "validate") {
+		const readsEffective = cmd.action === "get" || cmd.action === "list";
+		await Settings.init(readsEffective ? { configFiles: cmd.flags.config } : undefined);
 	}
-	if (cmd.flags.extensionPaths?.length || cmd.flags.noExtensions) {
-		fail("--extension and --no-extensions apply to `config validate` only");
-	}
-	const readsEffective = cmd.action === "get" || cmd.action === "list";
-	await Settings.init(readsEffective ? { configFiles: cmd.flags.config ?? cmd.flags.configFiles } : undefined);
 
 	switch (cmd.action) {
+		case "validate":
+			await handleValidate(cmd.flags);
+			break;
 		case "list":
 			if (cmd.flags.scope === undefined) await handleList(cmd.flags.json);
 			else await handleListLayer(cmd.flags.scope, cmd.flags.json);
@@ -151,6 +133,18 @@ export async function runConfigCommand(cmd: ConfigCommandArgs): Promise<void> {
 			await initXdg();
 			break;
 	}
+}
+
+/** Preflight: prints the report, and exits non-zero when it holds an error. */
+async function handleValidate(flags: ConfigCommandArgs["flags"]): Promise<void> {
+	const report = await validateConfig({
+		cwd: process.cwd(),
+		configFiles: flags.config,
+		extensionPaths: flags.extensionPaths,
+		noExtensions: flags.noExtensions,
+	});
+	await writeStdout(flags.json ? `${JSON.stringify(report, null, 2)}\n` : formatConfigValidationReport(report));
+	if (!report.ok) process.exit(1);
 }
 
 async function handleList(json: boolean | undefined): Promise<void> {
