@@ -16,6 +16,7 @@ import { parseSessionOrigin, type SessionOrigin } from "./session-entries";
 import { visitEntriesFromFile } from "./session-loader";
 import { computeDefaultSessionDirAsync } from "./session-paths";
 import { FileSessionStorage, type SessionStorage, type SessionStorageStat } from "./session-storage";
+import { resolveSessionStorage } from "./session-storage-env";
 import { listSessionTitles, lookupSessionTitle, recordSessionTitle, recordSessionTitles } from "./session-index";
 import { overlapsWindow, type TimeWindow } from "./time-window";
 import { fillIndexedSessionCwds } from "./transcript-index";
@@ -814,10 +815,11 @@ export function listSessionsReadOnly(sessionDir: string, storage: SessionStorage
 
 /** List the terminal's sessions across all project directories (newest first); see {@link isForeignSession}. */
 export async function listAllSessions(
-	storage: SessionStorage = new FileSessionStorage(),
+	storage?: SessionStorage,
 	sessionsRoot: string = getSessionsDir(),
 ): Promise<SessionInfo[]> {
-	return (await scanAllSessions(storage, sessionsRoot)).filter(session => !isForeignSession(session));
+	const resolved = storage ?? (await resolveSessionStorage());
+	return (await scanAllSessions(resolved, sessionsRoot)).filter(session => !isForeignSession(session));
 }
 
 /** Every session across all project directories (newest first), {@link isForeignSession}s included. */
@@ -826,7 +828,10 @@ async function scanAllSessions(
 	sessionsRoot: string = getSessionsDir(),
 ): Promise<SessionInfo[]> {
 	try {
-		const files = await dedupeRealPaths(await scanBucketFiles(sessionsRoot, "*.jsonl"));
+		const files =
+			storage instanceof FileSessionStorage
+				? await dedupeRealPaths(await scanBucketFiles(sessionsRoot, "*.jsonl"))
+				: storage.listFilesSync(sessionsRoot, "*/*.jsonl");
 		return await collectSessionsFromFiles(files, storage, true);
 	} catch {
 		return [];
@@ -840,6 +845,29 @@ async function scanAllSessions(
  */
 export function isForeignSession(session: SessionInfo): boolean {
 	return session.origin !== undefined;
+}
+
+/**
+ * The sessions whose indexed title passes `fits`, scanned without reading any other session. `undefined` when
+ * the storage keeps no title index, so the caller lists the whole store instead.
+ */
+export async function listSessionsByIndexedTitle(
+	fits: (title: string) => boolean,
+	sessionDir: string | undefined,
+	storage: SessionStorage,
+): Promise<SessionInfo[] | undefined> {
+	const titleOf = storage.getSessionTitleSync?.bind(storage);
+	if (!titleOf) return undefined;
+	try {
+		const files = storage.listFilesSync(sessionDir ?? getSessionsDir(), sessionDir ? "*.jsonl" : "*/*.jsonl");
+		const titled = files.filter(file => {
+			const title = titleOf(file);
+			return title !== undefined && fits(title);
+		});
+		return (await collectSessionsFromFiles(titled, storage, true)).filter(session => !isForeignSession(session));
+	} catch {
+		return [];
+	}
 }
 
 /**
@@ -916,7 +944,11 @@ export async function listAllSessionsForPicker(
 ): Promise<PickerListing> {
 	let files: string[];
 	try {
-		files = await scanBucketFiles(sessionsRoot, "*.jsonl");
+		// A store has no directory tree to walk: it lists the rows it holds under the root itself.
+		files =
+			storage instanceof FileSessionStorage
+				? await scanBucketFiles(sessionsRoot, "*.jsonl")
+				: storage.listFilesSync(sessionsRoot, "*/*.jsonl");
 	} catch {
 		return settledListing([]);
 	}
@@ -965,9 +997,13 @@ async function pickerListing(
 			if (row && visibleInPicker(row, pinnedIds)) visible.push(row);
 		}
 	};
-	let indexed = indexedSessions(missing, titles);
+	// A store that keeps titles beside its rows already holds what the preliminary rows need; one batched
+	// header read validates them. Reading a title index per id, or content per file, is a WAN round trip apiece.
+	const storedTitles = storage.getSessionTitleSync !== undefined && storage.readTextPrefixes !== undefined;
+	let indexed = storedTitles ? await storedTitleSessions(missing, storage) : indexedSessions(missing, titles);
 	if (dedupeAliases) {
-		fillIndexedSessionCwds(indexed);
+		// A stored row's header already names its cwd.
+		if (!storedTitles) fillIndexedSessionCwds(indexed);
 		// All projects needs a real grouping key. For files the index hasn't reached,
 		// publish their rows as soon as their headers have been read instead of guessing
 		// where the hyphens in e.g. `--work-design-system--` used to be slashes.
@@ -984,6 +1020,77 @@ async function pickerListing(
 	if (start === missing.length) return settledListing(finish());
 	for (const row of visible) indexed.push(row);
 	return { sessions: indexed.sort(compareNewestFirst), complete: scan(start, missing.length).then(finish) };
+}
+
+/**
+ * Preliminary picker rows from an indexed backend: the titled `files` of the store, validated against their
+ * headers in one bounded-prefix batch. Stats and titles come from the backend's own index, so no per-file
+ * read happens; a file without a readable header or a title simply has no preliminary row.
+ */
+async function storedTitleSessions(
+	files: readonly StatedSessionFile[],
+	storage: SessionStorage,
+): Promise<SessionInfo[]> {
+	const titled = files.filter(({ file }) => sanitizeSessionName(storage.getSessionTitleSync?.(file)));
+	const headers = await readSessionHeaders(titled, storage);
+	const sessions: SessionInfo[] = [];
+	const seen = new Set<string>();
+	for (const { file, stat } of titled) {
+		const header = headers.get(file);
+		const title = sanitizeSessionName(storage.getSessionTitleSync?.(file));
+		if (!header || !title || seen.has(header.id)) continue;
+		seen.add(header.id);
+		sessions.push({
+			origin: header.origin,
+			parentSessionPath: header.parentSession,
+			continuationOf: header.continuationOf,
+			path: file,
+			id: header.id,
+			cwd: header.cwd ?? "",
+			title,
+			created: new Date(header.timestamp ?? stat.mtime),
+			modified: stat.mtime,
+			messageCount: 0,
+			size: stat.size,
+			firstMessage: "",
+			allMessagesText: "",
+		});
+	}
+	return sessions.sort(compareNewestFirst);
+}
+
+/**
+ * Headers of `files`, in as few storage round trips as a backend can manage: one batched prefix read when the
+ * storage offers `readTextPrefixes`, one slice read per file when it does not. A file that lists but does not
+ * read (vanished, or no parseable header) maps to `undefined`, never to a guess.
+ */
+async function readSessionHeaders(
+	files: readonly StatedSessionFile[],
+	storage: SessionStorage,
+): Promise<Map<string, SessionListHeader | undefined>> {
+	const headers = new Map<string, SessionListHeader | undefined>();
+	if (files.length === 0) return headers;
+	const parse = (prefix: string): SessionListHeader | undefined =>
+		parseSessionListHeader(prefix, parseJsonlLenient<Record<string, unknown>>(prefix));
+	if (!storage.readTextPrefixes) {
+		for (const { file } of files) {
+			try {
+				headers.set(file, parse((await storage.readTextSlices(file, SESSION_LIST_PREFIX_BYTES, 0))[0]));
+			} catch {
+				headers.set(file, undefined);
+			}
+		}
+		return headers;
+	}
+	const prefixes = await storage.readTextPrefixes(
+		files.map(({ file }) => file),
+		SESSION_LIST_PREFIX_BYTES,
+	);
+	for (const { file } of files) {
+		const prefix = prefixes.get(file);
+		headers.set(file, prefix === undefined ? undefined : parse(prefix));
+	}
+	return headers;
 }
 
 /**
@@ -1037,8 +1144,9 @@ function indexScannedTitles(sessions: readonly SessionInfo[], indexed: ReadonlyM
 /** Most recent terminal session with resumable content, skipping 0-turn empties and foreign sessions. Exported for testing. */
 export async function findMostRecentNonEmptySession(
 	sessionDir: string,
-	storage: SessionStorage = new FileSessionStorage(),
+	explicitStorage?: SessionStorage,
 ): Promise<string | null> {
+	const storage = explicitStorage ?? (await resolveSessionStorage());
 	// Status on: answered-ness comes from the tail lifecycle, not the 4 KB
 	// prefix, so a transcript whose first assistant record starts past the
 	// prefix is never skipped.
@@ -1049,8 +1157,9 @@ export async function findMostRecentNonEmptySession(
 /** Exported for testing */
 export async function findMostRecentSession(
 	sessionDir: string,
-	storage: SessionStorage = new FileSessionStorage(),
+	explicitStorage?: SessionStorage,
 ): Promise<string | null> {
+	const storage = explicitStorage ?? (await resolveSessionStorage());
 	const sessions = await scanSessionDir(sessionDir, storage, false);
 	return sessions.find(session => !isForeignSession(session))?.path ?? null;
 }
@@ -1236,9 +1345,10 @@ export interface FindSessionContinuationOptions {
  */
 export async function findSessionContinuation(
 	sessionPath: string,
-	storage: SessionStorage = new FileSessionStorage(),
+	explicitStorage?: SessionStorage,
 	options: FindSessionContinuationOptions = {},
 ): Promise<SessionContinuation | undefined> {
+	const storage = explicitStorage ?? (await resolveSessionStorage());
 	const target = path.resolve(sessionPath);
 	const start = await scanSessionFile(target, storage, false);
 	const named = parseSessionFileName(target);
@@ -1320,12 +1430,13 @@ export async function resolveResumeTarget(
 	sessionDir?: string,
 	options: ResolveResumableSessionOptions = {},
 ): Promise<ResumeTarget | undefined> {
-	const match = await resolveResumableSession(sessionArg, cwd, sessionDir, new FileSessionStorage(), options);
+	const storage = await resolveSessionStorage();
+	const match = await resolveResumableSession(sessionArg, cwd, sessionDir, storage, options);
 	const continuation = match
-		? await findSessionContinuation(match.session.path, undefined, {
+		? await findSessionContinuation(match.session.path, storage, {
 				matchedByFileName: !match.session.id.toLowerCase().startsWith(sessionArg.toLowerCase()),
 			})
-		: await findUnlistedSessionContinuation(sessionArg, cwd, sessionDir, options);
+		: await findUnlistedSessionContinuation(sessionArg, cwd, sessionDir, options, storage);
 	const session = continuation?.session ?? match?.session;
 	return session ? { session, continuation } : undefined;
 }
@@ -1344,7 +1455,7 @@ async function findUnlistedSessionContinuation(
 	cwd: string,
 	sessionDir: string | undefined,
 	options: ResolveResumableSessionOptions,
-	storage: SessionStorage = new FileSessionStorage(),
+	storage: SessionStorage,
 ): Promise<SessionContinuation | undefined> {
 	const prefix = idPrefix.toLowerCase();
 	if (!/^[\w-]+$/.test(prefix)) return undefined;
@@ -1352,7 +1463,9 @@ async function findUnlistedSessionContinuation(
 	const globalToo = !sessionDir || options.allowGlobalFallback === true;
 	for (const scope of globalToo ? ["local", "global"] : ["local"]) {
 		const files =
-			scope === "local" ? storage.listFilesSync(localDir, `*_${prefix}*.jsonl`) : await findSessionFiles(prefix);
+			scope === "local"
+				? storage.listFilesSync(localDir, `*_${prefix}*.jsonl`)
+				: await findSessionFiles(prefix, undefined, storage);
 		for (const file of files) {
 			if (!parseSessionFileName(file)?.id.startsWith(prefix)) continue;
 			const continuation = await findSessionContinuation(file, storage, { matchedByFileName: true });
@@ -1379,8 +1492,9 @@ async function findUnlistedSessionContinuation(
  */
 export async function findRecentSessionContinuation(
 	sessionPath: string,
-	storage: SessionStorage = new FileSessionStorage(),
+	explicitStorage?: SessionStorage,
 ): Promise<SessionContinuation | undefined> {
+	const storage = explicitStorage ?? (await resolveSessionStorage());
 	const target = path.resolve(sessionPath);
 	const picked = await scanSessionFile(target, storage, false);
 	if (!picked) return undefined;
@@ -1720,8 +1834,8 @@ async function statNewestFirst(
 }
 
 /** Header-level {@link SessionInfo} with status for one session file; undefined when unreadable or not a session. */
-export function readSessionInfo(file: string): Promise<SessionInfo | undefined> {
-	return scanSessionFile(file, new FileSessionStorage(), true);
+export async function readSessionInfo(file: string, storage?: SessionStorage): Promise<SessionInfo | undefined> {
+	return scanSessionFile(file, storage ?? (await resolveSessionStorage()), true);
 }
 
 /** Selects which session files {@link listRecentSessions} considers. */
@@ -1741,17 +1855,21 @@ export interface RecentSessionsQuery {
 	window?: TimeWindow;
 	/** Only sessions this client started (header `origin`); see {@link isForeignSession}. */
 	origin?: SessionOrigin;
+	/** Session storage to read; default: the environment's storage ({@link resolveSessionStorage}). */
+	storage?: SessionStorage;
 }
 
 /**
- * Newest non-empty sessions by mtime, with lifecycle status. Stats every
+ * Newest non-empty sessions by mtime
  * candidate file but content-scans only until `limit` sessions are found, so
  * it stays fast across tens of thousands of sessions where
  * {@link listAllSessions} scans everything.
  */
 export async function listRecentSessions(query: RecentSessionsQuery): Promise<SessionInfo[]> {
-	const storage = new FileSessionStorage();
-	const files = query.files ? await statNewestFirst(query.files) : await listStatedSessionFiles(query);
+	const storage = query.storage ?? (await resolveSessionStorage());
+	const files = query.files
+		? await statNewestFirst(query.files, storage)
+		: await listStatedSessionFiles({ ...query, storage });
 	const sessions: SessionInfo[] = [];
 	for (const { file, stat } of files) {
 		// Newest mtime first: every later file went quiet before the window opened.
@@ -1770,11 +1888,12 @@ export async function listRecentSessions(query: RecentSessionsQuery): Promise<Se
  * project under `sessionsRoot` (default {@link getSessionsDir}), newest mtime
  * first. Stat-only: never reads content.
  */
-export function listStatedSessionFiles(where: {
+export async function listStatedSessionFiles(where: {
 	sessionDir?: string;
 	sessionsRoot?: string;
+	storage?: SessionStorage;
 }): Promise<StatedSessionFile[]> {
-	const storage = new FileSessionStorage();
+	const storage = where.storage ?? (await resolveSessionStorage());
 	if (where.sessionDir) return newestSessionFiles(where.sessionDir, "*.jsonl", storage);
 	return newestSessionFiles(where.sessionsRoot ?? getSessionsDir(), "*/*.jsonl", storage);
 }
@@ -1792,8 +1911,15 @@ function sessionInWindow(info: SessionInfo, window: TimeWindow | undefined): boo
  * session listings it skips the realpath dedupe, so a transcript linked into
  * the root under two names is listed under each.
  */
-export async function listSessionFiles(sessionsRoot: string = getSessionsDir()): Promise<StatedSessionFile[]> {
+export async function listSessionFiles(
+	sessionsRoot: string = getSessionsDir(),
+	explicitStorage?: SessionStorage,
+): Promise<StatedSessionFile[]> {
+	const storage = explicitStorage ?? (await resolveSessionStorage());
 	try {
+		if (!(storage instanceof FileSessionStorage)) {
+			return await statNewestFirst(storage.listFilesSync(sessionsRoot, "*/*.jsonl"), storage);
+		}
 		return await statNewestFirst(await scanBucketFiles(sessionsRoot, "*.jsonl"));
 	} catch {
 		return [];
@@ -1816,6 +1942,8 @@ export interface RecentProjectsOptions {
 	sessionsRoot?: string;
 	/** Only sessions active within this window count: a project's `sessionCount` counts files written since `since`. */
 	window?: TimeWindow;
+	/** Session storage to read; default: the environment's storage ({@link resolveSessionStorage}). */
+	storage?: SessionStorage;
 }
 
 /**
@@ -1826,9 +1954,9 @@ export interface RecentProjectsOptions {
  */
 export async function listRecentProjects(
 	limit: number,
-	{ sessionsRoot = getSessionsDir(), window }: RecentProjectsOptions = {},
+	{ sessionsRoot = getSessionsDir(), window, storage: explicitStorage }: RecentProjectsOptions = {},
 ): Promise<ProjectSummary[]> {
-	const storage = new FileSessionStorage();
+	const storage = explicitStorage ?? (await resolveSessionStorage());
 	// Insertion order follows the newest-first file order, so directories come
 	// out ordered by their newest session file.
 	const byDir = new Map<string, StatedSessionFile[]>();
@@ -1863,9 +1991,17 @@ export async function listRecentProjects(
  * `idPrefix`, located by filename without reading content. Prefixes outside
  * `[A-Za-z0-9_-]` match nothing, so the prefix is never interpreted as a glob.
  */
-export async function findSessionFiles(idPrefix: string, sessionsRoot: string = getSessionsDir()): Promise<string[]> {
+export async function findSessionFiles(
+	idPrefix: string,
+	sessionsRoot: string = getSessionsDir(),
+	storage?: SessionStorage,
+): Promise<string[]> {
 	if (!/^[\w-]+$/.test(idPrefix)) return [];
-	const files = await dedupeRealPaths(await scanBucketFiles(sessionsRoot, `*_${idPrefix}*.jsonl`));
+	const resolved = storage ?? (await resolveSessionStorage());
+	const files =
+		resolved instanceof FileSessionStorage
+			? await dedupeRealPaths(await scanBucketFiles(sessionsRoot, `*_${idPrefix}*.jsonl`))
+			: resolved.listFilesSync(sessionsRoot, `*/*_${idPrefix}*.jsonl`);
 	// `*_` can also match an underscore inside an id; keep true id-prefix matches only.
 	return files.filter(file => sessionIdFromSessionPath(file)?.startsWith(idPrefix));
 }
@@ -1883,14 +2019,21 @@ export async function findSessionFiles(idPrefix: string, sessionsRoot: string = 
 export async function getRecentSessions(
 	sessionDir: string,
 	limit = 4,
-	storage: SessionStorage = new FileSessionStorage(),
+	explicitStorage?: SessionStorage,
 ): Promise<RecentSessionInfo[]> {
+	const storage = explicitStorage ?? (await resolveSessionStorage());
 	// The index is keyed by real session ids; in-memory test storages must not
 	// touch the process-wide history.db.
 	const useIndex = storage instanceof FileSessionStorage;
 	const recent: RecentSessionInfo[] = [];
 	for (const { file, stat } of await newestSessionFiles(sessionDir, "*.jsonl", storage)) {
 		if (recent.length >= limit) break;
+		// A store that keeps titles beside its rows names the session without a read.
+		const stored = sanitizeSessionName(storage.getSessionTitleSync?.(file));
+		if (stored) {
+			recent.push({ path: file, name: stored, timeAgo: formatTimeAgo(stat.mtime) });
+			continue;
+		}
 		const id = useIndex ? sessionIdFromSessionPath(file) : undefined;
 		const indexed = id ? lookupSessionTitle(id) : undefined;
 		if (indexed) {
@@ -1946,10 +2089,10 @@ export async function resolveResumableSession(
 	sessionArg: string,
 	cwd: string,
 	sessionDir?: string,
-	storageOrOptions: SessionStorage | ResolveResumableSessionOptions = new FileSessionStorage(),
+	storageOrOptions: SessionStorage | ResolveResumableSessionOptions = {},
 	options: ResolveResumableSessionOptions = {},
 ): Promise<ResolvedSessionMatch | undefined> {
-	const storage = isSessionStorage(storageOrOptions) ? storageOrOptions : new FileSessionStorage();
+	const storage = isSessionStorage(storageOrOptions) ? storageOrOptions : await resolveSessionStorage();
 	const resolvedOptions = isSessionStorage(storageOrOptions) ? options : storageOrOptions;
 	const localSessionDir = sessionDir ?? (await computeDefaultSessionDirAsync(cwd, storage));
 	const localSessions = await scanSessionDir(localSessionDir, storage, true);
