@@ -270,6 +270,51 @@ describe("ExtensionContext.task native host dispatch", () => {
 	);
 
 	test.serial(
+		"re-runs the worker with the failure in its assignment after a failed proof",
+		async () => {
+			let proofCalls = 0;
+			let dispatched = false;
+			const request = nativeTaskSpec(
+				async () => {
+					proofCalls++;
+					throw new Error("Verification mismatch for VerifyNativeHost");
+				},
+				async () => true,
+			);
+			await withNativeTaskSession(
+				pi => {
+					pi.on("session_stop", async (_event, ctx) => {
+						if (!dispatched) {
+							dispatched = true;
+							await ctx.task(request);
+						}
+					});
+				},
+				async nativeSession => {
+					installParentModel(nativeSession);
+					const stopEvent = {
+						awaiting_async_work: false,
+						messages: [],
+						turn_id: 0,
+						session_id: nativeSession.sessionId,
+						stop_hook_active: false,
+						signal: new AbortController().signal,
+					};
+					// First stop: the worker runs once and its proof fails, so the task is blocked.
+					await nativeSession.extensionRunner!.emitSessionStop(stopEvent);
+					expect(proofCalls).toBe(1);
+					// Second stop: a failed verification is not a report to read, so the host re-dispatches the worker
+					// with the failure appended and the proof runs again (contrast the unavailable-proof case, which
+					// is kept as a terminal blocker with a single run).
+					await nativeSession.extensionRunner!.emitSessionStop(stopEvent);
+					expect(proofCalls).toBeGreaterThan(1);
+				},
+			);
+		},
+		TEST_TIMEOUT_MS,
+	);
+
+	test.serial(
 		"reports a missing native task tool instead of invoking a replacement or model",
 		async () => {
 			await withNativeTaskSession(
