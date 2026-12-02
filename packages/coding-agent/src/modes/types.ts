@@ -5,7 +5,6 @@ import type { Accessor, JSXNode, KeyEvent, Signal, UiNode } from "@oh-my-pi/pi-t
 
 import type { TspText, TspTone } from "@oh-my-pi/pi-wire";
 import type { CollabController } from "../collab/controller";
-import type { SessionInfo } from "../session/session-listing";
 import type { CollabGuestLink } from "../collab/guest";
 import type { CollabHost } from "../collab/host";
 import type { CollabSessionState } from "../collab/protocol";
