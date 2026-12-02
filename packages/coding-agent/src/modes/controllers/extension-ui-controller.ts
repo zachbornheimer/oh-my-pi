@@ -304,7 +304,8 @@ export class ExtensionUiController {
 				this.showCollabAwareEditor(title, prefill, dialogOptions, editorOptions),
 			addAutocompleteProvider: factory => this.ctx.addAutocompleteProvider(factory),
 			composer: {
-				addKeyHandler: handler => this.ctx.composer.addKeyHandler((key, composer) => handler(key, composer), { onDraft: true }),
+				addKeyHandler: handler =>
+					this.ctx.composer.addKeyHandler((key, composer) => handler(key, composer), { onDraft: true }),
 				addDecorator: decorator => this.ctx.composer.addDecorator(decorator),
 				setSubmitTransform: transform => this.ctx.composer.setSubmitTransform(transform),
 				setShape: (id, paddingX) => {
