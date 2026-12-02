@@ -74,7 +74,8 @@ describe("find deadline literal fallback", () => {
 		});
 		const text = result.content.map(part => (part.type === "text" ? part.text : "")).join("\n");
 		expect(result.isError).not.toBe(true);
-		expect(text).toContain("find timed out; showing literal matches for: token.refresh()");
+		expect(text).toContain("find timed out after");
+		expect(text).toContain("showing literal matches for: token.refresh()");
 		expect(text).toContain("scope/target.ts:1");
 		expect(text).toContain("token.refresh()");
 		expect(text).not.toContain("decoy.ts");
@@ -100,7 +101,7 @@ describe("find deadline literal fallback", () => {
 		const text = result.content.map(part => (part.type === "text" ? part.text : "")).join("\n");
 		expect(result.isError).not.toBe(true);
 		expect(text).toContain("find timed out");
-		expect(text).toContain("grep/glob");
+		expect(text).toContain("use grep");
 		expect(literalGrep).not.toHaveBeenCalled();
 	});
 
