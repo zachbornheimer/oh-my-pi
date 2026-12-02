@@ -114,7 +114,12 @@ import {
 	loadCustomCommands as loadCustomCommandsInternal,
 } from "./extensibility/custom-commands";
 import { createAnnotationsAPI } from "./extensibility/custom-commands/bundled/annotate/api";
-import { discoverCustomToolPaths, loadCustomTools, type ToolPathWithSource } from "./extensibility/custom-tools";
+import {
+	discoverCustomToolPaths,
+	loadCustomTools,
+	type CustomToolsLoadResult,
+	type ToolPathWithSource,
+} from "./extensibility/custom-tools";
 import type {
 	CustomTool,
 	CustomToolContext,
@@ -1480,8 +1485,7 @@ function customToolsSourceId(scopeKey: string): string {
 }
 
 /** One cwd's discovered custom tools as an extension factory; `undefined` when it has none. */
-function createFileCustomToolsExtension(loaded: readonly LoadedCustomTool[]): ExtensionFactory | undefined {
-	if (loaded.length === 0) return undefined;
+function createFileCustomToolsExtension(loaded: readonly LoadedCustomTool[]): CustomToolsExtension {
 	const sourcePaths = new Map<string, string>();
 	for (const entry of loaded) {
 		if (isFilesystemSourcePath(entry.resolvedPath)) sourcePaths.set(entry.tool.name, entry.resolvedPath);
@@ -1492,22 +1496,56 @@ function createFileCustomToolsExtension(loaded: readonly LoadedCustomTool[]): Ex
 	);
 }
 
-function createCustomToolsExtension(tools: CustomTool[], sourcePaths?: ReadonlyMap<string, string>): ExtensionFactory {
-	const uniqueTools = deduplicateMCPToolsByName(tools);
-	return api => {
-		for (const tool of uniqueTools) {
+/** Delivers a session lifecycle event to one custom tool; a throwing hook is logged, never propagated. */
+async function runCustomToolSessionHook(
+	tool: CustomTool,
+	event: CustomToolSessionEvent,
+	ctx: ExtensionContext,
+): Promise<void> {
+	if (!tool.onSession) return;
+	try {
+		await tool.onSession(event, createCustomToolContext(ctx));
+	} catch (err) {
+		logger.warn("Custom tool onSession error", { tool: tool.name, error: String(err) });
+	}
+}
+
+/**
+ * The extension that carries a session's custom tools. It keeps its tool list live so a
+ * hot-reloaded tool receives session lifecycle events and a removed one stops receiving them.
+ */
+interface CustomToolsExtension {
+	factory: ExtensionFactory;
+	/** Binds the `Extension` the runner built from {@link factory}; required before {@link unregister}. */
+	attach(extension: Extension): void;
+	/** Registers `loaded`, replacing a same-named tool, and returns the runner's entry for it. */
+	register(loaded: LoadedCustomTool): RegisteredTool | undefined;
+	/** Drops the named tool from the runner's extension tool map. */
+	unregister(name: string): void;
+}
+
+/** A top-level session's loaded custom tools together with the extension that registers them. */
+interface HotReloadableCustomTools {
+	extension: CustomToolsExtension;
+	loaded: CustomToolsLoadResult;
+}
+
+function createCustomToolsExtension(
+	tools: CustomTool[],
+	sourcePaths?: ReadonlyMap<string, string>,
+): CustomToolsExtension {
+	const liveTools = deduplicateMCPToolsByName(tools);
+	let extensionApi: ExtensionAPI | undefined;
+	let extension: Extension | undefined;
+	const factory: ExtensionFactory = api => {
+		extensionApi = api;
+		for (const tool of liveTools) {
 			api.registerTool(customToolToDefinition(tool, sourcePaths?.get(tool.name)));
 		}
 
 		const runOnSession = async (event: CustomToolSessionEvent, ctx: ExtensionContext) => {
-			for (const tool of uniqueTools) {
-				if (!tool.onSession) continue;
-				try {
-					await tool.onSession(event, createCustomToolContext(ctx));
-				} catch (err) {
-					logger.warn("Custom tool onSession error", { tool: tool.name, error: String(err) });
-				}
-			}
+			// Snapshot: a hook may trigger a reload that rewrites the list.
+			for (const tool of liveTools.slice()) await runCustomToolSessionHook(tool, event, ctx);
 		};
 
 		api.on("session_start", async (_event, ctx) =>
@@ -1580,6 +1618,36 @@ function createCustomToolsExtension(tools: CustomTool[], sourcePaths?: ReadonlyM
 				ctx,
 			),
 		);
+	};
+	return {
+		factory,
+		attach: bound => {
+			extension = bound;
+		},
+		register: loaded => {
+			if (!extensionApi || !extension) throw new Error("Custom tools extension is not bound to a session runner");
+			const index = liveTools.findIndex(tool => tool.name === loaded.tool.name);
+			if (index >= 0) liveTools[index] = loaded.tool;
+			else liveTools.push(loaded.tool);
+			extensionApi.registerTool(
+				customToolToDefinition(
+					loaded.tool,
+					isFilesystemSourcePath(loaded.resolvedPath) ? loaded.resolvedPath : undefined,
+				),
+			);
+			for (const [registeredName, registered] of extension.tools) {
+				if (registeredName === loaded.tool.name) return registered;
+			}
+			return undefined;
+		},
+		unregister: name => {
+			const index = liveTools.findIndex(tool => tool.name === name);
+			if (index >= 0) liveTools.splice(index, 1);
+			if (!extension) return;
+			for (const registeredName of extension.tools.keys()) {
+				if (registeredName === name) extension.tools.delete(registeredName);
+			}
+		},
 	};
 }
 
@@ -3177,6 +3245,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		const inlineExtensions: ExtensionFactory[] = [];
 		/** The startup cwd's file custom tools; loaded below as that cwd's custom-tool generation. */
 		let customToolsFactory: ExtensionFactory | undefined;
+		/** The live file-custom-tools registry this session's generation binds; absent without file tools. */
+		let startupCustomTools: HotReloadableCustomTools | undefined;
 		if (!restrictToolNames) {
 			// Discover custom tools from `.omp/tools/`, `.claude/tools/`, plugins, etc.
 			// Subagents reuse the parent's scan via `preloadedCustomToolPaths` to skip
@@ -3193,7 +3263,11 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			for (const { path, error } of customToolsLoadResult.errors) {
 				logger.error("Custom tool load failed", { path, error });
 			}
-			customToolsFactory = createFileCustomToolsExtension(customToolsLoadResult.tools);
+			if (customToolsLoadResult.tools.length > 0) {
+				const controller = createFileCustomToolsExtension(customToolsLoadResult.tools);
+				startupCustomTools = { extension: controller, loaded: customToolsLoadResult };
+				customToolsFactory = controller.factory;
+			}
 
 			inlineExtensions.push(...(options.extensions ?? []));
 			inlineExtensions.push(...(options.topLevelExtensions ?? []));
@@ -3309,7 +3383,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// active (see the project-scope reconcile below).
 		const customToolGenerations = new Map<
 			string,
-			{ extension: Extension | undefined; paths: ToolPathWithSource[] }
+			{ extension: Extension | undefined; paths: ToolPathWithSource[]; customTools?: HotReloadableCustomTools }
 		>();
 		if (!restrictToolNames) {
 			const scopeKey = path.resolve(cwd);
@@ -3322,8 +3396,11 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 						customToolsSourceId(scopeKey),
 					)
 				: undefined;
-			if (extension) extensionsResult.extensions.push(extension);
-			customToolGenerations.set(scopeKey, { extension, paths: customToolPaths });
+			if (extension) {
+				startupCustomTools?.extension.attach(extension);
+				extensionsResult.extensions.push(extension);
+			}
+			customToolGenerations.set(scopeKey, { extension, paths: customToolPaths, customTools: startupCustomTools });
 		}
 		const deferredExtensionPaths = restrictToolNames ? [] : (options.deferredExtensionPaths ?? []);
 		// Deferred extensions append to the forwarded lists after the session
@@ -5971,17 +6048,22 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				for (const { path: toolPath, error } of loaded.errors) {
 					logger.error("Custom tool load failed", { path: toolPath, error });
 				}
-				const factory = createFileCustomToolsExtension(loaded.tools);
-				const extension = factory
+				const controller = loaded.tools.length > 0 ? createFileCustomToolsExtension(loaded.tools) : undefined;
+				const extension = controller
 					? await loadExtensionFromFactory(
-							factory,
+							controller.factory,
 							scopeCwd,
 							eventBus,
 							extensionsResult.runtime,
 							customToolsSourceId(scopeKey),
 						)
 					: undefined;
-				customToolGenerations.set(scopeKey, { extension, paths });
+				if (controller && extension) controller.attach(extension);
+				customToolGenerations.set(scopeKey, {
+					extension,
+					paths,
+					customTools: controller ? { extension: controller, loaded } : undefined,
+				});
 				return extension;
 			};
 			/** Republish the active extension and custom-tool sources children inherit. */
@@ -6009,6 +6091,43 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				);
 				const generation = customToolGenerations.get(scopeKey);
 				if (generation) toolSession.customToolPaths = generation.paths;
+			};
+			/**
+			 * Bring the live tool registry in line with the extension tool map for `name` after that map
+			 * changed underneath it (an extension was suspended, resumed, reloaded, or removed). A
+			 * surviving registrant is re-activated; with none left the entry is dropped (or the native
+			 * built-in it overrode restored) when `removeIfUnregistered`.
+			 */
+			const reconcileExtensionToolName = async (name: string, removeIfUnregistered: boolean): Promise<void> => {
+				// RPC host, SDK custom, and MCP manager tools keep precedence over extension tools.
+				if (session.hasRpcHostTool(name) || sdkCustomToolNames.has(name) || session.hasMCPManagerTool(name)) return;
+				const effective = extensionRunner.getRegisteredTool(name);
+				if (effective) {
+					// Re-run activation for the surviving registrant, bypassing the once-per-tool cache.
+					scheduledToolRegistrations.delete(effective);
+					await scheduleToolRegistration(effective);
+					return;
+				}
+				if (!removeIfUnregistered) return;
+				await session.runToolRegistryMutation(async () => {
+					const enabledTools = session.getEnabledToolNames();
+					const mounted = session.getMountedToolCommandNames();
+					const native = nativeToolsByName.get(name);
+					session.setExtensionMCPTool(name, undefined);
+					if (native) {
+						// The removed extension overrode a built-in: restore the native tool.
+						toolRegistry.set(name, new ExtensionToolWrapper(native, extensionRunner));
+						builtInRegistryToolNames.add(name);
+						session.setToolBuiltIn(name, true);
+						await session.setActiveToolPresentation(enabledTools, mounted, true);
+						return;
+					}
+					toolRegistry.delete(name);
+					await session.setActiveToolPresentation(
+						enabledTools.filter(enabledName => enabledName !== name),
+						mounted.filter(mountedName => mountedName !== name),
+					);
+				});
 			};
 			const reconcileProjectScope = async (): Promise<void> => {
 				// Startup-deferred sources join first so a cwd change suspends them like the rest.
@@ -6105,37 +6224,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				const suspendedToolNames = new Set(suspended.flatMap(extension => [...extension.tools.keys()]));
 				const resumedToolNames = new Set(resumed.flatMap(extension => [...extension.tools.keys()]));
 				for (const name of new Set([...suspendedToolNames, ...resumedToolNames])) {
-					// RPC host, SDK custom, and MCP manager tools keep precedence over extension tools.
-					if (session.hasRpcHostTool(name) || sdkCustomToolNames.has(name) || session.hasMCPManagerTool(name)) {
-						continue;
-					}
-					const effective = extensionRunner.getRegisteredTool(name);
-					if (effective) {
-						// Re-run activation for the surviving registrant, bypassing the once-per-tool cache.
-						scheduledToolRegistrations.delete(effective);
-						await scheduleToolRegistration(effective);
-						continue;
-					}
-					if (!suspendedToolNames.has(name)) continue;
-					await session.runToolRegistryMutation(async () => {
-						const enabledTools = session.getEnabledToolNames();
-						const mounted = session.getMountedToolCommandNames();
-						const native = nativeToolsByName.get(name);
-						session.setExtensionMCPTool(name, undefined);
-						if (native) {
-							// The suspended extension overrode a built-in: restore the native tool.
-							toolRegistry.set(name, new ExtensionToolWrapper(native, extensionRunner));
-							builtInRegistryToolNames.add(name);
-							session.setToolBuiltIn(name, true);
-							await session.setActiveToolPresentation(enabledTools, mounted, true);
-							return;
-						}
-						toolRegistry.delete(name);
-						await session.setActiveToolPresentation(
-							enabledTools.filter(enabledName => enabledName !== name),
-							mounted.filter(mountedName => mountedName !== name),
-						);
-					});
+					await reconcileExtensionToolName(name, suspendedToolNames.has(name));
 				}
 			};
 			const queueProjectScopeReconcile = (): Promise<void> => {
