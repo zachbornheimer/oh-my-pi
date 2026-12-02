@@ -91,9 +91,10 @@ describe("print mode builtin exit codes", () => {
 			}) as AgentSession["setForcedToolChoice"],
 		});
 		const basePrompt = base.session.prompt.bind(base.session);
-		base.session.prompt = (async (text: string) => {
-			await basePrompt(text);
+		base.session.prompt = (async (text: string, promptOptions?: Parameters<AgentSession["prompt"]>[1]) => {
+			const result = await basePrompt(text, promptOptions);
 			subscriber?.({ type: "turn_end", toolResults: calledTools.map(toolName => ({ toolName })) });
+			return result;
 		}) as AgentSession["prompt"];
 		return base;
 	}

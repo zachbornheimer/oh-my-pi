@@ -441,6 +441,24 @@ async function runPrintModeCore(
 
 	// Always subscribe to enable session persistence via _handleAgentEvent
 	session.subscribe(event => {
+		if (event.type === "turn_end") {
+			turnEndCount++;
+			for (const result of event.toolResults) invokedToolNames.add(result.toolName);
+			// A tool reached through the gateway's `tool_call` ran as `tool_call { address: "omp/<name>" }`;
+			// credit the addressed tool, since that is what `/force <name>` asked for.
+			const message = event.message as { content?: unknown };
+			if (Array.isArray(message.content)) {
+				for (const block of message.content as Array<{
+					type?: string;
+					name?: string;
+					arguments?: { address?: unknown };
+				}>) {
+					const address =
+						block.type === "toolCall" && block.name === "tool_call" ? block.arguments?.address : undefined;
+					if (typeof address === "string") invokedToolNames.add(address.replace(/^(?:[^/]+\/)?/, ""));
+				}
+			}
+		}
 		// In JSON mode, output all events
 		if (mode === "json") {
 			stdout.writeLine(`${JSON.stringify(printableEvent(event))}\n`);
@@ -464,24 +482,6 @@ async function runPrintModeCore(
 			writeStderrLine(`Retrying (${event.attempt}/${event.maxAttempts}): ${singleLine(event.errorMessage)}`);
 		}
 	});
-		if (event.type === "turn_end") {
-			turnEndCount++;
-			for (const result of event.toolResults) invokedToolNames.add(result.toolName);
-			// A tool reached through the gateway's `tool_call` ran as `tool_call { address: "omp/<name>" }`;
-			// credit the addressed tool, since that is what `/force <name>` asked for.
-			const message = event.message as { content?: unknown };
-			if (Array.isArray(message.content)) {
-				for (const block of message.content as Array<{
-					type?: string;
-					name?: string;
-					arguments?: { address?: unknown };
-				}>) {
-					const address =
-						block.type === "toolCall" && block.name === "tool_call" ? block.arguments?.address : undefined;
-					if (typeof address === "string") invokedToolNames.add(address.replace(/^(?:[^/]+\/)?/, ""));
-				}
-			}
-		}
 
 	const timeoutMs = resolveMCPTimeoutMs();
 	const strict = $flag("OMP_MCP_REQUIRE_READY");
