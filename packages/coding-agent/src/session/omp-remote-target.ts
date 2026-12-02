@@ -16,13 +16,16 @@ export const DEFAULT_OMP_REMOTE_HOST = "backend.ai.lan.zachandaj.com";
 /** Constant ssh binary. Never a path taken from the environment. */
 export const SSH_BIN = "ssh";
 
-/** Fixed remote command. The install symlink mise writes, resolved on that host. */
-export const REMOTE_LATEST_OMP_COMMAND =
-	"realpath ~/.local/share/mise/installs/github-zachbornheimer-oh-my-pi/build-latest/omp";
+/**
+ * Newest executable install on the far side. Every installed version directory
+ * is a candidate, not only the `build-latest`/`latest` aliases: `mise install`
+ * and `mise use -g` create a version directory and repoint `global`, so alias
+ * watching alone misses a build that mise installed.
+ */
+export const REMOTE_LATEST_OMP_COMMAND = `for f in ~/.local/share/mise/installs/github-zachbornheimer-oh-my-pi/*/omp; do [ -x "$f" ] && realpath "$f"; done 2>/dev/null | while IFS= read -r p; do d=\${p%/*}; n=\${d##*/}; printf '%s %s\\n' "\${n#build-}" "$p"; done | LC_ALL=C sort -r | head -1 | cut -d' ' -f2-`;
 
 /** Fixed remote exec. The far side is already the fleet host, so it must not hop again. */
-export const REMOTE_OMP_EXEC =
-	"export OMP_REMOTE_ACTIVE=1; exec ~/.local/share/mise/installs/github-zachbornheimer-oh-my-pi/build-latest/omp";
+export const REMOTE_OMP_EXEC = `export OMP_REMOTE_ACTIVE=1; exec "$(${REMOTE_LATEST_OMP_COMMAND})"`;
 
 const SSH_READ_TIMEOUT_MS = 3_000;
 
@@ -63,8 +66,8 @@ export interface SshReadResult {
 }
 
 /**
- * `realpath` of the remote `build-latest/omp`. Undefined when ssh fails or the
- * symlink is missing — then do not reload.
+ * `realpath` of the newest remote omp install. Undefined when ssh fails or no
+ * candidate is executable — then do not reload.
  */
 export async function readRemoteLatestOmp(
 	host: string,
@@ -93,7 +96,7 @@ function shQuote(value: string): string {
 
 /**
  * Relaunch argv that replaces this process with ssh. The far side execs its
- * `build-latest/omp` with `OMP_REMOTE_ACTIVE=1`, so it does not hop again.
+ * newest install with `OMP_REMOTE_ACTIVE=1`, so it does not hop again.
  */
 export function remoteRestartArgv(host: string, ompArgs: readonly string[]): string[] {
 	const args = ompArgs.length > 0 ? ` ${ompArgs.map(shQuote).join(" ")}` : "";
