@@ -399,19 +399,13 @@ describe("AgentSession concurrent prompt guard", () => {
 			stops: 9,
 		},
 		{
-			name: "caps consecutive hard blocks at eight",
-			stop: () => ({ decision: "block", reason: "Run another pass." }),
-			calls: 9,
-			stops: 9,
-		},
-		{
-			name: "caps alternating hard and advisory continuations at eight",
+			name: "keeps hard blocks active beyond eight attempts",
 			stop: n =>
-				n % 2 === 1
-					? { decision: "block", reason: "Run another pass." }
-					: { continue: true, additionalContext: "Run another advisory pass." },
-			calls: 9,
-			stops: 9,
+				n <= 10
+					? { decision: "block", reason: "Run another pass.", obligation: { id: "review", progress: `p${n}` } }
+					: undefined,
+			calls: 11,
+			stops: 11,
 		},
 		{
 			name: "continues once when a hard block omits context",
