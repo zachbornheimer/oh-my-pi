@@ -3604,7 +3604,9 @@ export class SessionManager {
 	}
 
 	/** Shared transcript store; child sessions inherit it instead of creating a local fallback. */
-	getStorage(): SessionStorage { return this.#storage; }
+	getStorage(): SessionStorage {
+		return this.#storage;
+	}
 	getSessionFile(): string | undefined {
 		return this.#sessionFile;
 	}
@@ -3660,7 +3662,6 @@ export class SessionManager {
 	getSeanceSourceArtifactsDir(): string | null {
 		return artifactsDirectoryFor(this.#header?.seanceSource);
 	}
-
 
 	adoptArtifactManager(manager: ArtifactManagerApi): void {
 		this.#adoptedArtifactManager = manager;
