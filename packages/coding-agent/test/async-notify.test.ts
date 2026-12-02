@@ -27,7 +27,7 @@ import "../src/ui/styles/messages";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { printRows } from "../src/ui/print-rows";
 import { AsyncNotify } from "../src/ui/transcript/messages/async-cards";
-import { until } from "./helpers/fake-clock";
+import { drive, driveTurn, elapse, until } from "./helpers/fake-clock";
 
 /** The `async-notify` notices among `messages`, oldest first. */
 function notices(messages: readonly AgentMessage[]): CustomMessage<AsyncNotifyDetails>[] {
@@ -239,6 +239,7 @@ describe("notify delivery", () => {
 	});
 
 	afterEach(async () => {
+		vi.useRealTimers();
 		manager.cancelAll();
 		await session?.dispose();
 		session = undefined;
@@ -306,38 +307,142 @@ describe("notify delivery", () => {
 		});
 	}
 
-	it("ends a blocked wait with the match and injects it after the wait, the job still running", async () => {
-		manager.register("bash", "build", () => Promise.withResolvers<string>().promise, {
-			id: "build",
-			ownerId: "Main",
-		});
+	it.each([false, true])(
+		"a notify-armed job does not interrupt its own wait (queued before watch: %s)",
+		async beforeWatch => {
+			const run = Promise.withResolvers<string>();
+			manager.register("bash", "build", () => run.promise, { id: "build", ownerId: "Main" });
+			const active = createSession([{ content: [{ type: "toolCall", name: "wait", arguments: {} }] }]);
+			const notify = active.openAsyncNotify({
+				id: "build",
+				type: "bash",
+				command: "make",
+				pattern: "ERROR",
+				running: () => manager.getJob("build")?.status === "running",
+			});
+			let watching = false;
+			let returned = false;
+			const watchJobs = manager.watchJobs.bind(manager);
+			const watch = vi.spyOn(manager, "watchJobs").mockImplementation(ids => {
+				if (beforeWatch) notify(batch("ERROR queued"));
+				const count = watchJobs(ids);
+				watching = true;
+				return count;
+			});
+			const stop = active.subscribe(event => {
+				if (event.type === "tool_execution_end" && event.toolName === "wait") returned = true;
+			});
+			vi.useFakeTimers();
+			try {
+				const turn = active.prompt("wait for the build");
+				await drive(until(() => watching, "watch registered"));
+				for (const line of ["ERROR first", "ERROR second"]) {
+					notify(batch(line));
+					await elapse(250);
+					expect(returned).toBe(false);
+					expect(manager.getJob("build")?.status).toBe("running");
+				}
+				notify(batch("ERROR final"));
+				run.resolve("build finished");
+				await driveTurn(active, turn);
+				const messages = active.agent.state.messages;
+				const results = messages.filter(message => message.role === "toolResult" && message.toolName === "wait");
+				expect(watch).toHaveBeenCalledTimes(1);
+				expect(results).toHaveLength(1);
+				expect(JSON.stringify(results[0])).toContain("build finished");
+				expect(JSON.stringify(results[0])).toContain('"status":"completed"');
+				expect(JSON.stringify(results[0])).toContain('"id":"build"');
+				expect(JSON.stringify(results[0])).not.toContain("interrupted");
+				const [notice] = notices(messages);
+				expect(notices(messages)).toHaveLength(1);
+				expect(messages.indexOf(notice)).toBeGreaterThan(messages.indexOf(results[0]));
+				expect(notice.details?.reports).toEqual([
+					report(
+						"build",
+						[...(beforeWatch ? ["ERROR queued"] : []), "ERROR first", "ERROR second", "ERROR final"],
+						{ running: false },
+					),
+				]);
+			} finally {
+				stop();
+				vi.useRealTimers();
+			}
+		},
+	);
+
+	async function watchedWait() {
+		const run = Promise.withResolvers<string>();
+		manager.register("bash", "build", () => run.promise, { id: "build", ownerId: "Main" });
 		const active = createSession([{ content: [{ type: "toolCall", name: "wait", arguments: {} }] }]);
-		const notify = active.openAsyncNotify({
-			id: "build",
-			type: "bash",
-			command: "make",
-			pattern: "ERROR",
-			running: () => manager.getJob("build")?.status === "running",
-		});
-		const watchJobs = manager.watchJobs.bind(manager);
+		let watching = false;
+		const original = manager.watchJobs.bind(manager);
 		vi.spyOn(manager, "watchJobs").mockImplementation(ids => {
-			const watched = watchJobs(ids);
-			// The wait now blocks on the build, whose output matches.
-			if (ids.includes("build")) notify({ lines: ["src/a.ts: ERROR boom"], omitted: 0, stopped: false });
-			return watched;
+			const count = original(ids);
+			watching = true;
+			return count;
 		});
+		vi.useFakeTimers();
+		const turn = active.prompt("wait");
+		await drive(until(() => watching, "wait started"));
+		active.openAsyncNotify({ id: "build", type: "bash", command: "make", pattern: "ERROR", running: () => true })(
+			batch("ERROR watched"),
+		);
+		await elapse(250);
+		return { active, turn };
+	}
 
-		await active.prompt("wait for the build");
-		await active.waitForIdle();
-
-		const messages = active.agent.state.messages;
-		const waitIndex = messages.findIndex(message => message.role === "toolResult" && message.toolName === "wait");
-		const [notice] = notices(messages);
-		expect(JSON.stringify(messages[waitIndex])).toContain("Wait interrupted");
-		expect(messages.indexOf(notice)).toBeGreaterThan(waitIndex);
-		expect(notice.details?.reports).toEqual([report("build", ["src/a.ts: ERROR boom"])]);
+	it("another watched job settles while the noisy job keeps running", async () => {
+		const other = Promise.withResolvers<string>();
+		manager.register("bash", "other", () => other.promise, { id: "other", ownerId: "Main" });
+		const { active, turn } = await watchedWait();
+		other.resolve("other finished");
+		await elapse(1501);
+		await driveTurn(active, turn);
+		const result = active.agent.state.messages.find(
+			message => message.role === "toolResult" && message.toolName === "wait",
+		);
+		expect(JSON.stringify(result)).toContain("other finished");
+		expect(JSON.stringify(result)).not.toContain("interrupted");
 		expect(manager.getJob("build")?.status).toBe("running");
+		expect(manager.isJobWatched("build")).toBe(false);
+		vi.useRealTimers();
 	});
+
+	it.each(["steering", "unwatched", "service", "idle", "cancel"] as const)(
+		"watched output preserves %s wake and releases its pending notice",
+		async wake => {
+			const { active, turn } = await watchedWait();
+			if (wake === "steering") await drive(active.steer("stop waiting"));
+			if (wake === "unwatched")
+				active.openAsyncNotify({
+					id: "elsewhere",
+					type: "bash",
+					command: "make elsewhere",
+					pattern: "ERROR",
+					running: () => true,
+				})(batch("ERROR elsewhere"));
+			if (wake === "service")
+				active.queueServiceNotify(serviceMatch(active.sessionManager.getSessionId(), "ERROR service"));
+			if (wake === "idle") await elapse(5000);
+			if (wake === "cancel") active.agent.abort();
+			await elapse(250);
+			await driveTurn(active, turn);
+			expect(manager.isJobWatched("build")).toBe(false);
+			const result = active.agent.state.messages.find(
+				message => message.role === "toolResult" && message.toolName === "wait",
+			);
+			if (wake === "idle") expect(JSON.stringify(result)).toContain('"useless":true');
+			else if (wake !== "cancel") expect(JSON.stringify(result)).toContain("interrupted");
+			if (wake === "cancel") await driveTurn(active, active.prompt("continue"));
+			const reports = notices(active.agent.state.messages).flatMap(message => message.details?.reports ?? []);
+			expect(reports.filter(report => report.id === "build").flatMap(report => report.lines)).toEqual([
+				"ERROR watched",
+			]);
+			if (wake === "unwatched") expect(reports.some(report => report.id === "elsewhere")).toBe(true);
+			if (wake === "service") expect(reports.some(report => report.type === "service")).toBe(true);
+			vi.useRealTimers();
+		},
+	);
 
 	it("wakes the idle session with a running command's matching line, and its result follows", async () => {
 		const active = createSession();

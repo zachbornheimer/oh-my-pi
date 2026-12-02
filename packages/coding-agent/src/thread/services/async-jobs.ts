@@ -245,6 +245,7 @@ function serveManager(
 		releaseForegroundJob: (manager, jobId) => manager.releaseForegroundJob(jobId),
 		getDeliveryState: (manager, filter) => manager.getDeliveryState(filter),
 		hasPendingDeliveries: (manager, filter) => manager.hasPendingDeliveries(filter),
+		isJobWatched: (manager, jobId) => manager.isJobWatched(jobId),
 		watchJobs: (manager, jobIds) => manager.watchJobs(jobIds),
 		unwatchJobs: (manager, jobIds) => manager.unwatchJobs(jobIds),
 		acknowledgeDeliveries: (manager, jobIds) => manager.acknowledgeDeliveries(jobIds),

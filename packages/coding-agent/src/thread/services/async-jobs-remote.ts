@@ -215,6 +215,7 @@ export class RemoteAsyncJobManager
 		releaseForegroundJob: "notify",
 		getDeliveryState: "callSync",
 		hasPendingDeliveries: "callSync",
+		isJobWatched: "callSync",
 		watchJobs: "callSync",
 		unwatchJobs: "callSync",
 		acknowledgeDeliveries: "callSync",

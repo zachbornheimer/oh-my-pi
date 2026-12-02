@@ -5,6 +5,7 @@ In-process builtins, ahead of PATH: {{ builtins | join(", ") }}.
 {% if asyncEnabled %}
 `async` defers finite results but keeps the deadline (default {{defaultTimeoutSec}}s); `timeout: 0` = no deadline for long jobs, unless `tools.maxTimeout` caps it; watchers SHOULD set a finite `timeout`.
 `notify` (regex; implies `async`) sends each matching output line as a follow-up while the job runs, ahead of its result. Match only lines you'd act on: too many matches switch it off.
+A native job's output notices do not interrupt a `wait` watching it; queued matches arrive after the wait returns. Service and non-watched notices still interrupt.
 {% endif %}
 Don't trunc output by habit, result will be summarized and saved as an artifact.
 {% if approvalPatternsActive %}
