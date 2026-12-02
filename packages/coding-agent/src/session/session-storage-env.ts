@@ -197,6 +197,16 @@ async function createSqlSessionStorage(url: string): Promise<SqlSessionStorage> 
 	}
 }
 
+/**
+ * Test seam: make `storage` the process-wide store for both {@link resolveSessionStorage} and
+ * {@link requireResolvedSessionStorage}. Only test preloads call this, to pin a file-backed store for suites
+ * that assert on-disk transcript behaviour; production resolves the declared Neon store.
+ */
+export function setSessionStorageForTesting(storage: SessionStorage): void {
+	resolvedStorage = storage as SqlSessionStorage;
+	sqlStorage = Promise.resolve(storage as SqlSessionStorage);
+}
+
 /** Reset cached process-wide storage for tests; `sleep` replaces the real backoff wait. */
 export function resetSessionStorageForTesting(options?: { sleep?: (ms: number) => Promise<void> }): void {
 	sqlStorage = undefined;
