@@ -229,6 +229,28 @@ pub struct VcsCommitOptions {
 	pub expected_head: Option<String>,
 	/// Skip the `pre-commit` and `commit-msg` hooks (`git commit --no-verify`).
 	pub no_verify:     Option<bool>,
+	/// Session identity exported only to the commit hooks.
+	pub hook_session:  Option<VcsCommitHookSession>,
+}
+
+/// The session environment shared with shell tool calls.
+#[napi(object)]
+pub struct VcsCommitHookSession {
+	#[napi(js_name = "PI_SESSION_ID")]
+	pub session_id:   String,
+	#[napi(js_name = "PI_SESSION_FILE")]
+	pub session_file: String,
+	#[napi(js_name = "PI_TOOL_CALL_ID")]
+	pub tool_call_id: String,
+}
+
+/// Published private-index commit and any shared-index entries left staged.
+#[napi(object)]
+pub struct VcsReconciledCommit {
+	/// Published commit's object ID.
+	pub sha:         String,
+	/// Staged changes left in the shared index or publication warnings.
+	pub index_notes: Vec<String>,
 }
 /// Patch application options.
 #[napi(object)]
@@ -413,6 +435,11 @@ impl From<VcsCommitOptions> for core::CommitOptions {
 			index_path:    v.index_path.map(PathBuf::from),
 			expected_head: v.expected_head,
 			no_verify:     v.no_verify.unwrap_or(false),
+			hook_session:  v.hook_session.map(|session| core::CommitHookSession {
+				session_id:   session.session_id,
+				session_file: session.session_file,
+				tool_call_id: session.tool_call_id,
+			}),
 		}
 	}
 }
@@ -1264,6 +1291,22 @@ impl VcsGitRepo {
 		let options = options.into();
 		blocking("vcs.commitCreate", self.inner.clone(), signal, move |r| {
 			r.commit_create(&message, &options)
+		})
+	}
+
+	/// Publish a private-index commit after preparing the shared index.
+	#[napi]
+	pub fn commit_reconciled(
+		&self,
+		message: String,
+		options: VcsCommitOptions,
+		selection: String,
+		signal: Option<Unknown>,
+	) -> Promise<VcsReconciledCommit> {
+		let options = options.into();
+		blocking("vcs.commitReconciled", self.inner.clone(), signal, move |r| {
+			let (sha, index_notes) = r.commit_reconciled(&message, &options, &selection)?;
+			Ok(VcsReconciledCommit { sha, index_notes })
 		})
 	}
 
