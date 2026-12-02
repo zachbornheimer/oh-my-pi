@@ -24,7 +24,11 @@ export function leftoverDrafts(content: string): LeftoverDraft[] {
 	const open = new Map<string, LeftoverDraft>();
 	for (const line of content.split("\n")) {
 		let record: unknown;
-		try { record = JSON.parse(line); } catch { continue; }
+		try {
+			record = JSON.parse(line);
+		} catch {
+			continue;
+		}
 		if (typeof record !== "object" || record === null) continue;
 		const { event, id, at, text } = record as Record<string, unknown>;
 		if (typeof id !== "string" || typeof at !== "string") continue;

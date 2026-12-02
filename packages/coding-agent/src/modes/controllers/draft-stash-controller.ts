@@ -17,15 +17,23 @@ export class DraftStashController {
 	stashComposer(): boolean {
 		const draft = this.host.composer.stashDraft();
 		if (!draft) return false;
-		this.#archive({ event: StashEvent.Stashed, id: draft.id, at: new Date().toISOString(),
-			text: draft.expandedText, attachments: draft.attachments });
+		this.#archive({
+			event: StashEvent.Stashed,
+			id: draft.id,
+			at: new Date().toISOString(),
+			text: draft.expandedText,
+			attachments: draft.attachments,
+		});
 		this.host.showStatus(`Draft stashed (${this.host.composer.shelvedDraftCount})`);
 		this.host.updateEditorBorderColor();
 		return true;
 	}
 
 	toggle(): void {
-		if (this.host.composer.text().trim()) { this.stashComposer(); return; }
+		if (this.host.composer.text().trim()) {
+			this.stashComposer();
+			return;
+		}
 		if (!this.#restore()) this.host.showStatus("Nothing stashed");
 	}
 

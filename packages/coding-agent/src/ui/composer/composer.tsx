@@ -1119,7 +1119,9 @@ export class Composer {
 	/** The draft's atoms (those still in `text`), images and links. */
 	readonly #shelvedDrafts: ShelvedDraft[] = [];
 
-	get shelvedDraftCount(): number { return this.#shelvedDrafts.length; }
+	get shelvedDraftCount(): number {
+		return this.#shelvedDrafts.length;
+	}
 
 	/** Shelve chips, images, caret and undo history, without adding a recall entry. */
 	stashDraft(): ShelvedDraft | undefined {
@@ -1127,7 +1129,11 @@ export class Composer {
 		if (!text.trim()) return undefined;
 		const state = this.#draftState(text);
 		const draft: ShelvedDraft = {
-			id: crypto.randomUUID(), text, cursor: this.#cursor(), state, undo: this.#history.save(),
+			id: crypto.randomUUID(),
+			text,
+			cursor: this.#cursor(),
+			state,
+			undo: this.#history.save(),
 			expandedText: this.expandedText(),
 			attachments: { images: state.images.length, texts: state.atoms.filter(atom => atom.kind === "paste").length },
 		};
@@ -1153,9 +1159,15 @@ export class Composer {
 	/** Recover expanded text from disk; attachment binaries are session-local. */
 	shelveRecovered(id: string, text: string): void {
 		if (this.#shelvedDrafts.some(draft => draft.id === id)) return;
-		this.#shelvedDrafts.push({ id, text, cursor: text.length,
-			state: { atoms: [], images: [], links: [] }, undo: { undo: [], redo: [] },
-			expandedText: text, attachments: { images: 0, texts: 0 } });
+		this.#shelvedDrafts.push({
+			id,
+			text,
+			cursor: text.length,
+			state: { atoms: [], images: [], links: [] },
+			undo: { undo: [], redo: [] },
+			expandedText: text,
+			attachments: { images: 0, texts: 0 },
+		});
 		if (this.#shelvedDrafts.length > 20) this.#shelvedDrafts.shift();
 	}
 

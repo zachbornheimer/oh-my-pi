@@ -152,7 +152,13 @@ import {
 	normalizeWorkspaceDirectory,
 } from "./session-workspace";
 import { recordSessionRecap, recordSessionTitle } from "./session-index";
-import { encodeRecord, type LeftoverDraft, leftoverDrafts, STASH_ARCHIVE_FILE, type StashArchiveRecord } from "./stash-archive";
+import {
+	encodeRecord,
+	type LeftoverDraft,
+	leftoverDrafts,
+	STASH_ARCHIVE_FILE,
+	type StashArchiveRecord,
+} from "./stash-archive";
 
 const JSONL_SUFFIX_LENGTH = ".jsonl".length;
 const DRAFT_ONLY_SESSION_MARKER = ".draft-only-session";
@@ -3717,8 +3723,11 @@ export class SessionManager {
 		const write = this.#stashArchiveWrites.then(async () => {
 			await this.ensureOnDisk();
 			let existing = "";
-			try { existing = await this.#storage.readText(archivePath); }
-			catch (error) { if (!isEnoent(error)) throw error; }
+			try {
+				existing = await this.#storage.readText(archivePath);
+			} catch (error) {
+				if (!isEnoent(error)) throw error;
+			}
 			await this.#storage.writeTextAtomic(archivePath, existing + encodeRecord(record));
 		});
 		this.#stashArchiveWrites = write.catch(() => undefined);
@@ -3729,8 +3738,12 @@ export class SessionManager {
 		await this.#stashArchiveWrites;
 		const archivePath = this.#stashArchivePath();
 		if (!archivePath) return [];
-		try { return leftoverDrafts(await this.#storage.readText(archivePath)); }
-		catch (error) { if (isEnoent(error)) return []; throw error; }
+		try {
+			return leftoverDrafts(await this.#storage.readText(archivePath));
+		} catch (error) {
+			if (isEnoent(error)) return [];
+			throw error;
+		}
 	}
 	/** The source that set the session name: "user" (manual/RPC) or "auto" (generated title). */
 	get titleSource(): SessionTitleSource | undefined {

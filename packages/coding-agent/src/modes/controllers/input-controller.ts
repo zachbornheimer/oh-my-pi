@@ -277,7 +277,9 @@ export class InputController {
 	) {
 		const host = this.ctx;
 		this.#draftStash = new DraftStashController({
-			get composer() { return host.composer; },
+			get composer() {
+				return host.composer;
+			},
 			appendStashRecord: record => host.sessionManager.appendStashRecord(record),
 			readLeftoverDrafts: () => host.sessionManager.readLeftoverDrafts(),
 			showStatus: message => host.showStatus(message),
@@ -1577,10 +1579,11 @@ export class InputController {
 		// A queued `/compact` waits for Enter input taken before it to reach the session (skill
 		// expansion, `/queue`, mode commands), the same as for the follow-up key. The returned promise
 		// settles when this submission's dispatch ends.
-		this.ctx.composer.onSubmit = text => this.#trackSubmission(text, async submitted => {
-			await submit(submitted);
-			this.#draftStash.restoreAfterSend(submitted);
-		});
+		this.ctx.composer.onSubmit = text =>
+			this.#trackSubmission(text, async submitted => {
+				await submit(submitted);
+				this.#draftStash.restoreAfterSend(submitted);
+			});
 	}
 
 	/**
