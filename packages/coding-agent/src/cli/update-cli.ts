@@ -2354,7 +2354,7 @@ async function runForkUpdate(fork: ForkBuild, request: UpdateRequest): Promise<U
 	}
 	const comparison = compareBuildTags(latestTag, fork.tag);
 	if (comparison <= 0 && !request.force) {
-		console.log(chalk.green(`${theme?.status?.success ?? "✔"} Already up to date (${fork.tag})`));
+		console.log(chalk.green(`${currentTheme().symbols.symbol("status.success")} Already up to date (${fork.tag})`));
 		return { kind: "current" };
 	}
 	console.log(
