@@ -18,7 +18,9 @@ describe("process terminal keep-alive on disconnect", () => {
 		Object.defineProperty(process.stdout, "isTTY", { value: true, configurable: true });
 		vi.spyOn(process, "kill").mockReturnValue(true);
 		// Absorb the historical hangup fallback, without leaving a timer in the test worker.
-		schedule = vi.spyOn(globalThis, "setTimeout").mockImplementation((() => ({ unref() {} })) as unknown as typeof setTimeout);
+		schedule = vi
+			.spyOn(globalThis, "setTimeout")
+			.mockImplementation((() => ({ unref() {} })) as unknown as typeof setTimeout);
 		vi.spyOn(process.stdout, "write").mockReturnValue(true);
 	});
 
