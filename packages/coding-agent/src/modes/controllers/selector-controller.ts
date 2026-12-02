@@ -978,6 +978,15 @@ export class SelectorController {
 					await prev;
 					// A closed picker never applies, and a newer pick supersedes this one.
 					if (!isCurrent() || pickId !== latestPickId) return;
+					if (selectOnly) {
+						done();
+						try {
+							await selectOnly.onSelect(selector);
+						} catch (error) {
+							this.ctx.showError(error instanceof Error ? error.message : String(error));
+						}
+						return;
+					}
 					// Over-context pick: close the picker first so the compaction
 					// loader is visible.
 					if (overContext) done();
@@ -994,7 +1003,7 @@ export class SelectorController {
 				// A selection-only picker picks a model, not a role or task override.
 				if (!isCurrent() || selectOnly) return;
 				const key = `role:${entry.role}`;
-				if (pickInFlightKey === key) return;
+				if (selectOnly || !isCurrent() || pickInFlightKey === key) return;
 				pickInFlightKey = key;
 				const pickId = ++latestPickId;
 				const prev = pickQueue;
