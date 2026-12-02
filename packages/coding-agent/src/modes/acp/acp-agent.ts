@@ -114,6 +114,7 @@ import { cfgMcpStartupTimeoutMs } from "../../mcp/settings";
 import { cfgPlanEnabled } from "../../plan-mode/settings";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import { extensionTheme } from "../../ui/extensions/render-output";
+import { recordHostLoad } from "../../session/host-events";
 
 const ACP_DEFAULT_MODE_ID = "default";
 const ACP_PLAN_MODE_ID = "plan";
@@ -2895,6 +2896,7 @@ export class AcpAgent implements Agent {
 		await record.session.refreshSkillsAndCommands();
 		await record.session.refreshCustomTools({ retryFailed: true });
 		await record.session.refreshExtensions();
+		recordHostLoad(record.session.sessionManager, "skills", "reload-plugins");
 		await this.#emitAvailableCommandsUpdate(record);
 	}
 

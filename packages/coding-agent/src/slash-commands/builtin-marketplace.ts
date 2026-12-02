@@ -11,6 +11,7 @@ import { commandConsumed, parseSubcommand, usage } from "./helpers/parse";
 import { subcommands, thenClear } from "./helpers/spec-handlers";
 import { parseMarketplaceInstallArgs, parsePluginScopeArgs } from "./marketplace-install-parser";
 import type { SlashCommandSpec } from "./types";
+import { recordHostLoad } from "../session/host-events";
 
 // Lazy loaders: keep marketplace/plugin/MCP-controller modules off interactive-mode startup
 // until the user actually invokes `/marketplace`, `/plugins`, or `/reload-plugins`.
@@ -38,6 +39,7 @@ export async function reloadTuiPluginState(ctx: InteractiveModeContext): Promise
 	await ctx.refreshSkillState();
 	await ctx.session.refreshCustomTools({ retryFailed: true });
 	await ctx.session.refreshExtensions();
+	recordHostLoad(ctx.sessionManager, "skills", "reload-plugins");
 	await ctx.refreshSlashCommandState();
 	resetCapabilities();
 	if (ctx.mcpManager) {

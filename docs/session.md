@@ -135,6 +135,7 @@ All non-header entries include:
 - `title_change`
 - `ttsr_injection`
 - `credential_pin`
+- `host_event`
 - `session_init`
 - `mode_change`
 
@@ -311,15 +312,15 @@ stopped the turn itself and no request failed, `usage-preflight`, or
 
 ```json
 {
-	"type": "model_change",
-	"model": "openai/gpt-4o",
-	"role": "fallback",
-	"resolvedModelIsFallback": true,
-	"fallback": {
-		"from": "anthropic/claude-sonnet-4-5",
-		"trigger": "agent-loop",
-		"reason": "Soft tool requirement 'bash' was not satisfied after 3 forced turns; aborting to avoid an unbounded force loop."
-	}
+ "type": "model_change",
+ "model": "openai/gpt-4o",
+ "role": "fallback",
+ "resolvedModelIsFallback": true,
+ "fallback": {
+  "from": "anthropic/claude-sonnet-4-5",
+  "trigger": "agent-loop",
+  "reason": "Soft tool requirement 'bash' was not satisfied after 3 forced turns; aborting to avoid an unbounded force loop."
+ }
 }
 ```
 
@@ -486,6 +487,21 @@ Append-only audit entry for a session rename. It records `title`, `source` (`aut
 ### `credential_pin`
 
 Records the provider and a pseudonymous SHA-256 account/scope hash used to re-pin resumed OAuth traffic to the serving account and preserve account-scoped prompt-cache reuse. It does not store the raw account identity; exported hashes remain linkable and are not anonymous.
+
+### `host_event`
+
+```json
+{
+ "type": "host_event",
+ "id": "e3f4a5b6",
+ "parentId": "d2e3f4a5",
+ "timestamp": "2026-11-25T10:12:00.000Z",
+ "kind": "skills",
+ "trigger": "reload-plugins"
+}
+```
+
+Records that the omp process around the session changed: `kind` is `omp`, `extensions`, `tools`, `skills` (a part of the host reloaded) or `resume`; `trigger` is `cli`, `command`, `hot-reload` or `reload-plugins`. `/session` lists these newest first under Reload history and Resume history. The entry carries no conversation content and does not make an otherwise empty session resumable.
 
 ### `session_init`
 
