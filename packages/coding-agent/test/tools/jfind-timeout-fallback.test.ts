@@ -5,7 +5,8 @@ import * as path from "node:path";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { ChainJudge } from "@oh-my-pi/pi-coding-agent/judgment";
-import { FIND_TIMEOUT_MS, FindTool } from "@oh-my-pi/pi-coding-agent/tools/jfind";
+import { cfgFindTimeoutMs } from "@oh-my-pi/pi-coding-agent/tools/settings";
+import { FindTool } from "@oh-my-pi/pi-coding-agent/tools/jfind";
 import { __piNativesBuildVersion, type GrepOptions, type GrepResult } from "@oh-my-pi/pi-natives";
 import { removeWithRetries } from "@oh-my-pi/pi-utils";
 import nativePackage from "../../../natives/package.json";
@@ -48,7 +49,7 @@ describe("find deadline literal fallback", () => {
 		deadline = new AbortController();
 		const realTimeout = AbortSignal.timeout.bind(AbortSignal);
 		vi.spyOn(AbortSignal, "timeout").mockImplementation(ms =>
-			ms === FIND_TIMEOUT_MS ? deadline.signal : realTimeout(ms),
+			ms === cfgFindTimeoutMs.default ? deadline.signal : realTimeout(ms),
 		);
 	});
 
