@@ -24,7 +24,7 @@ import {
 	windowsPathToWslMount,
 } from "@oh-my-pi/pi-utils";
 import { InternalUrlRouter } from "../internal-urls";
-import rootSearchRefusedTemplate from "../prompts/tools/root-search-refused.md" with { type: "text" };
+import rootSearchRefusedTemplate from "../prompts/tools/root-search-refused.md" with { type: "text" }; // portable-home-ok: relative prompt import, not a home path
 import { type InternalUrlFilesystem, joinUrlPath, UrlFsError } from "../internal-urls/url-filesystem";
 import { ToolAbortError } from "./tool-errors";
 import { ToolError } from "./tool-errors";

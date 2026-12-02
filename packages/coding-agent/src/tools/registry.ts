@@ -90,7 +90,6 @@ import {
 	cfgAsyncEnabled,
 	cfgCheckpointEnabled,
 	cfgDebugEnabled,
-	cfgFindEnabled,
 	cfgGithubEnabled,
 	cfgGitlabEnabled,
 	cfgLaunchEnabled,
@@ -670,7 +669,7 @@ export function resolveBuiltinToolPlan(session: ToolSession, toolNames?: string[
 async function buildBuiltinToolPlan(
 	session: ToolSession,
 	toolNames?: string[],
-	resolveAutoFind?: CreateToolsOptions["resolveAutoFind"],
+	_resolveAutoFind?: CreateToolsOptions["resolveAutoFind"],
 ): Promise<BuiltinToolPlan> {
 	const restrictToolNames = session.restrictToolNames === true;
 	const includeYield = session.requireYieldTool === true;
