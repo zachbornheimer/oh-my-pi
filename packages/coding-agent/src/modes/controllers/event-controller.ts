@@ -1772,9 +1772,8 @@ export class EventController {
 				const messages = [...this.#credentialNotices.values()];
 				slot.set(() =>
 					jsx("col", {
-						children: () => messages.map(message =>
-							jsx(AnsiText, { text: currentTheme().fg("warning", message), padX: 1 }),
-						),
+						children: () =>
+							messages.map(message => jsx(AnsiText, { text: currentTheme().fg("warning", message), padX: 1 })),
 					}),
 				);
 			}
