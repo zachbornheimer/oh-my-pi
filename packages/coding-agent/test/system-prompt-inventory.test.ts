@@ -30,7 +30,6 @@ import { callSessionTool } from "@oh-my-pi/pi-coding-agent/eval/js/tool-bridge";
 import { releaseShellSessions } from "@oh-my-pi/pi-coding-agent/exec/bash-executor";
 import { cleanupTempHome } from "./helpers/temp-home-cleanup";
 
-
 const TOOLS = new Map<string, SystemPromptToolMetadata>([
 	[
 		"read",
