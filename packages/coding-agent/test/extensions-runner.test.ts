@@ -54,6 +54,7 @@ import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import { EvalTool } from "@oh-my-pi/pi-coding-agent/tools/eval";
 import { getProjectAgentDir, logger, TempDir } from "@oh-my-pi/pi-utils";
 import { createAssistantMessage } from "./helpers/agent-session-setup";
+import { cfgExtensionHandlersToolCallTimeoutMs } from "@oh-my-pi/pi-coding-agent/extensibility/settings";
 
 /** Extension source: `body` runs inside the default export with `pi` in scope. */
 const ext = (body: string) => `export default function(pi) {\n${body}\n}\n`;
@@ -1451,6 +1452,11 @@ describe("ExtensionRunner", () => {
 			expect(executed).toEqual([]);
 		});
 	});
+		it("shares the five-minute registered default for configured and fallback handlers", () => {
+			expect(cfgExtensionHandlersToolCallTimeoutMs.default).toBe(300_000);
+			expect(cfgExtensionHandlersToolCallTimeoutMs.get(Settings.isolated())).toBe(300_000);
+			expect(EXTENSION_HANDLER_TIMEOUT_MS).toBe(cfgExtensionHandlersToolCallTimeoutMs.default);
+		});
 
 	describe("runtime APIs", () => {
 		it("exposes the lazy memory runtime after initialization", async () => {
