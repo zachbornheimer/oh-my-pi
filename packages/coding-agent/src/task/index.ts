@@ -87,6 +87,7 @@ import { recordAtaskTaskRestore } from "./atask-restore";
 import { type NativeTaskSpec, type NativeTaskResult } from "../tools";
 import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
 import { TASK_EFFORTS, type TaskEffort } from "../thinking/levels";
+import { type CallerAtaskClaim, callerAtaskClaim } from "./atask";
 import { isReadOnlySessionConsult, runTaskOrSessionConsult } from "./session-consult";
 
 function createUsageTotals(): Usage {
@@ -1014,9 +1015,24 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 	 * normalized task params rather than smuggling internal policy over the
 	 * task wire contract.
 	 */
-	#resolveSpawnPreflight(params: TaskParams) {
-		if (!isReadOnlySessionConsult(params, this.#discoveredAgents.find(agent => agent.name === params.agent)) && !params.ataskId?.trim() && (!params.proof?.trim() || !params.regression?.trim())) {
-			throw new Error("Task requires an existing ataskId or both proof and regression check specifications");
+	/**
+	 * The live atask claim a spawn attaches to instead of filing an objective of its own: the one the caller already
+	 * holds on its cwd. A spawn that names a different objective keeps its own lifecycle. Host-registered tasks bring
+	 * their own declaration and are never attached.
+	 */
+	async #callerClaim(params: TaskParams, signal?: AbortSignal): Promise<CallerAtaskClaim | undefined> {
+		if (isReadOnlySessionConsult(params, this.#discoveredAgents.find(agent => agent.name === params.agent))) return undefined;
+		const claim = await callerAtaskClaim(this.session.cwd, signal);
+		const named = params.ataskId?.trim();
+		if (!claim || (named && named !== claim.taskId)) return undefined;
+		return claim;
+	}
+
+	async #resolveSpawnPreflight(params: TaskParams) {
+		if (!isReadOnlySessionConsult(params, this.#discoveredAgents.find(agent => agent.name === params.agent)) && !params.ataskId?.trim() && (!params.proof?.trim() || !params.regression?.trim()) && !(await this.#callerClaim(params))) {
+			throw new Error(
+				"Task requires an existing ataskId or both proof and regression check specifications. To edit the worktree this session already claims, pass that claim's ataskId (or omit all three while the claim is live) so the worker reuses it; do not invent checks",
+			);
 		}
 		return resolveEffectiveSubagentPolicy({
 			session: this.session,
@@ -2057,6 +2073,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 				signal,
 			};
 			const consult = isReadOnlySessionConsult(params, this.#discoveredAgents.find(agent => agent.name === params.agent));
+			const callerClaim = host ? undefined : await this.#callerClaim(params, signal);
 			const execution = await runTaskOrSessionConsult(
 				consult,
 				lifecycleOptions,
@@ -2123,6 +2140,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 					}
 					return child;
 				},
+				callerClaim,
 			);
 			if (!execution)
 				return {
@@ -2141,6 +2159,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 				execution.mergeSummary,
 			);
 			if (consult) return payload;
+			if (callerClaim) return payload;
 			return {
 				...payload,
 				content: [
