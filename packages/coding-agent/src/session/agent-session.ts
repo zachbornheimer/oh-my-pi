@@ -4281,7 +4281,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			for (const { spec, result, blockedAtTurn } of this.#nativeTasks.values()) {
 				if (result.status !== "running" && result.status !== "blocked") continue;
 				// The host could not run the check at all, and one turn must not re-run the same failing check twice.
-				if (result.status === "blocked" && (result.blocker?.includes("unavailable") || blockedAtTurn === this.#turnIndex)) continue;
+				if (
+					result.status === "blocked" &&
+					(result.blocker?.includes("unavailable") || blockedAtTurn === this.#turnIndex)
+				)
+					continue;
 				if (result.jobId && this.#asyncJobManager?.getJob(result.jobId)?.status === "running") continue;
 				await this.task(spec, { refresh: false });
 				if (epoch !== this.#asyncDeliveryEpoch || this.#isDisposed) return;
