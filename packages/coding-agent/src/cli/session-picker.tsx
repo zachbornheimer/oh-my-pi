@@ -65,6 +65,8 @@ export async function selectSession<T extends SessionSelectorEntry>(
 					completeSessions={options.completeSessions}
 					historyMatcher={historyMatcher}
 					pinnedIds={pinnedIds}
+					initialQuery={options.initialQuery}
+					initialScope={options.initialScope}
 					title={options.title}
 					scopeLabel={options.scopeLabel === false ? undefined : options.scopeLabel}
 					showCwd={options.showCwd}
