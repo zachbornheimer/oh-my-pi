@@ -49,6 +49,25 @@ describe("workspace native cache fallback", () => {
 		return JSON.parse(child.stdout.toString()) as string[];
 	}
 
+	function load() {
+		const script = `
+			import { loadNative } from ${JSON.stringify(path.join(nativeDir, "loader-state.js"))};
+			loadNative();
+		`;
+		return Bun.spawnSync([process.execPath, "--eval", script], {
+			env: { ...process.env, PI_COMPILED: "", PI_NATIVES_DIR: cache, PI_NATIVE_VARIANT: "baseline" },
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+	}
+
+	it("names the prebuilt directory and override when nothing loads", () => {
+		const child = load();
+		expect(child.exitCode).not.toBe(0);
+		expect(child.stderr.toString()).toContain(path.join(cache, packageJson.version));
+		expect(child.stderr.toString()).toContain("PI_NATIVES_DIR");
+	});
+
 	it.each(["", "embedded-123abc"])("discovers the matching release in cache subdirectory %s", async subdir => {
 		const cached = await addon(path.join(cache, packageJson.version, subdir));
 		expect(candidates()).toContain(cached);
