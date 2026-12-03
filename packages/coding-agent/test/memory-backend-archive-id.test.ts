@@ -13,9 +13,7 @@ describe("archive memory backend id", () => {
 
 	it("resolves a backend for the archive id without throwing", async () => {
 		const settings = Settings.isolated({ "memory.backend": "archive" });
-		// The archive backend module lands with the archive topic; until then the id falls back
-		// to the no-op backend rather than failing session start.
-		await expect(resolveMemoryBackend(settings)).resolves.toMatchObject({ id: "off" });
+		await expect(resolveMemoryBackend(settings)).resolves.toMatchObject({ id: "archive" });
 	});
 
 	it("carries a save scope through the backend input", () => {
