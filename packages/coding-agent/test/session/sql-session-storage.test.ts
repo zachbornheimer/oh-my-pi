@@ -71,6 +71,9 @@ describe("SqlSessionStorage (SQLite backend)", () => {
 		await storage.writeText("/sessions/read-only.jsonl", "saved transcript\n");
 		const readOnly: SqlSessionStorageClient = {
 			options: { adapter: "sqlite" },
+			async transaction() {
+				throw new Error("Transactions forbidden for the read-only fixture");
+			},
 			async unsafe(query, values) {
 				if (!query.trimStart().startsWith("SELECT")) throw new Error("Schema writes forbidden");
 				return client.unsafe(query, values);
