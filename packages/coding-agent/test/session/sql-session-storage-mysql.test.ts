@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { SQL } from "bun";
 import { SqlSessionStorage } from "../../src/session/sql-session-storage";
+import { sessionFixtureSql } from "./sql-test-table";
 
 const url = process.env.OMP_TEST_SQL_MYSQL_URL;
 describe.skipIf(!url)("MySQL migrated append-row storage", () => {
@@ -14,7 +15,10 @@ describe.skipIf(!url)("MySQL migrated append-row storage", () => {
 			expect(await storage.readText("/migrated")).toBe(body);
 			expect(await storage.readTextSlices("/migrated", 7, 5)).toEqual(["header\n", "last\n"]);
 			expect((await storage.readTextPrefixes(["/migrated"], 7)).get("/migrated")).toBe("header\n");
-			await client.unsafe(`INSERT INTO ${table} (path, content, mtime_ms) VALUES (?, ?, 1)`, ["/legacy", "héllo\n"]);
+			await client.unsafe(
+				sessionFixtureSql("INSERT INTO {table} (path, content, mtime_ms) VALUES (?, ?, 1)", table),
+				["/legacy", "héllo\n"],
+			);
 			await storage.refresh();
 			const writer = storage.openWriter("/legacy");
 			await writer.append("next\n");
@@ -25,8 +29,8 @@ describe.skipIf(!url)("MySQL migrated append-row storage", () => {
 			});
 			expect(await storage.readText("/legacy")).toBe("replacement\n");
 		} finally {
-			await client.unsafe(`DROP TABLE IF EXISTS ${table}_entries`);
-			await client.unsafe(`DROP TABLE IF EXISTS ${table}`);
+			await client.unsafe(sessionFixtureSql("DROP TABLE IF EXISTS {entries}", table));
+			await client.unsafe(sessionFixtureSql("DROP TABLE IF EXISTS {table}", table));
 			await client.end();
 		}
 	});

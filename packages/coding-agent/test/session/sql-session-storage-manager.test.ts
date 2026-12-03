@@ -16,6 +16,7 @@ import {
 } from "@oh-my-pi/pi-coding-agent/session/sql-session-storage";
 import { SQL } from "bun";
 import { createAssistantMessage as assistant } from "../helpers/agent-session-setup";
+import { sessionFixtureSql } from "./sql-test-table";
 
 // Storage keys are platform paths; `/sessions/...` is only drive-relative on Windows,
 // so a resolved `open()` would address a different key than `create()` wrote.
@@ -172,10 +173,13 @@ async function openHeldSession(adapter: SqlSessionStorageAdapter, url: string) {
 	const raw = new SQL(url);
 	const table = `omp_rewrite_${Bun.randomUUIDv7().replaceAll("-", "").slice(-12)}`;
 	const client = new HeldSqlClient(raw);
-	client.holdQueryPrefix = `UPDATE ${table} SET content`;
+	client.holdQueryPrefix = "UPDATE ";
 	const close = async (): Promise<void> => {
 		client.allowReplace.resolve();
-		if (adapter !== "sqlite") await raw.unsafe(`DROP TABLE IF EXISTS ${table}`).catch(() => undefined);
+		if (adapter !== "sqlite") {
+			await raw.unsafe(sessionFixtureSql("DROP TABLE IF EXISTS {entries}", table));
+			await raw.unsafe(sessionFixtureSql("DROP TABLE IF EXISTS {table}", table));
+		}
 		await raw.end();
 	};
 	try {
@@ -189,7 +193,6 @@ async function openHeldSession(adapter: SqlSessionStorageAdapter, url: string) {
 		manager.appendMessage({ role: "user", content: "before rewrite", timestamp: Date.now() });
 		await manager.flush();
 		await storage.drain();
-		const placeholder = adapter === "postgres" ? "$1" : "?";
 		return {
 			client,
 			storage,
@@ -197,10 +200,8 @@ async function openHeldSession(adapter: SqlSessionStorageAdapter, url: string) {
 			sessionFile,
 			failures,
 			/** A full write of the table's rows, stated against a size or not; an append never runs it. */
-			fullWrite: new RegExp(
-				`^(UPDATE ${table} SET content|INSERT INTO ${table} \\(path, content, mtime_ms, byte_len, next_seq, title)`,
-			),
-			append: new RegExp(`^INSERT INTO ${table} \\(path, content, mtime_ms\\) VALUES`),
+			fullWrite: /^(UPDATE \w+ SET content|INSERT INTO \w+ \(path, content, mtime_ms, byte_len, next_seq, title)/,
+			append: /^INSERT INTO \w+ \(path, content, mtime_ms\) VALUES/,
 			/**
 			 * Edit an entry in place and start `rewriteEntries()` (as `#markPendingRetryErrors` does); once its full write
 			 * is held at the store, record {@link WAITING_ENTRY}. Returns the rewrite, its rejection swallowed.
@@ -227,7 +228,12 @@ async function openHeldSession(adapter: SqlSessionStorageAdapter, url: string) {
 			/** Counts of each text in the stored row (read past the storage index) and whether it matches the journal. */
 			async check(texts: string[]) {
 				const rows = (await raw.unsafe(
-					`SELECT line FROM ${table}_entries WHERE path = ${placeholder} ORDER BY seq`,
+					sessionFixtureSql(
+						adapter === "postgres"
+							? "SELECT line FROM {entries} WHERE path = $1 ORDER BY seq"
+							: "SELECT line FROM {entries} WHERE path = ? ORDER BY seq",
+						table,
+					),
 					[sessionFile],
 				)) as Array<{ line: string }>;
 				const body = rows.map(row => row.line).join("");
