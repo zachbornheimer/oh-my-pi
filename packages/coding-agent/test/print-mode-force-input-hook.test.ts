@@ -49,7 +49,7 @@ function createSession(inputResult: unknown, calls: ToolCallBlock[]) {
 		prompt,
 		waitForIdle: async () => {},
 		waitForRunEnd: async () => {},
-		getPendingStopObligations: () => [],
+		stopObligations: [] satisfies AgentSession["stopObligations"],
 		isRunActive: false,
 		disableStopTimeTodoReminders: () => {},
 		prepareForHeadlessAdvisorDrain: () => {},
