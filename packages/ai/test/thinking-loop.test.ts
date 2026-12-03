@@ -1229,6 +1229,29 @@ describe("GeminiHeaderRunDetector", () => {
 	});
 });
 
+describe("thinking-loop cancellation", () => {
+	for (const simple of [false, true]) {
+		test(`${simple ? "completeSimple" : "complete"} lets caller cancellation supersede a loop result`, async () => {
+			registerMockApi();
+			const controller = new AbortController();
+			const warnSpy = spyOn(logger, "warn").mockImplementation(() => {
+				controller.abort(new Error("user cancelled"));
+			});
+			try {
+				const mock = createMockModel({ provider: "openrouter", id: "google/gemini-3.5-flash" });
+				mock.push({ content: [{ type: "thinking", thinking: nearDuplicateLoop(12) }] });
+				const result = simple
+					? completeSimple(mock.model, context(), { signal: controller.signal })
+					: complete(mock.model, context(), { signal: controller.signal });
+				await expect(result).rejects.toThrow("user cancelled");
+				expect(mock.calls).toHaveLength(1);
+			} finally {
+				warnSpy.mockRestore();
+				clearCustomApis();
+			}
+		});
+	}
+});
 describe("thinking-loop result path", () => {
 	for (const { provider, id, thinking } of [
 		{ provider: "openrouter", id: "google/gemini-3.5-flash", thinking: nearDuplicateLoop(12) },

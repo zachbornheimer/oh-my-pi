@@ -1053,6 +1053,7 @@ function streamDispatch<TApi extends Api>(
 async function resolveCompletion(
 	dispatch: () => AssistantMessageEventStream,
 	onAttempt?: (message: AssistantMessage) => void,
+	signal?: AbortSignal,
 ): Promise<AssistantMessage> {
 	const response = dispatch();
 	for await (const _event of response) {
@@ -1060,6 +1061,7 @@ async function resolveCompletion(
 	}
 	const message = await response.result();
 	onAttempt?.(message);
+	if (AIError.is(message.errorId, AIError.Flag.ThinkingLoop)) signal?.throwIfAborted();
 	return message;
 }
 
@@ -1068,7 +1070,7 @@ export async function complete<TApi extends Api>(
 	context: Context,
 	options?: OptionsForApi<TApi>,
 ): Promise<AssistantMessage> {
-	return resolveCompletion(() => stream(model, context, options));
+	return resolveCompletion(() => stream(model, context, options), undefined, options?.signal);
 }
 
 type AuthRetryFailure = {
@@ -1538,7 +1540,7 @@ export async function completeSimple<TApi extends Api>(
 ): Promise<AssistantMessage> {
 	const { onAttempt, ...streamOptions } = options ?? {};
 	const sessionOptions = withInferenceSessionId(streamOptions);
-	return resolveCompletion(() => streamSimple(model, context, sessionOptions), onAttempt);
+	return resolveCompletion(() => streamSimple(model, context, sessionOptions), onAttempt, options?.signal);
 }
 
 const MIN_OUTPUT_TOKENS = 1024;
