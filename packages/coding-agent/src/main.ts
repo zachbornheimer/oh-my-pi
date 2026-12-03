@@ -43,6 +43,7 @@ import type * as BuildService from "./cli/build-service";
 import type * as AutoUpdate from "./cli/auto-update";
 import type * as UpdateCli from "./cli/update-cli";
 import { applyStartupCwd } from "./cli/startup-cwd";
+import { currentForkBuild, fetchLatestForkReleaseTag, isNewerRelease, staleBuildWarning } from "./cli/fork-release";
 import { isSourceCheckout, managedInstallName } from "./cli/managed-install";
 import { findConfigFile } from "./config";
 import { cfgNoJudge, cfgNoSpotlight, cfgOffline } from "./config/auxiliary-model-policy";
@@ -302,6 +303,11 @@ async function checkForNewVersion(currentVersion: string): Promise<string | unde
 	try {
 		// Checkouts update through git and a manager (Tern) updates its own omp.
 		if (isSourceCheckout() || (await managedInstallName(process.execPath))) return;
+		// A fork build updates from the fork's own releases, never upstream's.
+		if (currentForkBuild()) {
+			const tag = await fetchLatestForkReleaseTag({ timeoutMs: 5_000 });
+			return isNewerRelease(tag) ? tag : undefined;
+		}
 		const channel = cfgUpdateChannel.get(settings);
 		// Naming the running version lets the build service prepare the patch `omp update` will use.
 		let version: string;
@@ -2234,6 +2240,9 @@ export async function runRootCommand(
 		for (const continuation of resumedContinuations) {
 			startupNotice(formatSessionContinuationNotice(continuation), { plainNewline: true });
 		}
+		const forkBuild = currentForkBuild();
+		const staleWarning = forkBuild ? staleBuildWarning(forkBuild) : undefined;
+		if (staleWarning && isInteractive) notifs.push({ kind: "warn", message: staleWarning });
 		const resuming = Boolean(parsedArgs.continue || parsedArgs.resume || parsedArgs.fork || foreignSource);
 		if (sessionManager && resuming) {
 			const pendingToolWarning = describePendingToolCalls(sessionManager.getBranch());
