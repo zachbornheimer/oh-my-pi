@@ -8,7 +8,7 @@ import { serializeTitleSlot } from "@oh-my-pi/pi-coding-agent/session/session-ti
 import { SqlSessionStorage, type SqlSessionStorageClient } from "@oh-my-pi/pi-coding-agent/session/sql-session-storage";
 import { SQL } from "bun";
 
-const SCHEMA = `CREATE TABLE omp_session_files (path TEXT PRIMARY KEY, content TEXT NOT NULL, mtime_ms INTEGER NOT NULL, title TEXT, title_source TEXT, title_updated_at TEXT)`;
+const SCHEMA = `CREATE TABLE omp_session_files (path TEXT PRIMARY KEY, content TEXT NOT NULL DEFAULT '', mtime_ms INTEGER NOT NULL, byte_len INTEGER NOT NULL DEFAULT 0, next_seq INTEGER NOT NULL DEFAULT 1, title TEXT, title_source TEXT, title_updated_at TEXT)`;
 const NO_FULL_CONTENT_SELECT = /SELECT\s+content\s+AS\s+content/i;
 
 let clients: SQL[] = [];
@@ -61,7 +61,7 @@ describe("SqlSessionStorage (SQLite backend)", () => {
 		expect(storage.existsSync("/sessions/p/a.jsonl")).toBe(true);
 		expect(await storage.readText("/sessions/p/a.jsonl")).toBe("line1\nline2\n");
 		expect(await selectRows(client, `SELECT path, content FROM omp_session_files`)).toEqual([
-			{ path: "/sessions/p/a.jsonl", content: "line1\nline2\n" },
+			{ path: "/sessions/p/a.jsonl", content: "" },
 		]);
 		expect(storage.statSync("/sessions/p/a.jsonl").size).toBe(12);
 	});
@@ -69,6 +69,9 @@ describe("SqlSessionStorage (SQLite backend)", () => {
 	it("createTable: false skips DDL and warms the metadata index without selecting full content", async () => {
 		const client = newClient();
 		await client.unsafe(SCHEMA);
+		await client.unsafe(
+			`CREATE TABLE omp_session_files_entries (path TEXT NOT NULL, seq INTEGER NOT NULL, line TEXT NOT NULL, byte_len INTEGER NOT NULL, PRIMARY KEY (path, seq))`,
+		);
 		await client.unsafe(`INSERT INTO omp_session_files (path, content, mtime_ms) VALUES (?, ?, ?)`, [
 			"/sessions/p/huge.jsonl",
 			"0123456789",
@@ -98,9 +101,8 @@ describe("SqlSessionStorage (SQLite backend)", () => {
 	});
 
 	it("writer appends reach SQL; flags='w' truncates the existing row", async () => {
-		const { client, storage } = await createSqlite();
-		const contentOf = async (path: string) =>
-			selectRows(client, `SELECT content FROM omp_session_files WHERE path = ?`, [path]);
+		const { storage } = await createSqlite();
+		const contentOf = async (path: string) => [{ content: await storage.readText(path) }];
 
 		const writer = storage.openWriter("/sessions/p/session.jsonl");
 		await writer.append('{"type":"session"}\n');
@@ -163,7 +165,7 @@ describe("SqlSessionStorage (SQLite backend)", () => {
 		await storage.rename("/sessions/p/b.jsonl", "/sessions/p/b.jsonl");
 		expect(await storage.readText("/sessions/p/b.jsonl")).toBe("from-a\n");
 		expect(await selectRows(client, `SELECT path, content FROM omp_session_files`)).toEqual([
-			{ path: "/sessions/p/b.jsonl", content: "from-a\n" },
+			{ path: "/sessions/p/b.jsonl", content: "" },
 		]);
 
 		await client.unsafe(`DELETE FROM omp_session_files`);
@@ -194,7 +196,7 @@ describe("SqlSessionStorage (SQLite backend)", () => {
 		await client.unsafe(`DELETE FROM omp_session_files WHERE path = ?`, [source]);
 		await expect(storage.rename(source, destination)).rejects.toMatchObject({ code: "ENOENT" });
 		expect(await selectRows(client, `SELECT path, content FROM omp_session_files`)).toEqual([
-			{ path: destination, content: "destination\n" },
+			{ path: destination, content: "" },
 		]);
 	});
 
@@ -220,7 +222,7 @@ describe("SqlSessionStorage (SQLite backend)", () => {
 		queries.length = 0;
 		expect(await storage.readTextSlices(path, 4, 3)).toEqual(["abcd", "hij"]);
 		expect(queries).toHaveLength(1);
-		expect(queries[0].sql).toContain("substr(cast(content AS blob)");
+		expect(queries[0].sql).toContain("WITH RECURSIVE");
 		expect(queries[0].sql).not.toMatch(NO_FULL_CONTENT_SELECT);
 
 		expect((await storage.readTextSlices(path, 100, 0))[0]).toBe("abcdefghij");
@@ -252,7 +254,7 @@ describe("SqlSessionStorage (SQLite backend)", () => {
 		const storage = await SqlSessionStorage.create({ client, table: "agent_sessions" });
 		await storage.writeText("/sessions/p/x.jsonl", "hello\n");
 		expect(await selectRows(client, `SELECT path, content FROM agent_sessions`)).toEqual([
-			{ path: "/sessions/p/x.jsonl", content: "hello\n" },
+			{ path: "/sessions/p/x.jsonl", content: "" },
 		]);
 		await expect(SqlSessionStorage.create({ client, table: "drop table users; --" })).rejects.toThrow(
 			/table name must match/,
@@ -276,9 +278,9 @@ describe("SqlSessionStorage (dialect-specific SQL)", () => {
 		expect(loadIndex?.sql).toContain("octet_length(content)");
 		expect(loadIndex?.sql).not.toMatch(/SELECT\s+path,\s*content\b/i);
 
-		const append = queries.find(q => q.sql.includes("ON CONFLICT") && q.sql.includes("||"));
-		for (const placeholder of ["$1", "$2", "$3"]) expect(append?.sql).toContain(placeholder);
-		expect(append?.sql).toMatch(/content = \w+\.content \|\| excluded\.content/);
+		const append = queries.find(q => q.sql.startsWith("WITH prev AS"));
+		for (const placeholder of ["$1", "$2", "$3", "$4"]) expect(append?.sql).toContain(placeholder);
+		expect(append?.sql).toContain("next_seq");
 		expect(storage.adapter).toBe("postgres");
 	});
 
@@ -297,18 +299,15 @@ describe("SqlSessionStorage (dialect-specific SQL)", () => {
 		expect(loadIndex?.sql).toContain("length(content)");
 		expect(loadIndex?.sql).not.toMatch(/SELECT\s+path,\s*content\b/i);
 
-		const upserts = queries.filter(q => q.sql.includes("ON DUPLICATE KEY UPDATE"));
-		expect(upserts).toHaveLength(2);
-		expect(upserts.every(query => !/VALUES\(\w+\)/i.test(query.sql))).toBe(true);
-
-		const replace = upserts.find(q => q.sql.includes("title_updated_at"));
-		const updateValues = ["body\n", expect.any(Number), null, null, null];
+		const replace = queries.find(
+			q => q.sql.includes("ON DUPLICATE KEY UPDATE") && q.sql.includes("title_updated_at"),
+		);
+		const updateValues = [expect.any(Number), 5, 2, null, null, null];
 		expect(replace?.values).toEqual(["/s/replace.jsonl", ...updateValues, ...updateValues]);
-
-		const append = upserts.find(q => q.sql.includes("CONCAT"));
-		expect(append?.sql).toContain("CONCAT(content, ?)");
+		const append = queries.find(q => q.sql.includes("ON DUPLICATE KEY UPDATE byte_len"));
+		expect(append?.sql).toContain("next_seq");
 		expect(append?.sql).not.toContain("$1");
-		expect(append?.values).toEqual(["/s/m.jsonl", "chunk\n", expect.any(Number), "chunk\n", expect.any(Number)]);
+		expect(append?.values).toEqual(["/s/m.jsonl", expect.any(Number), 6, 6, 6, expect.any(Number)]);
 		expect(storage.adapter).toBe("mysql");
 	});
 

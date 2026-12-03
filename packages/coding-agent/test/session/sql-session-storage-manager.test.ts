@@ -73,10 +73,7 @@ describe("SessionManager + SqlSessionStorage (SQLite)", () => {
 		}
 		expect(files[0].startsWith(sessionDir)).toBe(true);
 
-		const [row] = (await client.unsafe(`SELECT content FROM omp_session_files WHERE path = ?`, [files[0]])) as Array<{
-			content: string;
-		}>;
-		const lines = row.content
+		const lines = (await storage.readText(files[0]!))
 			.trim()
 			.split("\n")
 			.map(line => JSON.parse(line));
@@ -200,7 +197,9 @@ async function openHeldSession(adapter: SqlSessionStorageAdapter, url: string) {
 			sessionFile,
 			failures,
 			/** A full write of the table's rows, stated against a size or not; an append never runs it. */
-			fullWrite: new RegExp(`^(UPDATE ${table} SET content|INSERT INTO ${table} \\(path, content, mtime_ms, title)`),
+			fullWrite: new RegExp(
+				`^(UPDATE ${table} SET content|INSERT INTO ${table} \\(path, content, mtime_ms, byte_len, next_seq, title)`,
+			),
 			append: new RegExp(`^INSERT INTO ${table} \\(path, content, mtime_ms\\) VALUES`),
 			/**
 			 * Edit an entry in place and start `rewriteEntries()` (as `#markPendingRetryErrors` does); once its full write
@@ -227,10 +226,11 @@ async function openHeldSession(adapter: SqlSessionStorageAdapter, url: string) {
 			},
 			/** Counts of each text in the stored row (read past the storage index) and whether it matches the journal. */
 			async check(texts: string[]) {
-				const rows = (await raw.unsafe(`SELECT content FROM ${table} WHERE path = ${placeholder}`, [
-					sessionFile,
-				])) as Array<{ content: string }>;
-				const body = rows[0]?.content ?? "";
+				const rows = (await raw.unsafe(
+					`SELECT line FROM ${table}_entries WHERE path = ${placeholder} ORDER BY seq`,
+					[sessionFile],
+				)) as Array<{ line: string }>;
+				const body = rows.map(row => row.line).join("");
 				const ids = body
 					.split("\n")
 					.filter(line => line.length > 0)

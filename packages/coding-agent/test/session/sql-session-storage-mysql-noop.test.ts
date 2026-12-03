@@ -16,28 +16,49 @@ const result = (affectedRows: number, rows: unknown[] = []): SqlSessionStorageRe
 
 async function mysqlStorage() {
 	const rows = new Map<string, string>();
+	const entries = new Map<string, Map<number, string>>();
 	const client: SqlSessionStorageClient = {
 		options: { adapter: "mysql" },
 		async unsafe(sql: string, values: unknown[] = []) {
-			if (sql.startsWith("SELECT content")) {
+			if (sql.startsWith("WITH target AS")) {
 				const content = rows.get(values[0] as string);
 				return result(0, content === undefined ? [] : [{ content }]);
 			}
-			if (sql.startsWith("INSERT INTO")) {
-				rows.set(values[0] as string, values[1] as string);
+			if (sql.startsWith("DELETE FROM omp_session_files_entries")) {
+				const [path, last] = values as [string, number | undefined];
+				const lines = entries.get(path);
+				for (const seq of lines?.keys() ?? []) if (last === undefined || seq > last) lines!.delete(seq);
+				return result(0);
+			}
+			if (sql.startsWith("INSERT INTO omp_session_files_entries")) {
+				for (let i = 0; i < values.length; i += 4) {
+					const [path, seq, line] = values.slice(i, i + 3) as [string, number, string];
+					let lines = entries.get(path);
+					if (!lines) entries.set(path, (lines = new Map()));
+					lines.set(seq, line);
+					rows.set(
+						path,
+						[...lines]
+							.sort(([a], [b]) => a - b)
+							.map(([, text]) => text)
+							.join(""),
+					);
+				}
+				return result(1);
+			}
+			if (sql.startsWith("INSERT INTO omp_session_files")) {
+				rows.set(values[0] as string, "");
 				return result(1);
 			}
 			if (sql.startsWith("UPDATE")) {
-				const [content, , , , , path, expectedSize] = values as [string, ...unknown[]];
-				const row = rows.get(path as string);
-				// Missing, size-mismatched, or matched-but-unchanged rows all report affectedRows 0.
-				if (row === undefined || Buffer.byteLength(row, "utf8") !== expectedSize || row === content)
-					return result(0);
-				rows.set(path as string, content);
-				return result(1);
+				const path = values[6] as string;
+				const expectedSize = values[7];
+				const row = rows.get(path);
+				if (row === undefined || Buffer.byteLength(row, "utf8") !== expectedSize) return result(0);
+				// Exercise MySQL's matched-but-unchanged metadata result; entries still must be published.
+				return result(0);
 			}
-			// Schema setup; the index load starts empty.
-			if (/^(CREATE|ALTER) TABLE|^SELECT path/.test(sql)) return result(0);
+			if (/^(CREATE|ALTER) TABLE|^SELECT (path|byte_len)/.test(sql)) return result(0);
 			throw new Error(`mysqlFake: unhandled statement: ${sql.slice(0, 60)}`);
 		},
 		transaction: async callback => callback(client),
