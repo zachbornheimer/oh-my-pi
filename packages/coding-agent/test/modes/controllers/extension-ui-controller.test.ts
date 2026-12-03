@@ -369,6 +369,20 @@ describe("ExtensionUiController editor UI", () => {
 		h.term.type("x");
 		expect(seen).toEqual(["x", "y"]);
 	});
+	it("hands a key handler the draft it edits, so a chord can toggle text", async () => {
+		const h = makeHarness();
+		const ui = await h.init();
+		const remove = ui.composer!.addKeyHandler((key, draft) => {
+			if (key.id !== "b") return false;
+			draft.replaceRange(0, 0, "? ");
+			draft.setCursor(3);
+			return false;
+		});
+		h.term.type("ab");
+		expect(h.composer.text()).toBe("? ab");
+		expect(h.composer.cursor()).toBe(4);
+		remove();
+	});
 
 	it("shows line and view widgets above and below the composer", async () => {
 		const h = makeHarness();
