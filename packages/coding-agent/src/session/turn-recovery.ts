@@ -2069,6 +2069,11 @@ export class TurnRecovery {
 		return getRetryFallbackRevertPolicy(this.#host.settings);
 	}
 
+	/** Selector the active retry fallback replaced, when one is armed. */
+	get activeRetryFallbackOriginalSelector(): string | undefined {
+		return this.#activeRetryFallback?.originalSelector;
+	}
+
 	/** Clears fallback ownership after an explicit model change or a restore. */
 	clearActiveRetryFallback(): void {
 		this.#activeRetryFallback = undefined;
