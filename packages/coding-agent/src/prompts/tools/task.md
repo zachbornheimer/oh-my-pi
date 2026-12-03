@@ -64,7 +64,7 @@ Run one agent synchronously.
   - Only operator-approved models; no roles, arrays, globs or partial IDs.
   - Approved:
 {% for modelRole in perCallModelAdvertisement.roles %}
-    - {{ modelRole.patterns | join("`,`") | wrap("`", "`") }} ({{ modelRole.role }})
+    - {{ modelRole.patterns | join(["`", "`"] | join) | wrap("`", "`") }} ({{ modelRole.role }})
 {% endfor %}
 {% if not perCallModelAdvertisement.parentModelWithheld %}
     - your own current model
@@ -72,7 +72,7 @@ Run one agent synchronously.
     - the selected bundled/user agent's own configured model
   - A listed glob approves matching exact IDs; write the exact ID, NEVER the glob.
 {% if perCallModelAdvertisement.allowlist %}
-  - Allowlist: {{ perCallModelAdvertisement.allowlist | join("`,`") | wrap("`", "`") }} (must also be approved).
+  - Allowlist: {{ perCallModelAdvertisement.allowlist | join(["`", "`"] | join) | wrap("`", "`") }} (must also be approved).
 {% endif %}
   - An agent's `task.agentModelOverrides` entry or user-chosen effort conflicts with `model`.
   - Omit unless needed.
