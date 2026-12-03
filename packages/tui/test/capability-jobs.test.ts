@@ -14,7 +14,9 @@ import {
 describe("capability job tool names", () => {
 	it("mints the registry names from the gateway's server and tool names", () => {
 		expect(MCP_CAPABILITY_WAIT_TOOL_NAME).toBe(`mcp__${CAPABILITY_SERVER_NAME}_${CAPABILITY_WAIT_TOOL_NAME}`);
-		expect(MCP_CAPABILITY_RUN_COMMAND_TOOL_NAME).toBe(`mcp__${CAPABILITY_SERVER_NAME}_${CAPABILITY_RUN_COMMAND_TOOL_NAME}`);
+		expect(MCP_CAPABILITY_RUN_COMMAND_TOOL_NAME).toBe(
+			`mcp__${CAPABILITY_SERVER_NAME}_${CAPABILITY_RUN_COMMAND_TOOL_NAME}`,
+		);
 	});
 
 	it("matches only the gateway's own server and tool pair", () => {

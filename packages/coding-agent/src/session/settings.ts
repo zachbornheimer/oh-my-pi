@@ -1801,7 +1801,7 @@ export function hotReloadSettings(settings: Parameters<typeof cfgHotReloadEnable
 		mcpServers: cfgHotReloadMcpServers.get(settings),
 		binary: cfgHotReloadBinary.get(settings),
 	};
-}/** Master switch for live session hot-reload across all subsystems (`hotReload.enabled`). */
+} /** Master switch for live session hot-reload across all subsystems (`hotReload.enabled`). */
 export const cfgHotReloadEnabled = register({
 	id: "hotReload.enabled",
 	type: "boolean",

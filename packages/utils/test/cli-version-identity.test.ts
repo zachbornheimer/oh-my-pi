@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "bun:test";
 import { run } from "../src/cli";
 import { BUILD_IDENTITY, VERSION, VERSION_LABEL } from "../src/dirs";
 
-
 describe("release build identity", () => {
 	it("labels the banner with the identity when a release build names one", () => {
 		expect(VERSION_LABEL).toBe(BUILD_IDENTITY || `v${VERSION}`);

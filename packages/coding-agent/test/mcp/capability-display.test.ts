@@ -89,7 +89,9 @@ describe("MCPTool capability display", () => {
 			label: "read",
 			args: { path: "x" },
 		});
-		expect(capabilityDisplay(CAPABILITY_SERVER_NAME, "tool_call", { address: "omp/fetch", args: { url: "u" } })).toEqual({
+		expect(
+			capabilityDisplay(CAPABILITY_SERVER_NAME, "tool_call", { address: "omp/fetch", args: { url: "u" } }),
+		).toEqual({
 			label: "fetch",
 			args: { url: "u" },
 		});

@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "bun:test";
 import { ExtensionRuntime } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
-import { ExtensionRunner, testSetExtensionHandlerTimeoutMs } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/runner";
+import {
+	ExtensionRunner,
+	testSetExtensionHandlerTimeoutMs,
+} from "@oh-my-pi/pi-coding-agent/extensibility/extensions/runner";
 import type {
 	Extension,
 	ExtensionContextActions,
@@ -34,7 +37,13 @@ function makeExtension(path: string, handlers: Record<string, TestHandler[]>): E
 }
 
 function createRunner(extensions: Extension[] = []): ExtensionRunner {
-	return new ExtensionRunner(extensions, new ExtensionRuntime(), "/test", SessionManager.inMemory("/test"), {} as never);
+	return new ExtensionRunner(
+		extensions,
+		new ExtensionRuntime(),
+		"/test",
+		SessionManager.inMemory("/test"),
+		{} as never,
+	);
 }
 
 function contextActions(overrides: Partial<ExtensionContextActions> = {}): ExtensionContextActions {
@@ -101,9 +110,9 @@ describe("ExtensionRunner ctx.shake", () => {
 		const shakeSpy = vi.fn().mockResolvedValue(result);
 		const runner = createRunner();
 		runner.initialize({} as never, contextActions({ shake: shakeSpy }));
-		await expect(runner.createContext().shake("elide", { toolResultsOnly: true, requireArtifact: true })).resolves.toBe(
-			result,
-		);
+		await expect(
+			runner.createContext().shake("elide", { toolResultsOnly: true, requireArtifact: true }),
+		).resolves.toBe(result);
 		expect(shakeSpy).toHaveBeenCalledWith("elide", { toolResultsOnly: true, requireArtifact: true });
 	});
 
