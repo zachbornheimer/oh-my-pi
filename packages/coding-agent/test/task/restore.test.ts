@@ -162,6 +162,7 @@ describe("restoreSession (omp --restore)", () => {
 			sessionManager: active,
 			asyncJobManager: manager,
 			settings: Settings.isolated(),
+			parkedToolCalls: () => [],
 			restoreInterruptedTurn: restoreTurn,
 		} as unknown as AgentSession;
 
@@ -222,6 +223,7 @@ describe("restoreSession (omp --restore)", () => {
 			sessionManager: active,
 			asyncJobManager: manager,
 			settings: Settings.isolated(),
+			parkedToolCalls: () => [],
 			restoreInterruptedTurn: async () => false,
 		} as unknown as AgentSession;
 
@@ -264,6 +266,7 @@ const pending = Promise.withResolvers<typeof result>();
 			sessionManager: first,
 			asyncJobManager: manager,
 			settings: Settings.isolated(),
+			parkedToolCalls: () => [],
 			restoreInterruptedTurn: async () => false,
 		} as unknown as AgentSession;
 		try {
@@ -282,6 +285,7 @@ const pending = Promise.withResolvers<typeof result>();
 					sessionManager: second,
 					asyncJobManager: manager,
 					settings: Settings.isolated(),
+					parkedToolCalls: () => [],
 					restoreInterruptedTurn: async () => false,
 				} as unknown as AgentSession;
 				expect((await restoreSession(secondRun)).subagents).toEqual(["Cut"]);
@@ -355,6 +359,7 @@ const pending = Promise.withResolvers<typeof result>();
 		const session = {
 			sessionManager: { getSessionFile: () => mainFile, getEntries: () => main.getEntries() },
 			asyncJobManager: manager,
+			parkedToolCalls: () => [],
 			restoreInterruptedTurn: async () => true,
 		} as unknown as AgentSession;
 
