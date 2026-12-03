@@ -699,6 +699,13 @@ function formatShellResetNotice(result: BashResult | BashInteractiveResult, sess
 	return reset.length > 0 ? `[next call: ${reset.join(", ")}]` : undefined;
 }
 
+/**
+ * Appended when a deadline kill leaves no output at all. The usual cause is a pipeline such as `cmd | tail`: the reader
+ * holds everything in its own buffer until EOF and dies with the pipeline, so nothing ever reaches this tool.
+ */
+export const EMPTY_TIMEOUT_NOTICE =
+	"[No output was captured before the deadline. If the command ended in a pipe such as `| tail` or `| head`, that reader's buffer was killed with it; redirect to a file (`cmd > file 2>&1`), run the call with `async: true`, and read the file.]";
+
 function normalizeResultOutput(result: BashResult | BashInteractiveResult): string {
 	return result.output || "";
 }
@@ -1456,6 +1463,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			if (lead !== `[${message}]` && !lead.startsWith(`[${message}]\n`)) {
 				outputLines.push("", `[${message}]`);
 			}
+			if (!normalizeResultOutput(result).trim() && !shaped?.text) outputLines.push("", EMPTY_TIMEOUT_NOTICE);
 			const timeoutOutputText = await enforceInlineByteCap(outputLines.join("\n"), inlineCap);
 			const timeoutBuilder = toolResult(details).content([
 				{ type: "text", text: timeoutOutputText },
