@@ -229,9 +229,11 @@ function buildQueries(adapter: SqlSessionStorageAdapter, table: string, entriesT
 				joinSql("ALTER TABLE ", table, " ADD COLUMN title_updated_at VARCHAR(64) NULL"),
 			],
 			probeSchemaColumns: joinSql(
-				"SELECT byte_len, next_seq, title, title_source, title_updated_at FROM ",
+				"SELECT f.byte_len, f.next_seq, f.title, f.title_source, f.title_updated_at, e.seq, e.line, e.byte_len FROM ",
 				table,
-				" WHERE 1 = 0",
+				" f LEFT JOIN ",
+				entriesTable,
+				" e ON e.path = f.path WHERE 1 = 0",
 			),
 			upsertReplace: joinSql(
 				"INSERT INTO ",
@@ -360,9 +362,11 @@ function buildQueries(adapter: SqlSessionStorageAdapter, table: string, entriesT
 			joinSql("ALTER TABLE ", table, " ADD COLUMN title_updated_at TEXT"),
 		],
 		probeSchemaColumns: joinSql(
-			"SELECT byte_len, next_seq, title, title_source, title_updated_at FROM ",
+			"SELECT f.byte_len, f.next_seq, f.title, f.title_source, f.title_updated_at, e.seq, e.line, e.byte_len FROM ",
 			table,
-			" WHERE 1 = 0",
+			" f LEFT JOIN ",
+			entriesTable,
+			" e ON e.path = f.path WHERE 1 = 0",
 		),
 		upsertReplace: joinSql(
 			"INSERT INTO ",
@@ -731,7 +735,7 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 	}
 
 	async init(): Promise<void> {
-		if (!this.#createTable) return;
+		if (!this.#createTable || (await this.#hasSchemaColumns())) return;
 		await this.#client.unsafe(this.#q.createTable);
 		await this.#client.unsafe(this.#q.createEntriesTable);
 		// ALTER TABLE takes the table's exclusive lock before it can see the column exists, so on a
@@ -752,7 +756,12 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 			return true;
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
-			if (!/no such column|unknown column|column .+ does not exist/i.test(message)) throw error;
+			if (
+				!/no such (?:column|table)|unknown column|column .+ does not exist|relation .+ does not exist|table .+ doesn't exist/i.test(
+					message,
+				)
+			)
+				throw error;
 			return false;
 		}
 	}

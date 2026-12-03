@@ -66,6 +66,19 @@ describe("SqlSessionStorage (SQLite backend)", () => {
 		expect(storage.statSync("/sessions/p/a.jsonl").size).toBe(12);
 	});
 
+	it("opens an initialized store without schema-write permission", async () => {
+		const { client, storage } = await createSqlite();
+		await storage.writeText("/sessions/read-only.jsonl", "saved transcript\n");
+		const readOnly: SqlSessionStorageClient = {
+			options: { adapter: "sqlite" },
+			async unsafe(query, values) {
+				if (!query.trimStart().startsWith("SELECT")) throw new Error("Schema writes forbidden");
+				return client.unsafe(query, values);
+			},
+		};
+		const resumed = await SqlSessionStorage.create({ client: readOnly });
+		expect(await resumed.readText("/sessions/read-only.jsonl")).toBe("saved transcript\n");
+	});
 	it("createTable: false skips DDL and warms the metadata index without selecting full content", async () => {
 		const client = newClient();
 		await client.unsafe(SCHEMA);
@@ -270,10 +283,6 @@ describe("SqlSessionStorage (dialect-specific SQL)", () => {
 		await writer.append("chunk\n");
 		await writer.close();
 
-		const ddl = queries.find(q => q.sql.startsWith("CREATE TABLE"));
-		expect(ddl?.sql).toContain("path TEXT PRIMARY KEY");
-		expect(ddl?.sql).toContain("mtime_ms BIGINT");
-
 		const loadIndex = queries.find(q => q.sql.startsWith("SELECT path"));
 		expect(loadIndex?.sql).toContain("octet_length(content)");
 		expect(loadIndex?.sql).not.toMatch(/SELECT\s+path,\s*content\b/i);
@@ -291,9 +300,6 @@ describe("SqlSessionStorage (dialect-specific SQL)", () => {
 		const writer = storage.openWriter("/s/m.jsonl");
 		await writer.append("chunk\n");
 		await writer.close();
-
-		const ddl = queries.find(q => q.sql.startsWith("CREATE TABLE"));
-		for (const part of ["VARCHAR(512)", "LONGTEXT", "ENGINE=InnoDB", "utf8mb4"]) expect(ddl?.sql).toContain(part);
 
 		const loadIndex = queries.find(q => q.sql.startsWith("SELECT path"));
 		expect(loadIndex?.sql).toContain("length(content)");

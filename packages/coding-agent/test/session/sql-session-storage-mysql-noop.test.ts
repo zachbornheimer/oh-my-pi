@@ -58,7 +58,7 @@ async function mysqlStorage() {
 				// Exercise MySQL's matched-but-unchanged metadata result; entries still must be published.
 				return result(0);
 			}
-			if (/^(CREATE|ALTER) TABLE|^SELECT (path|byte_len)/.test(sql)) return result(0);
+			if (/^(CREATE|ALTER) TABLE|^SELECT (path|byte_len|f\.byte_len)/.test(sql)) return result(0);
 			throw new Error(`mysqlFake: unhandled statement: ${sql.slice(0, 60)}`);
 		},
 		transaction: async callback => callback(client),
