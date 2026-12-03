@@ -155,6 +155,7 @@ async function findRevivals(session: AgentSession): Promise<Revival[]> {
 			continue;
 		}
 		const id = sub.agentId;
+		if (session.asyncJobManager?.getJob(id)) continue;
 		const ref = registry.get(id);
 		const init = extractSessionInit(sub.entries);
 		if (!ref?.sessionFile || ref.kind !== "sub" || !init || init.isolated) {
