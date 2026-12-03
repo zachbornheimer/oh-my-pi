@@ -267,6 +267,7 @@ describe("restoreSession (omp --restore)", () => {
 			sessionManager: active,
 			asyncJobManager: manager,
 			settings: Settings.isolated(),
+			parkedToolCalls: () => [],
 			restoreInterruptedTurn: restoreTurn,
 		} as unknown as AgentSession;
 
