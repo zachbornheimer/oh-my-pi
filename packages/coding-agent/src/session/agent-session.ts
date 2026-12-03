@@ -249,11 +249,7 @@ import { getMnemopiSessionState, type MnemopiSessionState, setMnemopiSessionStat
 import { MAGIC_KEYWORDS, type MagicKeywordContext, type MagicKeywordId } from "../modes/magic-keywords";
 import { containsMagicKeyword } from "./magic-keywords";
 import { parseTurnBudget } from "../modes/turn-budget";
-import {
-	computeNonMessageTokens,
-	type SystemPromptSources,
-	estimateContextToolSchemaTokens,
-} from "./context-usage";
+import { computeNonMessageTokens, type SystemPromptSources, estimateContextToolSchemaTokens } from "./context-usage";
 import { type PlanApprovalDetails, resolveApprovedPlan } from "../plan-mode/approved-plan";
 import { listPlanFiles, readPlanFile, resolvePlanFilePath } from "../plan-mode/plan-files";
 import { loadOverallPlanReference } from "../plan-mode/plan-handoff";
@@ -4892,7 +4888,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		source?: string,
 		supersedes?: { topic?: string; clears?: readonly string[] },
 	): void {
-		this.#emit({ type: "notice", level, message, source, ...(supersedes ? { topic: supersedes.topic, clears: supersedes.clears } : {}) });
+		this.#emit({
+			type: "notice",
+			level,
+			message,
+			source,
+			...(supersedes ? { topic: supersedes.topic, clears: supersedes.clears } : {}),
+		});
 	}
 
 	/** Prompts scheduled with `/schedule`; inert until a host calls `start()`. */

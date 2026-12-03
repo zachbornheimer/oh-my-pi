@@ -1441,23 +1441,36 @@ export interface ResolvedExternalSearchUrl {
 }
 
 /** Suggest a unique suffix, case correction, or the nearest existing directory. */
-export async function missingPathRecovery(missing: string, cwd: string, signal?: AbortSignal): Promise<string | undefined> {
+export async function missingPathRecovery(
+	missing: string,
+	cwd: string,
+	signal?: AbortSignal,
+): Promise<string | undefined> {
 	if (missing.includes("://")) return undefined;
 	const suffix = await findUniqueWorkspaceSuffix(missing, cwd, signal);
 	if (suffix) return `Did you mean \`${suffix.displayPath}\`?`;
 	let existing = path.resolve(cwd, missing);
 	const walked: string[] = [];
 	while (existing !== path.dirname(existing)) {
-		try { if ((await fs.promises.stat(existing)).isDirectory()) break; } catch {}
+		try {
+			if ((await fs.promises.stat(existing)).isDirectory()) break;
+		} catch {}
 		walked.unshift(path.basename(existing));
 		existing = path.dirname(existing);
 	}
 	let entries: fs.Dirent[];
-	try { entries = await fs.promises.readdir(existing, { withFileTypes: true }); } catch { return undefined; }
+	try {
+		entries = await fs.promises.readdir(existing, { withFileTypes: true });
+	} catch {
+		return undefined;
+	}
 	const where = formatPathRelativeToCwd(existing, cwd) || ".";
 	const twin = entries.find(entry => entry.name.toLowerCase() === walked[0]?.toLowerCase());
 	if (twin) return `Did you mean \`${path.join(where, twin.name)}\`? Names are case-sensitive.`;
-	const names = entries.map(entry => entry.isDirectory() ? `${entry.name}/` : entry.name).sort().slice(0, 12);
+	const names = entries
+		.map(entry => (entry.isDirectory() ? `${entry.name}/` : entry.name))
+		.sort()
+		.slice(0, 12);
 	const more = entries.length - names.length;
 	return `\`${where}\` exists and holds: ${names.join(", ")}${more > 0 ? ` (+${more} more)` : ""}`;
 }

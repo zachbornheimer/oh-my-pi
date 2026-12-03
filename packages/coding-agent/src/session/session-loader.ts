@@ -185,10 +185,12 @@ export function parseSessionContent(content: string): SessionLoadResult {
 
 const SQL_HEADER_PREFIX_BYTES = 1024 * 1024;
 
+/** The session id from a bounded SQL prefix, past the optional title slot. */
 async function readSqlHeaderId(filePath: string, storage: SessionStorage): Promise<string | undefined> {
 	const [prefix] = await storage.readTextSlices(filePath, SQL_HEADER_PREFIX_BYTES, 0);
 	const firstEnd = prefix.indexOf("\n");
-	const tooLarge = () => new Error(`Session header at "${filePath}" exceeds the ${SQL_HEADER_PREFIX_BYTES}-byte prefix bound.`);
+	const tooLarge = () =>
+		new Error(`Session header at "${filePath}" exceeds the ${SQL_HEADER_PREFIX_BYTES}-byte prefix bound.`);
 	if (firstEnd < 0) throw tooLarge();
 	let line = prefix.slice(0, firstEnd);
 	if (parseTitleSlotLine(line)) {
