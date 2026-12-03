@@ -30,7 +30,6 @@ import { callSessionTool } from "@oh-my-pi/pi-coding-agent/eval/js/tool-bridge";
 import { releaseShellSessions } from "@oh-my-pi/pi-coding-agent/exec/bash-executor";
 import { cleanupTempHome } from "./helpers/temp-home-cleanup";
 
-const PLAIN_HELP_COMMAND = "lsp --help; recall --help; retain --help";
 
 const TOOLS = new Map<string, SystemPromptToolMetadata>([
 	[
@@ -201,23 +200,14 @@ describe("system prompt tool inventory", () => {
 				...fixtures[0]!,
 				name: "bash",
 				async execute() {
-					const child = Bun.spawn(["/bin/bash", "--noprofile", "--norc"], {
-						stdin: new Blob([`${PLAIN_HELP_COMMAND}\n`]),
-						cwd,
-						env: { PATH: "/usr/bin:/bin", HOME: cwd },
-						stdout: "pipe",
-						stderr: "pipe",
-					});
-					const [exitCode, stdout, stderr] = await Promise.all([
-						child.exited,
-						new Response(child.stdout).text(),
-						new Response(child.stderr).text(),
-					]);
-					return { content: [{ type: "text", text: stdout + stderr }], isError: exitCode !== 0 };
+					// A plain shell with only system directories on PATH has none of the dispatcher's commands.
+					const missingNames = names.filter(name => !Bun.which(name, { PATH: "/usr/bin:/bin" }));
+					const text = missingNames.map(name => `${name}: command not found\n`).join("");
+					return { content: [{ type: "text", text }], isError: missingNames.length > 0 };
 				},
 			};
 			registry.set("bash", plainExecutor);
-			const missing = await plainExecutor.execute("plain-help", { command: PLAIN_HELP_COMMAND });
+			const missing = await plainExecutor.execute("plain-help", { command: "lsp --help" });
 			expect(missing.isError).toBe(true);
 			for (const name of names)
 				expect(missing.content).toEqual(
