@@ -26,6 +26,7 @@ Run one agent synchronously.
 {% endif %}
 
 # Inputs
+- `ataskId`: reuse an existing objective without changing its checks. While this session holds a live atask claim on its worktree, omit `ataskId`, `proof` and `regression` (or pass that claim's id): the worker edits that worktree under your claim, files no objective, and you keep `atask log`, verification and completion.
 
 - `agent`: most specific{% if batchEnabled %}, inside each `tasks[]` item, NEVER at the top level{% endif %}.
   - Omit only for the default (`{{defaultAgent}}`); NEVER name it.

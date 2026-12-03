@@ -1,3 +1,17 @@
+import * as ataskModule from "@oh-my-pi/pi-coding-agent/task/atask";
+import * as ataskRestoreModule from "@oh-my-pi/pi-coding-agent/task/atask-restore";
+const ROUTING_TASK_ID = "at-carry-routing-fixture";
+beforeEach(() => {
+	vi.spyOn(ataskRestoreModule, "recordAtaskTaskRestore").mockResolvedValue(undefined);
+	vi.spyOn(ataskModule, "runAtaskTask").mockImplementation(async (options, body) =>
+		body(
+			options.task,
+			options.cwd,
+			options.taskId ?? ROUTING_TASK_ID,
+			options.signal ?? new AbortController().signal,
+		),
+	);
+});
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AgentToolCall, SpeculativeLaunchAuthorizer } from "@oh-my-pi/pi-agent-core";
 import type { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async/job-manager";
@@ -22,8 +36,8 @@ interface SpawnEvents {
 const args = {
 	context: "ctx",
 	tasks: [
-		{ name: "Alpha", agent: "task", task: "Do A." },
-		{ name: "Beta", agent: "task", task: "Do B." },
+		{ ataskId: ROUTING_TASK_ID, name: "Alpha", agent: "task", task: "Do A." },
+		{ name: "Beta", agent: "task", task: "Do B.", ataskId: ROUTING_TASK_ID },
 	],
 };
 const json = JSON.stringify(args);
@@ -157,7 +171,7 @@ describe("task speculative launch", () => {
 		const { tool, manager, session } = await openSession();
 		const submitted = {
 			context: "ctx",
-			tasks: [{ name: "Alpha", agent: "task", task: "Do A.", model: [] as string[] }],
+			tasks: [{ ataskId: ROUTING_TASK_ID, name: "Alpha", agent: "task", task: "Do A.", model: [] as string[] }],
 		};
 		const original = structuredClone(submitted);
 		session.update(toolCall, JSON.stringify(submitted));
@@ -176,8 +190,8 @@ describe("task speculative launch", () => {
 		{
 			label: "contains duplicate names",
 			tasks: [
-				{ name: "Alpha", task: "Do A." },
-				{ name: "alpha", task: "dup" },
+				{ ataskId: ROUTING_TASK_ID, name: "Alpha", task: "Do A." },
+				{ ataskId: ROUTING_TASK_ID, name: "alpha", task: "dup" },
 			],
 		},
 		{ label: "changes after launch", tasks: [{ ...args.tasks[0], task: "Do something else." }, args.tasks[1]] },
