@@ -50,8 +50,8 @@ export const MULTIPLEXER_ENV_KEYS: readonly string[] = [
 	"WMUX_SURFACE_ID",
 	"ORCA_PANE_KEY",
 	"ORCA_WORKTREE_ID",
-  "TERN_PANE_SOCKET",
-  "TERN_PANE",
+	"TERN_PANE_SOCKET",
+	"TERN_PANE",
 	"TERM",
 ];
 
