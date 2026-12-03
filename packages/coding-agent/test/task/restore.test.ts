@@ -252,11 +252,11 @@ describe("restoreSession (omp --restore)", () => {
 		const first = await SessionManager.open(mainFile);
 		recordSessionActivation(first);
 		const result = taskResult("Cut", "Cut", { agentSource: "user", task: "Cut task", output: "done" });
-const pending = Promise.withResolvers<typeof result>();
+		const pending = Promise.withResolvers<typeof result>();
 		const started = Promise.withResolvers<void>();
 		const followUp = vi
 			.spyOn(executorModule, "runSubagentFollowUpTurn")
-.mockImplementationOnce(() => {
+			.mockImplementationOnce(() => {
 				started.resolve();
 				return pending.promise;
 			})

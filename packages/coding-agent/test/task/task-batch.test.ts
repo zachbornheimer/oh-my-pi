@@ -4,7 +4,12 @@ const ROUTING_TASK_ID = "at-carry-routing-fixture";
 beforeEach(() => {
 	vi.spyOn(ataskRestoreModule, "recordAtaskTaskRestore").mockResolvedValue(undefined);
 	vi.spyOn(ataskModule, "runAtaskTask").mockImplementation(async (options, body) =>
-		body(options.task, options.cwd, options.taskId ?? ROUTING_TASK_ID, options.signal ?? new AbortController().signal),
+		body(
+			options.task,
+			options.cwd,
+			options.taskId ?? ROUTING_TASK_ID,
+			options.signal ?? new AbortController().signal,
+		),
 	);
 });
 /**
@@ -240,9 +245,17 @@ describe("task.batch validation", () => {
 		[true, stale, "uses `outputSchema`"],
 		[false, { agent: "task", tasks: [{ ataskId: ROUTING_TASK_ID, task: "Work." }] }, "task.batch is disabled"],
 		[false, { ataskId: ROUTING_TASK_ID, agent: "task", task: "Work.", context: "Bg." }, "task.batch is disabled"],
-		[true, { ataskId: ROUTING_TASK_ID, task: "Work.", tasks: [{ ataskId: ROUTING_TASK_ID, task: "Other." }] }, "not part of the batch shape"],
+		[
+			true,
+			{ ataskId: ROUTING_TASK_ID, task: "Work.", tasks: [{ ataskId: ROUTING_TASK_ID, task: "Other." }] },
+			"not part of the batch shape",
+		],
 		[true, { tasks: [] }, "Missing `tasks`"],
-		[true, { tasks: [{ ataskId: ROUTING_TASK_ID, task: "Work." }, { name: "Beta" }] }, "Task 2 (`Beta`) is missing `task`"],
+		[
+			true,
+			{ tasks: [{ ataskId: ROUTING_TASK_ID, task: "Work." }, { name: "Beta" }] },
+			"Task 2 (`Beta`) is missing `task`",
+		],
 		[true, { context: "S.", tasks: "not a JSON array" }, "not a JSON string"],
 		[true, { tasks: [{ ataskId: ROUTING_TASK_ID, task: "Work." }] }, "Missing `context`"],
 		[true, { tasks: dupes }, "Duplicate task name"],
@@ -277,7 +290,12 @@ describe("task.batch validation", () => {
 		const spawns = captureSpawns();
 		const tool = await taskTool({ "async.enabled": false, "task.batch": true });
 		const tasks = JSON.stringify([
-			{ ataskId: ROUTING_TASK_ID, name: "Alpha", task: "line one\\nline two\\nline three", solutionSpace: "Open-ended" },
+			{
+				ataskId: ROUTING_TASK_ID,
+				name: "Alpha",
+				task: "line one\\nline two\\nline three",
+				solutionSpace: "Open-ended",
+			},
 		]);
 
 		const result = await tool.execute("string-tasks", {
@@ -298,7 +316,10 @@ describe("task.batch validation", () => {
 		expect(tool.lenientArgValidation).toBe(true);
 
 		const text = firstText(
-			await tool.execute("tc", { context: "Background.", tasks: [{ ataskId: ROUTING_TASK_ID, name: "Alpha", task: "Work." }] }),
+			await tool.execute("tc", {
+				context: "Background.",
+				tasks: [{ ataskId: ROUTING_TASK_ID, name: "Alpha", task: "Work." }],
+			}),
 		);
 		expect(text).toContain("task.batch is disabled");
 		expect(text).not.toContain("was missing");
@@ -336,7 +357,13 @@ describe("task.batch validation", () => {
 
 		const placeholder = await callThroughAgentLoop(
 			tool,
-			wrap({ ataskId: ROUTING_TASK_ID, agent: "task", task: "Do A.", solutionSpace: "bounded", model: options.model }),
+			wrap({
+				ataskId: ROUTING_TASK_ID,
+				agent: "task",
+				task: "Do A.",
+				solutionSpace: "bounded",
+				model: options.model,
+			}),
 		);
 		const omitted = await tool.execute(
 			"omitted-model",
@@ -370,7 +397,14 @@ describe("task.batch validation", () => {
 				"task.structured": options.structured,
 				"task.isolation.enabled": options.isolation,
 			});
-			const item = { ataskId: ROUTING_TASK_ID, name: "Alpha", agent: "task", task: "Do A.", solutionSpace: "c", model: "stub/model-b" };
+			const item = {
+				ataskId: ROUTING_TASK_ID,
+				name: "Alpha",
+				agent: "task",
+				task: "Do A.",
+				solutionSpace: "c",
+				model: "stub/model-b",
+			};
 
 			const toolResult = await callThroughAgentLoop(
 				tool,
@@ -419,7 +453,13 @@ describe("task.batch spawning", () => {
 			context: "# Goal\nShared background.",
 			tasks: [
 				{ ataskId: ROUTING_TASK_ID, name: "Alpha", task: "Do A.", outputSchema: alphaSchema, schemaMode: "strict" },
-				{ ataskId: ROUTING_TASK_ID, name: "Beta", task: "Do B.", outputSchema: betaSchema, schemaMode: "permissive" },
+				{
+					ataskId: ROUTING_TASK_ID,
+					name: "Beta",
+					task: "Do B.",
+					outputSchema: betaSchema,
+					schemaMode: "permissive",
+				},
 			],
 		} as TaskParams);
 
@@ -477,7 +517,13 @@ describe("task.batch spawning", () => {
 			context: "Shared routing context.",
 			tasks: [
 				{ ataskId: ROUTING_TASK_ID, name: "Scout", agent: "scout", task: "Investigate." },
-				{ ataskId: ROUTING_TASK_ID, name: "Review", agent: "reviewer", task: "Review.", outputSchema: callerSchema },
+				{
+					ataskId: ROUTING_TASK_ID,
+					name: "Review",
+					agent: "reviewer",
+					task: "Review.",
+					outputSchema: callerSchema,
+				},
 			],
 		} as TaskParams);
 
@@ -530,7 +576,8 @@ describe("task.batch spawning", () => {
 		});
 		const callerSchema = { type: "object", properties: { caller: { type: "number" } } };
 
-		const result = await tool.execute("tc-flat", { ataskId: ROUTING_TASK_ID,
+		const result = await tool.execute("tc-flat", {
+			ataskId: ROUTING_TASK_ID,
 			agent: "task",
 			name: "Flat",
 			task: "Do the thing.",
@@ -556,7 +603,8 @@ describe("task.batch spawning", () => {
 		const spawns = captureSpawns();
 		const { tool, manager } = await asyncTool();
 
-		const result = await tool.execute("tc-prose", { ataskId: ROUTING_TASK_ID,
+		const result = await tool.execute("tc-prose", {
+			ataskId: ROUTING_TASK_ID,
 			agent: "task",
 			name: "Prose",
 			task: "Do the thing.",
@@ -595,10 +643,16 @@ describe("task.batch spawning", () => {
 		const spawns = captureSpawns();
 		const run = async (settings: Record<string, unknown>, params: TaskParams) =>
 			(await taskTool({ "async.enabled": false, ...settings })).execute("tc-effort", params);
-		const batch = { context: "Shared.", tasks: [{ ataskId: ROUTING_TASK_ID, name: "Solo", task: "Reply OK.", effort: "hi" }] } as TaskParams;
+		const batch = {
+			context: "Shared.",
+			tasks: [{ ataskId: ROUTING_TASK_ID, name: "Solo", task: "Reply OK.", effort: "hi" }],
+		} as TaskParams;
 
 		// Stale or model-invented calls carry the unadvertised field in both shapes.
-		await run({ "task.batch": false }, { ataskId: ROUTING_TASK_ID, task: "Reply OK.", solutionSpace: "One exact response.", effort: "hi" });
+		await run(
+			{ "task.batch": false },
+			{ ataskId: ROUTING_TASK_ID, task: "Reply OK.", solutionSpace: "One exact response.", effort: "hi" },
+		);
 		await run({ "task.batch": true }, batch);
 		await run({ "task.batch": true, "task.enableEffort": true }, batch);
 
@@ -614,7 +668,11 @@ describe("task.batch spawning", () => {
 		const tool = await taskTool({ "async.enabled": false, "task.batch": false });
 
 		const text = firstText(
-			await tool.execute("tc", { ataskId: ROUTING_TASK_ID, name: "MissingArtifact", task: "Return a long report." } as TaskParams),
+			await tool.execute("tc", {
+				ataskId: ROUTING_TASK_ID,
+				name: "MissingArtifact",
+				task: "Return a long report.",
+			} as TaskParams),
 		);
 
 		expect(text).not.toContain("agent://MissingArtifact");

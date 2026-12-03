@@ -10,11 +10,22 @@ export interface SessionConsultParams {
 }
 const CONSULT_TOOLS = new Set(["read", "find", "grep", "glob", "yield"]);
 /** Historical read-only questions are not objectives; writable forks fail closed. */
-export function isReadOnlySessionConsult(params: SessionConsultParams, agent?: Omit<AgentDefinition, "tools"> & { readonly tools?: readonly string[] }): boolean {
-	return params.agent === "seance" && !!params.sourceSession?.trim() && params.isolated !== true &&
-		!params.tools?.length && agent?.name === "seance" && agent.source === "bundled" &&
-		!!agent.tools?.length && agent.tools.includes("read") && agent.tools.every(tool => CONSULT_TOOLS.has(tool)) &&
-		(!agent.spawns || (Array.isArray(agent.spawns) && agent.spawns.length === 0));
+export function isReadOnlySessionConsult(
+	params: SessionConsultParams,
+	agent?: Omit<AgentDefinition, "tools"> & { readonly tools?: readonly string[] },
+): boolean {
+	return (
+		params.agent === "seance" &&
+		!!params.sourceSession?.trim() &&
+		params.isolated !== true &&
+		!params.tools?.length &&
+		agent?.name === "seance" &&
+		agent.source === "bundled" &&
+		!!agent.tools?.length &&
+		agent.tools.includes("read") &&
+		agent.tools.every(tool => CONSULT_TOOLS.has(tool)) &&
+		(!agent.spawns || (Array.isArray(agent.spawns) && agent.spawns.length === 0))
+	);
 }
 /** The exemption owns both durable restore recording and the atask lifecycle. */
 export async function runTaskOrSessionConsult<T>(

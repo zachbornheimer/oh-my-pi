@@ -4,7 +4,12 @@ const ROUTING_TASK_ID = "at-carry-routing-fixture";
 beforeEach(() => {
 	vi.spyOn(ataskRestoreModule, "recordAtaskTaskRestore").mockResolvedValue(undefined);
 	vi.spyOn(ataskModule, "runAtaskTask").mockImplementation(async (options, body) =>
-		body(options.task, options.cwd, options.taskId ?? ROUTING_TASK_ID, options.signal ?? new AbortController().signal),
+		body(
+			options.task,
+			options.cwd,
+			options.taskId ?? ROUTING_TASK_ID,
+			options.signal ?? new AbortController().signal,
+		),
 	);
 });
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
@@ -35,7 +40,7 @@ const args = {
 	context: "ctx",
 	tasks: [
 		{ ataskId: ROUTING_TASK_ID, name: "Alpha", agent: "task", task: "Do A." },
-		{ name: "Beta", agent: "task", task: "Do B.", ataskId: ROUTING_TASK_ID }
+		{ name: "Beta", agent: "task", task: "Do B.", ataskId: ROUTING_TASK_ID },
 	],
 };
 const json = JSON.stringify(args);
@@ -192,7 +197,7 @@ describe("task speculative launch", () => {
 				{ ataskId: ROUTING_TASK_ID, name: "alpha", task: "dup" },
 			],
 		},
-		{ label: "changes after launch", tasks: [{  ...args.tasks[0], task: "Do something else." }, args.tasks[1]] },
+		{ label: "changes after launch", tasks: [{ ...args.tasks[0], task: "Do something else." }, args.tasks[1]] },
 	])("aborts started agents when the final call $label", async ({ label, tasks }) => {
 		const { session } = await openSession();
 		session.update(toolCall, alphaClosed);

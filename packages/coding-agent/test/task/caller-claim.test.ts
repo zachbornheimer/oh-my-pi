@@ -94,15 +94,25 @@ describe("task spawn under the caller's claim", () => {
 			await Bun.write(path.join(options.cwd, "scratch.txt"), "edited by worker\n");
 			return taskResult(options.id ?? "?", agent.name);
 		});
-		const tool = await TaskTool.create(taskSession({ "task.isolation.enabled": false, "task.batch": false }, { cwd: worktree }));
-		const result = await tool.execute("tc", { agent: agent.name, task: "Append a line.", solutionSpace: "one edit", ...params });
+		const tool = await TaskTool.create(
+			taskSession({ "task.isolation.enabled": false, "task.batch": false }, { cwd: worktree }),
+		);
+		const result = await tool.execute("tc", {
+			agent: agent.name,
+			task: "Append a line.",
+			solutionSpace: "one edit",
+			...params,
+		});
 		return { result, workerCwds };
 	}
 
 	it.each([
 		{ label: "no ataskId, proof or regression", params: {} },
 		{ label: "the caller's own ataskId", params: { ataskId: "at-parent" } },
-		{ label: "proof and regression only", params: { proof: "run: test -f scratch.txt", regression: "run: test -d ." } },
+		{
+			label: "proof and regression only",
+			params: { proof: "run: test -f scratch.txt", regression: "run: test -d ." },
+		},
 	])("edits the claimed worktree with $label and files no objective", async ({ params }) => {
 		const { result, workerCwds } = await spawn(params);
 		expect(result.isError).not.toBe(true);
