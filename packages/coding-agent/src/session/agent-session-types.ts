@@ -619,6 +619,7 @@ export interface RoleModelCycleResult {
 import type { ResolvedRoleModel } from "../modes/view-model/overlays/model-picker";
 export type { ResolvedRoleModel } from "../modes/view-model/overlays/model-picker";
 import type { AiuTotals } from "./aiu-billing";
+import type { PaidRouteSpend } from "./paid-route-spend";
 
 /** Resolvable role models and the currently active index. */
 export interface RoleModelCycle {
@@ -667,6 +668,8 @@ export interface SessionStats {
 	aiu?: AiuTotals;
 	/** Concrete provider-routed model ids with finalized turn counts. */
 	routedModels?: Record<string, number>;
+	/** Calls and dollars this session spent on pay-per-token routes; absent when it made none. */
+	paidRoutes?: PaidRouteSpend;
 	/** Failed edits by the engine's `errorKind`. */
 	editRejections?: Record<string, number>;
 	contextUsage?: ContextUsage;
