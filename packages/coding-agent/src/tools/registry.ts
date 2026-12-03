@@ -309,6 +309,8 @@ export interface ToolSession {
 	 * Constrain the active set to the caller's explicit built-in names (plus a
 	 * required yield tool). Suppresses automatic tool-set expansion.
 	 */
+	/** Read-only consulted source artifacts; never the live global roster. */
+	seanceSourceArtifactsDir?: string;
 	restrictToolNames?: boolean;
 	/** Restricted session that admits its bound extensions' tools; restricted task subagents inherit it. */
 	allowRestrictedExtensionTools?: boolean;
@@ -338,6 +340,7 @@ export interface ToolSession {
 				| "getArtifactsDir"
 				| "getSessionStorageDirs"
 				| "branchNavigationRevision"
+				| "getStorage"
 			>
 		>;
 	/**
