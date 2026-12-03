@@ -7564,7 +7564,12 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#selectorController.showModelSelector(options);
 	}
 
-	switchSessionModel(model: Model, thinkingLevel?: ConfiguredThinkingLevel, speed?: ModelSpeed, role?: string): Promise<void> {
+	switchSessionModel(
+		model: Model,
+		thinkingLevel?: ConfiguredThinkingLevel,
+		speed?: ModelSpeed,
+		role?: string,
+	): Promise<void> {
 		return this.#selectorController.switchSessionModel(model, thinkingLevel, speed, role);
 	}
 
