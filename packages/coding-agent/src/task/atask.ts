@@ -236,12 +236,55 @@ async function acquire(lock: string, options: RunAtaskTaskOptions, state: TaskSt
 	);
 }
 
+export interface AtaskBoardStatus {
+	taskId: string;
+	status: string;
+}
+
+/**
+ * Read a native task's authoritative board status without running its checks or starting a worker.
+ * Undefined when atask is unavailable or cannot answer, so a caller keeps its cached state.
+ */
+export async function readAtaskTaskStatus(
+	taskId: string,
+	cwd: string,
+	project?: string,
+): Promise<AtaskBoardStatus | undefined> {
+	const configuredBinary = process.env.ATASK_BIN || "atask";
+	const binary = $which(configuredBinary);
+	if (!binary) return undefined;
+	try {
+		const result = await runForgeCli(
+			{
+				bin: binary,
+				displayName: "atask",
+				installMessage: `Cannot find atask executable ${binary}`,
+				env: { ...process.env, ATASK_PROJECT: undefined, ATASK_OUTPUT: "json" },
+				timeoutMs: 15_000,
+			},
+			cwd,
+			["--json", ...(project ? ["--project", project] : []), "show", taskId],
+			undefined,
+			true,
+		);
+		const envelope = JSON.parse(result.stdout) as {
+			ok?: boolean;
+			result?: { id?: string; status?: string };
+		};
+		if (result.exitCode !== 0 || envelope.ok !== true || !envelope.result?.status) return undefined;
+		return { taskId: envelope.result.id ?? taskId, status: envelope.result.status };
+	} catch {
+		return undefined;
+	}
+}
+
 export interface AtaskTaskAttachment {
 	backend?: "atask" | "local";
 	localTaskId?: string;
 	phase: "planned" | "running" | "failed" | "complete";
 	taskId?: string;
 	nativeId: string;
+	project?: string;
 }
 
 export async function readAtaskTaskState(
@@ -259,6 +302,7 @@ export async function readAtaskTaskState(
 				nativeId: state.nativeId,
 				backend: state.backend,
 				localTaskId: state.localTaskId,
+				...(state.project ? { project: state.project } : {}),
 			}
 		: undefined;
 }
