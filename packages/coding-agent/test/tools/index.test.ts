@@ -54,18 +54,7 @@ describe("createTools", () => {
 	it("creates all builtin tools by default", async () => {
 		// Tool-command mounting (default-on) would move discoverables like lsp and web_search into bash commands.
 		const names = await toolNames({}, { "tools.commands": false });
-		for (const name of [
-			"eval",
-			"bash",
-			"read",
-			"edit",
-			"write",
-			"find",
-			"lsp",
-			"task",
-			"todo",
-			"web_search",
-		]) {
+		for (const name of ["eval", "bash", "read", "edit", "write", "find", "lsp", "task", "todo", "web_search"]) {
 			expect(names).toContain(name);
 		}
 		expect(names).not.toContain("fetch");

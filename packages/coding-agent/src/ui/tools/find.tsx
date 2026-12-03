@@ -17,9 +17,9 @@ import { resultText } from "./default";
 import { registerToolPresenter } from "./registry";
 import { fileHref } from "./file-common";
 import { countText, inlineErrorView, pathSpans } from "./search-common";
-import {grepPresenter} from "./grep";
-import {globPresenter} from "./glob";
-import {contentParams, nameParams, inferFindMode, type FindToolInput} from "../../tools/jfind/modes";
+import { grepPresenter } from "./grep";
+import { globPresenter } from "./glob";
+import { contentParams, nameParams, inferFindMode, type FindToolInput } from "../../tools/jfind/modes";
 
 /** The args find shows. */
 export interface FindArgs {

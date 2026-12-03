@@ -50,7 +50,8 @@ export const DEFAULT_BASH_INTERCEPTOR_RULES: BashInterceptorRule[] = [
 	{
 		pattern: "^\\s*(grep|rg|ripgrep|ag|ack)\\s+",
 		tool: "find",
-		message: "Use `find` with `pattern` for exact content search; it respects .gitignore and returns structured output.",
+		message:
+			"Use `find` with `pattern` for exact content search; it respects .gitignore and returns structured output.",
 	},
 	{
 		pattern: "^\\s*(find|fd|locate)\\s+.*(-name|-iname|-type|--type|-glob)",

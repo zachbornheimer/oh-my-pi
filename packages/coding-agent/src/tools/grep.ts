@@ -1243,14 +1243,27 @@ export class GrepTool implements AgentTool<typeof searchSchema, GrepToolDetails>
 					let caseNote: string | undefined;
 					if (!ignoreCase && !skipPastEnd) {
 						const insensitive = await grep({
-							pattern: normalizedPattern, path: searchPath, glob: globFilter,
-							recursive: scope.bareGlob, ignoreCase: true, multiline: effectiveMultiline,
-							hidden: true, gitignore: useGitignore, followLinks: searchPath.startsWith("skill://"),
-							maxCount: 1, mode: GrepOutputMode.FilesWithMatches,
-							exclude: exclusionsForRoot(exclusions, this.session.cwd, searchPath), signal,
-							timeoutMs: GITIGNORE_PROBE_TIMEOUT_MS, filesystem,
-						}).catch(error => { if (signal?.aborted) throw error; return undefined; });
-						if (insensitive?.matches.length) caseNote = "Matches exist ignoring case; pass `case: false` to find them.";
+							pattern: normalizedPattern,
+							path: searchPath,
+							glob: globFilter,
+							recursive: scope.bareGlob,
+							ignoreCase: true,
+							multiline: effectiveMultiline,
+							hidden: true,
+							gitignore: useGitignore,
+							followLinks: searchPath.startsWith("skill://"),
+							maxCount: 1,
+							mode: GrepOutputMode.FilesWithMatches,
+							exclude: exclusionsForRoot(exclusions, this.session.cwd, searchPath),
+							signal,
+							timeoutMs: GITIGNORE_PROBE_TIMEOUT_MS,
+							filesystem,
+						}).catch(error => {
+							if (signal?.aborted) throw error;
+							return undefined;
+						});
+						if (insensitive?.matches.length)
+							caseNote = "Matches exist ignoring case; pass `case: false` to find them.";
 					}
 					const text = [noMatchText, caseNote, ignoredNote, warningNote].filter(Boolean).join("\n");
 					// Zero matches is useless regardless of warnings: by the time
