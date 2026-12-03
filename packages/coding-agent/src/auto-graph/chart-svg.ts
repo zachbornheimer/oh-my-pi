@@ -4531,8 +4531,8 @@ function measure(content: string, size: number): number {
 	let em = 0;
 	for (const char of content) {
 		const code = char.codePointAt(0)!;
-		// Other Latin letters average a lowercase glyph; symbols (`→`, `—`) and CJK set about an em.
-		em += ASCII_ADVANCE[code - 32] ?? (code < 0x2000 ? 0.64 : 1);
+		// Other Latin letters average a lowercase glyph; Hangul, symbols (`→`, `—`) and CJK set about an em.
+		em += ASCII_ADVANCE[code - 32] ?? (code < 0x1100 ? 0.64 : 1);
 	}
 	return em * size;
 }
