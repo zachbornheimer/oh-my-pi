@@ -82,7 +82,13 @@ import {
 	cfgTaskStructured,
 	perCallModelEnabled,
 } from "./settings";
-import { declaredAtaskChecks, readAtaskTaskState, readAtaskTaskStatus, runAtaskTask, type RunAtaskTaskOptions } from "./atask";
+import {
+	declaredAtaskChecks,
+	readAtaskTaskState,
+	readAtaskTaskStatus,
+	runAtaskTask,
+	type RunAtaskTaskOptions,
+} from "./atask";
 import { recordAtaskTaskRestore } from "./atask-restore";
 import { type NativeTaskSpec, type NativeTaskResult } from "../tools";
 import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";

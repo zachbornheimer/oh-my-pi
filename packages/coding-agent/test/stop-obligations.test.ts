@@ -86,7 +86,9 @@ describe("stop obligations", () => {
 	});
 
 	it("an in-flight host recheck clears the stale failure detail without counting a stop", async () => {
-		let holds: HostStopHold[] = [{ id: "at-510p5x", progress: "verification-failed", detail: "Native task verification failed: 0/2" }];
+		let holds: HostStopHold[] = [
+			{ id: "at-510p5x", progress: "verification-failed", detail: "Native task verification failed: 0/2" },
+		];
 		const quiet: HookScript = () => ({ result: undefined, runs: [{ issuer: REVIEW_HOOK }] });
 		const { host, state } = createHost(quiet, noAction);
 		host.openHolds = () => holds;

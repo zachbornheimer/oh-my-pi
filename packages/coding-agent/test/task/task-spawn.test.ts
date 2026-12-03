@@ -4,7 +4,12 @@ const ROUTING_TASK_ID = "at-carry-routing-fixture";
 beforeEach(() => {
 	vi.spyOn(ataskRestoreModule, "recordAtaskTaskRestore").mockResolvedValue(undefined);
 	vi.spyOn(ataskModule, "runAtaskTask").mockImplementation(async (options, body) =>
-		body(options.task, options.cwd, options.taskId ?? ROUTING_TASK_ID, options.signal ?? new AbortController().signal),
+		body(
+			options.task,
+			options.cwd,
+			options.taskId ?? ROUTING_TASK_ID,
+			options.signal ?? new AbortController().signal,
+		),
 	);
 });
 // Contracts: task tool spawn routing (rework-contracts.md §3): detached job delivery and the
@@ -39,7 +44,8 @@ const taskAgent: AgentDefinition = {
 };
 
 function makeResult(id: string, overrides: Partial<SingleResult> = {}): SingleResult {
-	return { ataskId: ROUTING_TASK_ID,
+	return {
+		ataskId: ROUTING_TASK_ID,
 		index: 0,
 		id,
 		agent: "task",
@@ -153,7 +159,13 @@ describe("task spawn routing", () => {
 		} as unknown as ToolSession;
 		const tool = await TaskTool.create(session);
 		const spawn = async (name: string, params: Partial<TaskParams> = {}) => {
-			const result = await tool.execute(`tc-${name}`, { ataskId: ROUTING_TASK_ID, agent: "task", name, task: `Work ${name}.`, ...params });
+			const result = await tool.execute(`tc-${name}`, {
+				ataskId: ROUTING_TASK_ID,
+				agent: "task",
+				name,
+				task: `Work ${name}.`,
+				...params,
+			});
 			const job = manager.getJob(result.details?.async?.jobId ?? "");
 			if (!job) throw new Error(`${name} did not spawn`);
 			return job;
@@ -314,8 +326,15 @@ describe("task spawn routing", () => {
 	it("returns immediately on spawn and delivers the follow-up hint when the job completes", async () => {
 		useAgent({ model: ["anthropic/claude-sonnet-4"] });
 		const runs = mockGatedRuns();
-		const { manager, tool } = await setup({ "task.agentModelOverrides": { ataskId: ROUTING_TASK_ID, task: "openai/gpt-4.1-mini" } });
-		const result = await tool.execute("tc-spawn", { ataskId: ROUTING_TASK_ID, agent: "task", name: "Spawnling", task: "Do the thing." });
+		const { manager, tool } = await setup({
+			"task.agentModelOverrides": { ataskId: ROUTING_TASK_ID, task: "openai/gpt-4.1-mini" },
+		});
+		const result = await tool.execute("tc-spawn", {
+			ataskId: ROUTING_TASK_ID,
+			agent: "task",
+			name: "Spawnling",
+			task: "Do the thing.",
+		});
 		const text = result.content.find(part => part.type === "text")?.text ?? "";
 		const jobId = result.details!.async!.jobId;
 		expect(text).toContain("Spawned agent `Spawnling`");
@@ -372,7 +391,10 @@ describe("task spawn routing", () => {
 				configuredLevel: "user",
 				mode: "explicit-only",
 			}));
-			cfgTaskAgentModelOverrides.override(session.settings, { ataskId: ROUTING_TASK_ID, task: "anthropic/claude-opus-5" });
+			cfgTaskAgentModelOverrides.override(session.settings, {
+				ataskId: ROUTING_TASK_ID,
+				task: "anthropic/claude-opus-5",
+			});
 			await settle("Old");
 			deps.setAgentOverride("model", "task", "anthropic/claude-opus-5-5");
 			await settle("New");
