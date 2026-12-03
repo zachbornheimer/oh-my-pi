@@ -452,6 +452,7 @@ export interface Goal {
 	createdAt: number;
 	updatedAt: number;
 	tokenBudget?: number;
+	overrunTokens?: number;
 }
 
 /** Session goal mode; `mode` is `"exiting"` while a completed goal unwinds. */

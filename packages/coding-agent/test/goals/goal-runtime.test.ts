@@ -144,6 +144,32 @@ describe("goal runtime", () => {
 		expect(h.runtime.snapshot.wallClock.lastAccountedAt).toBe(11_000);
 	});
 
+	it("caps tokensUsed at the budget and records in-turn spend past the flip as overrun", async () => {
+		const h = createHarness(goalState({ tokenBudget: 10, tokensUsed: 8 }));
+		h.runtime.onTurnStart("turn-1", usage());
+		h.setUsage({ input: 5 });
+		await h.runtime.flushUsage("allowed");
+		expect(h.getState()?.goal).toMatchObject({ status: "budget-limited", tokensUsed: 10, overrunTokens: 3 });
+
+		h.setUsage({ input: 12 });
+		await h.runtime.flushUsage("suppressed");
+		expect(h.getState()?.goal).toMatchObject({ status: "budget-limited", tokensUsed: 10, overrunTokens: 10 });
+	});
+
+	it("reactivates a flipped goal under a raised budget without charging overrun", async () => {
+		const h = createHarness(goalState({ tokenBudget: 10, tokensUsed: 8 }));
+		h.runtime.onTurnStart("turn-1", usage());
+		h.setUsage({ input: 7 });
+		await h.runtime.flushUsage("allowed");
+
+		const raised = await h.runtime.onBudgetMutated(20);
+		expect(raised?.goal).toMatchObject({ status: "active", tokensUsed: 10, overrunTokens: 5, tokenBudget: 20 });
+
+		h.setUsage({ input: 14 });
+		await h.runtime.flushUsage("allowed");
+		expect(h.getState()?.goal).toMatchObject({ status: "active", tokensUsed: 17, overrunTokens: 5 });
+	});
+
 	it("steers only once until a budget mutation resets the cycle", async () => {
 		const h = createHarness(goalState({ tokenBudget: 10, tokensUsed: 8 }));
 		h.runtime.onTurnStart("turn-1", usage());

@@ -8,6 +8,8 @@ export interface Goal {
 	status: GoalStatus;
 	tokenBudget?: number;
 	tokensUsed: number;
+	/** Tokens spent after the goal hit its budget; excluded from `tokensUsed`. */
+	overrunTokens?: number;
 	timeUsedSeconds: number;
 	createdAt: number;
 	updatedAt: number;

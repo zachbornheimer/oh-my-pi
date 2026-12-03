@@ -60,6 +60,7 @@ export const stateDefs = {
 			status: "GoalStatus",
 			"tokenBudget?": "number.integer",
 			tokensUsed: "number.integer",
+			"overrunTokens?": "number.integer",
 			timeUsedSeconds: "number",
 			createdAt: "number.integer",
 			updatedAt: "number.integer",

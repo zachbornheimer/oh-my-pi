@@ -344,7 +344,20 @@ export class GoalRuntime {
 				: 0;
 		if (tokenDelta <= 0 && wallSeconds <= 0) return;
 
-		state.goal.tokensUsed += tokenDelta;
+// Spend past the budget (all of it once budget-limited, or the part of the crossing delta
+		// beyond the limit) is recorded as overrun, so in-turn accrual cannot push tokensUsed past
+		// tokenBudget. onBudgetMutated still reactivates against tokensUsed under the new allowance.
+		const room =
+			state.goal.status === "budget-limited"
+				? 0
+				: state.goal.tokenBudget === undefined
+					? tokenDelta
+					: Math.max(0, state.goal.tokenBudget - state.goal.tokensUsed);
+		const accruedTokens = Math.min(tokenDelta, room);
+		if (tokenDelta > accruedTokens) {
+			state.goal.overrunTokens = (state.goal.overrunTokens ?? 0) + (tokenDelta - accruedTokens);
+		}
+		state.goal.tokensUsed += accruedTokens;
 		state.goal.timeUsedSeconds += wallSeconds;
 		state.goal.updatedAt = this.#now();
 		const flippedToBudgetLimited = state.goal.status === "active" && isBudgetExhausted(state.goal);

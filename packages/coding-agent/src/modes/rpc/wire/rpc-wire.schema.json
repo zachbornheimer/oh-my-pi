@@ -2548,6 +2548,9 @@
 				},
 				"tokenBudget": {
 					"type": "integer"
+				},
+				"overrunTokens": {
+					"type": "integer"
 				}
 			},
 			"required": [
