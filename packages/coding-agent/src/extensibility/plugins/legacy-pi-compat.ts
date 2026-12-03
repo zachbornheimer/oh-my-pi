@@ -798,12 +798,21 @@ function toSpecifierEdit(reference: ExtensionSpecifierReference & { readonly rep
 	return { start: reference.start, end: reference.end, text: JSON.stringify(reference.replacement) };
 }
 
+/**
+ * Splice each edit into `source` in one linear pass. Edits are non-overlapping
+ * source ranges; rebuilding the whole string per edit was O(source length x
+ * edits) and dominated custom-tool load for bundled tool modules of 1 MB and more.
+ */
 function applySourceEdits(source: string, edits: readonly SourceEdit[]): string {
-	let rewritten = source;
-	for (const edit of [...edits].sort((left, right) => right.start - left.start)) {
-		rewritten = `${rewritten.slice(0, edit.start)}${edit.text}${rewritten.slice(edit.end)}`;
+	if (edits.length === 0) return source;
+	const parts: string[] = [];
+	let cursor = 0;
+	for (const edit of [...edits].sort((left, right) => left.start - right.start)) {
+		parts.push(source.slice(cursor, edit.start), edit.text);
+		cursor = edit.end;
 	}
-	return rewritten;
+	parts.push(source.slice(cursor));
+	return parts.join("");
 }
 
 const loadedBundledModules: Record<string, BundledModule> = {};
