@@ -527,6 +527,62 @@ describe("terminal launch dispatcher", () => {
 		expect(calls.map(call => call.argv.slice(0, 2))).toEqual([["hc", "get"]]);
 	});
 
+	it("splits a Tern pane and opens a Tern tab with exact argv", async () => {
+		const env = {
+			TERN_PANE: "2370821947393",
+			TERN_PANE_SOCKET: "/tmp/tern.sock",
+			TERN_EXE: "/Applications/Tern.app/tern",
+		};
+		const pane = harness(env, ['{"session":4,"tab":7,"block":2473901162497}']);
+		const paneResult = await pane.launch({
+			multiplexer: "tern",
+			placement: "pane",
+			command: ["omp", "--fork", "a b;c.jsonl"],
+			cwd: "/repo",
+			direction: "down",
+		});
+		expect(pane.calls[0]!.argv).toEqual([
+			"/Applications/Tern.app/tern",
+			"split",
+			"2370821947393",
+			"down",
+			"--json",
+			"--cwd",
+			"/repo",
+			"--",
+			"omp",
+			"--fork",
+			"a b;c.jsonl",
+		]);
+		expect(paneResult).toEqual({ multiplexer: "tern", placement: "pane", id: "2473901162497" });
+
+		const tab = harness({ TERN_PANE: "1", TERN_PANE_SOCKET: "/tmp/tern.sock" }, [
+			'{"session":4,"tab":2478196129793,"block":2478196129794}',
+		]);
+		const tabResult = await tab.launch({ multiplexer: "tern", placement: "window", command: ["omp"], cwd: "/repo" });
+		expect(tab.calls[0]!.argv).toEqual(["tern", "new", "tab", "--json", "--cwd", "/repo", "--", "omp"]);
+		expect(tabResult).toEqual({ multiplexer: "tern", placement: "window", id: "2478196129793" });
+	});
+
+	it("requires a Tern pane and refuses option-looking Tern targets before invoking a CLI", async () => {
+		const request = { multiplexer: "tern", placement: "pane", command: ["omp"], cwd: "/repo" } as const;
+		const outside = harness({}, []);
+		expect((await launchFailure(outside.launch(request))).message).toContain("active Tern pane");
+
+		const inside = harness({ TERN_PANE: "1", TERN_PANE_SOCKET: "/tmp/tern.sock" }, []);
+		expect((await launchFailure(inside.launch({ ...request, target: "--help" }))).message).toContain(
+			"cannot start with '-'",
+		);
+		expect([...outside.calls, ...inside.calls]).toEqual([]);
+	});
+
+	it("offers Tern launches without a shell-grammar prompt", () => {
+		const placement = getTerminalLaunchPlacement("tern", "window");
+		if ("error" in placement) throw new Error(placement.error);
+		expect(placement.displayName).toBe("Tern");
+		expect(placement.shellGrammar).toBeUndefined();
+	});
+
 	it("resolves an Orca pane by worktree-scoped pane identity and preserves shell argument boundaries", async () => {
 		const argument = "quoted ' text; printf injected; $(printf nested) *";
 		const { calls, launch } = harness(ORCA, [
