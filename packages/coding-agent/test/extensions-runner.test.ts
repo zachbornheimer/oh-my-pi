@@ -555,6 +555,79 @@ describe("ExtensionRunner", () => {
 	});
 
 	describe("assistant_message", () => {
+		it("required assistant rewrite advertises native support before registration", async () => {
+			const { runner } = await setup({
+				"required.ts": ext(`globalThis.__rec.push(pi.supportsRequiredAssistantMessage === true);
+				pi.on("assistant_message", () => {}, { required: true });`),
+			});
+			expect(rec).toEqual([true]);
+			expect(await runner.emitAssistantMessage(createAssistantMessage("original"))).toBeUndefined();
+		});
+
+		it("required assistant rewrite treats throwing result access as rejection", async () => {
+			const { runner } = await setup({
+				"required.ts": ext(
+					`pi.on("assistant_message", () => ({ get content() { throw new Error("bad getter"); } }), { required: true });`,
+				),
+			});
+			await expect(runner.emitAssistantMessage(createAssistantMessage("original"))).rejects.toMatchObject({
+				name: "AssistantMessageRejectedError",
+				messageSnapshot: { content: [{ type: "text", text: "original" }] },
+			});
+		});
+		it("required assistant rewrite retains separate options when the same handler is registered twice", async () => {
+			const { runner } = await setup({
+				"required.ts": ext(`const handler = () => { throw new Error("unavailable"); };
+				pi.on("assistant_message", handler, { required: true });
+				pi.on("assistant_message", handler, { required: false });`),
+			});
+			await expect(runner.emitAssistantMessage(createAssistantMessage("original"))).rejects.toThrow("unavailable");
+		});
+
+		it("required assistant rewrite rejects a sparse replacement instead of approving missing text", async () => {
+			const { runner } = await setup({
+				"required.ts": ext(`pi.on("assistant_message", () => ({ content: new Array(1) }), { required: true });`),
+			});
+			await expect(runner.emitAssistantMessage(createAssistantMessage("original"))).rejects.toThrow(
+				"invalid text replacement",
+			);
+		});
+		it.each([
+			["throw", `throw new Error("review unavailable");`],
+			["invalid", `return { content: [] };`],
+			["malformed", `return null;`],
+		] as const)("required assistant rewrite fails closed on %s", async (_kind, body) => {
+			const { runner } = await setup({
+				"required.ts": ext(`pi.on("assistant_message", () => { ${body} }, { required: true });
+					pi.on("assistant_message", () => { globalThis.__rec.push("bypassed"); });`),
+			});
+			await expect(runner.emitAssistantMessage(createAssistantMessage("original"))).rejects.toThrow();
+			expect(rec).toEqual([]);
+		});
+
+		it("required assistant rewrite times out with its bounded handler signal aborted", async () => {
+			const { runner } = await setup({
+				"required.ts": ext(`pi.on("assistant_message", async (_event, ctx) => {
+					globalThis.__rec.push(ctx.signal);
+					await new Promise(() => {});
+				}, { required: true, timeoutMs: 15 });`),
+			});
+			const emission = runner.emitAssistantMessage(createAssistantMessage("original"));
+			const rejected = expect(emission).rejects.toThrow("timed out");
+			await rejected;
+			expect((rec[0] as unknown as AbortSignal).aborted).toBe(true);
+		});
+
+		it("required assistant rewrite accepts clear and chains a valid text replacement", async () => {
+			const { runner } = await setup({
+				"required.ts": ext(`pi.on("assistant_message", () => {}, { required: true });
+					pi.on("assistant_message", event => ({ content: event.message.content.map(block =>
+						block.type === "text" ? { ...block, text: "accepted" } : block) }), { required: true });`),
+			});
+			expect(await runner.emitAssistantMessage(createAssistantMessage("original"))).toEqual([
+				{ type: "text", text: "accepted" },
+			]);
+		});
 		const message = (...content: AssistantMessage["content"]) => ({ ...createAssistantMessage("original"), content });
 		const toolCall = { type: "toolCall" as const, id: "call-1", name: "read", arguments: { path: "x" } };
 
