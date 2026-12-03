@@ -8,6 +8,8 @@
 
 ### Added
 
+- Historical `/seance` consultations use SQL-only source resolution, restricted read-only forks and cold revival. Source transcripts remain in the shared store; source artifact bytes are read in place and their spill IDs are reserved in consult forks.
+
 - `omp debug profile|report|memory <pid>` runs a debug action on a running omp session from another terminal, without the TUI: `profile` captures the main thread and every subagent worker over the same window (`--seconds`, default 10) into one folder with a `.cpuprofile`, folded stacks, and a `summary.md`; `report` and `memory` write the same bundles as `/debug`. Results land in `~/.omp/reports`. The target answers only once its main event loop runs again.
 - `o2ctl services` now shows service status and recent logs, restarts services with saved launch commands, and unregisters adopted services without stopping their processes.
 - Python `eval` kernels now reclaim memory after five unused turns when usage exceeds 2 GB and prompt the agent to reset the kernel at 4 GB. On macOS, kernels return freed memory to the system by default unless `MallocLargeCache` is already set.

@@ -2559,6 +2559,7 @@ export class SessionManager {
 			localRoot,
 			sessionDir,
 			sessionFile && pendingCopy?.sessionFile === sessionFile ? pendingCopy.done : undefined,
+			this.getSeanceSourceArtifactsDir() ? path.join(this.getSeanceSourceArtifactsDir()!, "local") : undefined,
 		);
 		this.#artifactManagerLocalRoot = localRoot;
 		return this.#artifactManager;

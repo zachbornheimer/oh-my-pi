@@ -5807,6 +5807,10 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 				error = err instanceof Error ? err.stack || err.message : String(err);
 			}
 		} finally {
+			if (preparedSession && sessionFile && readyAt === undefined) {
+				const storage = options.sessionStorage ?? await resolveSessionStorage();
+				if (await storage.exists(sessionFile)) await storage.unlink(sessionFile);
+			}
 			const cleanupDeadlineAt = Date.now() + cleanupGraceMs;
 			const cleanupChangeStatus =
 				worktree === undefined

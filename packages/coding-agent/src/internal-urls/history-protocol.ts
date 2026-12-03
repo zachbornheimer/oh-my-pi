@@ -59,6 +59,7 @@ import type {
 } from "./types";
 import path from "node:path";
 import { resolveSessionStorage } from "../session/session-storage-env";
+import { type SessionStorage } from "../session/session-storage";
 
 /**
  * On-disk transcript ids for `complete()`, keyed by the scanned dir set.
@@ -495,9 +496,24 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 			notes: ["Source: caller-bound live session branch (full, uncompacted)"],
 		};
 	}
+	#seanceFiles(storage: SessionStorage, root: string): string[] {
+		const files: string[] = [];
+		const queue = [root];
+		const seen = new Set<string>();
+		for (let i = 0; i < queue.length; i++) {
+			const dir = queue[i]!;
+			if (seen.has(dir)) continue;
+			seen.add(dir);
+			for (const file of storage.listFilesSync(dir, "*.jsonl")) {
+				files.push(file);
+				queue.push(file.slice(0, -".jsonl".length));
+			}
+		}
+		return files;
+	}
 	async #seanceHistory(url: InternalUrl, dir: string): Promise<InternalResource> {
 		const storage = await resolveSessionStorage();
-		const files = storage.listFilesSync(dir, "**/*.jsonl");
+		const files = this.#seanceFiles(storage, dir);
 		const id = url.rawHost || url.hostname;
 		if (!id) {
 			const content = "# Consulted agents\n\n" + files.map(file => `- ${path.basename(file, ".jsonl")}`).join("\n");
@@ -662,7 +678,7 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 		const sourceDir = context?.session?.seanceSourceArtifactsDir ?? context?.seanceSourceArtifactsDir;
 		if (sourceDir) {
 			const storage = await resolveSessionStorage();
-			return storage.listFilesSync(sourceDir, "**/*.jsonl").map(file => ({ value: path.basename(file, ".jsonl"), description: "consulted source (SQL)" }));
+			return this.#seanceFiles(storage, sourceDir).map(file => ({ value: path.basename(file, ".jsonl"), description: "consulted source (SQL)" }));
 		}
 		const completions: UrlCompletion[] = [];
 		const seen = new Set<string>();

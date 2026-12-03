@@ -501,7 +501,13 @@ export class LocalProtocolHandler implements ProtocolHandler {
 			throw new Error("No session - local:// unavailable");
 		}
 
-		const resolved = await resolveLocalTarget(url, opts);
+		let resolved;
+		try { resolved = await resolveLocalTarget(url, opts); }
+		catch (error) {
+			const sourceDir = context?.session?.seanceSourceArtifactsDir ?? context?.seanceSourceArtifactsDir;
+			if (!sourceDir || !(isEnoent(error) || (error instanceof Error && error.message.startsWith("Local file not found:")))) throw error;
+			resolved = await resolveLocalTarget(url, { getArtifactsDir: () => sourceDir, getSessionId: () => null });
+		}
 		if (resolved.kind === "listing") {
 			return buildListing(url, resolved.root);
 		}
