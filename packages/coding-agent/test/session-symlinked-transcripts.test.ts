@@ -80,8 +80,10 @@ describe.skipIf(!SYMLINKS_USABLE)("a transcript that is a symlink", () => {
 		const listing = await listAllSessionsForPicker(storage, new Set(), sessionsDir);
 		// Resolve the parent directory, not the file: on macOS F_GETPATH on a hardlink can return a sibling
 		// hardlink's path when both are probed concurrently (see resolveStableRealPath in session-listing).
-		const resolveByDir = async (file: string) => path.join(await fs.realpath(path.dirname(file)), path.basename(file));
-		const symlinkAware = async (file: string) => ((await fs.lstat(file)).isSymbolicLink() ? fs.realpath(file) : resolveByDir(file));
+		const resolveByDir = async (file: string) =>
+			path.join(await fs.realpath(path.dirname(file)), path.basename(file));
+		const symlinkAware = async (file: string) =>
+			(await fs.lstat(file)).isSymbolicLink() ? fs.realpath(file) : resolveByDir(file);
 		const paths = await Promise.all((await listing.complete).map(session => symlinkAware(session.path)));
 		expect(paths.sort()).toEqual([await resolveByDir(real), await resolveByDir(hardlink)].sort());
 	});

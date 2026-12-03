@@ -611,7 +611,10 @@ export async function unpackSession(archivePath: string, options: UnpackSessionO
 
 		if (diverged) {
 			const storage = await resolveSessionStorage();
-			const placed = await placeSession(() => SessionManager.forkFrom(stagedFile, cwd, sessionDir, storage), arrival);
+			const placed = await placeSession(
+				() => SessionManager.forkFrom(stagedFile, cwd, sessionDir, storage),
+				arrival,
+			);
 			logger.info("Unpacked session as a fork of a diverged local copy", { parent: id, ...placed });
 			return { ...placed, mode: "forked" };
 		}

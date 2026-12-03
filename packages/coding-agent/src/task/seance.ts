@@ -9,7 +9,9 @@ import { resolveResumableSession } from "../session/session-listing";
 import { resolveResumeTargetByTitle } from "../session/session-title-match";
 import { resolveSessionLeafId, type SessionEntry, type SessionInitEntry } from "../session/session-entries";
 import type { SessionStorage } from "../session/session-storage";
-type SeanceSessionInit = Omit<SessionInitEntry, "id" | "parentId" | "timestamp" | "type" | "systemPrompt"> & { systemPrompt: string[] };
+type SeanceSessionInit = Omit<SessionInitEntry, "id" | "parentId" | "timestamp" | "type" | "systemPrompt"> & {
+	systemPrompt: string[];
+};
 import { loadSessionFile } from "../session/session-loader";
 import { resolveSessionStorage } from "../session/session-storage-env";
 import type { ModelRegistry } from "../config/model-registry";
@@ -50,7 +52,6 @@ function safeSourceLabel(source: string): string {
 		.trim()
 		.slice(0, 100);
 }
-
 
 function savedModelSelectors(entries: SessionEntry[]): string[] {
 	const leafId = resolveSessionLeafId(entries);
@@ -99,14 +100,17 @@ async function validateSourceFile(file: string, storage: SessionStorage): Promis
  * Ids search the caller's artifact tree, then the current project, then every project by filename,
  * so a short id copied from `archive` or another project's listing resolves without its path.
  */
-export async function resolveSeanceSource(selector: string, options: { cwd: string; sessionDirHint?: string; artifactsDirHint?: string; storage?: SessionStorage }): Promise<ResolvedSeanceSource> {
+export async function resolveSeanceSource(
+	selector: string,
+	options: { cwd: string; sessionDirHint?: string; artifactsDirHint?: string; storage?: SessionStorage },
+): Promise<ResolvedSeanceSource> {
 	const source = selector.trim();
 	if (!source) throw new Error("A source session is required.");
-	const storage = options.storage ?? await resolveSessionStorage();
+	const storage = options.storage ?? (await resolveSessionStorage());
 	const direct = resolveToCwd(source, options.cwd);
 	if (await storage.exists(direct)) return validateSourceFile(direct, storage);
 	const byId = await resolveResumableSession(source, options.cwd, options.sessionDirHint, storage);
-	const target = byId ?? await resolveResumeTargetByTitle(source, options.cwd, options.sessionDirHint);
+	const target = byId ?? (await resolveResumeTargetByTitle(source, options.cwd, options.sessionDirHint));
 	if (!target) throw new Error(`Session "${safeSourceLabel(source)}" was not found.`);
 	return validateSourceFile(target.session.path, storage);
 }

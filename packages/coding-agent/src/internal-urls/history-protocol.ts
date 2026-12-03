@@ -520,11 +520,20 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 			return { url: url.href, content, contentType: "text/markdown", size: Buffer.byteLength(content) };
 		}
 		const matches = files.filter(file => path.basename(file, ".jsonl").toLowerCase() === id.toLowerCase());
-		if (matches.length !== 1) throw new Error(`Historical agent "${id}" is ${matches.length ? "ambiguous" : "not in the consulted source"}.`);
+		if (matches.length !== 1)
+			throw new Error(
+				`Historical agent "${id}" is ${matches.length ? "ambiguous" : "not in the consulted source"}.`,
+			);
 		const file = matches[0]!;
 		const messages = await loadSessionMessagesReadOnly(file);
 		const content = renderTranscriptMessages(messages, historyViewOptions(url, `# ${id}`)).text;
-		return { url: url.href, content, contentType: "text/markdown", size: Buffer.byteLength(content), sourcePath: file };
+		return {
+			url: url.href,
+			content,
+			contentType: "text/markdown",
+			size: Buffer.byteLength(content),
+			sourcePath: file,
+		};
 	}
 	async resolve(url: InternalUrl, context?: ResolveContext): Promise<InternalResource> {
 		const sourceDir = context?.session?.seanceSourceArtifactsDir ?? context?.seanceSourceArtifactsDir;
@@ -678,7 +687,10 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 		const sourceDir = context?.session?.seanceSourceArtifactsDir ?? context?.seanceSourceArtifactsDir;
 		if (sourceDir) {
 			const storage = await resolveSessionStorage();
-			return this.#seanceFiles(storage, sourceDir).map(file => ({ value: path.basename(file, ".jsonl"), description: "consulted source (SQL)" }));
+			return this.#seanceFiles(storage, sourceDir).map(file => ({
+				value: path.basename(file, ".jsonl"),
+				description: "consulted source (SQL)",
+			}));
 		}
 		const completions: UrlCompletion[] = [];
 		const seen = new Set<string>();

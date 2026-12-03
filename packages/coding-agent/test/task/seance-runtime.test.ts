@@ -10,7 +10,12 @@ import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-sessi
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { CURRENT_SESSION_VERSION } from "@oh-my-pi/pi-coding-agent/session/session-entries";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { resetSessionStorageForTesting, requireResolvedSessionStorage, resolveSessionStorage, setSessionStorageForTesting } from "@oh-my-pi/pi-coding-agent/session/session-storage-env";
+import {
+	resetSessionStorageForTesting,
+	requireResolvedSessionStorage,
+	resolveSessionStorage,
+	setSessionStorageForTesting,
+} from "@oh-my-pi/pi-coding-agent/session/session-storage-env";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
 import { createPersistedSubagentReviverFactory } from "@oh-my-pi/pi-coding-agent/task/persisted-revive";

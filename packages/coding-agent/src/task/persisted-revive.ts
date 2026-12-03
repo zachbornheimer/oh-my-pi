@@ -60,10 +60,10 @@ import {
 } from "./model-approval";
 import { cfgTaskAgentAccountPools, cfgTaskMaxEffort } from "./settings";
 import type { AgentDefinition } from "./types";
-import {resolveSessionStorage} from "../session/session-storage-env";
-import {type RestoredSeanceSession, restoreSeanceSession} from "./seance";
-import {seanceIsolationOptions} from "./seance-policy";
-import {type SessionStorage} from "../session/session-storage";
+import { resolveSessionStorage } from "../session/session-storage-env";
+import { type RestoredSeanceSession, restoreSeanceSession } from "./seance";
+import { seanceIsolationOptions } from "./seance-policy";
+import { type SessionStorage } from "../session/session-storage";
 
 /**
  * Ambient context the reviver needs at revive time. The top-level session is
@@ -181,11 +181,15 @@ export function createPersistedSubagentReviverFactory(
 	return async ref => {
 		const sessionFile = ref.sessionFile;
 		if (!sessionFile) return undefined;
-		const storage = ctx.session?.sessionManager?.getStorage?.() ?? await resolveSessionStorage();
+		const storage = ctx.session?.sessionManager?.getStorage?.() ?? (await resolveSessionStorage());
 		const peek = await SessionManager.peekSessionInit(sessionFile, storage);
 		let restoredSeance: RestoredSeanceSession | undefined;
 		if (peek?.seanceSource && peek.init) {
-			restoredSeance = await restoreSeanceSession({ init: peek.init, cwd: peek.cwd, modelRegistry: ctx.modelRegistry });
+			restoredSeance = await restoreSeanceSession({
+				init: peek.init,
+				cwd: peek.cwd,
+				modelRegistry: ctx.modelRegistry,
+			});
 			if (!restoredSeance) return undefined;
 		}
 		// No persisted contract (pre-session_init file) or the recorded workspace

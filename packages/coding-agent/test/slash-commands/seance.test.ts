@@ -314,15 +314,30 @@ describe("/seance", () => {
 		expect(ctx.showError).toHaveBeenCalledWith(sanitizeErrorLine(thrown));
 	});
 });
-	it("passes only the bundled read-only consult contract to the real task boundary", async () => {
-		const resolved = sourceSession("/repo/.omp/sessions/contract.jsonl");
-		vi.spyOn(seanceResolver, "resolveSeanceSource").mockResolvedValue({ file: resolved.path, id: resolved.id, modelSelectors: [] });
-		const ctx = createInteractiveModeContext();
-		const execute = vi.fn(async () => taskResult({ results: [] }));
-		registerTaskTool(ctx, execute as AgentTool["execute"]);
-		await runSeanceCommand(ctx, `${resolved.path} --model openai/requested-model`);
-		expect(execute).toHaveBeenCalledWith(expect.any(String), { agent: "seance", sourceSession: resolved.path, task: commandPrompt, solutionSpace: commandSolutionSpace.trim(), model: "openai/requested-model" }, undefined, expect.any(Function));
-		const bundled = getBundledAgent("seance")!;
-		expect(bundled.source).toBe("bundled");
-		expect(bundled.tools).toEqual(["read", "find"]);
+it("passes only the bundled read-only consult contract to the real task boundary", async () => {
+	const resolved = sourceSession("/repo/.omp/sessions/contract.jsonl");
+	vi.spyOn(seanceResolver, "resolveSeanceSource").mockResolvedValue({
+		file: resolved.path,
+		id: resolved.id,
+		modelSelectors: [],
 	});
+	const ctx = createInteractiveModeContext();
+	const execute = vi.fn(async () => taskResult({ results: [] }));
+	registerTaskTool(ctx, execute as AgentTool["execute"]);
+	await runSeanceCommand(ctx, `${resolved.path} --model openai/requested-model`);
+	expect(execute).toHaveBeenCalledWith(
+		expect.any(String),
+		{
+			agent: "seance",
+			sourceSession: resolved.path,
+			task: commandPrompt,
+			solutionSpace: commandSolutionSpace.trim(),
+			model: "openai/requested-model",
+		},
+		undefined,
+		expect.any(Function),
+	);
+	const bundled = getBundledAgent("seance")!;
+	expect(bundled.source).toBe("bundled");
+	expect(bundled.tools).toEqual(["read", "find"]);
+});
