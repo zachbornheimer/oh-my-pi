@@ -4,6 +4,8 @@
 
 ### Breaking Changes
 
+- Auto-learn tools are now named `autolearn_learn` and `autolearn_manage_skill` throughout the builtin registry, capture turns, and session tool activation. Managed-skill provenance keeps its existing generator identifiers.
+
 - System prompt overrides and command templates now use Jinja-style syntax. Plain `{{ variable }}` placeholders and `$1` arguments still work; migrate Handlebars blocks and helpers using the system prompt customization guide.
 
 ### Added
