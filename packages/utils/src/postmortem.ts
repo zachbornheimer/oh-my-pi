@@ -1,27 +1,31 @@
-/**
- * Cleanup and postmortem handler utilities.
- *
- * This module provides a system for registering and running cleanup callbacks
- * in response to process exit, signals, or fatal exceptions. It is intended to
- * allow reliably releasing resources or shutting down subprocesses, files, sockets, etc.
- */
-
 import * as fs from "node:fs";
 import { APP_NAME } from "./dirs";
+import { openInspectorOnce } from "./inspector";
 import * as logger from "./logger";
+import { classifyBrokenPipe, isContainedRuntimeFault, isIpcSendEpipe } from "./runtime-fault";
 import { restoreTerminalStderr } from "./stderr-guard";
 import { toError } from "./type-guards";
 
-// Cleanup reasons, in order of priority/meaning.
+// The Bun-quirk classification is owned by ./runtime-fault; these names are
+// re-exported so existing `postmortem.*` callers keep their imports.
+export {
+	classifyBrokenPipe,
+	isIpcSendEpipe,
+	isInternalSocketClosedError,
+	isWorkerIpcDeserializeError,
+} from "./runtime-fault";
+export type { BrokenPipeSource } from "./runtime-fault";
+
+/** Why a cleanup pass is running. */
 export enum Reason {
-	PRE_EXIT = "pre_exit", // Pre-exit phase (not used by default)
-	EXIT = "exit", // Normal process exit
-	SIGINT = "sigint", // Ctrl-C or SIGINT
-	SIGTERM = "sigterm", // SIGTERM
-	SIGHUP = "sighup", // SIGHUP
-	UNCAUGHT_EXCEPTION = "uncaught_exception", // Fatal exception
-	UNHANDLED_REJECTION = "unhandled_rejection", // Unhandled promise rejection
-	MANUAL = "manual", // Manual cleanup (not triggered by process)
+	PRE_EXIT = "pre_exit",
+	EXIT = "exit",
+	SIGINT = "sigint",
+	SIGTERM = "sigterm",
+	SIGHUP = "sighup",
+	UNCAUGHT_EXCEPTION = "uncaught_exception",
+	UNHANDLED_REJECTION = "unhandled_rejection",
+	MANUAL = "manual",
 }
 
 interface CleanupRegistration {
@@ -38,11 +42,6 @@ interface CleanupRegistration {
 
 /** The deadline of one cleanup pass, which callbacks with their own `deadlineMs` hold open. */
 interface CleanupPassDeadline {
-	/**
-	 * Keep the pass open until `pending` settles, for at most `deadlineMs`. A
-	 * `waitMessage` is printed to stderr if the pass is still waiting on it once
-	 * every other callback has finished.
-	 */
 	extend(pending: Promise<unknown>, deadlineMs: number, waitMessage?: string): void;
 	/** Whether a callback with its own deadline still holds the pass open. */
 	extended(): boolean;
@@ -51,47 +50,33 @@ interface CleanupPassDeadline {
 // Active cleanup callbacks in registration order. Registrations survive
 // keep-alive passes; `lastPass` enforces at-most-once invocation per pass.
 const callbackList: CleanupRegistration[] = [];
-// Tracks cleanup run state (to prevent recursion/reentry issues).
 let cleanupStage: "idle" | "running" | "complete" = "idle";
 let cleanupPass = 0;
 let activeCleanupReason: Reason | undefined;
 let activeCleanupKeepAlive = false;
-// Promises of callbacks invoked late (registered while a pass runs), joined by
-// the active pass before it settles so `cleanup()`/signal exits await them.
+// Callbacks invoked late (registered while a pass runs), joined by the active
+// pass before it settles.
 let activeLatePromises: Promise<void>[] | undefined;
-// Deadline of the running pass, so callbacks invoked late can extend it too.
 let activePassDeadline: CleanupPassDeadline | undefined;
 const CLEANUP_DEADLINE_MS = 10_000;
+
 /**
- * Symbol stamped by the extension-load guard onto the throwing replacement it
- * installs over `process.exit` / `process.reallyExit`, carrying the native
- * primitive that replacement shadows.
- *
- * Host-owned shutdown ({@link exitProcess}) reads through it so a signal that
- * lands while the guard is active still terminates the process (#6488), while
- * a signal that lands after the guard has restored the native exit also
- * terminates cleanly (#7393). `Symbol.for` so it survives duplicate module
+ * Stamped by the extension-load guard on the throwing replacement it installs
+ * over `process.exit`/`process.reallyExit`, carrying the native primitive it
+ * shadows. {@link exitProcess} reads through it so a signal during the guard
+ * still terminates (#6488, #7393). `Symbol.for` survives duplicate module
  * instances across bundles/realms.
  */
 export const NATIVE_PROCESS_EXIT = Symbol.for("omp.postmortem.nativeProcessExit");
 
-/**
- * Stamped by `withHostGuard` on each throwing exit replacement: the map of load
- * windows still open, keyed by the entry being imported. Read by the host's own
- * shutdown so an exit an open guard window would intercept can name every
- * offender, not the most recent one (#ZYS-10217).
- */
+/** Stamped by `withHostGuard` on each throwing exit replacement: the load windows still open (#ZYS-10217). */
 export const HOST_GUARD_EXIT_INFO = Symbol.for("omp.postmortem.hostGuardExitInfo");
 
 type HardExitFn = (code?: number) => never;
 
 /**
- * Walk a guarded exit primitive down to the native it shadows.
- *
- * `withHostGuard` stamps each throwing replacement with the primitive it
- * shadows under {@link NATIVE_PROCESS_EXIT}; nested guard windows stack, so a
- * single unwrap can still land on another throwing stub. Follow the chain
- * (cycle-guarded) until a link carries no stamp — that link is native.
+ * Walk a guarded exit primitive down to the native it shadows, following the
+ * `NATIVE_PROCESS_EXIT` chain (cycle-guarded) until a link carries no stamp.
  */
 function nativeHardExit(fn: HardExitFn | undefined): HardExitFn | undefined {
 	let current = fn;
@@ -105,36 +90,7 @@ function nativeHardExit(fn: HardExitFn | undefined): HardExitFn | undefined {
 	return typeof current === "function" ? current : undefined;
 }
 
-/**
- * Hard-exit the process through the native primitive, resolved on every call.
- *
- * The native exit is deliberately re-resolved here rather than bound at module
- * load: the extension/hook loader's `withHostGuard` transiently swaps
- * `process.reallyExit`/`process.exit` for a stub that throws
- * `ExtensionExitError`, and the shipped bundle defers this module's evaluation
- * until first access — which can land inside that guard window, so binding at
- * init could freeze the throwing stub forever and turn every later shutdown
- * (SIGHUP/SIGINT/fatal) into an unhandled-rejection loop (#7393). When the
- * guard is active the stub carries the native exit under
- * {@link NATIVE_PROCESS_EXIT} (#6488).
- *
- * Both globals are reinstalled to their natives before exiting: Bun's
- * `process.exit` re-reads `process.reallyExit` at call time, so exiting through
- * one primitive while its sibling still holds the throwing stub re-enters the
- * guard and loops the rejection storm (#11789). After restoring, `reallyExit`
- * (the low-level primitive) is preferred; `process.exit` and finally `SIGKILL`
- * are fallbacks so a poisoned or absent chain can never leave the process alive.
- *
- * Buffered log records are written first: `reallyExit` skips the `exit` event
- * the logger otherwise flushes on, which would drop the last batch on every
- * signal and fatal exit.
- */
-/**
- * The load windows still open behind a throwing exit primitive, if any.
- *
- * Walks the same `NATIVE_PROCESS_EXIT` chain {@link nativeHardExit} follows so
- * nested guard windows are seen through, and reads the map stamped there.
- */
+/** The load windows still open behind a throwing exit primitive, if any. */
 function guardedExitWindows(fn: HardExitFn | undefined): ReadonlyMap<string, number> | undefined {
 	let current = fn;
 	const seen = new Set<HardExitFn>();
@@ -160,6 +116,29 @@ function reportInterceptedShutdown(windows: ReadonlyMap<string, number>): void {
 		`[omp] extension loading was still guarded for ${who} at shutdown; exiting through the native exit.\n`,
 	);
 }
+
+/**
+ * A failed exit primitive is not actionable: the next primitive below and the
+ * final throw are the containment, so the catch is not read as a swallowed
+ * failure.
+ */
+function ignoredExit(_error: unknown): void {}
+
+/**
+ * Hard-exit the process through the native primitive, resolved on every call.
+ *
+ * The native exit is re-resolved here rather than bound at module load: the
+ * extension/hook loader's `withHostGuard` transiently swaps
+ * `process.reallyExit`/`process.exit` for a stub that throws, and the shipped
+ * bundle can evaluate this module inside that guard window, so binding at init
+ * could freeze the throwing stub forever (#7393). Both globals are reinstalled
+ * to their natives before exiting: Bun's `process.exit` re-reads
+ * `process.reallyExit` at call time, so exiting through one primitive while its
+ * sibling still holds the stub re-enters the guard (#11789). `reallyExit` is
+ * preferred; `process.exit` and `SIGKILL` are fallbacks so a poisoned or absent
+ * chain can never leave the process alive. `logger.flush()` runs first because
+ * `reallyExit` skips the `exit` event the logger otherwise flushes on.
+ */
 export function exitProcess(code: number): never {
 	logger.flush();
 	const reallyExit = nativeHardExit(typeof process.reallyExit === "function" ? process.reallyExit : undefined);
@@ -168,15 +147,22 @@ export function exitProcess(code: number): never {
 	if (exit) process.exit = exit as typeof process.exit;
 	try {
 		reallyExit?.call(process, code);
-	} catch {}
+	} catch (error) {
+		ignoredExit(error);
+	}
 	try {
 		exit?.call(process, code);
-	} catch {}
+	} catch (error) {
+		ignoredExit(error);
+	}
 	try {
 		process.kill(process.pid, "SIGKILL");
-	} catch {}
+	} catch (error) {
+		ignoredExit(error);
+	}
 	throw new Error(`exitProcess(${code}) failed to terminate the process`);
 }
+
 let cleanupPromise: Promise<void> | undefined;
 let stdioDisconnectRegistrations = 0;
 
@@ -204,17 +190,12 @@ function invokeCleanup(
 }
 
 /**
- * Internal: runs all registered cleanup callbacks for the given reason.
- * Ensures each registration is invoked at most once per pass, handles errors,
- * and prevents reentrancy.
+ * Run every registered callback for `reason`, at most once each, then settle.
  *
- * `keepAlive` marks a manual cleanup that keeps the process running (see
- * {@link cleanup}). Such a pass returns the stage to `idle`; registrations stay
- * active for later resources and the eventual real exit. Exit-only callbacks
- * skip keep-alive passes without consuming their registration. An exit-driven
- * pass instead settles to `complete` and stays there.
- *
- * Returns a Promise that settles after all cleanups complete or error out.
+ * `keepAlive` marks a manual pass ({@link cleanup}): it returns the stage to
+ * `idle` so later resources are still cleaned at the real exit, and exit-only
+ * callbacks skip it without consuming their registration. An exit-driven pass
+ * settles to `complete` and stays there.
  */
 function runCleanup(reason: Reason, keepAlive = false): Promise<void> {
 	switch (cleanupStage) {
@@ -242,8 +223,8 @@ function runCleanup(reason: Reason, keepAlive = false): Promise<void> {
 		}
 	};
 
-	// The pass ends once every callback settles, or at the deadline: CLEANUP_DEADLINE_MS,
-	// held open while a callback with a longer `deadlineMs` is still pending.
+	// The pass ends once every callback settles, or at CLEANUP_DEADLINE_MS, held
+	// open while a callback with a longer `deadlineMs` is still pending.
 	const deadline = Promise.withResolvers<void>();
 	const deadlineTimers: NodeJS.Timeout[] = [];
 	let baseDeadlineElapsed = false;
@@ -257,8 +238,8 @@ function runCleanup(reason: Reason, keepAlive = false): Promise<void> {
 		deadline.resolve();
 	};
 	// Holds that still keep the pass open and have a message for the user. The
-	// message is printed once the pass waits on nothing else, so a terminal owner
-	// has already released the screen and the user sees why exit is slow.
+	// message prints once the pass waits on nothing else, so a terminal owner has
+	// already released the screen and the user sees why exit is slow.
 	const announced: { message: string; until: number; open: () => boolean }[] = [];
 	let othersSettled = false;
 	const announce = (): void => {
@@ -280,8 +261,8 @@ function runCleanup(reason: Reason, keepAlive = false): Promise<void> {
 				if (!open) return;
 				open = false;
 				openExtensions--;
-				// Check on a later macrotask: when this was the last pending callback, the
-				// pass completes first and no deadline is reported.
+				// Check on a later macrotask: when this was the last pending callback,
+				// the pass completes first and no deadline is reported.
 				deadlineTimers.push(setTimeout(expireIfDue, 0));
 			};
 			deadlineTimers.push(setTimeout(close, deadlineMs));
@@ -328,8 +309,8 @@ function runCleanup(reason: Reason, keepAlive = false): Promise<void> {
 	deadlineTimers.push(
 		setTimeout(() => {
 			baseDeadlineElapsed = true;
-			// The pass no longer waits on the other callbacks, so a hold still open is
-			// what exit waits on; terminal owners released the screen synchronously.
+			// The pass no longer waits on the other callbacks, so a hold still open
+			// is what exit waits on; terminal owners released the screen synchronously.
 			othersSettled = true;
 			announce();
 			expireIfDue();
@@ -347,98 +328,16 @@ function runCleanup(reason: Reason, keepAlive = false): Promise<void> {
 	return cleanupPromise;
 }
 
-// CLI-owned main threads handle signals and fatal errors; workers handle exit only.
-let inspectorOpened = false;
-
-/** Origin of an EPIPE raised by a process communication channel. */
-export type BrokenPipeSource = "ipc-send" | "stdio-write";
-
-/**
- * Classify EPIPE errors from worker IPC and stdio without treating unrelated
- * broken pipes as globally recoverable.
- */
-export function classifyBrokenPipe(err: Error): BrokenPipeSource | undefined {
-	if (!("code" in err) || err.code !== "EPIPE" || !("syscall" in err)) return undefined;
-	if (err.syscall === "send") return "ipc-send";
-	if (err.syscall === "write") return "stdio-write";
-	return undefined;
-}
-
-/** Whether an EPIPE came from an IPC `send()` to an optional worker. */
-export function isIpcSendEpipe(err: Error): boolean {
-	return classifyBrokenPipe(err) === "ipc-send";
-}
-
-/**
- * Whether an uncaught error is Bun's asynchronous `ERR_SOCKET_CLOSED` thrown
- * from inside `node:net` internals with no application frames on the stack.
- *
- * Bun ≥1.4 can fire the close callback of an already-closed `node:net` socket
- * on a fresh stack; the throw bypasses every callsite try/catch and surfaces
- * here as a process-level uncaughtException. Closing an already-closed socket
- * is inherently a no-op — the socket owner's own `error`/`close` handlers
- * still drive recovery — so tearing the session down for it is pure loss.
- * Only frameless internal stacks qualify: an `ERR_SOCKET_CLOSED` raised
- * through application code keeps the fatal path.
- */
-export function isInternalSocketClosedError(err: unknown): boolean {
-	if (!(err instanceof Error) || !("code" in err) || err.code !== "ERR_SOCKET_CLOSED") return false;
-	const frames = (err.stack ?? "").split("\n").slice(1);
-	if (frames.length === 0) return false;
-	let hasNetFrame = false;
-	const internal = frames.every(frame => {
-		const trimmed = frame.trim();
-		if (trimmed === "" || trimmed === "at unknown" || trimmed === "at native") return true;
-		if (!/\(node:[^)]*\)$/.test(trimmed) && !trimmed.startsWith("at node:")) return false;
-		hasNetFrame ||= trimmed.includes("node:net:");
-		return true;
-	});
-	return internal && hasNetFrame;
-}
-
-/**
- * Detect Bun's advanced-serialization (structured-clone) IPC decode failure.
- *
- * When a worker subprocess spawned with `serialization: "advanced"` sends a
- * malformed or truncated frame, Bun raises the decode failure as a
- * process-level `uncaughtException` in the *parent* rather than routing it to
- * the channel's `ipc()` callback (oven-sh/bun#37287). The error is a bare
- * `TypeError: Unable to deserialize data.` whose only own property is `message`
- * — it carries no `code`, no `syscall`, and no `stack`. Matching all four traits
- * keeps unrelated application `TypeError`s (which always carry a populated
- * multi-frame stack) on the fatal path, so a genuine bug is never silently
- * swallowed.
- *
- * Every advanced-serialization channel in this process is an optional worker
- * subsystem (TTS, STT, tiny-title, mnemopi embeddings, JS eval), so one
- * worker's bad frame must fault only that worker — via its own `onExit`/error
- * path — never tear down the whole session. Callers log-and-continue instead of
- * taking the fatal path. Mirrors {@link classifyBrokenPipe} for the send side
- * (#2997, #9158).
- */
-export function isWorkerIpcDeserializeError(err: unknown): boolean {
-	return (
-		err instanceof TypeError &&
-		err.message === "Unable to deserialize data." &&
-		!err.stack &&
-		!("code" in err) &&
-		!("syscall" in err)
-	);
-}
-
 /** Recycle callbacks for the active advanced-serialization worker IPC channels. */
 const workerIpcFaultHandlers = new Set<(err: Error) => void>();
 
 /**
  * Register a fault/recycle callback for an active advanced-serialization worker
- * IPC channel.
- *
- * Bun surfaces a malformed frame as a process-global `uncaughtException`
- * ({@link isWorkerIpcDeserializeError}) with no way to attribute it to a
- * specific channel, so when one fires every registered handler is invoked to
- * conservatively fault its worker — reject in-flight requests and recycle the
- * subprocess — instead of leaving pending work to await forever. Returns an
- * unregister function; callers MUST unregister when the worker exits.
+ * IPC channel. Bun surfaces a malformed frame as a process-global
+ * `uncaughtException` ({@link isWorkerIpcDeserializeError}) with no way to
+ * attribute it to a channel, so every registered handler is invoked to
+ * conservatively fault its worker. Returns an unregister function; callers MUST
+ * unregister when the worker exits.
  */
 export function registerWorkerIpcFaultHandler(handler: (err: Error) => void): () => void {
 	workerIpcFaultHandlers.add(handler);
@@ -457,20 +356,12 @@ function faultWorkerIpcChannels(err: Error): void {
 }
 
 /**
- * Graceful shutdown driven by `process.stdout`'s own `error` event.
- *
- * A closed stdout consumer (`omp --help | head`, an ACP client dropping the
- * pipe) delivers the broken-pipe write here — attributable to stdout by
- * construction, unlike a process-wide `syscall: "write"` match that a closed
- * subprocess stdin or socket would also satisfy — so it runs cleanup and exits
- * 0 (Unix `| head` semantics).
- *
- * Only the broken-pipe case is claimed. A non-EPIPE stdout error (a revoked PTY
- * reporting `EIO`) is left for other `error` listeners: the TUI installs its own
- * stdout handler that treats a disconnect as SIGHUP/exit-129, and this listener
- * is installed first on an interactive launch, so forcing a fatal exit here
- * would preempt that established path. Attaching a listener already suppresses
- * Node's default throw, so deferring is a safe no-op when no other listener runs.
+ * Graceful shutdown driven by `process.stdout`'s own `error` event: a closed
+ * stdout consumer delivers the broken-pipe write here, attributable to stdout
+ * by construction. Only the broken-pipe case is claimed; a non-EPIPE stdout
+ * error is left for other `error` listeners (the TUI treats a disconnect as
+ * SIGHUP/exit-129), and attaching this listener already suppresses Node's
+ * default throw.
  */
 function onStdoutDisconnect(err: Error): void {
 	if (classifyBrokenPipe(err) !== "stdio-write") return;
@@ -480,10 +371,9 @@ function onStdoutDisconnect(err: Error): void {
 
 /**
  * Treat a closed stdout consumer as a graceful peer disconnect for the caller's
- * active lifetime. Attaches one shared `process.stdout` `error` listener,
- * ref-counted across registrants (the ACP protocol server, the one-shot CLI
- * entry). The returned callback removes the registration; the listener detaches
- * when the last registrant unregisters.
+ * active lifetime. Attaches one shared, ref-counted `process.stdout` `error`
+ * listener; the returned callback removes the registration and the listener
+ * detaches when the last registrant unregisters.
  */
 export function registerStdioDisconnectHandling(): () => void {
 	let registered = true;
@@ -504,24 +394,11 @@ export function registerStdioDisconnectHandling(): () => void {
 /**
  * Fail a process entry whose event loop drains while `work` is still pending.
  *
- * The CLI starts from a floating `runCli()` call because top-level await breaks
- * `--bytecode` builds. When a one-shot command awaits a promise that never
- * settles and holds no live handle, the loop drains and Bun exits 0 without
- * output: an unfinished command reported as success. `beforeExit` fires in
- * that state; explicit exits (`process.exit`, {@link quit},
- * {@link exitProcess}, the signal handlers) never emit it.
- *
- * `beforeExit` alone is not the verdict: on Windows Bun emits it while I/O is
- * still in flight and then keeps running the loop, so a command that goes on
- * to complete must keep its own exit code (#13470). The verdict is taken at
- * `exit` instead, and only when the last `beforeExit` was final: an unref'd
- * timer armed there runs only if the loop turns again, clearing the mark
- * before a later explicit exit. Any later drain emits `beforeExit` again and
- * re-arms it, so other `beforeExit` listeners (LSP shutdown) still run before
- * the process exits 1.
- *
- * `describe` names what was running (e.g. the resolved subcommand) at report
- * time; it must return only a command name, never user arguments.
+ * The verdict is taken at `exit`, not `beforeExit`: on Windows Bun emits
+ * `beforeExit` while I/O is still in flight and then keeps running (#13470), so
+ * an unref'd timer armed at `beforeExit` clears the mark if the loop turns
+ * again. A non-zero exit code is already a failure verdict and is left alone.
+ * `describe` names the running command (never user arguments).
  */
 export function reportUnsettledEntry(work: Promise<unknown>, describe?: () => string | undefined): void {
 	let pending = true;
@@ -539,13 +416,7 @@ export function reportUnsettledEntry(work: Promise<unknown>, describe?: () => st
 		}, 0).unref();
 	});
 	process.once("exit", code => {
-		if (!pending || !drained) return;
-		// A non-zero code is already a failure verdict — an explicit
-		// `process.exit(n)` (possibly on the same loop turn as a Windows
-		// mid-I/O `beforeExit`, before the clearing timer runs) or an
-		// `exitCode` the command set. Overwriting it with 1 and a second
-		// "ended before completing" line only obscures the real error.
-		if (code !== 0) return;
+		if (!pending || !drained || code !== 0) return;
 		const command = describe?.();
 		const subject = command ? `\`${APP_NAME} ${command}\`` : "command";
 		const message = `${subject} ended before completing: the event loop drained while it was still pending (rerun with PI_DEBUG_STARTUP=1 to see the last phase reached)`;
@@ -557,17 +428,14 @@ export function reportUnsettledEntry(work: Promise<unknown>, describe?: () => st
 	});
 }
 
-// Well-known key marking an error as an *expected* teardown artifact (e.g. a
-// browser run-scope abort at normal run end). `Symbol.for` so the marker
-// survives duplicate module instances across bundles/realms.
+// Expected teardown artifacts (a browser run-scope abort at normal run end).
+// `Symbol.for` so the marker survives duplicate module instances.
 const EXPECTED_CLEANUP = Symbol.for("omp.expectedCleanupError");
 
 /**
  * Mark an error as expected cleanup fallout so the global fatal handlers
- * downgrade it to a log line instead of tearing down the process. Use for
- * abort reasons fired by routine resource teardown (browser run end, tab
- * close) whose rejections may surface on fire-and-forget promises with no
- * consumer. Returns the same error for inline use at the `abort()` callsite.
+ * downgrade it to a log line instead of tearing down the process. Returns the
+ * same error for inline use at the `abort()` callsite.
  */
 export function markExpectedCleanupError<T extends object>(reason: T): T {
 	Reflect.set(reason, EXPECTED_CLEANUP, true);
@@ -608,8 +476,9 @@ function interceptRejection(reason: unknown): boolean {
 }
 
 /**
- * Without the CLI's handlers (SDK embedding), interceptors still need a listener. It exists only while
- * interceptors do, and rethrows what none consumes unless the host listens too, keeping Bun's default.
+ * Without the CLI's handlers (SDK embedding), interceptors still need a
+ * listener. It exists only while interceptors do, and rethrows what none
+ * consumes unless the host listens too, keeping Bun's default.
  */
 let embeddedRejectionListener: ((reason: unknown) => void) | undefined;
 
@@ -642,9 +511,8 @@ function removeEmbeddedRejectionListener(): void {
 /**
  * Register a synchronous recovery command to print when the process exits
  * through an uncaught exception, an unhandled rejection, SIGTERM, or SIGHUP.
- *
- * Providers are read once cleanup finishes (or hits its deadline), so they
- * report what teardown left behind: a session it saved or one it dropped.
+ * Providers are read once cleanup finishes, so they report what teardown left
+ * behind: a session it saved or one it dropped.
  */
 export function registerFatalRecoveryHint(provider: FatalRecoveryHintProvider): () => void {
 	fatalRecoveryHintProviders.add(provider);
@@ -677,8 +545,7 @@ function formatFatalRecoveryHints(providers: Iterable<FatalRecoveryHintProvider>
 function formatFatalError(label: string, err: Error): string {
 	const name = err.name || "Error";
 	const message = err.message || "(no message)";
-	const stack = err.stack || "";
-	const stackLines = stack.split("\n").slice(1);
+	const stackLines = (err.stack || "").split("\n").slice(1);
 	const formattedStack = stackLines.length > 0 ? `\n${stackLines.join("\n")}` : "";
 	return `\n[${label}] ${name}: ${message}${formattedStack}\n`;
 }
@@ -692,11 +559,9 @@ function formatFatalError(label: string, err: Error): string {
 let terminalDeclaredDead = false;
 
 /**
- * Record that the terminal is gone, so signal exits stop writing to fd 2.
- *
- * The terminal owner calls this before raising its own disconnect signal. The
- * `EIO` try/catch in {@link writeTerminalReport} covers a descriptor revoked by
- * an outside hangup; it cannot cover a write that blocks on a full pty.
+ * Record that the terminal is gone, so signal exits stop writing to fd 2. The
+ * `EIO` try/catch in {@link writeFinalReport} covers a descriptor revoked by an
+ * outside hangup; it cannot cover a write that blocks on a full pty.
  */
 export function declareTerminalDead(): void {
 	terminalDeclaredDead = true;
@@ -707,11 +572,9 @@ export function isTerminalDeclaredDead(): boolean {
 	return terminalDeclaredDead;
 }
 
-/** Write a final report to stderr once terminal owners have handed the terminal back. */
-function writeTerminalReport(output: string): void {
+/** Write one final report to fd 2 after restoring the terminal; a revoked terminal is contained. */
+function writeFinalReport(output: string): void {
 	restoreTerminalStderr();
-	// A revoked terminal can make stream writes raise another fatal error. Use
-	// the descriptor directly so failure stays synchronous and contained.
 	try {
 		fs.writeSync(2, output);
 	} catch {}
@@ -723,19 +586,19 @@ let recoveryHintsWritten = false;
  * Print the recovery commands at most once per process. Callers snapshot the
  * providers before cleanup, because a session's own cleanup unregisters its
  * provider, and call this after cleanup, because teardown can still save the
- * session (an unsent draft, an aborted first reply) or drop an empty one.
+ * session or drop an empty one.
  */
 function writeRecoveryHints(providers: readonly FatalRecoveryHintProvider[], heading = ""): void {
 	if (recoveryHintsWritten) return;
 	const hints = formatFatalRecoveryHints(providers);
 	if (!hints) return;
 	recoveryHintsWritten = true;
-	writeTerminalReport(`${heading}${hints}`);
+	writeFinalReport(`${heading}${hints}`);
 }
 
 async function exitAfterFatal(output: string, logMessage: string, err: Error, reason: Reason): Promise<never> {
 	const hintProviders = [...fatalRecoveryHintProviders];
-	// The forced exit backs up the pass deadline, so it waits while a callback with
+	// The forced exit backs up the pass deadline, waiting while a callback with
 	// its own `deadlineMs` holds the pass open; that pass still ends at its deadline.
 	const forceExit = (): void => {
 		if (activePassDeadline?.extended()) {
@@ -747,11 +610,10 @@ async function exitAfterFatal(output: string, logMessage: string, err: Error, re
 	};
 	let forcedExit = setTimeout(forceExit, CLEANUP_DEADLINE_MS);
 	try {
-		// Cleanup callbacks are invoked synchronously before runCleanup returns its
-		// completion promise. TUI owners therefore hand the cursor back before the
-		// fatal report is written, while slower resource cleanup continues afterward.
+		// Cleanup callbacks run synchronously before runCleanup returns, so TUI
+		// owners hand the cursor back before the fatal report is written.
 		const cleanup = runCleanup(reason);
-		writeTerminalReport(output);
+		writeFinalReport(output);
 		logger.error(logMessage, { err });
 		await cleanup;
 		writeRecoveryHints(hintProviders);
@@ -769,8 +631,31 @@ function handleWorkerSendEpipe(err: Error): boolean {
 }
 
 /**
- * Reports a caught top-level failure after terminal owners restore their display, then exits.
+ * Whether a process-level uncaught error is a contained Bun runtime fault
+ * rather than fatal. A malformed advanced-serialization frame faults every
+ * active advanced-IPC worker so its owner rejects in-flight work and recycles
+ * the subprocess (oven-sh/bun#37287); the other quirks only log.
  */
+function consultFatalInterceptors(err: Error): boolean {
+	switch (isContainedRuntimeFault(err)) {
+		case "worker-send-epipe":
+			logger.warn("Ignoring EPIPE from worker IPC send; optional subsystem will self-recover", { err });
+			return true;
+		case "worker-ipc-deserialize":
+			logger.warn("Malformed worker IPC frame; faulting active worker subsystems", { err });
+			faultWorkerIpcChannels(err);
+			return true;
+		case "internal-socket-closed":
+			logger.warn("Ignoring async ERR_SOCKET_CLOSED from node:net internals; socket owner recovers itself", {
+				err,
+			});
+			return true;
+		default:
+			return false;
+	}
+}
+
+/** Reports a caught top-level failure after terminal owners restore their display, then exits. */
 export async function fatal(error: unknown): Promise<never> {
 	const err = toError(error);
 	const report = `${Bun.inspect(error, { colors: process.stderr.isTTY === true })}\n`;
@@ -783,20 +668,25 @@ export async function fatal(error: unknown): Promise<never> {
 	return exitAfterFatal(report, "Fatal error", err, Reason.UNHANDLED_REJECTION);
 }
 
-// Exit-time cleanup is safe in any host: it neither delays nor triggers an exit. Signal and fatal
-// handlers change the process lifecycle, so only {@link installProcessHandlers} adds them.
-process.on("exit", () => {
-	void runCleanup(Reason.EXIT); // fire and forget (exit imminent)
-});
+/**
+ * The `exit` listener cannot await: it starts the exit pass fire-and-forget so
+ * exit-time cleanup runs even in hosts without {@link installProcessHandlers}.
+ */
+function flushCleanupOnExit(): void {
+	void runCleanup(Reason.EXIT);
+}
+
+process.on("exit", flushCleanupOnExit);
 
 let processHandlersInstalled = false;
 /** Set by {@link exitCleanlyOnStopSignals}: SIGINT/SIGTERM exit 0 after cleanup. */
 let stopSignalsAreRequests = false;
 
 /**
- * For a long-running service, SIGINT and SIGTERM are how a supervisor asks it to stop
- * (a restart, `systemctl stop`, `docker stop`), not a failure: after the usual cleanup
- * pass the process exits 0 instead of 128 + the signal number. SIGHUP keeps its code.
+ * For a long-running service, SIGINT and SIGTERM are how a supervisor asks it to
+ * stop (a restart, `systemctl stop`, `docker stop`), not a failure: after the
+ * usual cleanup pass the process exits 0 instead of 128 + the signal number.
+ * SIGHUP keeps its code.
  */
 export function exitCleanlyOnStopSignals(): void {
 	stopSignalsAreRequests = true;
@@ -804,11 +694,9 @@ export function exitCleanlyOnStopSignals(): void {
 
 /**
  * Exit through a termination signal: clean up, print the recovery hints, exit.
- *
  * The hint write is skipped once a terminal owner declared the terminal dead
  * ({@link declareTerminalDead}): a stalled stdout leaves fd 2 a full, blocking
- * pty, so the write would hang the process before the exit below. A repeated
- * signal joins the same cleanup and the hints still print once.
+ * pty, so the write would hang the process before the exit below.
  */
 async function exitAfterSignal(reason: Reason, heading: string, exitCode: number): Promise<never> {
 	const hintProviders = [...fatalRecoveryHintProviders];
@@ -831,13 +719,7 @@ export function installProcessHandlers(): void {
 			exitProcess(stopSignalsAreRequests ? 0 : 130); // 128 + SIGINT (2)
 		})
 		.on("SIGUSR1", async () => {
-			if (inspectorOpened) return;
-			inspectorOpened = true;
-			// Signal-only boundary: successful startup never constructs inspector.
-			const { default: inspector } = await import("node:inspector");
-			inspector.open(undefined, undefined, false);
-			const url = inspector.url();
-			process.stderr.write(`Inspector opened: ${url}\n`);
+			await openInspectorOnce();
 		})
 		.on("uncaughtException", async thrown => {
 			// Expected cleanup is safe globally; unrelated synchronous errors stay fatal.
@@ -846,30 +728,7 @@ export function installProcessHandlers(): void {
 				return;
 			}
 			const err = toError(thrown);
-			// A worker IPC `send()` race can surface through either global error event;
-			// contain it in both. Stdout write disconnects are attributed to stdout by
-			// registerStdioDisconnectHandling's `error` listener, not classified here.
-			if (handleWorkerSendEpipe(err)) return;
-			// A malformed advanced-serialization frame from a worker subprocess
-			// surfaces here as a process-level uncaughtException (oven-sh/bun#37287)
-			// rather than in the channel's ipc() callback, and Bun gives no way to
-			// tell which channel produced it. Contain it to the worker layer: keep
-			// the session alive and conservatively fault every active advanced-IPC
-			// worker so its owning client rejects in-flight requests and recycles
-			// the subprocess — a worker that sent a bad frame but stays alive would
-			// otherwise never fire onExit and leave callers awaiting forever.
-			// See the analogous worker IPC containment in handleBrokenPipe (#9158, #2997).
-			if (isWorkerIpcDeserializeError(err)) {
-				logger.warn("Malformed worker IPC frame; faulting active worker subsystems", { err });
-				faultWorkerIpcChannels(err);
-				return;
-			}
-			if (isInternalSocketClosedError(err)) {
-				logger.warn("Ignoring async ERR_SOCKET_CLOSED from node:net internals; socket owner recovers itself", {
-					err,
-				});
-				return;
-			}
+			if (consultFatalInterceptors(err)) return;
 			await exitAfterFatal(
 				formatFatalError("Uncaught Exception", err),
 				"Uncaught exception",
@@ -893,13 +752,11 @@ export function installProcessHandlers(): void {
 			);
 		})
 		.on("SIGTERM", async () => {
-			// A stopped session otherwise leaves its last frame above the shell prompt,
-			// which reads as a crash.
+			// A stopped session otherwise leaves its last frame above the shell prompt.
 			await exitAfterSignal(Reason.SIGTERM, "\n[Stopped by SIGTERM]", stopSignalsAreRequests ? 0 : 143); // 128 + SIGTERM (15)
 		})
 		.on("SIGHUP", async () => {
-			// Same report as SIGTERM: a runtime that stops the program with a hangup
-			// keeps its screen, so the resume command survives the death.
+			// Same report as SIGTERM: the screen keeps the resume command.
 			await exitAfterSignal(Reason.SIGHUP, "\n[Stopped by SIGHUP]", 129); // 128 + SIGHUP (1)
 		});
 }
@@ -907,14 +764,13 @@ export function installProcessHandlers(): void {
 /** Controls when a registered cleanup callback participates in cleanup passes. */
 export interface CleanupRegistrationOptions {
 	/**
-	 * Run only on a real exit, never during a manual keep-alive cleanup.
-	 * The registration remains armed when a keep-alive pass skips it.
+	 * Run only on a real exit, never during a manual keep-alive cleanup. The
+	 * registration remains armed when a keep-alive pass skips it.
 	 */
 	exitOnly?: boolean;
 	/**
-	 * How long a pass waits for this callback, when that is longer than the
-	 * default 10 s cleanup deadline. It extends the pass only while the callback
-	 * is still pending: one that settles early ends its hold at once.
+	 * How long a pass waits for this callback, when longer than the default 10 s
+	 * cleanup deadline. It extends the pass only while the callback is pending.
 	 */
 	deadlineMs?: number;
 	/**
@@ -928,7 +784,8 @@ export interface CleanupRegistrationOptions {
 }
 
 /**
- * Registers a cleanup callback for manual passes and, when installed, process shutdown.
+ * Register a cleanup callback for manual passes and, when installed, process
+ * shutdown.
  *
  * Registrations persist across keep-alive {@link cleanup} passes and run at
  * most once per pass. Set `exitOnly` for resources the continuing process still
@@ -1028,49 +885,36 @@ export async function drainStdout(): Promise<void> {
 	await Promise.race([promise, Bun.sleep(5000)]);
 }
 
+/**
+ * Exits with the host's real status. A successful (`0`) exit resolves past an
+ * open extension-load guard window, naming the module that held it; a non-zero
+ * code still routes through the guarded `process.exit` so a module cannot hide
+ * a failure behind the guard (#ZYS-10217). `native` skips the guard entirely.
+ */
+function exitWithHostStatus(code: number, exitMode: "guarded" | "native"): never {
+	if (exitMode === "native") return exitProcess(code);
+	if (code === 0) {
+		const windows = guardedExitWindows(process.exit as HardExitFn);
+		if (windows) {
+			reportInterceptedShutdown(windows);
+			return exitProcess(code);
+		}
+	}
+	return process.exit(code);
+}
+
 async function runQuit(code: number, exitMode: "guarded" | "native", options: QuitOptions = {}): Promise<void> {
 	await runCleanup(Reason.MANUAL);
-
-	if (!Bun.isMainThread) {
-		return; // Workers: cleanup done, let worker exit naturally
-	}
-
-	if (options.drainStdout !== false) {
-		await drainStdout();
-	}
-
-	switch (exitMode) {
-		case "guarded": {
-			// A successful shutdown must outrank an open guard window: loaders keep
-			// `process.exit` fenced while a module is being imported, and a still-running
-			// hook or a deferred import in flight at quit time would otherwise turn a
-			// clean exit into a thrown ExtensionExitError and a non-zero status
-			// (#ZYS-10217). Report the offender once and exit through the native
-			// primitive with the host's real status. A failing shutdown keeps failing:
-			// a non-zero code still routes through the stub, so the guard's protection
-			// against a module terminating the host mid-turn is unchanged.
-			if (code === 0) {
-				const windows = guardedExitWindows(process.exit as HardExitFn);
-				if (windows) {
-					reportInterceptedShutdown(windows);
-					return exitProcess(code);
-				}
-			}
-			return process.exit(code);
-		}
-		case "native":
-			return exitProcess(code);
-	}
+	// Workers: cleanup done, let the worker exit naturally (process.exit would kill the whole process).
+	if (!Bun.isMainThread) return;
+	if (options.drainStdout !== false) await drainStdout();
+	exitWithHostStatus(code, exitMode);
 }
 
 /**
- * Runs all cleanup callbacks and exits with the host's real status.
- *
- * In main thread: waits for stdout drain unless disabled, then exits. A
- * successful (`0`) exit resolves past an open extension-load guard window,
- * naming the module that held it; a non-zero code still goes through the
- * guarded `process.exit` so a module cannot hide a failure behind the guard.
- * In workers: runs cleanup only (process.exit would kill entire process).
+ * Runs all cleanup callbacks and exits with the host's real status. In the main
+ * thread it waits for stdout drain unless disabled, then exits through
+ * {@link exitWithHostStatus}; in workers it runs cleanup only.
  */
 export function quit(code: number = 0, options: QuitOptions = {}): Promise<void> {
 	return runQuit(code, "guarded", options);
