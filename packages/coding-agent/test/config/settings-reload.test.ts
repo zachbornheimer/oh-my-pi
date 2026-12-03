@@ -27,6 +27,25 @@ describe("Settings layer refresh", () => {
 	const writeProjectSettings = (project: string, settings: Record<string, unknown>) =>
 		Bun.write(path.join(getProjectAgentDir(project), "settings.json"), JSON.stringify(settings));
 
+	it("notifies fallback reset consumers on reload even when values are unchanged", async () => {
+		await writeConfig({ temperature: 0.1 });
+		const settings = await init();
+		let resets = 0;
+		const unsubscribe = settings.onReload(() => {
+			resets++;
+		});
+		await settings.reloadFromDisk();
+		expect(resets).toBe(1);
+		await writeConfig({ providers: { maxInFlightRequests: { openai: 0 } } });
+		await expect(settings.reloadFromDisk()).rejects.toThrow(INVALID_LIMITS);
+		expect(resets).toBe(1);
+		await writeConfig({ temperature: 0.1 });
+		unsubscribe();
+		await settings.reloadFromDisk();
+		expect(resets).toBe(1);
+	});
+
+
 	it("refuses a re-scope or reload whose settings fail validation, keeping the previous layers through a merging save", async () => {
 		await writeConfig({ providers: { maxInFlightRequests: { openai: 2 } } });
 		await writeProjectSettings(bareProject, { providers: { maxInFlightRequests: { openai: -1 } } });

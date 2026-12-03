@@ -517,6 +517,15 @@ export class TurnRecovery {
 	/** Whether startup fallback-chain validation has run; later checks go through the post-discovery reconcile. */
 	#fallbackChainsValidated = false;
 
+	#configReloadReset = false;
+
+	/** Restart automatic routing from its primary at the next safe pre-send boundary. */
+	resetRetryFallbackChain(): void {
+		this.#host.modelRegistry.clearSuppressedSelectors();
+		this.#configReloadReset = this.#activeRetryFallback !== undefined;
+		this.#fallbackChainsValidated = false;
+	}
+
 	constructor(host: TurnRecoveryHost, options: TurnRecoveryOptions = {}) {
 		this.#host = host;
 		this.#unexpectedStopJudgeTimeoutMs = options.unexpectedStopJudgeTimeoutMs ?? UNEXPECTED_STOP_TIMEOUT_MS;
@@ -2045,6 +2054,7 @@ export class TurnRecovery {
 	clearActiveRetryFallback(): void {
 		this.#activeRetryFallback = undefined;
 		this.#fallbackRoutedFor = undefined;
+		this.#configReloadReset = false;
 	}
 
 	/** Checks whether a fallback selector remains in cooldown. */
@@ -2892,8 +2902,10 @@ export class TurnRecovery {
 
 	async #maybeRestoreRetryFallbackPrimary(): Promise<boolean> {
 		if (!this.#activeRetryFallback) return false;
-		if (this.#activeRetryFallback.pinned) return false;
-		if (this.#getRetryFallbackRevertPolicy() !== "cooldown-expiry") return false;
+		if (!this.#configReloadReset) {
+			if (this.#activeRetryFallback.pinned) return false;
+			if (this.#getRetryFallbackRevertPolicy() !== "cooldown-expiry") return false;
+		}
 
 		const {
 			originalSelector: originalSelectorRaw,

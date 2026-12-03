@@ -896,6 +896,17 @@ export class Settings {
 	#layerGeneration = 0;
 	/** Observers of own-layer and scope changes ({@link onLayersChange}). */
 	#layerListeners = new Set<() => void>();
+	#reloadListeners = new Set<() => void>();
+
+	/** Observe successful disk reloads, including reloads with unchanged values. */
+	onReload(listener: () => void): () => void {
+		this.#reloadListeners.add(listener);
+		const unsubscribeParent = this.#parent?.onReload(listener);
+		return () => {
+			this.#reloadListeners.delete(listener);
+			unsubscribeParent?.();
+		};
+	}
 
 	/**
 	 * `projection`: a derived read-only view of another instance ({@link grantAuthority}), not a
@@ -1813,6 +1824,7 @@ export class Settings {
 			for (const setting of settled) this.#softPins.delete(setting);
 			this.#rebuildMerged();
 			this.#fireChangesSince(previous);
+			for (const listener of Array.from(this.#reloadListeners)) listener();
 			return;
 		}
 	}

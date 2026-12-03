@@ -55,7 +55,6 @@ import {
 	collectEntriesForBranchSummary,
 	generateBranchSummary,
 	getMessageFromEntry,
-	type ShakeConfig,
 	promptBudgetTokens,
 } from "@oh-my-pi/pi-agent-core/compaction";
 import type {
@@ -3427,6 +3426,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			abort: options => this.abort(options),
 		};
 		this.#maintenance = new SessionMaintenance(maintenanceHost);
+		this.addDisposer(this.settings.onReload(() => this.#recovery.resetRetryFallbackChain()));
 		this.addDisposer(
 			this.agent.addBeforeModelCallHook((_signal, context) =>
 				this.#maintenance.renderArchiveForModel(context.messages),

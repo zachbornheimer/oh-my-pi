@@ -717,6 +717,31 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 		expect(recovery.resolveRetryFallbackRole(`${current.provider}/${current.id}`, current)).toBe(expected);
 	});
 
+	it("config reload clears cooldowns and restores a pinned fallback primary before sending", async () => {
+		const host = createHost(mini);
+		let current = mini;
+		host.model = () => current;
+		host.setModelWithProviderSessionReset = async (next) => {
+			current = next;
+		};
+		host.sessionManager.appendModelChange = () => undefined;
+		const recovery = new TurnRecovery(host, {
+			initialRetryFallback: {
+				role: "default",
+				originalSelector: SONNET,
+				originalThinkingLevel: undefined,
+				pinned: true,
+			},
+		});
+		host.modelRegistry.suppressSelector(SONNET, Date.now() + 60_000);
+		expect(await recovery.maybeRestoreRetryFallbackPrimary()).toBe(false);
+		recovery.resetRetryFallbackChain();
+		expect(host.modelRegistry.isSelectorSuppressed(SONNET)).toBe(false);
+		expect(await recovery.maybeRestoreRetryFallbackPrimary()).toBe(true);
+		expect(`${current.provider}/${current.id}`).toBe(SONNET);
+	});
+
+
 	it("does not inherit the main session's active fallback role for an explicitly unpinned owner (#15101)", () => {
 		const recovery = new TurnRecovery(
 			createHost(model, {
