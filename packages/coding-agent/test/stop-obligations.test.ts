@@ -84,6 +84,24 @@ describe("stop obligations", () => {
 		expect(state().records).toEqual([]);
 	});
 
+	it("an in-flight host recheck clears the stale failure detail without counting a stop", async () => {
+		let holds = [{ id: "at-510p5x", progress: "verification-failed", detail: "Native task verification failed: 0/2" }];
+		const quiet: HookScript = () => ({ result: undefined, runs: [{ issuer: REVIEW_HOOK }] });
+		const { host, state } = createHost(quiet, noAction);
+		host.openHolds = () => holds;
+		expect((await settleStopPass(host)).kind).toBe("held");
+		expect(state().records[0]?.stops).toBe(1);
+		// The host is re-reading atask: the obligation and its count stay, but the stale failure text must not.
+		holds = [{ id: "at-510p5x", progress: "verification-failed", detail: "", inFlight: true }];
+		expect((await settleStopPass(host)).kind).toBe("held");
+		expect(state().records[0]?.stops).toBe(1);
+		expect(state().records[0]?.detail).toBe("");
+		// A complete board read drops the hold entirely on the next stop.
+		holds = [];
+		expect((await settleStopPass(host)).kind).toBe("settled");
+		expect(state().records).toEqual([]);
+	});
+
 	it("runs the hook's structured action on the second no-progress stop, then lets the hook re-judge", async () => {
 		const actions: string[] = [];
 		const claim = {
