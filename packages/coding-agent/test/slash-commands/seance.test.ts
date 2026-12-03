@@ -11,6 +11,8 @@ import { getBundledAgent } from "@oh-my-pi/pi-coding-agent/task/agents";
 import type { SessionInfo } from "@oh-my-pi/pi-coding-agent/session/session-listing";
 import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
 import { createInteractiveModeContext } from "../helpers/interactive-mode-context";
+import commandPrompt from "../../src/prompts/system/seance-command.md" with { type: "text" };
+import commandSolutionSpace from "../../src/prompts/system/seance-command-solution-space.md" with { type: "text" };
 
 const command = BUILTIN_LIFECYCLE_SLASH_COMMANDS.find(candidate => candidate.name === "seance");
 
@@ -312,3 +314,15 @@ describe("/seance", () => {
 		expect(ctx.showError).toHaveBeenCalledWith(sanitizeErrorLine(thrown));
 	});
 });
+	it("passes only the bundled read-only consult contract to the real task boundary", async () => {
+		const resolved = sourceSession("/repo/.omp/sessions/contract.jsonl");
+		vi.spyOn(seanceResolver, "resolveSeanceSource").mockResolvedValue({ file: resolved.path, id: resolved.id, modelSelectors: [] });
+		const ctx = createInteractiveModeContext();
+		const execute = vi.fn(async () => taskResult({ results: [] }));
+		registerTaskTool(ctx, execute as AgentTool["execute"]);
+		await runSeanceCommand(ctx, `${resolved.path} --model openai/requested-model`);
+		expect(execute).toHaveBeenCalledWith(expect.any(String), { agent: "seance", sourceSession: resolved.path, task: commandPrompt, solutionSpace: commandSolutionSpace.trim(), model: "openai/requested-model" }, undefined, expect.any(Function));
+		const bundled = getBundledAgent("seance")!;
+		expect(bundled.source).toBe("bundled");
+		expect(bundled.tools).toEqual(["read", "find"]);
+	});
