@@ -1452,11 +1452,11 @@ describe("ExtensionRunner", () => {
 			expect(executed).toEqual([]);
 		});
 	});
-		it("shares the five-minute registered default for configured and fallback handlers", () => {
-			expect(cfgExtensionHandlersToolCallTimeoutMs.default).toBe(300_000);
-			expect(cfgExtensionHandlersToolCallTimeoutMs.get(Settings.isolated())).toBe(300_000);
-			expect(EXTENSION_HANDLER_TIMEOUT_MS).toBe(cfgExtensionHandlersToolCallTimeoutMs.default);
-		});
+	it("shares the five-minute registered default for configured and fallback handlers", () => {
+		expect(cfgExtensionHandlersToolCallTimeoutMs.default).toBe(300_000);
+		expect(cfgExtensionHandlersToolCallTimeoutMs.get(Settings.isolated())).toBe(300_000);
+		expect(EXTENSION_HANDLER_TIMEOUT_MS).toBe(cfgExtensionHandlersToolCallTimeoutMs.default);
+	});
 
 	describe("runtime APIs", () => {
 		it("exposes the lazy memory runtime after initialization", async () => {
