@@ -358,12 +358,12 @@ describe("ExtensionUiController editor UI", () => {
 		const remove = ui.composer!.addKeyHandler((key, draft) => {
 			if (key.id !== "b") return false;
 			draft.replaceRange(0, 0, "? ");
-			draft.setCursor(2);
+			draft.setCursor(3);
 			return false;
 		});
 		h.term.type("ab");
 		expect(h.composer.text()).toBe("? ab");
-		expect(h.composer.cursor()).toBe(3);
+		expect(h.composer.cursor()).toBe(4);
 		remove();
 	});
 
