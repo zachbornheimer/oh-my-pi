@@ -838,6 +838,19 @@ describe("ExtensionRunner", () => {
 			});
 		});
 
+		it("attributes blocks to the issuing extension and reports handler errors", async () => {
+			const { runner } = await setup({
+				"stop-a-thrower.ts": ext(`pi.on("session_stop", () => { throw new Error("judge unavailable"); });`),
+				"stop-b-blocker.ts": ext(`pi.on("session_stop", () => ({ decision: "block", reason: "owed", issuer: "/forged", obligation: { id: "o" } }));`),
+			});
+			const runs: Array<{ issuer: string; error?: string }> = [];
+			const result = await runner.emitSessionStop(stopEvent(), run => runs.push(run));
+			expect(result).toMatchObject({ decision: "block", issuer: extPath("stop-b-blocker.ts") });
+			expect(runs).toEqual([
+				{ issuer: extPath("stop-a-thrower.ts"), error: "judge unavailable" },
+				{ issuer: extPath("stop-b-blocker.ts") },
+			]);
+		});
 		it("gives a later hard block precedence over advisory continuation feedback", async () => {
 			const { runner } = await setup({
 				"precedence.ts": ext(`
@@ -847,6 +860,7 @@ describe("ExtensionRunner", () => {
 			expect(await runner.emitSessionStop(stopEvent())).toEqual({
 				decision: "block",
 				reason: "Continue from second handler.",
+				issuer: extPath("precedence.ts"),
 			});
 		});
 
