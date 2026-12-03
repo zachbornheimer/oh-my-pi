@@ -201,7 +201,8 @@ describe("system prompt tool inventory", () => {
 				...fixtures[0]!,
 				name: "bash",
 				async execute() {
-					const child = Bun.spawn(["/bin/bash", "--noprofile", "--norc", "-c", "lsp --help; recall --help; retain --help"], {
+					const child = Bun.spawn(["/bin/bash", "--noprofile", "--norc"], {
+						stdin: new Blob([`${PLAIN_HELP_COMMAND}\n`]),
 						cwd,
 						env: { PATH: "/usr/bin:/bin", HOME: cwd },
 						stdout: "pipe",
