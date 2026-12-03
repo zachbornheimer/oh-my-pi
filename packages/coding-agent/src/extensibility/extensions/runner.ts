@@ -3109,14 +3109,13 @@ export class ExtensionRunner {
 	async emitInput(
 		text: string,
 		images: ImageContent[] | undefined,
-		source: "interactive" | "rpc" | "extension" | "cli",
+		source: "interactive" | "rpc" | "extension",
 	): Promise<InputEventResult> {
 		if (!this.hasHandlers("input")) return {};
 		const ctx = this.createContext();
 		let currentText = text;
 		let currentImages = images;
 
-		let forcedTool: string | undefined;
 		for (const ext of this.extensions) {
 			for (const handler of ext.handlers.get("input") ?? []) {
 				const event: InputEvent = { type: "input", text: currentText, images: currentImages, source };
@@ -3126,11 +3125,9 @@ export class ExtensionRunner {
 				if (result?.handled) return result;
 				if (typeof result?.text === "string") currentText = result.text;
 				if (Array.isArray(result?.images)) currentImages = result.images;
-				if (result?.forcedTool !== undefined) forcedTool = result.forcedTool;
 			}
 		}
 		const transformed: InputEventResult = {};
-		if (forcedTool !== undefined) transformed.forcedTool = forcedTool;
 		if (currentText !== text) transformed.text = currentText;
 		if (currentImages !== images) transformed.images = currentImages;
 		return transformed;

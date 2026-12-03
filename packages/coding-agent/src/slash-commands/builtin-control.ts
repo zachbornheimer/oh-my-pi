@@ -101,14 +101,13 @@ export const BUILTIN_CONTROL_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			const toolName = spaceIdx === -1 ? command.args : command.args.slice(0, spaceIdx);
 			const prompt = spaceIdx === -1 ? "" : command.args.slice(spaceIdx + 1).trim();
 			if (!toolName) return usage("Usage: /force:<tool-name> [prompt]", runtime);
-			let forcedTool: string;
 			try {
-				forcedTool = runtime.session.setForcedToolChoice(toolName);
+				runtime.session.setForcedToolChoice(toolName);
 			} catch (err) {
 				return usage(errorMessage(err), runtime);
 			}
-			await runtime.output(`Next turn forced to use ${forcedTool}.`);
-			return prompt ? { prompt, forcedTool } : commandConsumed();
+			await runtime.output(`Next turn forced to use ${toolName}.`);
+			return prompt ? { prompt } : commandConsumed();
 		},
 		handleTui: (command, runtime) => {
 			const spaceIdx = command.args.indexOf(" ");

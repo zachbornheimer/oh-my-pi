@@ -3709,7 +3709,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * the agent loop. Pushes a two-step sequence [forced, "none"] so the model
 	 * calls exactly the forced tool once and then cannot call another.
 	 */
-	setForcedToolChoice(toolName: string): string {
+	setForcedToolChoice(toolName: string): void {
 		if (!this.getActiveToolNames().includes(toolName)) {
 			throw new Error(`Tool "${toolName}" is not currently active.`);
 		}
@@ -3723,7 +3723,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			label: "user-force",
 			onRejected: info => (info.reason === "unavailable" ? "drop_sequence" : "requeue"),
 		});
-		return toolName;
 	}
 
 	/** The tool-choice queue: forces forthcoming tool invocations and carries handlers. */
