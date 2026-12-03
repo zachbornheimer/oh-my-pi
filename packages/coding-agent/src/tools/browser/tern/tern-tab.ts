@@ -370,6 +370,8 @@ export function userSourceFunction(source: string): string {
 	return `function () {\n${expression}\n}`;
 }
 
+/** Let transient duplicate renders settle without spending the whole action budget. */
+const AMBIGUOUS_SELECTOR_GRACE_MS = 250;
 /** Why an element never became actionable, as the kit's `target()` and the native `resolve` loop report it. */
 interface TargetFailure {
 	reason: TernTargetFailure;
@@ -399,7 +401,8 @@ function targetTimeout(label: string, elapsedMs: number, failure: TargetFailure)
 		failure.count > 1
 			? `; ambiguous selector matches ${failure.count} elements; first candidate${failure.candidate ? ` (${failure.candidate})` : ""} is not actionable. Narrow the selector or pass tab.id(n)`
 			: "";
-	return new ToolError(`${label} timed out after ${elapsedMs}ms: ${why} (${failure.count} match(es))${ambiguity}`);
+	const matches = failure.count > 1 ? ambiguity : ` (${failure.count} match(es))`;
+	return new ToolError(`${label} timed out after ${elapsedMs}ms: ${why}${matches}`);
 }
 
 /** The error of an observation id whose element left the page. */
@@ -1854,7 +1857,7 @@ export class TernTab implements InProcessRunTab {
 			// A round starting at the deadline has no budget left for its reads: under a
 			// binding cell budget they time out and mask the diagnosis below.
 			if (elapsed + delay >= timeoutMs) break;
-			if (last.count > 1) break;
+			if (last.count > 1 && elapsed >= AMBIGUOUS_SELECTOR_GRACE_MS) break;
 			if (last.reason === "missing" && explicitTimeout === undefined && elapsed >= ZERO_MATCH_FAIL_FAST_MS) break;
 			await untilAborted(this.#signal, () => Bun.sleep(delay));
 			delay = Math.min(250, Math.round(delay * 1.5));
@@ -2056,7 +2059,7 @@ export class TernTab implements InProcessRunTab {
 			// A round starting at the deadline has no budget left for its reads: under a
 			// binding cell budget they time out and mask the diagnosis below.
 			if (elapsed + delay >= timeoutMs) break;
-			if (last.count > 1) break;
+			if (last.count > 1 && elapsed >= AMBIGUOUS_SELECTOR_GRACE_MS) break;
 			if (last.reason === "missing" && explicitTimeout === undefined && elapsed >= ZERO_MATCH_FAIL_FAST_MS) break;
 			await untilAborted(this.#signal, () => Bun.sleep(delay));
 			delay = Math.min(250, Math.round(delay * 1.5));

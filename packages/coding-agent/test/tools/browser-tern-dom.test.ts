@@ -245,6 +245,15 @@ describe("TernTab on native DOM reads", () => {
 		await tab.click("button");
 		expect(inputEvents(fake)).toEqual([CLICK_AT_40_20]);
 	});
+	it("retries a transiently hidden first match before reporting ambiguity", async () => {
+		let resolves = 0;
+		const { fake, tab } = await nativeTab(request => {
+			if (request.read === "query") return { nodes: [BUTTON], total: 4 };
+			return resolves++ === 0 ? { state: "hidden", node: BUTTON } : OK;
+		});
+		await tab.click("button");
+		expect(inputEvents(fake)).toEqual([CLICK_AT_40_20]);
+	});
 	it.each(["click", "fill", "check", "hover", "select"] as const)(
 		"names an ambiguous selector before the %s deadline",
 		async action => {
@@ -258,7 +267,7 @@ describe("TernTab on native DOM reads", () => {
 				'ambiguous selector matches 4 elements; first candidate (button "Sign in") is not actionable. Narrow the selector or pass tab.id(n)',
 			);
 			expect(Date.now() - started).toBeLessThan(750);
-			expect(domRequests(fake, "resolve")).toHaveLength(1);
+			expect(domRequests(fake, "resolve").length).toBeGreaterThan(1);
 			expect(trace(fake)).not.toContain("input");
 		},
 	);
