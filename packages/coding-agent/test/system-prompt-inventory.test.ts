@@ -30,6 +30,8 @@ import { callSessionTool } from "@oh-my-pi/pi-coding-agent/eval/js/tool-bridge";
 import { releaseShellSessions } from "@oh-my-pi/pi-coding-agent/exec/bash-executor";
 import { cleanupTempHome } from "./helpers/temp-home-cleanup";
 
+const PLAIN_HELP_COMMAND = "lsp --help; recall --help; retain --help";
+
 const TOOLS = new Map<string, SystemPromptToolMetadata>([
 	[
 		"read",
@@ -164,7 +166,10 @@ describe("system prompt tool inventory", () => {
 		registry.set("bash", native);
 		const state = createToolCommandState(session, registry, new Set(["bash"]), new Set(names));
 		session.toolCommands = state;
-		session.getToolForEvalBridge = name => registry.get(name);
+		session.getToolForEvalBridge = toolName => {
+			const found = registry.get(toolName);
+			return found;
+		};
 		const renderExecutor = async () =>
 			(
 				await buildSystemPrompt({
@@ -198,8 +203,8 @@ describe("system prompt tool inventory", () => {
 			const plainExecutor: Tool = {
 				...fixtures[0]!,
 				name: "bash",
-				async execute(_id, args) {
-					const child = Bun.spawn(["/bin/bash", "--noprofile", "--norc", "-c", args.command], {
+				async execute() {
+					const child = Bun.spawn(["/bin/bash", "--noprofile", "--norc", "-c", PLAIN_HELP_COMMAND], {
 						cwd,
 						env: { PATH: "/usr/bin:/bin", HOME: cwd },
 						stdout: "pipe",
@@ -214,9 +219,7 @@ describe("system prompt tool inventory", () => {
 				},
 			};
 			registry.set("bash", plainExecutor);
-			const missing = await plainExecutor.execute("plain-help", {
-				command: "lsp --help; recall --help; retain --help",
-			});
+			const missing = await plainExecutor.execute("plain-help", { command: PLAIN_HELP_COMMAND });
 			expect(missing.isError).toBe(true);
 			for (const name of names)
 				expect(missing.content).toEqual(
