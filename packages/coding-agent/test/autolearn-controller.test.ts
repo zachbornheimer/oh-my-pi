@@ -248,7 +248,7 @@ describe("AutoLearnController", () => {
 
 describe("isolated auto-learn capture", () => {
 	const text = (text: string) => [{ type: "text" as const, text }];
-	const manageSkillTool = tool("manage_skill", "Manage reusable skills");
+	const manageSkillTool = tool("autolearn_manage_skill", "Manage reusable skills");
 	const readTool = tool("read", "Read files");
 
 	function tool(name: string, description: string, overrides: Partial<AgentTool> = {}): AgentTool {
@@ -312,7 +312,7 @@ describe("isolated auto-learn capture", () => {
 			responses: [{ content: ["Primary answer."] }, { content: ["Nothing to keep."] }],
 		});
 		const readTool: AgentTool = { ...tool("read", "Read files"), intent: "require" };
-		const learnTool = tool("learn", "Remember a fact");
+		const learnTool = tool("autolearn_learn", "Remember a fact");
 		const sourceAgent = source(mock, [readTool, learnTool, manageSkillTool], {
 			streamFn: mock.stream,
 			sessionId: "primary-session",
@@ -326,7 +326,7 @@ describe("isolated auto-learn capture", () => {
 		expect(mock.calls).toHaveLength(2);
 		const [primary, capture] = mock.calls;
 		expect(wireView(capture?.context.tools)).toBe(wireView(primary?.context.tools));
-		expect(capture?.context.tools?.map(t => t.name)).toEqual(["read", "learn", "manage_skill"]);
+		expect(capture?.context.tools?.map(t => t.name)).toEqual(["read", "autolearn_learn", "autolearn_manage_skill"]);
 		// Routed to the primary prompt's cache, under its own provider session (#10869).
 		expect(primary?.options?.promptCacheKey).toBe("primary-cache");
 		expect(capture?.options?.promptCacheKey).toBe("primary-cache");
@@ -363,10 +363,15 @@ describe("isolated auto-learn capture", () => {
 			responses: [
 				{
 					content: [
-						{ type: "toolCall", id: "call_create", name: "manage_skill", arguments: { name: "fresh" } },
-						{ type: "toolCall", id: "call_shadow", name: "manage_skill", arguments: { name: "authored" } },
-						{ type: "toolCall", id: "call_learn", name: "learn", arguments: { name: "kept" } },
-						{ type: "toolCall", id: "call_lesson", name: "learn", arguments: {} },
+						{ type: "toolCall", id: "call_create", name: "autolearn_manage_skill", arguments: { name: "fresh" } },
+						{
+							type: "toolCall",
+							id: "call_shadow",
+							name: "autolearn_manage_skill",
+							arguments: { name: "authored" },
+						},
+						{ type: "toolCall", id: "call_learn", name: "autolearn_learn", arguments: { name: "kept" } },
+						{ type: "toolCall", id: "call_lesson", name: "autolearn_learn", arguments: {} },
 					],
 				},
 				{ content: ["Stopping."] },
@@ -381,7 +386,7 @@ describe("isolated auto-learn capture", () => {
 				details: { action: "create", name, shadowed: name === "authored" },
 			}),
 		} as AgentTool;
-		const learnTool = tool("learn", "Remember a fact", {
+		const learnTool = tool("autolearn_learn", "Remember a fact", {
 			parameters: type({ "name?": "string" }),
 			execute: async (_id, params) => ({
 				content: text("record lesson"),
@@ -451,7 +456,7 @@ describe("isolated auto-learn capture", () => {
 				stopReason: "toolUse",
 				timestamp: 2,
 			};
-			const learnTool = tool("learn", "Record a lesson");
+			const learnTool = tool("autolearn_learn", "Record a lesson");
 			let learned = 0;
 			learnTool.execute = async () => {
 				learned++;
@@ -491,7 +496,7 @@ describe("isolated auto-learn capture", () => {
 									type: "function_call",
 									id: "fc_learn",
 									call_id: "call_learn",
-									name: "learn",
+									name: "autolearn_learn",
 									arguments: "{}",
 								},
 							]
@@ -610,8 +615,8 @@ describe("isolated auto-learn capture", () => {
 		expect(requestBody).not.toContain("previous_interaction_id");
 		expect(requestBody).toContain("Earlier task");
 		expect(requestBody).toContain("Automated capture prompt");
-		expect(requestBody).toContain("manage_skill");
-		expect(requestBody).not.toContain('"name":"learn"');
+		expect(requestBody).toContain("autolearn_manage_skill");
+		expect(requestBody).not.toContain('"name":"autolearn_learn"');
 		expect(requestBody).toContain('"name":"read"');
 		expect(sourceAgent.state.messages).toHaveLength(2);
 		const sourceAssistant = sourceAgent.state.messages.find(

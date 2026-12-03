@@ -20,14 +20,14 @@ describe("createAgentSession force-included tool activation", () => {
 			name: "activates manage_skill in a restricted auto-learn session",
 			settings: { "autolearn.enabled": true },
 			options: { toolNames: ["read"] },
-			active: ["read", "manage_skill"],
+			active: ["read", "autolearn_manage_skill"],
 		},
 		{
 			name: "omits manage_skill from a restricted session when auto-learn is off",
 			settings: {},
 			options: { toolNames: ["read"] },
 			active: ["read"],
-			inactive: ["manage_skill"],
+			inactive: ["autolearn_manage_skill"],
 		},
 		{
 			name: "activates checkpoint with an explicit rewind",
