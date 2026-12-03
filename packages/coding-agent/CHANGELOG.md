@@ -48,6 +48,10 @@
 - A roster advisor whose `model` is a role alias (`@securityAdvisor`) keeps that role's `retry.fallbackChains` entry during fallback recovery.
 - `compat.openRouterRouting.sort` in `models.yml` accepts `price`, `throughput` or `latency`; an unknown value is rejected at load time.
 - Historical `/seance` consultations use SQL-only source resolution, restricted read-only forks and cold revival. Source transcripts remain in the shared store; source artifact bytes are read in place and their spill IDs are reserved in consult forks.
+### Fixed
+
+- Extension handlers now share a five-minute default from the registered timeout setting, including configured tool-call handlers and invalid-value fallbacks; explicit positive finite overrides still apply.
+
 ### Breaking Changes
 
 - Native `task` calls require an existing `ataskId` or explicit `proof` and `regression` check specifications. Atask owns durable task state and verified completion; worker exit alone is insufficient. Extensions can dispatch the same native runtime through `ctx.task` without asking a model to spawn work. Missing or incompatible atask installations retain explicit local proof/regression enforcement and label its provenance; existing atask objectives remain pending until atask verifies them.
