@@ -23,7 +23,7 @@ describe("task job widget inputs", () => {
 		const midRun = Promise.withResolvers<void>();
 		const finish = Promise.withResolvers<void>();
 		vi.spyOn(executorModule, "runSubprocess").mockImplementation(async options => {
-			const progress: AgentProgress = { ataskId: ROUTING_TASK_ID,
+			const progress: AgentProgress = {
 				index: options.index,
 				id: options.id,
 				agent: options.agent.name,
@@ -65,7 +65,7 @@ describe("task job widget inputs", () => {
 			options.onProgress?.(progress);
 			midRun.resolve();
 			await finish.promise;
-			return taskResult(options.id, options.agent.name, { ataskId: ROUTING_TASK_ID,
+			return taskResult(options.id, options.agent.name, {
 				index: options.index,
 				task: options.task,
 				output: "done",

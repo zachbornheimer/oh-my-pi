@@ -86,7 +86,7 @@ function firstText(result: { content: Array<{ type: string; text?: string }> }):
 }
 
 function makeResult(id: string, overrides: Partial<SingleResult> = {}): SingleResult {
-	return { ataskId: ROUTING_TASK_ID,
+	return {
 		index: 0,
 		id,
 		agent: "task",

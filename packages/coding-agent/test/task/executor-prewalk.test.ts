@@ -217,7 +217,7 @@ describe("task tool plan-mode prewalk guard", () => {
 		let forwarded: AgentDefinition | undefined;
 		vi.spyOn(executorModule, "runSubprocess").mockImplementation(async (options): Promise<SingleResult> => {
 			forwarded = options.agent;
-			return { ataskId: ROUTING_TASK_ID,
+			return {
 				index: options.index ?? 0,
 				id: options.id ?? "X",
 				agent: "task",
@@ -344,7 +344,7 @@ describe("runSubprocess task.agentPrewalkAuto", () => {
 		const fake = yieldingSession(["read", "todo", "yield"]);
 		// `description` suppresses the tiny-model label pass, which would issue a request this stub refuses.
 		return spawnWith(
-			{ ataskId: ROUTING_TASK_ID,
+			{
 				cwd: tempDir.path(),
 				task: ASSIGNMENT,
 				assignment: ASSIGNMENT,

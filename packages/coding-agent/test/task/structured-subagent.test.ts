@@ -122,7 +122,7 @@ function request(overrides: Request = {}): StructuredSubagentRequest {
 }
 
 function result(): SingleResult {
-	return { ataskId: ROUTING_TASK_ID,
+	return {
 		index: 0,
 		id: "Worker",
 		agent: "worker",

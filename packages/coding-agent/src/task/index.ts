@@ -82,11 +82,12 @@ import {
 	cfgTaskStructured,
 	perCallModelEnabled,
 } from "./settings";
-import { declaredAtaskChecks, readAtaskTaskState, runAtaskTask, type RunAtaskTaskOptions } from "./atask";
+import { declaredAtaskChecks, readAtaskTaskState, type RunAtaskTaskOptions } from "./atask";
 import { recordAtaskTaskRestore } from "./atask-restore";
 import { type NativeTaskSpec, type NativeTaskResult } from "../tools";
 import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
 import { TASK_EFFORTS, type TaskEffort } from "../thinking/levels";
+import { isReadOnlySessionConsult, runTaskOrSessionConsult } from "./session-consult";
 
 function createUsageTotals(): Usage {
 	return {
@@ -1014,7 +1015,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 	 * task wire contract.
 	 */
 	#resolveSpawnPreflight(params: TaskParams) {
-		if (!params.ataskId?.trim() && (!params.proof?.trim() || !params.regression?.trim())) {
+		if (!isReadOnlySessionConsult(params, this.#discoveredAgents.find(agent => agent.name === params.agent)) && !params.ataskId?.trim() && (!params.proof?.trim() || !params.regression?.trim())) {
 			throw new Error("Task requires an existing ataskId or both proof and regression check specifications");
 		}
 		return resolveEffectiveSubagentPolicy({
@@ -2055,8 +2056,9 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 				},
 				signal,
 			};
-			await recordAtaskTaskRestore(lifecycleOptions);
-			const execution = await runAtaskTask(
+			const consult = isReadOnlySessionConsult(params, this.#discoveredAgents.find(agent => agent.name === params.agent));
+			const execution = await runTaskOrSessionConsult(
+				consult,
 				lifecycleOptions,
 				async (verifiedAssignment, workspace, taskId, workerSignal) => {
 					if (host && !taskId.startsWith("local-")) host.result.taskId = taskId;
@@ -2138,6 +2140,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 				Date.now() - startTime,
 				execution.mergeSummary,
 			);
+			if (consult) return payload;
 			return {
 				...payload,
 				content: [

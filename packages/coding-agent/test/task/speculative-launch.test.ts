@@ -192,7 +192,7 @@ describe("task speculative launch", () => {
 				{ ataskId: ROUTING_TASK_ID, name: "alpha", task: "dup" },
 			],
 		},
-		{ label: "changes after launch", tasks: [{ ataskId: ROUTING_TASK_ID, ...args.tasks[0], task: "Do something else." }, args.tasks[1]] },
+		{ label: "changes after launch", tasks: [{  ...args.tasks[0], task: "Do something else." }, args.tasks[1]] },
 	])("aborts started agents when the final call $label", async ({ label, tasks }) => {
 		const { session } = await openSession();
 		session.update(toolCall, alphaClosed);

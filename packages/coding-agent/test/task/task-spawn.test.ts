@@ -39,7 +39,7 @@ const taskAgent: AgentDefinition = {
 };
 
 function makeResult(id: string, overrides: Partial<SingleResult> = {}): SingleResult {
-	return { ataskId: ROUTING_TASK_ID,
+	return {
 		index: 0,
 		id,
 		agent: "task",
@@ -222,7 +222,7 @@ describe("task spawn routing", () => {
 					{ ataskId: ROUTING_TASK_ID, name: "Pending", agent: "task", task: "Wait", solutionSpace: "One result" },
 				],
 			});
-			if (response.isError) throw new Error(getFirstText(response));
+					if (response.isError) throw new Error(response.content.filter(item => item.type === "text").map(item => item.text).join("\n"));
 			const reporting = manager.getJob("Reporting")!;
 			await reporting.promise;
 			expect(reportingFailed).toBe(true);
