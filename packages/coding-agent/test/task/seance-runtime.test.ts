@@ -107,6 +107,7 @@ function revivalParent(cwd: string, preparedExtensions: PreparedExtension[]): Ag
 	return {
 		sessionManager: {
 			getCwd: () => cwd,
+			getSessionId: () => "parent-session",
 			getArtifactManager: () => undefined,
 		},
 		effectiveExtensionRoots: {
