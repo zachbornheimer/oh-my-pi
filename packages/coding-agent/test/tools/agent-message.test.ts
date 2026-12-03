@@ -159,6 +159,11 @@ describe("write agent:// messaging", () => {
 			path: `agent://${id}`,
 			content: "hello",
 		});
+		if (id === "Missing") {
+			const text = result.content[0]?.type === "text" ? result.content[0].text : "";
+			expect(text).toContain("reaches this session's own agents");
+			expect(text).toContain("task.crossInstance");
+		}
 		expect(result.content[0]).toMatchObject({
 			type: "text",
 			text: expect.stringContaining(`Failed: ${id} is not running.`),
