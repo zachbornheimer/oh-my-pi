@@ -98,6 +98,8 @@ const SESSION_LIST_PREFIX_BYTES = 4096;
 const SESSION_LIST_SUFFIX_BYTES = 32_768;
 const SESSION_LIST_PARALLEL_THRESHOLD = 64;
 const SESSION_LIST_MAX_WORKERS = 16;
+/** Header aliases are examined one bounded batch at a time, stopping when a batch matches. */
+const RESUME_HEADER_BATCH_SIZE = 256;
 
 /**
  * Memoizes {@link scanSessionFile} results keyed by stat identity so listing
@@ -1384,7 +1386,7 @@ export async function findSessionContinuation(
 ): Promise<SessionContinuation | undefined> {
 	const storage = explicitStorage ?? (await resolveSessionStorage());
 	const target = path.resolve(sessionPath);
-	const start = await scanSessionFile(target, storage, false);
+	const start = await readResumeSession(target, storage);
 	const named = parseSessionFileName(target);
 	const replaced =
 		named !== undefined &&
@@ -1664,7 +1666,10 @@ async function continuationsAfter(
 	const continuations = new Map<string, SessionInfo[]>();
 	const headers = await readSessionHeaders(statedSessionFiles(later, storage), storage);
 	const reachable = continuationChainFiles(later, headers, rootId);
-	for (const session of await collectSessionsFromFiles(reachable, storage, false)) {
+	for (const { file, stat } of statedSessionFiles(reachable, storage)) {
+		const header = headers.get(file);
+		if (!header) continue;
+		const session = resumeSessionInfo(file, stat, header, storage);
 		if (!session.continuationOf) continue;
 		const siblings = continuations.get(session.continuationOf);
 		if (siblings) siblings.push(session);
@@ -2139,25 +2144,80 @@ export async function getRecentSessions(
 	return recent;
 }
 
-function sessionMatchesResumeArg(session: SessionInfo, sessionArg: string): boolean {
-	const normalizedArg = sessionArg.toLowerCase();
-	const normalizedId = session.id.toLowerCase();
-	if (normalizedId.startsWith(normalizedArg)) {
-		return true;
-	}
-
-	const fileName = path.basename(session.path, ".jsonl").toLowerCase();
-	if (fileName.startsWith(normalizedArg)) {
-		return true;
-	}
-
+function sessionFileMatchesResumeArg(file: string, normalizedArg: string): boolean {
+	const fileName = path.basename(file, ".jsonl").toLowerCase();
+	if (fileName.startsWith(normalizedArg)) return true;
 	const separator = fileName.lastIndexOf("_");
-	if (separator < 0) {
-		return false;
-	}
+	return separator >= 0 && fileName.slice(separator + 1).startsWith(normalizedArg);
+}
 
-	const fileSessionId = fileName.slice(separator + 1);
-	return fileSessionId.startsWith(normalizedArg);
+/** Resume needs identity and links, never display-text recovery from the transcript's unbounded middle. */
+function resumeSessionInfo(
+	file: string,
+	stat: SessionStorageStat,
+	header: SessionListHeader,
+	storage: SessionStorage,
+): SessionInfo {
+	return {
+		path: file,
+		id: header.id,
+		cwd: header.cwd ?? "",
+		title: storage.getSessionTitleSync?.(file) ?? header.title,
+		origin: header.origin,
+		parentSessionPath: header.parentSession,
+		continuationOf: header.continuationOf,
+		created: new Date(header.timestamp ?? ""),
+		modified: stat.mtime,
+		size: stat.size,
+		messageCount: 0,
+		firstMessage: "",
+		allMessagesText: "",
+	};
+}
+
+async function readResumeSession(file: string, storage: SessionStorage): Promise<SessionInfo | undefined> {
+	try {
+		const stat = storage.statSync(file);
+		const [prefix] = await storage.readTextSlices(file, SESSION_LIST_PREFIX_BYTES, 0);
+		const header = parseSessionListHeader(prefix, parseJsonlLenient<Record<string, unknown>>(prefix));
+		return header ? resumeSessionInfo(file, stat, header, storage) : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** Name hits take one bounded read each. Only a name miss examines header-ID aliases, in bounded batches. */
+async function findResumableSessionInFiles(
+	files: string[],
+	sessionArg: string,
+	storage: SessionStorage,
+): Promise<SessionInfo | undefined> {
+	const normalized = sessionArg.toLowerCase();
+	const named = files.filter(file => sessionFileMatchesResumeArg(file, normalized));
+	const matches: SessionInfo[] = [];
+	for (const file of named) {
+		const session = await readResumeSession(file, storage);
+		if (session) matches.push(session);
+	}
+	if (matches.length) return matches.sort(compareNewestFirst)[0];
+
+	const namedPaths = new Set(named);
+	const remaining = await statNewestFirst(
+		files.filter(file => !namedPaths.has(file)),
+		storage,
+	);
+	for (let start = 0; start < remaining.length; start += RESUME_HEADER_BATCH_SIZE) {
+		const batch = remaining.slice(start, start + RESUME_HEADER_BATCH_SIZE);
+		const headers = await readSessionHeaders(batch, storage);
+		for (const { file, stat } of batch) {
+			const header = headers.get(file);
+			if (header?.id.toLowerCase().startsWith(normalized)) {
+				matches.push(resumeSessionInfo(file, stat, header, storage));
+			}
+		}
+		if (matches.length) return matches.sort(compareNewestFirst)[0];
+	}
+	return undefined;
 }
 
 /** Controls cross-directory fallback for resumable session lookup. */
@@ -2185,8 +2245,8 @@ export async function resolveResumableSession(
 	const storage = isSessionStorage(storageOrOptions) ? storageOrOptions : await resolveSessionStorage();
 	const resolvedOptions = isSessionStorage(storageOrOptions) ? options : storageOrOptions;
 	const localSessionDir = sessionDir ?? (await computeDefaultSessionDirAsync(cwd, storage));
-	const localSessions = await scanSessionDir(localSessionDir, storage, true);
-	const localMatch = localSessions.find(session => sessionMatchesResumeArg(session, sessionArg));
+	const localFiles = await listSessionDirFiles(localSessionDir, storage);
+	const localMatch = await findResumableSessionInFiles(localFiles, sessionArg, storage);
 	if (localMatch) {
 		return { session: localMatch, scope: "local" };
 	}
@@ -2195,8 +2255,16 @@ export async function resolveResumableSession(
 		return undefined;
 	}
 
-	const globalSessions = await scanAllSessions(storage);
-	const globalMatch = globalSessions.find(session => sessionMatchesResumeArg(session, sessionArg));
+	const localPaths = new Set(localFiles);
+	const globalFiles =
+		storage instanceof FileSessionStorage
+			? await scanBucketFiles(getSessionsDir(), "*.jsonl")
+			: storage.listFilesSync(getSessionsDir(), "*/*.jsonl");
+	const globalMatch = await findResumableSessionInFiles(
+		globalFiles.filter(file => !localPaths.has(file)),
+		sessionArg,
+		storage,
+	);
 	if (!globalMatch) {
 		return undefined;
 	}
