@@ -15,6 +15,9 @@ import type { MCPManager } from "../mcp/manager";
 import { resolveMCPTimeoutMs } from "../mcp/timeout";
 import { MNEMOPI_NOTICE_SOURCE } from "../mnemopi/embedding-notice";
 import { type AgentSession, type AgentSessionEvent, SHUTDOWN_CONSOLIDATE_BUDGET_MS } from "../session/agent-session";
+import { shouldWatchBinaryReload } from "../session/binary-hot-reload";
+import { restartSessionBinary } from "../session/binary-restart";
+import { hotReloadSettings } from "../session/settings";
 import { toWireEvent } from "../session/loop-end-wire";
 import { COST_GATE_NOTICE_SOURCE } from "../session/cost-gate";
 import { CREDENTIAL_DISABLED_NOTICE_SOURCE } from "../session/credential-disabled-notice";
@@ -198,7 +201,12 @@ export async function runPrintMode(session: AgentSession, options: PrintModeOpti
 		await stdout.drained();
 	});
 	try {
-		return await runPrintModeCore(session, options, stdout, () => signalReason !== undefined);
+		const watchBinary = shouldWatchBinaryReload(hotReloadSettings(session.settings).binary);
+		// Keep even an empty print session resumable after core teardown.
+		if (watchBinary) await session.sessionManager.ensureOnDisk();
+		const exitCode = await runPrintModeCore(session, options, stdout, () => signalReason !== undefined);
+		if (watchBinary && signalReason === undefined) await restartSessionBinary(session, exitCode);
+		return exitCode;
 	} finally {
 		cancelSignalTeardown();
 	}

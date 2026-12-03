@@ -130,6 +130,8 @@ import {
 } from "./mcp/config-hot-reload";
 import { createExtensionsHotReloadSubsystem, ExtensionsReloader } from "./session/extensions-hot-reload";
 import { HotReloadCoordinator } from "./session/hot-reload";
+import { createBinaryHotReloadSubsystem, readBinaryReloadFacts, shouldWatchBinaryReload } from "./session/binary-hot-reload";
+import { restartSessionBinary } from "./session/binary-restart";
 import { hotReloadSettings } from "./session/settings";
 import {
 	createSkillsHotReloadSubsystem,
@@ -647,6 +649,8 @@ function applyMCPEnvironment(result: { exaApiKeys: string[] }): void {
 
 // Types
 export interface CreateAgentSessionOptions {
+	/** @internal The mode owns restart teardown (interactive), or final output (print). */
+	deferBinaryHotReload?: boolean;
 	/** Working directory for project-local discovery. Default: getProjectDir() */
 	cwd?: string;
 	/** Additional workspace directories beyond cwd (multi-root), absolute or cwd-relative. */
@@ -5949,12 +5953,21 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// session_start handler. Install those late registrations into the live
 		// registry and serialize activation so no update can overwrite a sibling.
 		const hotReloadCoordinator = new HotReloadCoordinator({
-			isBusy: () => session.agent.state.isStreaming,
+			isBusy: () => session.isStreaming || session.isSessionTransitioning,
 			notify: (level, message, source) => session.emitNotice(level, message, source),
-			onIdle: () => () => {},
+			onIdle: listener => session.subscribeRunState(state => {
+				if (state === "idle") listener();
+			}),
 		});
 		session.setHotReloadCoordinator(hotReloadCoordinator);
 		disposeCallbacks.add(() => hotReloadCoordinator.stop());
+		if (!isSubagentSession && !options.deferBinaryHotReload) {
+			hotReloadCoordinator.register(createBinaryHotReloadSubsystem({
+				enabled: () => shouldWatchBinaryReload(hotReloadSettings(settings).binary),
+				observe: () => readBinaryReloadFacts(Bun.env, hotReloadSettings(settings).binary),
+				restart: () => restartSessionBinary(session),
+			}));
+		}
 		void hotReloadCoordinator.start();
 		/**
 		 * Applies one refresh to the live registry: a removed or replaced tool gets its

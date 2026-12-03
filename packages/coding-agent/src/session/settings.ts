@@ -1894,7 +1894,7 @@ export const cfgHotReloadBinary = register({
 		group: "Startup & Updates",
 		label: "Hot Reload Binary",
 		description:
-			"Inside herdr or tmux, re-exec the latest omp on PATH when it differs from the running binary. A change during a turn waits until the turn ends. A plain terminal never auto-restarts; /restart still picks up the new binary.",
+			"Re-exec the latest installed omp when it differs from the running binary, preserving the session. Busy interactive, RPC and compiled SDK hosts wait until idle. Print runs finish output first and preserve their exit status without replay. Bun SDK embeddings are not replaced.",
 	},
 });
 

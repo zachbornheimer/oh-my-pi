@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- Installed binary changes now restart idle compiled SDK and RPC hosts as well as interactive sessions outside multiplexers, preserving session identity. Print runs restart only after final output and retain their exit status without replaying input or output.
+
 - Extension handlers now share a five-minute default from the registered timeout setting, including configured tool-call handlers and invalid-value fallbacks; explicit positive finite overrides still apply.
 
 ### Breaking Changes

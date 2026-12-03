@@ -6222,6 +6222,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		if (this.#isShuttingDown) return;
 		this.#beginClose();
 		try {
+			await this.sessionManager.ensureOnDisk();
+			await this.sessionManager.flush();
 			await this.#teardown({ keepTerminalTitle: true });
 		} catch (error) {
 			this.#handleTeardownError("restart", error);
@@ -6269,8 +6271,8 @@ export class InteractiveMode implements InteractiveModeContext {
 	#stopBinaryHotReload?: () => void;
 
 	/**
-	 * Watch the omp executable this session would launch next (PATH, or mise `build-latest` inside
-	 * herdr/tmux, or the remote host's build-latest) and re-exec when it differs from the running
+	 * Watch the installed omp executable in every terminal, or the remote host's build-latest,
+	 * and re-exec when it differs from the running
 	 * binary. A change during a turn is deferred by the coordinator until the turn ends.
 	 */
 	#startBinaryHotReload(): void {

@@ -7,6 +7,7 @@ import {
 	executableWhichWouldLaunch,
 	miseLatestOmpPath,
 	readMiseLatestOmp,
+	shouldWatchBinaryReload,
 } from "../../src/session/binary-hot-reload";
 import { HotReloadCoordinator } from "../../src/session/hot-reload";
 import {
@@ -23,13 +24,19 @@ const running = "/installs/build-old/omp";
 const newer = "/installs/build-new/omp";
 
 describe("hot-reload-omp-binary", () => {
+	it("watches compiled hosts but never replaces a Bun SDK embedding", () => {
+		vi.spyOn(utils, "isCompiledBinary").mockReturnValue(true);
+		expect(shouldWatchBinaryReload(true)).toBe(true);
+		expect(shouldWatchBinaryReload(false)).toBe(false);
+		vi.spyOn(utils, "isCompiledBinary").mockReturnValue(false);
+		expect(shouldWatchBinaryReload(true)).toBe(false);
+	});
 	it("relaunches when the shim path differs from the running binary", () => {
 		expect(
 			decideBinaryReload({
 				runningPath: running,
 				launchPath: newer,
 				launchExecutable: true,
-				inMultiplexer: true,
 				enabled: true,
 			}),
 		).toBe("relaunch");
@@ -41,22 +48,20 @@ describe("hot-reload-omp-binary", () => {
 				runningPath: running,
 				launchPath: running,
 				launchExecutable: true,
-				inMultiplexer: true,
 				enabled: true,
 			}),
 		).toBe("stay");
 	});
 
-	it("stays when the session is not in herdr or tmux", () => {
+	it("relaunches SDK, RPC, print and plain-terminal sessions without a multiplexer", () => {
 		expect(
 			decideBinaryReload({
 				runningPath: running,
 				launchPath: newer,
 				launchExecutable: true,
-				inMultiplexer: false,
 				enabled: true,
 			}),
-		).toBe("stay");
+		).toBe("relaunch");
 	});
 
 	it("stays when hot reload is off, even inside herdr or tmux", () => {
@@ -65,7 +70,6 @@ describe("hot-reload-omp-binary", () => {
 				runningPath: running,
 				launchPath: newer,
 				launchExecutable: true,
-				inMultiplexer: true,
 				enabled: false,
 			}),
 		).toBe("stay");
@@ -77,7 +81,6 @@ describe("hot-reload-omp-binary", () => {
 				runningPath: running,
 				launchPath: newer,
 				launchExecutable: false,
-				inMultiplexer: true,
 				enabled: true,
 			}),
 		).toBe("stay");
@@ -113,7 +116,6 @@ describe("hot-reload-omp-binary", () => {
 				runningPath: running,
 				launchPath: install,
 				launchExecutable: true,
-				inMultiplexer: true,
 				enabled: true,
 			}),
 		).toBe("relaunch");
@@ -131,7 +133,6 @@ describe("hot-reload-omp-binary", () => {
 				runningPath: running,
 				launchPath: undefined,
 				launchExecutable: false,
-				inMultiplexer: true,
 				enabled: true,
 			}),
 		).toBe("stay");
@@ -147,7 +148,6 @@ describe("hot-reload-omp-binary", () => {
 				runningPath: running,
 				launchPath: executableWhichWouldLaunch(shim, mise, install),
 				launchExecutable: true,
-				inMultiplexer: true,
 				enabled: true,
 			}),
 		).toBe("relaunch");
@@ -156,7 +156,6 @@ describe("hot-reload-omp-binary", () => {
 				runningPath: install,
 				launchPath: executableWhichWouldLaunch(shim, mise, install),
 				launchExecutable: true,
-				inMultiplexer: true,
 				enabled: true,
 			}),
 		).toBe("stay");
@@ -174,7 +173,6 @@ describe("hot-reload-omp-binary", () => {
 						runningPath: running,
 						launchPath: newer,
 						launchExecutable: true,
-						inMultiplexer: true,
 						enabled: true,
 					}),
 					restart: async () => {
@@ -250,7 +248,6 @@ describe("hot-reload-omp-binary", () => {
 				runningPath: running,
 				launchPath: remoteInstall,
 				launchExecutable: true,
-				inMultiplexer: true,
 				enabled: true,
 			}),
 		).toBe("relaunch");

@@ -110,6 +110,7 @@ import type { SubmittedUserInput } from "./modes/types";
 import { createWarpEventBridgeExtension } from "./modes/warp-events";
 import { AgentLifecycleManager, type PersistedSubagentReviverFactory } from "./registry/agent-lifecycle";
 import type { CreateAgentSessionOptions, CreateAgentSessionResult, createAgentSession } from "./sdk";
+import { takePrintRestartExitCode } from "./session/binary-restart";
 import type { AgentSession } from "./session/agent-session";
 import {
 	createAuthStorageSettingsSync,
@@ -1759,6 +1760,8 @@ export async function runRootCommand(
 	rawArgs: string[],
 	deps: RunRootCommandDependencies = {},
 ): Promise<void> {
+	const completedPrintExitCode = takePrintRestartExitCode(process.env);
+	if (completedPrintExitCode !== undefined) process.exit(completedPrintExitCode);
 	logger.startTiming();
 	startStartupWatchdog();
 	try {
@@ -2215,6 +2218,7 @@ export async function runRootCommand(
 			});
 		};
 		let sessionOptions = await buildStartupSessionOptions(sessionManager);
+		sessionOptions.deferBinaryHotReload = !isRpcMode(mode);
 		const marketplaceAutoUpdateOptions: MarketplaceAutoUpdateOptions = {
 			autoUpdate: cfgMarketplaceAutoUpdate.get(settingsInstance),
 			resolveActiveProjectRegistryPath,
