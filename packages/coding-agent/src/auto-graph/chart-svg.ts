@@ -60,7 +60,7 @@ const PAD = 12;
 const LABEL_SIZE = 13;
 const TICK_SIZE = 11;
 /** Mean advance per em of the UI sans, for character budgets; {@link measure} estimates real widths. */
-const ADVANCE = 0.55;
+const ADVANCE = 0.58;
 /**
  * The UI sans, best first. `Helvetica Neue` comes after Arial: the SVG rasterizer sets any text node holding
  * a glyph it lacks (`→`) in a regular-weight fallback, so semibold titles with arrows lost their weight on macOS.
@@ -4513,20 +4513,26 @@ function trim(value: number): string {
 	return Number(value.toFixed(digits)).toString();
 }
 
-/** Narrow and wide glyphs of a UI sans (Geist, SF Pro, Helvetica Neue), for {@link measure}. */
-const NARROW = "iljtfrI.,:;'!|()[] ";
-const WIDE = "mwMW%@—";
+/**
+ * Advance in em of each printable ASCII glyph (space to `~`), the widest of DejaVu Sans, Arial and Segoe UI. Where
+ * none of {@link FONT}'s UI faces is installed (most Linux desktops) the rasterizer sets DejaVu Sans, about a tenth
+ * wider than the UI faces; sizing a column for the widest keeps its text from running into the marks (#16623).
+ */
+const ASCII_ADVANCE = [
+	0.32, 0.4, 0.46, 0.84, 0.64, 0.95, 0.8, 0.28, 0.39, 0.39, 0.5, 0.84, 0.32, 0.4, 0.32, 0.39, 0.64, 0.64, 0.64, 0.64,
+	0.64, 0.64, 0.64, 0.64, 0.64, 0.64, 0.34, 0.34, 0.84, 0.84, 0.84, 0.56, 1.01, 0.68, 0.69, 0.72, 0.77, 0.67, 0.61,
+	0.78, 0.75, 0.29, 0.5, 0.67, 0.56, 0.9, 0.75, 0.79, 0.67, 0.79, 0.72, 0.67, 0.61, 0.73, 0.68, 0.99, 0.69, 0.67, 0.69,
+	0.39, 0.38, 0.39, 0.84, 0.56, 0.5, 0.61, 0.64, 0.55, 0.64, 0.61, 0.35, 0.64, 0.63, 0.28, 0.28, 0.58, 0.28, 0.97,
+	0.63, 0.61, 0.64, 0.64, 0.41, 0.52, 0.39, 0.63, 0.59, 0.82, 0.59, 0.59, 0.53, 0.64, 0.34, 0.64, 0.84,
+];
 
-/** Estimated width of `content` set in the chart's sans at `size`. */
+/** Estimated width of `content` set in the chart's sans at `size`; errs wide (see {@link ASCII_ADVANCE}). */
 function measure(content: string, size: number): number {
 	let em = 0;
 	for (const char of content) {
-		if (NARROW.includes(char)) em += 0.3;
-		else if (WIDE.includes(char)) em += 0.85;
-		else if (char >= "0" && char <= "9") em += 0.58;
-		else if (char >= "A" && char <= "Z") em += 0.66;
-		else if (char.codePointAt(0)! >= 0x1100) em += 1;
-		else em += 0.53;
+		const code = char.codePointAt(0)!;
+		// Other Latin letters average a lowercase glyph; symbols (`→`, `—`) and CJK set about an em.
+		em += ASCII_ADVANCE[code - 32] ?? (code < 0x2000 ? 0.64 : 1);
 	}
 	return em * size;
 }
