@@ -251,6 +251,73 @@ export async function readAtaskTaskState(
 		: undefined;
 }
 
+/** A live atask claim the calling session already holds on its own worktree. */
+export interface CallerAtaskClaim {
+	taskId: string;
+	workspace: string;
+}
+
+/**
+ * The live claim `cwd` resolves to, if any. A spawned worker edits under this claim instead of filing a second
+ * objective, because a second objective's claim cannot be taken from a worktree that already belongs to the first.
+ * `atask show` without an id succeeds only inside an active claim; every failure means there is none to attach to.
+ * Unlike the lifecycle's own calls, this keeps the caller's environment: the claim is resolved as the caller sees it.
+ */
+export async function callerAtaskClaim(cwd: string, signal?: AbortSignal): Promise<CallerAtaskClaim | undefined> {
+	const binary = $which(process.env.ATASK_BIN || "atask");
+	if (!binary) return undefined;
+	let result: Awaited<ReturnType<typeof runForgeCli>>;
+	try {
+		result = await runForgeCli(
+			{
+				bin: binary,
+				displayName: "atask",
+				installMessage: `Cannot find atask executable ${binary}`,
+				env: { ...process.env, ATASK_OUTPUT: "json" },
+				timeoutMs: CLI_TIMEOUT_MS,
+			},
+			cwd,
+			["--json", "show"],
+			signal,
+			true,
+		);
+	} catch (error) {
+		signal?.throwIfAborted();
+		if (error instanceof Error && error.name === "ToolAbortError") throw error;
+		return undefined;
+	}
+	if (result.exitCode !== 0) return undefined;
+	let envelope: { ok?: boolean; result?: TaskView & { attempt?: { workspace?: string; lease_active?: boolean } } };
+	try {
+		envelope = JSON.parse(result.stdout);
+	} catch {
+		return undefined;
+	}
+	const task = envelope.result;
+	if (envelope.ok !== true || !task?.id || task.status !== "claimed" || task.attempt?.lease_active === false) {
+		return undefined;
+	}
+	return { taskId: task.id, workspace: task.attempt?.workspace || cwd };
+}
+
+/**
+ * Run a worker inside the caller's claim. The caller keeps the claim, its renewal, `atask log` and `verify complete`;
+ * the worker only edits the claimed worktree, so nothing here claims, renews, releases or verifies.
+ */
+export function runInCallerClaim<T>(
+	options: Pick<RunAtaskTaskOptions, "task" | "signal">,
+	claim: CallerAtaskClaim,
+	body: (assignment: string, workspace: string, taskId: string, workerSignal: AbortSignal) => Promise<T>,
+): Promise<T> {
+	const assignment = prompt.render(taskPrompt, {
+		task: options.task,
+		taskId: claim.taskId,
+		workspace: claim.workspace,
+		attached: true,
+	});
+	return body(assignment, claim.workspace, claim.taskId, options.signal ?? new AbortController().signal);
+}
+
 /** Duplicate stops share this execution. Durable owners must be attached or explicitly recovered. */
 export function runAtaskTask<T>(
 	options: RunAtaskTaskOptions,

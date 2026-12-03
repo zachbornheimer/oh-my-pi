@@ -1,5 +1,5 @@
 import type { AgentDefinition } from "./types";
-import { runAtaskTask, type RunAtaskTaskOptions } from "./atask";
+import { type CallerAtaskClaim, runAtaskTask, runInCallerClaim, type RunAtaskTaskOptions } from "./atask";
 import { recordAtaskTaskRestore } from "./atask-restore";
 
 export interface SessionConsultParams {
@@ -21,8 +21,11 @@ export async function runTaskOrSessionConsult<T>(
 	consult: boolean,
 	options: RunAtaskTaskOptions,
 	body: (assignment: string, workspace: string, taskId: string, workerSignal: AbortSignal) => Promise<T>,
+	callerClaim?: CallerAtaskClaim,
 ): Promise<T | undefined> {
 	if (consult) return body(options.task, options.cwd, "", options.signal ?? new AbortController().signal);
+	// The caller's own claim owns this work: no objective is filed, so there is nothing to restore or verify here.
+	if (callerClaim) return runInCallerClaim(options, callerClaim, body);
 	await recordAtaskTaskRestore(options);
 	return runAtaskTask(options, body);
 }
