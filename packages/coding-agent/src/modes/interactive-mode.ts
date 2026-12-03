@@ -469,6 +469,7 @@ import { composerBorderColor } from "./interactive/border-color";
 import { sharedStartupCache } from "./interactive/startup-cache";
 import { predictStatus } from "./interactive/status-prediction";
 import { bold } from "@oh-my-pi/pi-tui/theme/theme";
+import {type SelectOnlyModelSelectorOptions, type SessionPickHandler} from "./types";
 
 /** Settings with live UI side effects; one coalesced listener applies them so a bulk reload rebuilds once. */
 const cfgLiveUiSettings = combine({
@@ -6843,7 +6844,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	showExtensionsDashboard = (): void => void this.#selectorController.showExtensionsDashboard();
 	showAgentsDashboard = (): void => void this.#selectorController.showAgentsDashboard();
 	showGitUi = (revision?: string): void => void this.#selectorController.showGitTui(revision);
-	showModelSelector = (options?: { temporaryOnly?: boolean }): void =>
+	showModelSelector = (options?: { temporaryOnly?: boolean; selectOnly?: SelectOnlyModelSelectorOptions }): void =>
 		this.#selectorController.showModelSelector(options);
 	switchSessionModel = (model: Model, thinkingLevel?: ConfiguredThinkingLevel): Promise<void> =>
 		this.#selectorController.switchSessionModel(model, thinkingLevel);
@@ -6854,8 +6855,8 @@ export class InteractiveMode implements InteractiveModeContext {
 	showCopySelector = (): Promise<void> => this.#selectorController.showCopySelector();
 	showTreeSelector = (): Promise<void> => this.#selectorController.showTreeSelector();
 	showThinkingSelector = (): void => this.#selectorController.showThinkingSelector();
-	showSessionSelector = (source?: ForeignSessionSource): void =>
-		void this.#selectorController.showSessionSelector(source);
+	showSessionSelector = (source?: ForeignSessionSource, onSelect?: SessionPickHandler): void =>
+		void this.#selectorController.showSessionSelector(source, onSelect);
 
 	async handleResumeSession(sessionPath: string, options?: ResumeSessionOptions): Promise<void> {
 		await this.#selectorController.handleResumeSession(sessionPath, options);

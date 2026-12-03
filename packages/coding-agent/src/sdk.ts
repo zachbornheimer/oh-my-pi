@@ -2752,6 +2752,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			get findHintVisible() {
 				return session?.getFindHintVisible();
 			},
+			get seanceSourceArtifactsDir() { return sessionManager.getSeanceSourceArtifactsDir() ?? undefined; },
 			restrictToolNames,
 			get hasEditTool() {
 				if (options.hasEditTool !== undefined) return options.hasEditTool;

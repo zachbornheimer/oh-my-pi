@@ -38,10 +38,13 @@ import {
 	getPluginsCacheDir,
 	MarketplaceManager,
 } from "../../extensibility/plugins/marketplace";
+
 import type {
 	AgentHubOpenOptions,
 	InteractiveModeContext,
 	ResumeSessionOptions,
+	SelectOnlyModelSelectorOptions,
+	SessionPickHandler,
 	SubmittedUserInput,
 } from "../../modes/types";
 import type { SessionOAuthAccountList } from "../../session/agent-session-types";
@@ -84,6 +87,7 @@ import { AskTool } from "../../tools/ask";
 import { cfgTodoBackend, NATIVE_TODO_BACKEND } from "../../tools/settings";
 import { type AskToolDetails } from "../../tools/details/ask";
 import { sanitizeDisplayWarnings, shortenPath } from "../../utils/render-utils";
+import { sanitizeErrorLine } from "../view-model/chrome/error-block";
 import { ToolAbortError } from "../../tools/tool-errors";
 import { captureBrowserSession } from "../../utils/browser-session";
 import { copyToClipboard } from "../../utils/clipboard";
@@ -209,7 +213,14 @@ function treeSize(roots: readonly SessionTreeNode[]): number {
 }
 
 /** Menus that open at most once: a repeat request focuses the open one. */
-type MenuKind = "settings" | "model-picker" | "model-hub" | "agents-dashboard" | "agent-hub" | "usage-dashboard";
+type MenuKind =
+	| "settings"
+	| "model-picker"
+	| "model-picker-select"
+	| "model-hub"
+	| "agents-dashboard"
+	| "agent-hub"
+	| "usage-dashboard";
 
 /** An open menu: registered when the request runs, given its overlay once the screen mounts. */
 interface OpenMenu {
@@ -796,7 +807,11 @@ export class SelectorController {
 	 * picker: the hub assigns persistent roles, which configure the main session
 	 * and future spawns rather than the agent being viewed.
 	 */
-	showModelSelector(options?: { temporaryOnly?: boolean }): void {
+	showModelSelector(options?: { temporaryOnly?: boolean; selectOnly?: SelectOnlyModelSelectorOptions }): void {
+		if (options?.selectOnly) {
+			this.#showModelPicker({ selectOnly: options.selectOnly });
+			return;
+		}
 		if (options?.temporaryOnly || this.ctx.focusedAgentId) {
 			this.#showModelPicker();
 			return;
@@ -893,15 +908,32 @@ export class SelectorController {
 	 * bottom-anchored overlay over the transcript. The current model is
 	 * highlighted and preselected; a leading `@` searches ctrl+p quick roles.
 	 */
-	#showModelPicker(): void {
-		const menuKind = "model-picker";
-		if (this.#focusOpenMenu(menuKind)) return;
+	#showModelPicker(pickerOptions?: { selectOnly?: SelectOnlyModelSelectorOptions }): void {
+		const selectOnly = pickerOptions?.selectOnly;
+		const menuKind = selectOnly ? "model-picker-select" : "model-picker";
+		const closeOpenMenu = (kind: MenuKind) => {
+			const open = this.#openMenus.get(kind);
+			if (!open) return;
+			open.handle?.close();
+			this.#releaseMenu(kind, open);
+		};
+		if (selectOnly) {
+			closeOpenMenu("model-picker");
+			closeOpenMenu("model-picker-select");
+		} else {
+			closeOpenMenu("model-picker-select");
+			if (this.#focusOpenMenu("model-picker")) return;
+		}
 		const viewed = this.ctx.viewSession;
 		const currentContextTokens = viewed.getContextUsage()?.tokens ?? 0;
 		const current = viewed.model;
 		const quickRoleOrder = cfgCycleOrder.get(this.ctx.settings);
 		const quickRoleCycle = viewed.getRoleModelCycle(quickRoleOrder);
-		const currentSelector = current ? `${current.provider}/${current.id}` : undefined;
+		const currentSelector = selectOnly
+			? selectOnly.currentSelector
+			: current
+				? `${current.provider}/${current.id}`
+				: undefined;
 		// Preselect the effective Task model in task mode: the configured override,
 		// else the session model (the bundled task agent inherits it by default).
 		const taskOverride = cfgTaskAgentModelOverrides.get(this.ctx.settings).task;
@@ -923,8 +955,19 @@ export class SelectorController {
 		const size = this.ctx.shell.size;
 		const callbacks: ModelPickerProps["callbacks"] = {
 			onPick: async (model, selector, { overContext, thinkingLevel }) => {
+				if (!isCurrent()) return;
+				// Selection-only callers get the selector, never a session switch.
+				if (selectOnly) {
+					done();
+					try {
+						await selectOnly.onSelect(selector);
+					} catch (error) {
+						this.ctx.showError(sanitizeErrorLine(error));
+					}
+					return;
+				}
 				const key = `model:${selector}:${thinkingLevel ?? ""}`;
-				if (!isCurrent() || pickInFlightKey === key) return;
+				if (pickInFlightKey === key) return;
 				pickInFlightKey = key;
 				const pickId = ++latestPickId;
 				const prev = pickQueue;
@@ -949,8 +992,10 @@ export class SelectorController {
 				}
 			},
 			onPickRole: async entry => {
+				// A selection-only picker picks a model, not a role or task override.
+				if (!isCurrent() || selectOnly) return;
 				const key = `role:${entry.role}`;
-				if (!isCurrent() || pickInFlightKey === key) return;
+				if (selectOnly || !isCurrent() || pickInFlightKey === key) return;
 				pickInFlightKey = key;
 				const pickId = ++latestPickId;
 				const prev = pickQueue;
@@ -1992,7 +2037,7 @@ export class SelectorController {
 		}
 	}
 
-	async showSessionSelector(source?: ForeignSessionSource): Promise<void> {
+	async showSessionSelector(source?: ForeignSessionSource, onSelect?: SessionPickHandler): Promise<void> {
 		let sessions: SessionInfo[];
 		let onSelectSession: (session: SessionInfo) => Promise<boolean>;
 		let selectorOptions: Omit<SessionSelectorProps, "sessions" | "onSelect" | "onCancel" | "onExit">;
@@ -2143,6 +2188,17 @@ export class SelectorController {
 							if (locked.peek()) return;
 							locked.set(true);
 							void (async () => {
+								if (onSelect) {
+									// Selection-only callers may open a follow-up picker; remove this
+									// fullscreen overlay before invoking them.
+									done();
+									try {
+										await onSelect(session as SessionInfo);
+									} catch (error) {
+										this.ctx.showError(sanitizeErrorLine(error));
+									}
+									return;
+								}
 								let keepOpen = false;
 								try {
 									keepOpen = !(await onSelectSession(session as SessionInfo));
