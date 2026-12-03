@@ -14,6 +14,7 @@ import {
 	EMPTY_STOP_OBLIGATION_STATE,
 	parseStopObligationState,
 	type StopObligationState,
+	type HostStopHold,
 } from "@oh-my-pi/pi-coding-agent/session/stop-obligations";
 
 const REVIEW_HOOK = "/ext/review.ts";
@@ -85,7 +86,7 @@ describe("stop obligations", () => {
 	});
 
 	it("an in-flight host recheck clears the stale failure detail without counting a stop", async () => {
-		let holds = [{ id: "at-510p5x", progress: "verification-failed", detail: "Native task verification failed: 0/2" }];
+		let holds: HostStopHold[] = [{ id: "at-510p5x", progress: "verification-failed", detail: "Native task verification failed: 0/2" }];
 		const quiet: HookScript = () => ({ result: undefined, runs: [{ issuer: REVIEW_HOOK }] });
 		const { host, state } = createHost(quiet, noAction);
 		host.openHolds = () => holds;
