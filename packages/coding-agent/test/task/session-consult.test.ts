@@ -14,6 +14,12 @@ describe("read-only historical consultation is not an objective", () => {
 		expect(result).toBe("historical answer");
 		expect(calls).toBe(1);
 	});
+	test("accepts the command literal and rejects each unsafe field change", () => {
+		const command = { agent: "seance", sourceSession: "/repo/.omp/sessions/contract.jsonl", task: "question", solutionSpace: "historical consult", model: "openai/requested-model" };
+		expect(isReadOnlySessionConsult(command, { ...agent, tools: ["read", "find"] })).toBe(true);
+		for (const params of [{ ...command, agent: "task" }, { ...command, sourceSession: "" }, { ...command, isolated: true }, { ...command, tools: ["read"] }]) expect(isReadOnlySessionConsult(params, agent)).toBe(false);
+		for (const changed of [{ ...agent, name: "task" }, { ...agent, source: "project" as const }, { ...agent, tools: ["read", "write"] }, { ...agent, tools: [] }, { ...agent, spawns: "*" as const }]) expect(isReadOnlySessionConsult(command, changed)).toBe(false);
+	});
 	test("a plain task without checks remains refused", async () => {
 		const consult = isReadOnlySessionConsult({ agent: "task" }, { ...agent, name: "task" });
 		expect(consult).toBe(false);
