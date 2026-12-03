@@ -7,6 +7,11 @@
  * uses a single warmed index and publish queue. Tests and SDK callers can opt
  * into embedded storage by explicitly declaring a SQLite URL.
  *
+ * `OMP_SESSION_PATH_PREFIX_ALIAS` (`"<localPrefix>=<storagePrefix>"`) rewrites
+ * that store's row keys between this machine's home prefix and the canonical
+ * one, so a machine mirroring the same layout under a different absolute root
+ * shares rows; unset changes nothing.
+ *
  * A declared store that cannot be reached is an error, not a downgrade: a
  * machine that meant to share its sessions with every other arm must not keep
  * writing them to its own disk where nothing else can read them. Resolution
@@ -14,6 +19,7 @@
  * instead of handing back a `FileSessionStorage`.
  */
 import { SQL } from "bun";
+import { parseSessionPathPrefixAlias } from "./session-path-alias";
 import type { SessionStorage } from "./session-storage";
 import { SqlSessionStorage } from "./sql-session-storage";
 
@@ -21,6 +27,8 @@ import { SqlSessionStorage } from "./sql-session-storage";
 export const SESSIONS_DB_URL_ENV = "SESSIONS_DB_URL";
 /** Overrides the SQL session table name (default: `omp_session_files`). */
 const SESSIONS_DB_TABLE_ENV = "SESSIONS_DB_TABLE";
+/** `"<localPrefix>=<storagePrefix>"`: rewrites row keys between this machine's home prefix and the canonical one. */
+const SESSION_PATH_PREFIX_ALIAS_ENV = "OMP_SESSION_PATH_PREFIX_ALIAS";
 
 /**
  * Waits between connection attempts of one {@link resolveSessionStorage} call.
@@ -178,6 +186,8 @@ export function requireResolvedSessionStorage(): SessionStorage {
 
 async function createSqlSessionStorage(url: string): Promise<SqlSessionStorage> {
 	const table = process.env[SESSIONS_DB_TABLE_ENV]?.trim() || undefined;
+	// A malformed alias fails every session-bearing call loudly rather than splitting rows across machines.
+	const pathAlias = parseSessionPathPrefixAlias(process.env[SESSION_PATH_PREFIX_ALIAS_ENV]);
 	for (let attempt = 0; ; attempt++) {
 		let client: SQL;
 		try {
@@ -186,7 +196,7 @@ async function createSqlSessionStorage(url: string): Promise<SqlSessionStorage> 
 			throw new SessionStoreUnreachableError(SESSIONS_DB_URL_ENV, url, error);
 		}
 		try {
-			return await SqlSessionStorage.create({ client, table });
+			return await SqlSessionStorage.create({ client, table, pathAlias });
 		} catch (error) {
 			// A failed client never serves a caller; release its pool.
 			await client.close().catch(() => undefined);
