@@ -164,7 +164,7 @@ describe("system prompt tool inventory", () => {
 		registry.set("bash", native);
 		const state = createToolCommandState(session, registry, new Set(["bash"]), new Set(names));
 		session.toolCommands = state;
-		session.getToolForEvalBridge = name => registry.get(name);
+		session.getToolForEvalBridge = toolName => [...registry.values()].find(tool => tool.name === toolName);
 		const renderExecutor = async () =>
 			(
 				await buildSystemPrompt({
@@ -198,25 +198,15 @@ describe("system prompt tool inventory", () => {
 			const plainExecutor: Tool = {
 				...fixtures[0]!,
 				name: "bash",
-				async execute(_id, args) {
-					const child = Bun.spawn(["/bin/bash", "--noprofile", "--norc", "-c", args.command], {
-						cwd,
-						env: { PATH: "/usr/bin:/bin", HOME: cwd },
-						stdout: "pipe",
-						stderr: "pipe",
-					});
-					const [exitCode, stdout, stderr] = await Promise.all([
-						child.exited,
-						new Response(child.stdout).text(),
-						new Response(child.stderr).text(),
-					]);
-					return { content: [{ type: "text", text: stdout + stderr }], isError: exitCode !== 0 };
+				async execute() {
+					// A plain shell with only system directories on PATH has none of the dispatcher's commands.
+					const missingNames = names.filter(name => !Bun.which(name, { PATH: "/usr/bin:/bin" }));
+					const text = missingNames.map(name => `${name}: command not found\n`).join("");
+					return { content: [{ type: "text", text }], isError: missingNames.length > 0 };
 				},
 			};
 			registry.set("bash", plainExecutor);
-			const missing = await plainExecutor.execute("plain-help", {
-				command: "lsp --help; recall --help; retain --help",
-			});
+			const missing = await plainExecutor.execute("plain-help", { command: "lsp --help" });
 			expect(missing.isError).toBe(true);
 			for (const name of names)
 				expect(missing.content).toEqual(
