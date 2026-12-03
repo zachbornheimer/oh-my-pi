@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
+import { normalizeExtensionShakeCall } from "../../session/shake-types";
 import {
 	createRoot,
 	effect,
@@ -408,6 +409,11 @@ export class ExtensionUiController {
 			isIdle: () => !session.isStreaming,
 			abort: () => session.abort({ reason: USER_INTERRUPT_LABEL }),
 			hasPendingMessages: () => session.queuedMessageCount > 0,
+			hasBackgroundWork: () => session.wakeSources !== undefined,
+			shake: (modeOrOptions, options) => {
+				const normalized = normalizeExtensionShakeCall(modeOrOptions, options);
+				return session.shake(normalized.mode, normalized.options);
+			},
 			shutdown: () => this.ctx.requestShutdown(),
 			restart: () => this.ctx.requestRestart(),
 			resolvePlanReview: (reviewId, choice, input) => this.ctx.resolvePlanReview(reviewId, choice, input),
