@@ -743,6 +743,18 @@ export interface SessionAiu {
 	unknownCalls: number;
 }
 
+export interface PaidRouteSpend {
+	calls: number;
+	cost: number;
+	/** Calls and dollars per pay-per-token provider. */
+	byProvider: Record<string, PaidRouteProviderSpend>;
+}
+
+export interface PaidRouteProviderSpend {
+	calls: number;
+	cost: number;
+}
+
 export interface SessionStats {
 	sessionId: string;
 	userMessages: number;
@@ -758,6 +770,8 @@ export interface SessionStats {
 	/** Server-reported AI credits of the session and its subagent tree. */
 	aiu?: SessionAiu;
 	routedModels?: Record<string, number>;
+	/** Calls and dollars the session spent on pay-per-token routes; absent when it made none. */
+	paidRoutes?: PaidRouteSpend;
 	/** Failed edits by the engine's `errorKind`. */
 	editRejections?: Record<string, number>;
 	contextUsage?: ContextUsage;

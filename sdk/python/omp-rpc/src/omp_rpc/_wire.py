@@ -3,12 +3,24 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Final, Literal, Mapping, NotRequired, Sequence, TypeAlias, TypedDict, cast
+from typing import (
+    Final,
+    Literal,
+    NotRequired,
+    TypeAlias,
+    TypedDict,
+    cast,
+)
 
 from ._extension_ui import ExtensionUiRequestMixin
 from ._wire_runtime import (
+    Decoder,
+    JsonObject,
+    JsonValue,
+    UnknownNotification,
     array,
     decode_bool,
     decode_float,
@@ -16,12 +28,9 @@ from ._wire_runtime import (
     decode_json,
     decode_json_object,
     decode_str,
-    Decoder,
     defaulted,
     dispatch,
     expect_object,
-    JsonObject,
-    JsonValue,
     literal,
     nullable,
     open_record,
@@ -30,9 +39,7 @@ from ._wire_runtime import (
     record,
     required,
     scalar_or_array,
-    UnknownNotification,
 )
-
 
 Attribution: TypeAlias = Literal["user", "agent"]
 """Who initiated a message, for billing and attribution."""
@@ -925,6 +932,20 @@ class SessionAiu:
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
+class PaidRouteSpend:
+    calls: int
+    cost: float
+    by_provider: dict[str, PaidRouteProviderSpend]
+    """Calls and dollars per pay-per-token provider."""
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
+class PaidRouteProviderSpend:
+    calls: int
+    cost: float
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
 class SessionStats:
     session_id: str
     user_messages: int
@@ -940,6 +961,8 @@ class SessionStats:
     aiu: SessionAiu | None = None
     """Server-reported AI credits of the session and its subagent tree."""
     routed_models: dict[str, float] | None = None
+    paid_routes: PaidRouteSpend | None = None
+    """Calls and dollars the session spent on pay-per-token routes; absent when it made none."""
     edit_rejections: dict[str, float] | None = None
     """Failed edits by the engine's `errorKind`."""
     context_usage: ContextUsage | None = None
@@ -2452,6 +2475,23 @@ def parse_session_aiu(value: object, path: str = "SessionAiu") -> SessionAiu:
     )
 
 
+def parse_paid_route_spend(value: object, path: str = "PaidRouteSpend") -> PaidRouteSpend:
+    payload = expect_object(value, path)
+    return PaidRouteSpend(
+        calls=required(payload, "calls", decode_int, path),
+        cost=required(payload, "cost", decode_float, path),
+        by_provider=required(payload, "byProvider", record(parse_paid_route_provider_spend), path),
+    )
+
+
+def parse_paid_route_provider_spend(value: object, path: str = "PaidRouteProviderSpend") -> PaidRouteProviderSpend:
+    payload = expect_object(value, path)
+    return PaidRouteProviderSpend(
+        calls=required(payload, "calls", decode_int, path),
+        cost=required(payload, "cost", decode_float, path),
+    )
+
+
 def parse_session_stats(value: object, path: str = "SessionStats") -> SessionStats:
     payload = expect_object(value, path)
     return SessionStats(
@@ -2468,6 +2508,7 @@ def parse_session_stats(value: object, path: str = "SessionStats") -> SessionSta
         credits=optional(payload, "credits", parse_session_credits, path),
         aiu=optional(payload, "aiu", parse_session_aiu, path),
         routed_models=optional(payload, "routedModels", record(decode_float), path),
+        paid_routes=optional(payload, "paidRoutes", parse_paid_route_spend, path),
         edit_rejections=optional(payload, "editRejections", record(decode_float), path),
         context_usage=optional(payload, "contextUsage", parse_context_usage, path),
     )
@@ -4444,6 +4485,8 @@ __all__ = [
     "NotifyUiRequest",
     "OpenSessionResult",
     "OpenUrlUiRequest",
+    "PaidRouteProviderSpend",
+    "PaidRouteSpend",
     "ParentIrc",
     "PromoteQueuedMessageResult",
     "PromptAck",
@@ -4639,6 +4682,8 @@ __all__ = [
     "parse_notify_ui_request",
     "parse_open_session_result",
     "parse_open_url_ui_request",
+    "parse_paid_route_provider_spend",
+    "parse_paid_route_spend",
     "parse_parent_irc",
     "parse_promote_queued_message_result",
     "parse_prompt_ack",
