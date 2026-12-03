@@ -5886,12 +5886,15 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 				if (options.keepAlive !== false) {
 					attachIrcWakeTurnMonitor(session, wakeOptions);
 				}
+				const failedConsult = preparedSession && readyAt === undefined;
+				const failedConsultRef = failedConsult ? AgentRegistry.global().get(id) : undefined;
+				const ownsFailedConsultRef = failedConsultRef?.session === session;
 				await finalizeSubagentLifecycle({
 					id,
 					session,
 					aborted,
 					abortKind: monitor.abortKind(),
-					keepAlive: options.keepAlive !== false,
+					keepAlive: options.keepAlive !== false && !(preparedSession && readyAt === undefined),
 					isolated: worktree !== undefined,
 					agentIdleTtlMs,
 					reviveSession,
@@ -5902,6 +5905,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 						deferCleanup(completion);
 					},
 				});
+				if (ownsFailedConsultRef) AgentRegistry.global().unregister(id, failedConsultRef);
 			}
 			if (jobManager) {
 				if (deferredSessionShutdown) {

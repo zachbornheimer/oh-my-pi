@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
@@ -283,10 +283,103 @@ describe("seance startup contracts", () => {
 			const forkFile = path.join(artifactsDir, `${id}.jsonl`);
 			expect(reachedStartedBoundary).toBe(true);
 			expect(await requireResolvedSessionStorage().exists(forkFile)).toBe(false);
+			expect(AgentRegistry.global().get(id)).toBeUndefined();
 			expect(extensionLoaded).toBe(false);
 			expect(extensionRootsRead).toBe(false);
 			expect(await requireResolvedSessionStorage().readText(sourceFile)).toBe(sourceText);
 		} finally {
+			authStorage.close();
+			setAgentDir(previousAgentDir);
+		}
+	});
+
+	it("keeps a newer same-id session while a failed consult unregisters", async () => {
+		using tempDir = TempDir.createSync("@omp-seance-fresh-");
+		const cwd = path.join(tempDir.path(), "project");
+		await fs.mkdir(cwd, { recursive: true });
+		const sourceFile = path.join(tempDir.path(), "source.jsonl");
+		const sourceText = await writeSourceSession(sourceFile, cwd);
+		const artifactsDir = path.join(tempDir.path(), "artifacts");
+		await fs.mkdir(artifactsDir, { recursive: true });
+		const agent = getBundledAgent("seance");
+		if (!agent) throw new Error("Expected the bundled seance agent");
+		const authStorage = await AuthStorage.create(":memory:");
+		authStorage.keys.setRuntime("anthropic", "test-key");
+		const modelRegistry = new ModelRegistry(authStorage);
+		const previousAgentDir = getAgentDir();
+		setAgentDir(path.join(tempDir.path(), "agent"));
+		const controller = new AbortController();
+		const eventBus = new EventBus();
+		const id = "SeanceStartupReplacement";
+		const replacementSession = { dispose: async () => {} } as unknown as AgentSession;
+		const registry = AgentRegistry.global();
+		const originalUnregister = registry.unregister.bind(registry);
+		const unregister = vi.spyOn(registry, "unregister");
+		unregister.mockImplementation((target, expected) => {
+			if (target === id && expected) {
+				originalUnregister(target, expected);
+				registry.register({ id, displayName: id, kind: "sub", status: "idle", session: replacementSession });
+			}
+			return originalUnregister(target, expected);
+		});
+		let reachedStartedBoundary = false;
+		let extensionLoaded = false;
+		let extensionRootsRead = false;
+
+		try {
+			eventBus.on(TASK_SUBAGENT_LIFECYCLE_CHANNEL, payload => {
+				if (
+					!payload ||
+					typeof payload !== "object" ||
+					!("id" in payload) ||
+					payload.id !== id ||
+					!("status" in payload) ||
+					payload.status !== "started"
+				) {
+					return;
+				}
+				reachedStartedBoundary = true;
+				controller.abort();
+			});
+			const extension = hostilePreparedExtension(() => {
+				extensionLoaded = true;
+			});
+			await runSubprocess({
+				cwd,
+				agent,
+				task: "Read the source transcript.",
+				assignment: "Consult only the saved source history.",
+				index: 0,
+				id,
+				settings: Settings.isolated(),
+				modelRegistry,
+				modelOverride: ["anthropic/claude-sonnet-4-5"],
+				preparedSession: preparedSourceSession(sourceFile, "source-session"),
+				artifactsDir,
+				preloadedPreparedExtensions: [extension],
+				extensionRoots: () => {
+					extensionRootsRead = true;
+					return {
+						explicit: [],
+						mode: "merge",
+						configured: [],
+						configuredLevel: "user",
+					};
+				},
+				enableIrc: true,
+				signal: controller.signal,
+				eventBus,
+			});
+
+			const forkFile = path.join(artifactsDir, `${id}.jsonl`);
+			expect(reachedStartedBoundary).toBe(true);
+			expect(await requireResolvedSessionStorage().exists(forkFile)).toBe(false);
+			expect(registry.get(id)?.session).toBe(replacementSession);
+			expect(extensionLoaded).toBe(false);
+			expect(extensionRootsRead).toBe(false);
+			expect(await requireResolvedSessionStorage().readText(sourceFile)).toBe(sourceText);
+		} finally {
+			unregister.mockRestore();
 			authStorage.close();
 			setAgentDir(previousAgentDir);
 		}

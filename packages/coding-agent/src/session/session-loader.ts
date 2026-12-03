@@ -9,6 +9,7 @@ import {
 	isEnotdir,
 	parseJsonlLenient,
 	peekFile,
+	tryParseJson,
 } from "@oh-my-pi/pi-utils";
 import * as snapcompact from "@oh-my-pi/snapcompact";
 import { Semaphore } from "../task/parallel";
@@ -194,15 +195,28 @@ const HEADER_INCOMPLETE = Symbol("header-incomplete");
  * {@link SESSION_HEADER_FIRST_READ} bytes, and up to
  * {@link SESSION_HEADER_READ_LIMIT} only when the first record runs past them.
  */
+const SQL_HEADER_PREFIX_BYTES = 1024 * 1024;
+
+async function readSqlHeaderId(filePath: string, storage: SessionStorage): Promise<string | undefined> {
+	const [prefix] = await storage.readTextSlices(filePath, SQL_HEADER_PREFIX_BYTES, 0);
+	const firstEnd = prefix.indexOf("\n");
+	const tooLarge = () => new Error(`Session header at "${filePath}" exceeds the ${SQL_HEADER_PREFIX_BYTES}-byte prefix bound.`);
+	if (firstEnd < 0) throw tooLarge();
+	let line = prefix.slice(0, firstEnd);
+	if (parseTitleSlotLine(line)) {
+		const headerEnd = prefix.indexOf("\n", firstEnd + 1);
+		if (headerEnd < 0) throw tooLarge();
+		line = prefix.slice(firstEnd + 1, headerEnd);
+	}
+	const header = tryParseJson<SessionHeader>(line);
+	return header?.type === "session" && typeof header.id === "string" ? header.id : undefined;
+}
 export async function readSessionHeaderId(
 	filePath: string,
 	storage?: SessionStorage,
 ): Promise<string | undefined> {
 	try {
-		if (storage && !(storage instanceof FileSessionStorage)) {
-			const [head] = await storage.readTextSlices(filePath, SESSION_HEADER_READ_LIMIT, 0);
-			return sessionHeaderIdFromPrefix(new TextEncoder().encode(head)) ?? undefined;
-		}
+		if (storage && !(storage instanceof FileSessionStorage)) return readSqlHeaderId(filePath, storage);
 		const id = await peekFile(filePath, SESSION_HEADER_FIRST_READ, prefix =>
 			prefix.length < SESSION_HEADER_FIRST_READ
 				? sessionHeaderIdFromPrefix(prefix)

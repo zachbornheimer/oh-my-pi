@@ -7,9 +7,9 @@ import seanceTaskGuidanceTemplate from "../prompts/tools/seance-task-guidance.md
 import { buildSessionContext, getRestorableSessionModels } from "../session/session-context";
 import { resolveResumableSession } from "../session/session-listing";
 import { resolveResumeTargetByTitle } from "../session/session-title-match";
-import { resolveSessionLeafId, type SessionEntry } from "../session/session-entries";
+import { resolveSessionLeafId, type SessionEntry, type SessionInitEntry } from "../session/session-entries";
 import type { SessionStorage } from "../session/session-storage";
-import type { PersistedSessionInit } from "../session/session-manager";
+type SeanceSessionInit = Omit<SessionInitEntry, "id" | "parentId" | "timestamp" | "type" | "systemPrompt"> & { systemPrompt: string[] };
 import { loadSessionFile } from "../session/session-loader";
 import { resolveSessionStorage } from "../session/session-storage-env";
 import type { ModelRegistry } from "../config/model-registry";
@@ -249,7 +249,7 @@ export async function prepareSeance(context: {
 }
 
 export async function restoreSeanceSession(context: {
-	init: PersistedSessionInit;
+	init: SeanceSessionInit;
 	cwd: string;
 	modelRegistry: ModelRegistry;
 }): Promise<RestoredSeanceSession | undefined> {
