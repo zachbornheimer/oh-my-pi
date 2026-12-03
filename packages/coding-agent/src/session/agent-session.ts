@@ -6742,10 +6742,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			return false;
 		}
 		const generation = this.#promptGeneration;
-		if (!this.#nativeTaskStopRecheck) {
-			for (const { spec, result } of this.#nativeTasks.values()) {
-				if (result.status === "blocked") await this.task(spec);
-			}
+		// Every stop re-reads a blocked native task: a recheck reads atask's board without re-running the proof, and a
+		// first stop dispatches the task so its own checks decide. A completed task then reports no hold at all.
+		for (const { spec, result } of this.#nativeTasks.values()) {
+			if (result.status !== "blocked") continue;
+			await this.task(spec, this.#nativeTaskStopRecheck ? { refresh: false } : undefined);
 		}
 		const runner = this.#extensionRunner;
 		const outcome = await settleStopPass({
