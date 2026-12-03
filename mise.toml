@@ -29,3 +29,6 @@ set -eu
 BUN="$(mise which bun)"
 exec env -u SESSIONS_DB_URL -u OMP_SESSION_DB_URL -u OMP_SESSION_PATH_PREFIX_ALIAS -u OMP_TEST_SQL_POSTGRES_URL PI_CODING_AGENT_DIR=/tmp PI_CONFIG_DIR=.nonexistent "$BUN" --env-file=/dev/null test --preload ./packages/coding-agent/test/preload-session-store.ts packages/coding-agent/test/session-transfer-resume-moved.test.ts packages/coding-agent/test/session-manager/file-operations.test.ts packages/coding-agent/test/main-cross-project-resume.test.ts packages/coding-agent/test/main-session-resolution-error.test.ts packages/coding-agent/test/session-symlinked-transcripts.test.ts packages/coding-agent/test/slash-commands/resume.test.ts packages/coding-agent/test/session/resume-title-sql-storage.test.ts packages/coding-agent/test/session/sql-resume-stale-index.test.ts packages/coding-agent/test/session/session-path-alias.test.ts packages/coding-agent/test/session/sql-header-bound.test.ts
 '''
+[tasks."test:required-assistant-rewrite"]
+description = "Prove required finalized response hooks fail closed and replace in place"
+run = "bun test packages/coding-agent/test/extensions-runner.test.ts packages/coding-agent/test/agent-session-message-pipeline.test.ts packages/coding-agent/test/required-assistant-message-render.test.ts --test-name-pattern 'assistant_message|assistant text|pending rewrite|required assistant rewrite'"
