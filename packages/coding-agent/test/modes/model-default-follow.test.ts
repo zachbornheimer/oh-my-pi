@@ -32,6 +32,28 @@ describe("defaultModelFollowAction", () => {
 		).toBe("ignore");
 	});
 
+	it("switches when retry fallback replaced the previous default", () => {
+		expect(
+			defaultModelFollowAction({
+				previousDefault: "anthropic/claude-sonnet",
+				current: "xai-oauth/grok-4.7",
+				nextDefault: "anthropic/claude-opus",
+				fallbackFrom: "anthropic/claude-sonnet",
+			}),
+		).toBe("switch");
+	});
+
+	it("ignores a change when fallback replaced a model the user picked", () => {
+		expect(
+			defaultModelFollowAction({
+				previousDefault: "anthropic/claude-sonnet",
+				current: "xai-oauth/grok-4.7",
+				nextDefault: "anthropic/claude-opus",
+				fallbackFrom: "openai/gpt-6",
+			}),
+		).toBe("ignore");
+	});
+
 	it("only tracks the first observed default", () => {
 		expect(
 			defaultModelFollowAction({
