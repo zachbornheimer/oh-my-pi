@@ -180,6 +180,42 @@ describe("extension_handler_settled", () => {
 		expect(settled).toHaveLength(0);
 	});
 
+	it("composes a handler's cancellation into the shake it starts and waits for it", async () => {
+		const settled: ExtensionHandlerSettledEvent[] = [];
+		const never = Promise.withResolvers<void>();
+		let shakeSignal: AbortSignal | undefined;
+		const result: ShakeResult = { mode: "elide", toolResultsDropped: 0, blocksDropped: 0, tokensFreed: 10 };
+		// The shake ends only when the handler's own signal aborts, so a runner that reports the
+		// handler settled before its rewrite finishes would leave this test waiting forever.
+		const shake = (_mode: unknown, options?: ExtensionShakeOptions) => {
+			shakeSignal = options?.signal;
+			const { promise, resolve } = Promise.withResolvers<ShakeResult>();
+			options?.signal?.addEventListener("abort", () => resolve(result), { once: true });
+			return promise;
+		};
+		const worker = makeExtension("/test/rewriter.ts", {
+			session_start: [
+				async (_event: unknown, ctx: unknown) => {
+					await (ctx as { shake: () => Promise<ShakeResult> }).shake();
+					await never.promise;
+				},
+			],
+		});
+		const runner = createRunner([worker, settledObserver(settled)]);
+		runner.initialize({} as never, contextActions({ shake }));
+		testSetExtensionHandlerTimeoutMs(10);
+		try {
+			await runner.emit({ type: "session_start", cwd: "/test" } as never);
+			expect(settled).toContainEqual(
+				expect.objectContaining({ extensionPath: "/test/rewriter.ts", outcome: "timeout" }),
+			);
+			expect(shakeSignal?.aborted).toBe(true);
+		} finally {
+			testSetExtensionHandlerTimeoutMs(30_000);
+			never.resolve();
+		}
+	});
+
 	it("reports a handler that hits the runner's time limit as a timeout", async () => {
 		const settled: ExtensionHandlerSettledEvent[] = [];
 		// The handler never settles; the runner's own limit is what ends it, so no test timer runs.

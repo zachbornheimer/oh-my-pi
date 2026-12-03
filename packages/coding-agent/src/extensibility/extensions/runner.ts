@@ -350,10 +350,28 @@ function createHandlerContext(
 	ui: ExtensionUIContext,
 	handlerSignal: AbortSignal,
 	timeoutBudget?: HandlerTimeoutBudget,
+	trackMaintenance?: (task: Promise<unknown>) => void,
 ): ExtensionContext {
 	const scoped: ExtensionContext = Object.create(ctx);
 	Object.defineProperty(scoped, "ui", {
 		value: createHandlerUIContext(ui, handlerSignal, timeoutBudget),
+		enumerable: true,
+		configurable: true,
+	});
+	// A shake a handler starts is composed with its own signal, so a cancelled or timed-out
+	// handler cannot leave a history rewrite running, and the handler is not reported settled
+	// until that rewrite finishes.
+	Object.defineProperty(scoped, "shake", {
+		value: (modeOrOptions?: Parameters<ExtensionContext["shake"]>[0], options?: Parameters<ExtensionContext["shake"]>[1]) => {
+			const normalized = normalizeExtensionShakeCall(modeOrOptions, options);
+			const signal = normalized.options.signal
+				? AbortSignal.any([normalized.options.signal, handlerSignal])
+				: handlerSignal;
+			const task = ctx.shake(normalized.mode, { ...normalized.options, signal });
+			trackMaintenance?.(task);
+			void task.catch(() => {});
+			return task;
+		},
 		enumerable: true,
 		configurable: true,
 	});
@@ -2533,6 +2551,7 @@ export class ExtensionRunner {
 		const registrationScope: ToolRegistrationScope = { pending: new Set(), closed: false };
 		let handlerResult: R | typeof EXTENSION_HANDLER_TIMEOUT | typeof EXTENSION_HANDLER_ABORTED | undefined;
 		let handlerFailure: { error: unknown } | undefined;
+		let maintenanceTasks: Promise<unknown>[] | undefined;
 		const startedAt = performance.now();
 		try {
 			handlerResult = await withActiveSettings(this.settings, () =>
@@ -2550,6 +2569,7 @@ export class ExtensionRunner {
 									SESSION_BEFORE_EVENTS[event.type] === true
 									? budget
 									: undefined,
+								task => (maintenanceTasks ??= []).push(task),
 							);
 			result = await this.#toolRegistrationScope.run(registrationScope, () =>
 				this.#extensionScope.run(ext, () => handler(event, handlerContext)),
@@ -2574,6 +2594,13 @@ export class ExtensionRunner {
 			handlerFailure = { error };
 		} finally {
 			registrationScope.closed = true;
+			// Cancellation prevents uncommitted work; an in-progress rewrite still owns the
+			// history until it settles, even after the handler budget expires.
+			if (maintenanceTasks) {
+				for (const result of await Promise.allSettled(maintenanceTasks)) {
+					if (result.status === "rejected") handlerFailure ??= { error: result.reason };
+				}
+			}
 		}
 		if (handlerResult === EXTENSION_HANDLER_ABORTED) return undefined;
 		if (handlerResult === EXTENSION_HANDLER_TIMEOUT) {
