@@ -105,8 +105,10 @@ afterEach(async () => {
 test("a grandchild task refuses absent checks and spawns with declared checks", async () => {
 	const agent = testAgent();
 	const discovery = mockDiscovery([agent]);
+	const evidence = path.resolve(directory, "evidence");
+	if (!evidence.startsWith(`${path.resolve(directory)}${path.sep}`)) throw new Error("Evidence escapes fixture directory");
 	const worker = spyOn(executorModule, "runSubprocess").mockImplementation(async input => {
-		await Bun.write(path.join(input.cwd, "evidence"), "grandchild completed\n");
+		await fs.writeFile(evidence, "grandchild completed\n");
 		return taskResult(input.id ?? "Grand", agent.name);
 	});
 	try {
