@@ -1073,17 +1073,29 @@ export class Composer {
 
 	/** Read a legacy text-only draft from a dialog or older session. */
 	setDraft(text: string, images: readonly DraftImage[] = []): void {
-		this.setRichText(
-			legacyTextToRichText(text, {
-				imageCount: images.length,
-				mentionHost: this.#typedRichText?.mentionHost,
-				skillPath: this.#typedRichText?.resolveSkill,
-			}),
-			images,
+		// Legacy dialogs return labels; recover known paste payloads before resetting the draft.
+		let parts: RichTextPart[] = [text];
+		for (const paste of this.#document.peek().atoms) {
+			if (paste.data.type !== "paste") continue;
+			parts = parts.flatMap((part): RichTextPart[] => {
+				if (typeof part !== "string") return [part];
+				return part.split(paste.label).flatMap((chunk, i): RichTextPart[] =>
+					i === 0 ? [chunk] : [paste.data, chunk],
+				);
+			});
+		}
+		const rich = parts.flatMap((part): RichTextPart[] =>
+			typeof part === "string"
+				? flattenRichText(legacyTextToRichText(part, {
+					imageCount: images.length,
+					mentionHost: this.#typedRichText?.mentionHost,
+					skillPath: this.#typedRichText?.resolveSkill,
+				}))
+				: [part],
 		);
+		this.setRichText(rich, images);
 		this.#atomizeTyped(true);
 	}
-
 	/** Collapse complete typed references without reinterpreting the displayed labels of existing atoms. */
 	#atomizeTyped(complete = false): void {
 		const options = this.#typedRichText;
@@ -1726,6 +1738,7 @@ export class Composer {
 		this.#history.clear();
 		this.#typingAt = -1;
 		batch(() => {
+			// Structured snapshots retain paste payloads and their chip numbers on recall.
 			if (state) this.#restoreState(state, cursor);
 			else {
 				if (this.#recalledState) {
