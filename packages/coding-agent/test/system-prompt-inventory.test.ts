@@ -166,10 +166,7 @@ describe("system prompt tool inventory", () => {
 		registry.set("bash", native);
 		const state = createToolCommandState(session, registry, new Set(["bash"]), new Set(names));
 		session.toolCommands = state;
-		session.getToolForEvalBridge = toolName => {
-			const found = registry.get(toolName);
-			return found;
-		};
+		session.getToolForEvalBridge = toolName => [...registry.values()].find(tool => tool.name === toolName);
 		const renderExecutor = async () =>
 			(
 				await buildSystemPrompt({
@@ -204,7 +201,7 @@ describe("system prompt tool inventory", () => {
 				...fixtures[0]!,
 				name: "bash",
 				async execute() {
-					const child = Bun.spawn(["/bin/bash", "--noprofile", "--norc", "-c", PLAIN_HELP_COMMAND], {
+					const child = Bun.spawn(["/bin/bash", "--noprofile", "--norc", "-c", "lsp --help; recall --help; retain --help"], {
 						cwd,
 						env: { PATH: "/usr/bin:/bin", HOME: cwd },
 						stdout: "pipe",
