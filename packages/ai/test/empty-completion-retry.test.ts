@@ -5,6 +5,7 @@ import { assistant as replayedAssistant } from "./helpers/tai7";
  * so output is never duplicated.
  */
 import { describe, expect, it } from "bun:test";
+import * as AIError from "@oh-my-pi/pi-ai/error";
 import type { AssistantMessage, AssistantMessageEvent, Context, ToolCall } from "@oh-my-pi/pi-ai/types";
 import {
 	MAX_EMPTY_COMPLETION_RETRIES,
@@ -223,6 +224,26 @@ describe("withReplaySafeStreamRetry", () => {
 		expect(result.content).toEqual(committed ? [{ type: "text", text: "partial" }] : hello);
 	});
 
+	it("retries genuine stream stalls before output commits", async () => {
+		const message = { ...socketFailure(), errorMessage: "stream stall: no deltas received" };
+		const run = retry(n => (n === 1 ? attempt(message) : contentAttempt()), providerErrors);
+		await drain(run.stream);
+		expect(run.attempts()).toBe(2);
+		expect((await run.stream.result()).content).toEqual(hello);
+	});
+
+	it("surfaces one typed thinking-loop error even with legacy stall wording", async () => {
+		const message = {
+			...socketFailure(),
+			errorId: AIError.create(AIError.Flag.ThinkingLoop | AIError.Flag.Transient),
+			errorMessage: "Thinking loop detected. Treating as a stream stall and retrying.",
+		};
+		const run = retry(() => attempt(message), { ...emptyRetries, ...providerErrors, maxProviderErrorRetries: 10 });
+		await drain(run.stream);
+		expect(run.attempts()).toBe(1);
+		expect(run.waits).toEqual([]);
+		expect(await run.stream.result()).toBe(message);
+	});
 	it("settles the outer stream when the attempt factory throws synchronously", async () => {
 		const error = new Error("explicit prompt caching is unsupported");
 		const run = retry(() => {

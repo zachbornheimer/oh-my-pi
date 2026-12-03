@@ -143,6 +143,26 @@ describe("AgentSession thinking-loop retry", () => {
 		expect(retryEnds[0].retryErrors).toBeArray();
 	});
 
+	it("does not replay a loop when prompt redirects are disabled", async () => {
+		let calls = 0;
+		const { model } = createMockModel(MODEL);
+		const { session } = createTestSession({
+			model,
+			agent: {
+				streamFn: (...args) => {
+					calls++;
+					return errorIdOnlyThinkingLoop(...args);
+				},
+			},
+			settings: { "retry.enabled": true, "retry.modelFallback": false, "model.loopGuard.enabled": false },
+		});
+		await session.prompt("Trigger thinking loop");
+		await session.waitForIdle();
+		expect(calls).toBe(1);
+		const last = session.agent.state.messages.at(-1) as AssistantMessage;
+		expect(last.stopReason).toBe("error");
+		expect(AIError.is(last.errorId, AIError.Flag.ThinkingLoop)).toBe(true);
+	});
 	it.each([1, 2])(
 		"retries an errorId-only thinking loop %i time(s), injecting a redirect notice per retry",
 		async loops => {

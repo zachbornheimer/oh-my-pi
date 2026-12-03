@@ -18,7 +18,7 @@ import {
 } from "@oh-my-pi/pi-ai/utils/thinking-loop";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { classifyModel } from "@oh-my-pi/pi-catalog/compat/taxonomy";
-import { isRetryableError } from "@oh-my-pi/pi-utils";
+import { isRetryableError, logger } from "@oh-my-pi/pi-utils";
 import { sseResponse } from "./helpers/tai12";
 
 function context(): Context {
@@ -463,15 +463,13 @@ describe("ThinkingLoopDetector", () => {
 const identityModel = (api: string, provider: string, id: string) =>
 	({ api, provider, id, identity: classifyModel(provider, id) }) as unknown as Model<Api>;
 
-function expectLoopError(result: AssistantMessage, retryable = true): void {
+function expectLoopError(result: AssistantMessage): void {
 	expect(result.stopReason).toBe("error");
 	expect(result.content).toEqual([]);
 	expect(result.errorMessage).toContain(THINKING_LOOP_ERROR_MARKER);
 	expect(AIError.is(result.errorId, AIError.Flag.ThinkingLoop)).toBe(true);
-	if (!retryable) return;
-	// Empty content + transient phrasing is what makes the turn auto-retry.
-	expect(result.errorMessage).toContain("stream stall");
-	expect(isRetryableError(new Error(result.errorMessage))).toBe(true);
+	expect(result.errorMessage).not.toContain("stream stall");
+	expect(isRetryableError(new Error(result.errorMessage))).toBe(false);
 }
 
 /** Chat Completions SSE fetch streaming `text` in 23-char deltas. */
@@ -915,12 +913,7 @@ describe("GeminiHeaderRunDetector", () => {
 	});
 });
 
-describe("thinking-loop retry budget (result path)", () => {
-	const loopResponse = (): { content: MockContent[] } => ({
-		content: [{ type: "thinking", thinking: nearDuplicateLoop(12) }],
-	});
-	const geminiMock = (handler?: () => { content: MockContent[] }) =>
-		createMockModel({ provider: "openrouter", id: "google/gemini-3.5-flash", ...(handler ? { handler } : {}) });
+describe("thinking-loop result path", () => {
 	beforeEach(() => {
 		registerMockApi();
 		spyOn(scheduler, "wait").mockResolvedValue(undefined);
@@ -930,51 +923,26 @@ describe("thinking-loop retry budget (result path)", () => {
 		clearCustomApis();
 	});
 
-	test.each([
-		["completeSimple", completeSimple],
-		["complete", complete],
-	] as const)("%s fails closed after three guarded attempts", async (_name, run) => {
-		const mockModel = geminiMock();
-		for (let i = 0; i < 4; i++) mockModel.push(loopResponse());
-		const attempts: AssistantMessage[] = [];
-
-		const result = await run(mockModel.model, context(), { onAttempt: message => attempts.push(message) });
-
-		expect(mockModel.calls).toHaveLength(3);
-		if (run === completeSimple) expect(attempts).toHaveLength(3);
-		expectLoopError(result, false);
-		expect(mockModel.calls.every(call => call.options?.loopGuard?.enabled !== false)).toBe(true);
-	});
-
-	test("a caller abort during backoff rejects instead of returning the stall", async () => {
-		const controller = new AbortController();
-		spyOn(scheduler, "wait").mockImplementation(async (_delay, opts) => {
-			controller.abort(new Error("user cancelled"));
-			opts?.signal?.throwIfAborted();
-		});
-		const mockModel = geminiMock();
-		mockModel.push(loopResponse());
-
-		await expect(completeSimple(mockModel.model, context(), { signal: controller.signal })).rejects.toThrow(
-			"user cancelled",
-		);
-		// Only the first guarded attempt ran; the abort pre-empted re-sampling.
-		expect(mockModel.calls).toHaveLength(1);
-	});
-
-	test("a caller abort after the third guarded result supersedes the loop error", async () => {
-		const controller = new AbortController();
-		let attempts = 0;
-		const mockModel = geminiMock(() => {
-			if (++attempts === 3) controller.abort(new Error("cancelled after final result"));
-			return loopResponse();
+	for (const run of [completeSimple, complete]) {
+		test(`${run.name} surfaces a loop after one attempt`, async () => {
+			const model = createMockModel({ provider: "openrouter", id: "google/gemini-3.5-flash" });
+			for (let i = 0; i < 4; i++) model.push({ content: [{ type: "thinking", thinking: nearDuplicateLoop(12) }] });
+			const attempts: AssistantMessage[] = [];
+			const result = await run(model.model, context(), { onAttempt: message => attempts.push(message) });
+			expect(model.calls).toHaveLength(1);
+			if (run === completeSimple) expect(attempts).toEqual([result]);
+			expectLoopError(result);
 		});
 
-		await expect(completeSimple(mockModel.model, context(), { signal: controller.signal })).rejects.toThrow(
-			"cancelled after final result",
-		);
-		expect(mockModel.calls).toHaveLength(3);
-	});
+		test(`${run.name} lets caller cancellation supersede a loop result`, async () => {
+			const controller = new AbortController();
+			spyOn(logger, "warn").mockImplementation(() => controller.abort(new Error("user cancelled")));
+			const model = createMockModel({ provider: "openrouter", id: "google/gemini-3.5-flash" });
+			model.push({ content: [{ type: "thinking", thinking: nearDuplicateLoop(12) }] });
+			await expect(run(model.model, context(), { signal: controller.signal })).rejects.toThrow("user cancelled");
+			expect(model.calls).toHaveLength(1);
+		});
+	}
 
 	test("does not retry a contentful ThinkingLoop error (replay-unsafe output)", async () => {
 		const api = "contentful-loop-test";

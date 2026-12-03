@@ -1756,6 +1756,10 @@ export class TurnRecovery {
 		if (AIError.isSignedContentRejection(this.#host.model()?.api, message)) return false;
 
 		const id = this.#classifyRetryMessage(message);
+		// Thinking-loop recovery requires a changed prompt, never an identical replay.
+		if (AIError.is(id, AIError.Flag.ThinkingLoop) && !cfgModelLoopGuardEnabled.get(this.#host.settings)) {
+			return false;
+		}
 		// Context overflow is handled by compaction, not retry.
 		const contextWindow = this.#host.model()?.contextWindow ?? 0;
 		if (AIError.isContextOverflow(message, contextWindow)) return false;
