@@ -84,7 +84,7 @@ import {
 	cfgTaskStructured,
 	perCallModelEnabled,
 } from "./settings";
-import { declaredAtaskChecks, readAtaskTaskState, type RunAtaskTaskOptions } from "./atask";
+import { declaredAtaskChecks, readAtaskTaskState, readAtaskTaskStatus, type RunAtaskTaskOptions } from "./atask";
 import { recordAtaskTaskRestore } from "./atask-restore";
 import { type NativeTaskSpec, type NativeTaskResult } from "../tools";
 import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
@@ -1140,7 +1140,13 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 	 * their own declaration and are never attached.
 	 */
 	async #callerClaim(params: TaskParams, signal?: AbortSignal): Promise<CallerAtaskClaim | undefined> {
-		if (isReadOnlySessionConsult(params, this.#discoveredAgents.find(agent => agent.name === params.agent))) return undefined;
+		if (
+			isReadOnlySessionConsult(
+				params,
+				this.#discoveredAgents.find(agent => agent.name === params.agent),
+			)
+		)
+			return undefined;
 		const claim = await callerAtaskClaim(this.session.cwd, signal);
 		const named = params.ataskId?.trim();
 		if (!claim || (named && named !== claim.taskId)) return undefined;
@@ -1148,7 +1154,15 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 	}
 
 	async #resolveSpawnPreflight(params: TaskParams) {
-		if (!isReadOnlySessionConsult(params, this.#discoveredAgents.find(agent => agent.name === params.agent)) && !params.ataskId?.trim() && (!params.proof?.trim() || !params.regression?.trim()) && !(await this.#callerClaim(params))) {
+		if (
+			!isReadOnlySessionConsult(
+				params,
+				this.#discoveredAgents.find(agent => agent.name === params.agent),
+			) &&
+			!params.ataskId?.trim() &&
+			(!params.proof?.trim() || !params.regression?.trim()) &&
+			!(await this.#callerClaim(params))
+		) {
 			throw new Error(
 				"Task requires an existing ataskId or both proof and regression check specifications. To edit the worktree this session already claims, pass that claim's ataskId (or omit all three while the claim is live) so the worker reuses it; do not invent checks",
 			);
@@ -1216,6 +1230,16 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 							blocker: error instanceof Error ? error.message : String(error),
 						};
 					}
+				}
+			}
+			if (existing.result.status === "blocked" && options.refresh === false && existing.result.taskId) {
+				// A blocked result is cached below the board: another process (or the writer itself) may have completed the
+				// task since. Reading the board costs one CLI call and never re-runs the proof, so a stale failure drops.
+				const cached = await readAtaskTaskState({ sessionId, key }).catch(() => undefined);
+				const board = await readAtaskTaskStatus(existing.result.taskId, this.session.cwd, cached?.project);
+				if (board?.status === "complete") {
+					existing.result = { ...existing.result, status: "completed", taskId: board.taskId };
+					return existing.result;
 				}
 			}
 			if (existing.result.status === "running" || options.refresh === false) return existing.result;
@@ -2195,7 +2219,10 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 				},
 				signal,
 			};
-			const consult = isReadOnlySessionConsult(params, this.#discoveredAgents.find(agent => agent.name === params.agent));
+			const consult = isReadOnlySessionConsult(
+				params,
+				this.#discoveredAgents.find(agent => agent.name === params.agent),
+			);
 			const callerClaim = host ? undefined : await this.#callerClaim(params, signal);
 			const execution = await runTaskOrSessionConsult(
 				consult,

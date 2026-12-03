@@ -197,7 +197,7 @@ export interface NativeTaskResult {
 export interface ToolSession {
 	/** Current working directory */
 	cwd: string;
-	/** Dispatch directly through this session’s native TaskTool instance. */
+	/** Dispatch directly through this session's native TaskTool instance. */
 	runHostTask?: (spec: NativeTaskSpec, options?: NativeTaskOptions) => Promise<NativeTaskResult>;
 	/** Agent-owned database references, released independently from other sessions. */
 	[DSM_REFERENCES]?: DsmReferenceOwner;

@@ -119,6 +119,7 @@ import type {
 	SessionCompactingResult,
 	SessionStopEvent,
 	SessionStopEventResult,
+	StopHandlerRun,
 	ShortcutConflict,
 	TodoBackendChange,
 	TodoBackendDefinition,
@@ -784,6 +785,8 @@ export class ExtensionRunner {
 	 * pressure. Drained in {@link initialize} once the runtime/UI context is wired.
 	 */
 	#pendingMcpNotifications: Array<Omit<McpNotificationEvent, "type">> = [];
+	/** Receives each `session_stop` handler's outcome during one {@link emitSessionStop} pass. */
+	#stopHandlerObserver?: (run: StopHandlerRun) => void;
 
 	/**
 	 * Timers scheduled by extensions through the sanctioned `ctx.setInterval` /
@@ -1224,9 +1227,17 @@ export class ExtensionRunner {
 	}
 
 	/** Emits a session stop pass that can be cancelled with the active settle signal. */
-	async emitSessionStop(event: Omit<SessionStopEvent, "type">): Promise<SessionStopEventResult | undefined> {
+	async emitSessionStop(
+		event: Omit<SessionStopEvent, "type">,
+		onHandlerRun?: (run: StopHandlerRun) => void,
+	): Promise<SessionStopEventResult | undefined> {
 		if (event.signal.aborted) return undefined;
-		return await this.emit({ type: "session_stop", ...event });
+		this.#stopHandlerObserver = onHandlerRun;
+		try {
+			return await this.emit({ type: "session_stop", ...event });
+		} finally {
+			this.#stopHandlerObserver = undefined;
+		}
 	}
 
 	/**
@@ -2396,9 +2407,9 @@ export class ExtensionRunner {
 			ui: delegation?.extensionPath ? this.#uiForPath(delegation.extensionPath) : this.#uiContext,
 			mode: this.#mode,
 			getContextUsage: () => this.#getContextUsageFn(),
-			task: spec => {
+			task: (spec, options) => {
 				if (!this.#hostTaskDispatcher) throw new Error(`Native task host unavailable for ${spec.name}`);
-				return this.#hostTaskDispatcher(spec);
+				return this.#hostTaskDispatcher(spec, options);
 			},
 			compact: instructionsOrOptions => this.#compactFn(instructionsOrOptions),
 			shake: ((modeOrOptions?: Parameters<NonNullable<ExtensionContextActions["shake"]>>[0], options?: Parameters<NonNullable<ExtensionContextActions["shake"]>>[1]) => {
@@ -2765,15 +2776,27 @@ export class ExtensionRunner {
 				for (const handler of handlers) {
 					// `signal` was read before any handler ran: one that deletes or replaces `event.signal`
 					// cannot stop later handlers from releasing on the original.
+					let stopHandlerError: string | undefined;
 					const handlerResult = await this.#runHandlerWithTimeout(
 						handler,
 						event,
 						ctx,
 						ext,
 						timeoutMs,
-						undefined,
+						event.type === "session_stop"
+							? (_kind, message) => {
+									stopHandlerError = message;
+									return undefined as never;
+								}
+							: undefined,
 						signal,
 					);
+					if (event.type === "session_stop") {
+						this.#stopHandlerObserver?.({
+							issuer: ext.path,
+							...(stopHandlerError !== undefined && { error: stopHandlerError }),
+						});
+					}
 
 					if (this.#isSessionBeforeEvent(event) && handlerResult) {
 						result = handlerResult as SessionBeforeEventResult;
@@ -2789,7 +2812,8 @@ export class ExtensionRunner {
 					if (event.type === "session_stop" && handlerResult) {
 						const stopResult = handlerResult as SessionStopEventResult;
 						if (stopResult.decision === "block") {
-							return stopResult as RunnerEmitResult<TEvent>;
+							// The host, not the handler, says who raised the block: only that extension can clear it.
+							return { ...stopResult, issuer: ext.path } as RunnerEmitResult<TEvent>;
 						}
 						const continuationContext = stopResult.additionalContext || stopResult.reason;
 						if (stopResult.continue === true && continuationContext) {
