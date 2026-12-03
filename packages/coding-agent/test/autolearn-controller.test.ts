@@ -364,7 +364,12 @@ describe("isolated auto-learn capture", () => {
 				{
 					content: [
 						{ type: "toolCall", id: "call_create", name: "autolearn_manage_skill", arguments: { name: "fresh" } },
-						{ type: "toolCall", id: "call_shadow", name: "autolearn_manage_skill", arguments: { name: "authored" } },
+						{
+							type: "toolCall",
+							id: "call_shadow",
+							name: "autolearn_manage_skill",
+							arguments: { name: "authored" },
+						},
 						{ type: "toolCall", id: "call_learn", name: "autolearn_learn", arguments: { name: "kept" } },
 						{ type: "toolCall", id: "call_lesson", name: "autolearn_learn", arguments: {} },
 					],

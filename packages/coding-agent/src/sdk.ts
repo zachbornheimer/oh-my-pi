@@ -1401,7 +1401,12 @@ const TOOL_DEFINITION_MARKER = Symbol("__isToolDefinition");
 /** Matches the truncation applied to per-server instructions inside `rebuildSystemPrompt`. */
 const MAX_MCP_INSTRUCTIONS_LENGTH = 4000;
 /** Built-ins `createTools` force-includes into explicit tool lists; the active set mirrors them. */
-const SESSION_MANAGED_BUILTIN_TOOL_NAMES = ["autolearn_manage_skill", "autolearn_learn", "context_notes", "new_context"];
+const SESSION_MANAGED_BUILTIN_TOOL_NAMES = [
+	"autolearn_manage_skill",
+	"autolearn_learn",
+	"context_notes",
+	"new_context",
+];
 
 let sshCleanupRegistered = false;
 
@@ -4588,7 +4593,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 						manageSkill: hasSession
 							? session.hasBuiltInTool("autolearn_manage_skill")
 							: builtInRegistryToolNames.has("autolearn_manage_skill"),
-						learn: hasSession ? session.hasBuiltInTool("autolearn_learn") : builtInRegistryToolNames.has("autolearn_learn"),
+						learn: hasSession
+							? session.hasBuiltInTool("autolearn_learn")
+							: builtInRegistryToolNames.has("autolearn_learn"),
 					});
 			const appendParts: string[] = [];
 			if (memoryInstructions) appendParts.push(memoryInstructions);
