@@ -615,7 +615,8 @@ describe("TTSR interrupt retry", () => {
 			interruptMode: "always",
 			repeatMode: "once",
 		});
-		expect(manager.addRule(makeRule("text"))).toBe(true);
+		// A tool-scope violation aborts the whole call; only a prose-scope match keeps the message.
+		expect(manager.addRule(makeRule("tool"))).toBe(true);
 		const coordinator = new TtsrCoordinator(host, manager);
 		const messages = host.agent.state.messages;
 		appendMessage.mockImplementation(message => {
@@ -662,9 +663,9 @@ describe("TTSR interrupt retry", () => {
 		messages.push(userPrompt, interrupted);
 
 		coordinator.onAssistantMessageStart();
-		expect(await coordinator.checkMessageUpdate(textDelta(interrupted, CONDITION))).toBe(true);
+expect(await coordinator.checkMessageUpdate(toolDelta(interrupted, CONDITION))).toBe(true);
 
-		// During unwind the loop appends the tool result, its hook context and an empty aborted tail; a follow-up arrives after.
+		// During unwind
 		messages.push(syntheticToolResult, hookContext, abortedTail, queuedFollowUp);
 
 		const task = schedulePostPromptTask.mock.calls[0]?.[0];
@@ -677,5 +678,48 @@ describe("TTSR interrupt retry", () => {
 		expect(finalMessages[1]).toBe(queuedFollowUp);
 		expect(finalMessages[2]).toMatchObject({ role: "custom", customType: "ttsr-injection" });
 		expect(scheduleAgentContinue).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("TTSR text-scope interrupt keeps the partial message", () => {
+	async function interrupt(scope: string, feed: (message: AgentMessage, coordinator: TtsrCoordinator) => Promise<boolean>) {
+		const { host, appendMessage, replaceMessages, schedulePostPromptTask } = makeHost();
+		const manager = new TtsrManager({
+			enabled: true,
+			contextMode: "discard",
+			interruptMode: "always",
+			repeatMode: "after-gap",
+			repeatGap: 0,
+		});
+		expect(manager.addRule(makeRule(scope))).toBe(true);
+		const coordinator = new TtsrCoordinator(host, manager);
+		const message = assistantMessage();
+		host.agent.state.messages.push(message);
+		coordinator.onAssistantMessageStart();
+		expect(await feed(message, coordinator)).toBe(true);
+		const task = schedulePostPromptTask.mock.calls[0]?.[0];
+		if (!task) throw new Error("Expected a scheduled retry task");
+		await task(new AbortController().signal);
+		const injection = appendMessage.mock.calls[0]?.[0];
+		if (injection?.role !== "custom") throw new Error("Expected a custom TTSR injection");
+		return { host, replaceMessages, injection: injection.content as string };
+	}
+
+	it("keeps the assistant message and tells the model to resume at the sentence", async () => {
+		const { host, replaceMessages, injection } = await interrupt("text", (message, coordinator) =>
+			coordinator.checkMessageUpdate(textDelta(message, `Start. ${CONDITION}`)),
+		);
+		expect(replaceMessages).not.toHaveBeenCalled();
+		expect(host.agent.state.messages.some(message => message.role === "assistant")).toBe(true);
+		expect(injection).toContain('<system-interrupt reason="rule_violation"');
+		expect(injection).toContain("Resume it at the sentence that violated the rule");
+	});
+
+	it("still discards the aborted message for a tool-scope match", async () => {
+		const { replaceMessages, injection } = await interrupt("tool", (message, coordinator) =>
+			coordinator.checkMessageUpdate(toolDelta(message, CONDITION)),
+		);
+		expect(replaceMessages).toHaveBeenCalledTimes(1);
+		expect(injection).not.toContain("Resume it at the sentence");
 	});
 });

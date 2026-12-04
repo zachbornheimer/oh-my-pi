@@ -427,6 +427,7 @@ export class TtsrCoordinator {
 	 */
 	#getInjectionContent(
 		template: string,
+		resume = false,
 	): { content: string; rules: Rule[]; matched: Record<string, string> } | undefined {
 		if (this.#pendingInjections.length === 0) return undefined;
 		const rules = this.#pendingInjections;
@@ -439,6 +440,7 @@ export class TtsrCoordinator {
 					matched:
 						matched[rule.name] === undefined ? undefined : escapeHarnessTags(JSON.stringify(matched[rule.name])),
 					content: rule.content,
+					resume,
 				}),
 			)
 			.join("\n\n");
@@ -563,6 +565,15 @@ export class TtsrCoordinator {
 			}
 		}
 		return -1;
+	}
+
+	/** A rule scoped to assistant prose only (`scope: text`): its violation never involves a tool call. */
+	#isTextOnly(rule: Rule): boolean {
+		return (
+			rule.scope !== undefined &&
+			rule.scope.length > 0 &&
+			rule.scope.every(token => token.trim().toLowerCase() === "text")
+		);
 	}
 
 	#shouldInterrupt(matches: Rule[], matchContext: TtsrMatchContext): boolean {
@@ -778,6 +789,10 @@ export class TtsrCoordinator {
 		this.#addPendingInjections(matches, matchContext);
 		if (!shouldInterrupt) return false;
 
+		// A prose-only violation costs one clause, not the reply: keep the partial message and have the
+		// model resume from the offending sentence instead of regenerating everything before it.
+		const resumeInPlace = matchContext.source === "text" && matches.every(rule => this.#isTextOnly(rule));
+
 		this.#abortPending = true;
 		this.#ensureResumePromise();
 		const abortReason = this.#formatAbortReason(matches);
@@ -822,7 +837,7 @@ export class TtsrCoordinator {
 				}
 				this.#abortPending = false;
 				this.#perToolInjections.clear();
-				if (this.#manager?.getSettings().contextMode === "discard") {
+				if (!resumeInPlace && this.#manager?.getSettings().contextMode === "discard") {
 					// Drop only the interrupted turn: the assistant, its tool results (an orphaned result is a
 					// provider 400), the hook context the loop appends right after them, and the empty aborted
 					// assistant the unwinding run may append. Messages admitted meanwhile (queued follow-ups,
@@ -855,7 +870,7 @@ export class TtsrCoordinator {
 						}),
 					);
 				}
-				const injection = this.#getInjectionContent(ttsrInterruptTemplate);
+				const injection = this.#getInjectionContent(ttsrInterruptTemplate, resumeInPlace);
 				if (injection) {
 					const details = { rules: injection.rules.map(rule => rule.name), matched: injection.matched };
 					this.#host.agent.appendMessage({
