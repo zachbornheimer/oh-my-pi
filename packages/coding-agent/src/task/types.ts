@@ -163,7 +163,9 @@ export type SeanceTaskSchemaFields = {
 	"sourceSession?"?: FluentType<string>;
 	"model?"?: FluentType<string | string[]>;
 };
-type SeanceItemKey = { [K in keyof SeanceTaskSchemaFields]-?: K extends `${infer Name}?` ? Name : never }[keyof SeanceTaskSchemaFields];
+type SeanceItemKey = {
+	[K in keyof SeanceTaskSchemaFields]-?: K extends `${infer Name}?` ? Name : never;
+}[keyof SeanceTaskSchemaFields];
 function createTaskSchema(options: {
 	isolationEnabled: boolean;
 	batchEnabled: boolean;
