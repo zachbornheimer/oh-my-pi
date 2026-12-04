@@ -185,11 +185,7 @@ import {
 	setProgramStatusSupported,
 	settleStartupRun,
 } from "../utils/run-status";
-import {
-	createBinaryHotReloadSubsystem,
-	readBinaryReloadFacts,
-	restartLiveExecutable,
-} from "../session/binary-hot-reload";
+import { createBinaryHotReloadSubsystem, observeBinaryReload, restartTarget } from "../session/binary-hot-reload";
 import { remoteRestartArgv, resolveOmpRemoteTarget } from "../session/omp-remote-target";
 import { hotReloadSettings } from "../session/settings";
 import { buildResumeArgv, clearProgramResume, disposeProgramResume, initProgramResume } from "../utils/program-resume";
@@ -6044,8 +6040,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		const unregister = this.session.registerHotReloadSubsystem(
 			createBinaryHotReloadSubsystem({
 				enabled: () => hotReloadSettings(this.session.settings).binary,
-				observe: () => readBinaryReloadFacts(Bun.env, hotReloadSettings(this.session.settings).binary),
-				restart: () => this.restart({ liveExecutable: restartLiveExecutable() }),
+				observe: () => observeBinaryReload(Bun.env),
+				restart: () => this.restart({ liveExecutable: restartTarget() }),
 			}),
 		);
 		this.#stopBinaryHotReload = unregister;
