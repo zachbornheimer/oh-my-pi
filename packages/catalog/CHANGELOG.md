@@ -16,6 +16,8 @@
 - Umans is now listed as Umans AI: its flat Coding Plans ended and keys are pay-per-token
 - GitHub Copilot defaults to GPT-6.1 Sol; GPT-5.5 was retired from Copilot
 - Meta Model API defaults to Muse Spark 1.3, which Meta recommends for new work
+- Added Verda Inference provider: `/login verda` or `VERDA_INFERENCE_API_KEY`, with Kimi K3.1 Pro and DeepSeek V4.1 Flash 1017 ([#19496](https://github.com/can1357/oh-my-pi/pull/19496) by [@EzgiTastan](https://github.com/EzgiTastan))
+- Added `sort` (`price`, `throughput` or `latency`) to the `OpenRouterRouting` type.
 
 ### Fixed
 
