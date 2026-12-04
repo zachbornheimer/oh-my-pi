@@ -313,6 +313,8 @@ export interface ToolSession {
 	 * Constrain the active set to the caller's explicit built-in names (plus a
 	 * required yield tool). Suppresses automatic tool-set expansion.
 	 */
+	/** Read-only consulted source artifacts; never the live global roster. */
+	seanceSourceArtifactsDir?: string;
 	restrictToolNames?: boolean;
 	/** Task recursion depth (0 = top-level, 1 = first child, etc.) */
 	taskDepth?: number;
@@ -334,7 +336,7 @@ export interface ToolSession {
 		Partial<
 			Pick<
 				SessionManager,
-				"getSessionId" | "getLeafId" | "appendModelUsage" | "getArtifactsDir" | "branchNavigationRevision"
+				"getSessionId" | "getLeafId" | "appendModelUsage" | "getArtifactsDir" | "branchNavigationRevision" | "getStorage"
 			>
 		>;
 	/**
