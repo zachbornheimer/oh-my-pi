@@ -1443,26 +1443,27 @@ The built-in shapes in `packages/coding-agent/src/ui/styles/composer/shapes.ts` 
 
 ```ts
 pi.on("session_start", (_event, ctx) => {
- const composer = ctx.ui.composer;
- if (!composer) return;
- // Keys reach handlers before the composer's own bindings; true takes the key.
- composer.addKeyHandler(key => {
-  if (key.id !== "ctrl+u") return false;
-  ctx.ui.setEditorText("");
-  return true;
- });
- // Style ranges of the draft (span style tokens), re-run on every edit.
- composer.addDecorator(text =>
-  [...text.matchAll(/#\w+/g)].map(match => ({ from: match.index, to: match.index + match[0].length, s: "accent" })),
- );
- // Rewrite what is sent; undefined cancels the submission and keeps the draft.
- composer.setSubmitTransform(text => text.trim() || undefined);
- // Draw with a registered shape; undefined restores the user's choice.
- composer.setShape("acme-dock");
+	const composer = ctx.ui.composer;
+	if (!composer) return;
+	// Keys reach handlers before the composer's own bindings; true takes the key. The handler gets the
+	// draft it edits: text(), cursor(), replaceRange(from, to, insert), setCursor(offset), one undo step.
+	composer.addKeyHandler((key, draft) => {
+		if (key.id !== "ctrl+u") return false;
+		draft.replaceRange(0, draft.cursor(), "");
+		return true;
+	});
+	// Style ranges of the draft (span style tokens), re-run on every edit.
+	composer.addDecorator(text =>
+		[...text.matchAll(/#\w+/g)].map(match => ({ from: match.index, to: match.index + match[0].length, s: "accent" })),
+	);
+	// Rewrite what is sent; undefined cancels the submission and keeps the draft.
+	composer.setSubmitTransform(text => text.trim() || undefined);
+	// Draw with a registered shape; undefined restores the user's choice.
+	composer.setShape("acme-dock");
 });
 ```
 
-`addKeyHandler` and `addDecorator` return their removal. There is one submit transform: setting it replaces the previous one, `undefined` removes it.
+`addKeyHandler` runs on both surfaces — the focused composer and the draft an overlay owns (an ask above the composer) — and hands the handler the draft it edits. It and `addDecorator` return their removal. There is one submit transform: setting it replaces the previous one, `undefined` removes it.
 
 The composer's Vim state, the same inputs the built-in `vim` status-line segment draws from, is readable too:
 
