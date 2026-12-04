@@ -1766,6 +1766,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#stopActionToolContext?: AgentSessionConfig["stopActionToolContext"];
 	readonly #hostStopHolds = new Set<() => readonly HostStopHold[]>();
 	#sessionStopHookActive = false;
+	#completionAccepted = false;
 	readonly #secrets: SessionSecrets;
 
 	get #obfuscator(): SecretObfuscator | undefined {
@@ -5217,6 +5218,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * the recovery wait always sees the in-flight handler and blocks until it — and
 	 * everything it schedules — settles. */
 	#dispatchAgentEvent = async (event: AgentEvent): Promise<void> => {
+		if (event.type === "agent_start") this.#completionAccepted = false;
 		// Revoke before the first await: delayed end-of-turn maintenance must
 		// never revoke a foreground-control grant acquired by a later prompt.
 		const computerControlRevocation =
@@ -6220,7 +6222,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				} else {
 					maintenanceRoute("post-yield-trailing-stop-suppressed");
 				}
-				endLoop();
+				const continuing = await this.#emitSessionStopEvent(activeMessages, successfulYieldMessage ?? msg);
+				endLoop(continuing ? { continuing: true } : undefined);
 				return;
 			}
 			this.#lastSuccessfulYieldToolCallId = undefined;
@@ -7159,6 +7162,15 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		ended?.resolve();
 	}
 
+	/** Latest completion passed every stop hook; pending obligations survive reload. */
+	get completionAccepted(): boolean {
+		return this.stopObligations.length === 0 && (!this.hasStopHooks || this.#completionAccepted);
+	}
+
+	get hasStopHooks(): boolean {
+		return this.#extensionRunner?.hasHandlers("session_stop") ?? false;
+	}
+
 	/** Obligations `session_stop` hooks raised that no hook has cleared; any of them means the work is not done. */
 	get stopObligations(): readonly StopObligationRecord[] {
 		return this.#readStopObligationState().records;
@@ -7206,47 +7218,67 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.sessionManager.appendCustomEntry(STOP_OBLIGATIONS_CUSTOM_TYPE, state);
 	}
 
-	/** @returns true when a hidden session_stop continuation turn was scheduled. */
+	/** True when a hidden corrective turn was queued. An unfinished pass remains unaccepted. */
 	async #emitSessionStopEvent(
 		messages: AgentMessage[],
 		lastAssistantMessage = this.getLastAssistantMessage(),
 		/** False when no model turn may follow (compaction blocked continuation): unfinished work then pauses. */
 		continuationAllowed = true,
 	): Promise<boolean> {
+		this.#completionAccepted = false;
 		if (this.#abortInProgress || this.#isDisposed || this.#activeAgentPromptGeneration !== this.#promptGeneration) {
 			this.#resetSessionStopContinuationState();
 			return false;
 		}
-		if (this.#agentKind === "sub" || !this.#extensionRunner?.hasHandlers("session_stop")) {
-			return false;
-		}
+		const runner = this.#extensionRunner;
+		if (!runner?.hasHandlers("session_stop")) return false;
 		const generation = this.#promptGeneration;
-		// Every stop re-reads a blocked native task: a recheck reads atask's board without re-running the proof, and a
-		// first stop dispatches the task so its own checks decide. A completed task then reports no hold at all.
+		const epoch = this.#runEpoch;
+		const signal = this.#postPromptTasksAbortController.signal;
+		const current = () =>
+			this.#promptGeneration === generation &&
+			this.#runEpoch === epoch &&
+			!this.#abortInProgress &&
+			!this.#isDisposed &&
+			!signal.aborted;
+		// Recheck blocked native tasks before judging whether the session can settle.
 		for (const { spec, result } of this.#nativeTasks.values()) {
 			if (result.status !== "blocked") continue;
 			await this.task(spec, this.#nativeTaskStopRecheck ? { refresh: false } : undefined);
+			if (!current()) return false;
 		}
-		const runner = this.#extensionRunner;
 		const outcome = await settleStopPass({
 			readState: () => this.#readStopObligationState(),
 			openHolds: () => [...this.#hostStopHolds].flatMap(provide => provide()),
-			writeState: state => this.#writeStopObligationState(state),
-			emit: (pending, cancelled, onHandlerRun) =>
-				runner.emitSessionStop(
-					{
-						messages,
-						turn_id: Math.max(0, this.#turnIndex - 1),
-						last_assistant_message: lastAssistantMessage,
-						session_id: this.sessionId,
-						session_file: this.sessionFile,
-						stop_hook_active: this.#sessionStopHookActive,
-						pending_obligations: pending,
-						cancelled_obligations: cancelled,
-						signal: this.#postPromptTasksAbortController.signal,
-					},
-					onHandlerRun,
-				),
+			writeState: state => {
+				if (current()) this.#writeStopObligationState(state);
+			},
+			emit: async (pending, cancelled, onHandlerRun) => {
+				try {
+					const result = await runner.emitSessionStop(
+						{
+							messages,
+							turn_id: Math.max(0, this.#turnIndex - 1),
+							last_assistant_message: lastAssistantMessage,
+							session_id: this.sessionId,
+							session_file: this.sessionFile,
+							stop_hook_active: this.#sessionStopHookActive,
+							pending_obligations: pending,
+							cancelled_obligations: cancelled,
+							signal,
+						},
+						onHandlerRun,
+					);
+					return current() ? result : { decision: "block", obligation: { id: "interrupted", unavailable: true } };
+				} catch (error) {
+					return {
+						decision: "block",
+						issuer: "(stop-runner)",
+						reason: toError(error).message,
+						obligation: { id: "unavailable", unavailable: true },
+					};
+				}
+			},
 			runAction: (issuer, action) =>
 				runStopObligationAction({
 					action,
@@ -7255,15 +7287,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					registeredBy: toolName => runner.getRegisteredTool(toolName)?.extensionPath,
 					findTool: toolName => this.getToolByName(toolName),
 					context: this.#stopActionToolContext?.(),
-					signal: this.#postPromptTasksAbortController.signal,
+					signal,
 					toolCallId: `stop-obligation-${Bun.randomUUIDv7()}`,
 				}),
 			notice: (level, message) => this.emitNotice(level, message, STOP_OBLIGATION_NOTICE_SOURCE),
 		});
-		if (this.#promptGeneration !== generation || this.#abortInProgress || this.#isDisposed) {
-			this.#resetSessionStopContinuationState();
-			return false;
-		}
+		if (!current()) return false;
 		if (outcome.kind === "paused") {
 			this.#resetSessionStopContinuationState();
 			this.emitNotice(
@@ -7310,16 +7339,18 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// A failed native task is a host-held obligation (settleStopPass), so only a hook's own block reaches here.
 		const additionalContext = this.#sessionStopContinuationContext(result);
 		if (!additionalContext) {
+			this.#completionAccepted =
+				outcome.kind === "settled" &&
+				lastAssistantMessage?.stopReason !== "error" &&
+				lastAssistantMessage?.stopReason !== "aborted";
 			this.#resetSessionStopContinuationState();
 			return false;
 		}
-		// Hard `block` counts toward the same cap as advisory continuation. A hook
-		// that keeps blocking used to restart forever; eight continuations is the limit.
-		if (this.#sessionStopContinuationCount >= SESSION_STOP_CONTINUATION_CAP) {
-			logger.warn("session_stop continuation cap reached", {
-				providerSessionId: this.sessionId,
-				cap: SESSION_STOP_CONTINUATION_CAP,
-			});
+		if (result?.decision !== "block" && this.#sessionStopContinuationCount >= SESSION_STOP_CONTINUATION_CAP) {
+			this.#completionAccepted =
+				outcome.kind === "settled" &&
+				lastAssistantMessage?.stopReason !== "error" &&
+				lastAssistantMessage?.stopReason !== "aborted";
 			this.#resetSessionStopContinuationState();
 			return false;
 		}
