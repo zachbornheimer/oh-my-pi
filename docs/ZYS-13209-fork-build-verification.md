@@ -35,3 +35,7 @@ without weakening the interface, and is carried by the managed build.
 Earlier green promotion `build-20261203233906-9b5b470-dd5652f` (head
 `dd5652ff1c80a7899e91bee200bb1e13a64b447e`) is superseded by the newer run;
 both were fully green.
+
+## Second review pass
+
+Reviewed and merged again with no findings; the release identity is unchanged.
