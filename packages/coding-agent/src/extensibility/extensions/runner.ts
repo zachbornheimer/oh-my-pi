@@ -380,7 +380,10 @@ function createHandlerContext(
 	// handler cannot leave a history rewrite running, and the handler is not reported settled
 	// until that rewrite finishes.
 	Object.defineProperty(scoped, "shake", {
-		value: (modeOrOptions?: Parameters<ExtensionContext["shake"]>[0], options?: Parameters<ExtensionContext["shake"]>[1]) => {
+		value: (
+			modeOrOptions?: Parameters<ExtensionContext["shake"]>[0],
+			options?: Parameters<ExtensionContext["shake"]>[1],
+		) => {
 			const normalized = normalizeExtensionShakeCall(modeOrOptions, options);
 			const signal = normalized.options.signal
 				? AbortSignal.any([normalized.options.signal, handlerSignal])
@@ -1697,7 +1700,10 @@ export class ExtensionRunner {
 	}
 
 	/** Private actions are resolved only within the extension that issued the obligation. */
-	getStopAction(issuer: string, name: string): ((args: Record<string, unknown>, signal: AbortSignal) => Promise<void>) | undefined {
+	getStopAction(
+		issuer: string,
+		name: string,
+	): ((args: Record<string, unknown>, signal: AbortSignal) => Promise<void>) | undefined {
 		const execute = this.extensions.find(extension => extension.path === issuer)?.stopActions?.get(name);
 		return execute ? (args, signal) => execute(args, signal, this.createContext()) : undefined;
 	}
@@ -2428,7 +2434,10 @@ export class ExtensionRunner {
 				return this.#hostTaskDispatcher(spec, options);
 			},
 			compact: instructionsOrOptions => this.#compactFn(instructionsOrOptions),
-			shake: ((modeOrOptions?: Parameters<NonNullable<ExtensionContextActions["shake"]>>[0], options?: Parameters<NonNullable<ExtensionContextActions["shake"]>>[1]) => {
+			shake: ((
+				modeOrOptions?: Parameters<NonNullable<ExtensionContextActions["shake"]>>[0],
+				options?: Parameters<NonNullable<ExtensionContextActions["shake"]>>[1],
+			) => {
 				const normalized = normalizeExtensionShakeCall(modeOrOptions, options);
 				return this.#shakeFn(normalized.mode, normalized.options);
 			}) as ExtensionContext["shake"],
@@ -2649,9 +2658,9 @@ export class ExtensionRunner {
 									: undefined,
 								task => (maintenanceTasks ??= []).push(task),
 							);
-			result = await this.#toolRegistrationScope.run(registrationScope, () =>
-				this.#extensionScope.run(ext, () => handler(event, handlerContext)),
-			);
+							result = await this.#toolRegistrationScope.run(registrationScope, () =>
+								this.#extensionScope.run(ext, () => handler(event, handlerContext)),
+							);
 						} catch (error) {
 							handlerFailure = { error };
 						} finally {
