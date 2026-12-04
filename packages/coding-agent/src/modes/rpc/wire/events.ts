@@ -23,6 +23,11 @@ export const eventDefs = {
 			"Calls of an unpaired assistant tail a continued run executes before its first model request.",
 		),
 	},
+	IncompleteAssistantMessage: {
+		kind: "'assistant_message_rejected'",
+		reason: "string",
+		message: "AssistantMessage",
+	},
 	AgentEndEvent: {
 		type: "'agent_end'",
 		messages: doc(
@@ -36,6 +41,10 @@ export const eventDefs = {
 			"The agent finished its turn and resumes only for queued input or background-job results.",
 		),
 		"awaitingAsyncWork?": doc("boolean", "Non-terminal end whose only possible resume is a background-job result."),
+		"incomplete?": doc(
+			"IncompleteAssistantMessage",
+			"Required finalized-answer review failed; the answer was not published.",
+		),
 		"telemetry?": JSON_OBJECT,
 		"coverage?": JSON_OBJECT,
 	},

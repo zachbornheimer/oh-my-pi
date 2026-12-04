@@ -931,6 +931,12 @@ export interface AgentStartEvent {
 	resumedToolCallIds?: string[];
 }
 
+export interface IncompleteAssistantMessage {
+	kind: "assistant_message_rejected";
+	reason: string;
+	message: AssistantMessage;
+}
+
 export interface AgentEndEvent {
 	type: "agent_end";
 	/** Messages of the run; an oversized frame drops a prefix already delivered by `message_end` (see `messageCount`). */
@@ -943,6 +949,8 @@ export interface AgentEndEvent {
 	yielded?: boolean;
 	/** Non-terminal end whose only possible resume is a background-job result. */
 	awaitingAsyncWork?: boolean;
+	/** Required finalized-answer review failed; the answer was not published. */
+	incomplete?: IncompleteAssistantMessage;
 	telemetry?: Record<string, unknown>;
 	coverage?: Record<string, unknown>;
 }

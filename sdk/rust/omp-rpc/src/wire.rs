@@ -3884,6 +3884,13 @@ pub struct AgentStartEvent {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IncompleteAssistantMessage {
+	pub kind: LitAssistantMessageRejected,
+	pub reason: String,
+	pub message: AssistantMessage,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AgentEndEvent {
 	/// Messages of the run; an oversized frame drops a prefix already delivered by `message_end` (see `messageCount`).
 	pub messages: Vec<AgentMessage>,
@@ -3899,6 +3906,9 @@ pub struct AgentEndEvent {
 	/// Non-terminal end whose only possible resume is a background-job result.
 	#[serde(rename = "awaitingAsyncWork", default, skip_serializing_if = "Option::is_none")]
 	pub awaiting_async_work: Option<bool>,
+	/// Required finalized-answer review failed; the answer was not published.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub incomplete: Option<IncompleteAssistantMessage>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub telemetry: Option<Map<String, Value>>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -6256,6 +6266,27 @@ impl LogoutAccountType {
 		match self {
 			Self::ApiKey => "api_key",
 			Self::Oauth => "oauth",
+		}
+	}
+}
+
+/// The constant `"assistant_message_rejected"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct LitAssistantMessageRejected;
+
+impl Serialize for LitAssistantMessageRejected {
+	fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+		serializer.serialize_str("assistant_message_rejected")
+	}
+}
+
+impl<'de> Deserialize<'de> for LitAssistantMessageRejected {
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		let value = Value::deserialize(deserializer)?;
+		if value.as_str() == Some("assistant_message_rejected") {
+			Ok(Self)
+		} else {
+			Err(D::Error::custom(format!("expected \"assistant_message_rejected\", got {value}")))
 		}
 	}
 }

@@ -1084,18 +1084,20 @@ export class Composer {
 			if (paste.data.type !== "paste") continue;
 			parts = parts.flatMap((part): RichTextPart[] => {
 				if (typeof part !== "string") return [part];
-				return part.split(paste.label).flatMap((chunk, i): RichTextPart[] =>
-					i === 0 ? [chunk] : [paste.data, chunk],
-				);
+				return part
+					.split(paste.label)
+					.flatMap((chunk, i): RichTextPart[] => (i === 0 ? [chunk] : [paste.data, chunk]));
 			});
 		}
-		const rich = parts.flatMap((part): RichTextPart[] =>
+		const rich = parts.flatMap((part): readonly RichTextPart[] =>
 			typeof part === "string"
-				? flattenRichText(legacyTextToRichText(part, {
-					imageCount: images.length,
-					mentionHost: this.#typedRichText?.mentionHost,
-					skillPath: this.#typedRichText?.resolveSkill,
-				}))
+				? flattenRichText(
+						legacyTextToRichText(part, {
+							imageCount: images.length,
+							mentionHost: this.#typedRichText?.mentionHost,
+							skillPath: this.#typedRichText?.resolveSkill,
+						}),
+					)
 				: [part],
 		);
 		this.setRichText(rich, images);
