@@ -739,6 +739,11 @@ pub enum BangStage {
 	/// The job's body is a pipeline: its last stage, once started, decides
 	/// as a job body of its own would (`$!` names the last process).
 	Pipeline,
+	/// The job's body is a subshell `( … )`: the vproc it forks decides
+	/// the job's pid in its place, as a job body of its own would
+	/// ([`BangStage::Lone`], [`BangStage::Exec`], [`BangStage::Pipeline`];
+	/// anything else keeps the virtual pid).
+	Subshell,
 }
 
 /// A running coprocess: its vproc, the variable naming it and the shell's
