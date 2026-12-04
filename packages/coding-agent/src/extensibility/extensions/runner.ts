@@ -2397,6 +2397,8 @@ export class ExtensionRunner {
 		// subscribed; building `ctx` for a zero-handler event is pure waste.
 		let ctx: ExtensionContext | undefined;
 		let result: SessionBeforeEventResult | SessionCompactingResult | SessionStopEventResult | undefined;
+		/** A `session_stop` hard block: the turn continues, but every extension still observes the stop. */
+		let blocked: SessionStopEventResult | undefined;
 
 		if (this.#isSessionShutdownEvent(event)) {
 			const timeoutMs = handlerTimeoutForEvent(event.type);
@@ -2449,19 +2451,23 @@ export class ExtensionRunner {
 
 					if (event.type === "session_stop" && handlerResult) {
 						const stopResult = handlerResult as SessionStopEventResult;
+						// A hard block ends the turn, not the dispatch: a review registered after the blocking
+						// gate is otherwise starved for as long as that gate keeps blocking, so its own
+						// obligations are never re-judged. The first block remains the stop's answer.
 						if (stopResult.decision === "block") {
-							return stopResult as RunnerEmitResult<TEvent>;
-						}
-						const continuationContext = stopResult.additionalContext || stopResult.reason;
-						if (stopResult.continue === true && continuationContext) {
-							if (result) {
-								const prior = result as SessionStopEventResult;
-								result = {
-									continue: true,
-									additionalContext: `${prior.additionalContext || prior.reason}\n\n${continuationContext}`,
-								};
-							} else {
-								result = stopResult;
+							blocked ??= stopResult;
+						} else if (blocked === undefined) {
+							const continuationContext = stopResult.additionalContext || stopResult.reason;
+							if (stopResult.continue === true && continuationContext) {
+								if (result) {
+									const prior = result as SessionStopEventResult;
+									result = {
+										continue: true,
+										additionalContext: `${prior.additionalContext || prior.reason}\n\n${continuationContext}`,
+									};
+								} else {
+									result = stopResult;
+								}
 							}
 						}
 					}
@@ -2484,7 +2490,7 @@ export class ExtensionRunner {
 			refreshShellConfigCache();
 		}
 
-		return result as RunnerEmitResult<TEvent>;
+		return (blocked ?? result) as RunnerEmitResult<TEvent>;
 	}
 
 	/**

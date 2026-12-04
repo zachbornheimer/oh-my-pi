@@ -838,6 +838,15 @@ describe("ExtensionRunner", () => {
 			});
 		});
 
+		it("lets a later extension still observe the stop after an earlier hard block", async () => {
+			const { runner } = await setup({
+				"gate.ts": ext(`pi.on("session_stop", () => ({ decision: "block", reason: "Gate refused." }));`),
+				"review.ts": ext(`pi.on("session_stop", () => { globalThis.__rec.push("review ran"); });`),
+			});
+			expect(await runner.emitSessionStop(stopEvent())).toEqual({ decision: "block", reason: "Gate refused." });
+			expect(rec).toEqual(["review ran"]);
+		});
+
 		it("skips cancelled handlers, releases in-flight handlers, and preserves timeout errors", async () => {
 			const { runner, errors } = await setup({
 				"cancel.ts": ext(`pi.on("session_stop", async () => {
