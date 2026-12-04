@@ -507,6 +507,7 @@ import {
 	cfgWorkspaceAdditionalDirectories,
 } from "./session/context-settings";
 import { cfgTaskBatch, cfgTaskCrossInstance, cfgTaskDisabledAgents, cfgTaskEager, ovnfsCommand } from "./task/settings";
+import { resolveSessionStorage } from "./session/session-storage-env";
 import { takeStartTrigger } from "./session/host-events";
 
 const NON_DEOBFUSCATED_TOOLS = new Set(["task", "ask", "report_issue"]);
@@ -2265,9 +2266,14 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 
 	const sessionManager =
 		options.sessionManager ??
-		(await logger.time("sessionManager", async () =>
-			SessionManager.create(cwd, await SessionManager.getDefaultSessionDirAsync(cwd, agentDir)),
-		));
+		(await logger.time("sessionManager", async () => {
+			const storage = await resolveSessionStorage();
+			return SessionManager.create(
+				cwd,
+				await SessionManager.getDefaultSessionDirAsync(cwd, agentDir, storage),
+				storage,
+			);
+		}));
 	const configuredDirs = options.additionalDirectories
 		? options.additionalDirectories
 		: cfgWorkspaceAdditionalDirectories.get(settings);
@@ -2815,6 +2821,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			/** `find` hints frozen with the primary prompt; see `SessionTools.findHintVisible`. */
 			get findHintVisible() {
 				return session?.getFindHintVisible();
+			},
+			get seanceSourceArtifactsDir() {
+				return sessionManager.getSeanceSourceArtifactsDir() ?? undefined;
 			},
 			restrictToolNames,
 			allowRestrictedExtensionTools,

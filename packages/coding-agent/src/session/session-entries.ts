@@ -113,6 +113,11 @@ export interface SessionHeader {
 	inheritedThroughEntryId?: string;
 	/** Spend this session already held when it was forked: its counters start from zero above it. */
 	forkBaseline?: SessionSpend;
+	/**
+	 * Source session file of a read-only seance fork. Its artifacts stay in the
+	 * source: `history://`, `artifact://`, and `agent://` read them from there.
+	 */
+	seanceSource?: string;
 }
 
 /** A session's spend as the status line bills it: its own calls, its subagent tree's, and their AI credits. */

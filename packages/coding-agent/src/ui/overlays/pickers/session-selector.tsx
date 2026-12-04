@@ -66,6 +66,10 @@ export interface SessionSelectorProps {
 	readonly historyMatcher?: SessionHistoryMatcher;
 	readonly currentSessionPath?: string;
 	readonly pinnedIds?: ReadonlySet<string>;
+	/** Text the search holds on open. */
+	readonly initialQuery?: string;
+	/** `all` opens in the all-projects scope (needs `loadAllSessions`). */
+	readonly initialScope?: "folder" | "all";
 	/** The folder named in the search placeholder (default: the project directory's name). */
 	readonly scopeLabel?: string;
 	/** Heading in place of `Resume Session (…)` (an import picker's). */
@@ -178,7 +182,10 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	/** The delete question's highlighted answer in the terminal (`Yes` first). */
 	const deleteAnswer = signal<"yes" | "no">("yes");
 	const rename = signal<{ session: SessionSelectorEntry; line: LineState } | undefined>(undefined);
-	const search = signal<LineState>({ text: "", cursor: 0 });
+	const search = signal<LineState>({
+		text: props.initialQuery ?? "",
+		cursor: (props.initialQuery ?? "").length,
+	});
 	const folderSessions = signal<readonly SessionSelectorEntry[]>(props.sessions);
 	/** Prompt-history matches of `query` (scoped to folder unless `scope === "all"`). */
 	const history = signal<
@@ -504,6 +511,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		}
 		switchScope("all");
 	};
+	if (props.initialScope === "all") void toggleScope();
 
 	const onKey = (key: KeyEvent): boolean => {
 		if (key.kind === "release" || props.locked?.()) return true;
