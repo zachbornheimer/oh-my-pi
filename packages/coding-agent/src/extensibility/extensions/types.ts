@@ -333,7 +333,23 @@ export type ExtensionCustomFactory<T> = (
 ) => ExtensionRender | Promise<ExtensionRender>;
 
 /** A key handler on the built-in composer: true takes the key before the composer's own bindings. */
-export type ExtensionComposerKeyHandler = (key: KeyEvent) => boolean;
+/**
+ * The composer draft an extension key handler may edit: its text, its caret, and one
+ * undo-stepped edit. Structural on purpose, so the extension API names no composer implementation.
+ */
+export interface ComposerDraft {
+	/** The draft's text. */
+	text(): string;
+	/** The caret's UTF-16 offset in the draft's text. */
+	cursor(): number;
+	/** Replace `[from, to)` with `insert` as one undo step. */
+	replaceRange(from: number, to: number, insert: string): void;
+	/** Move the caret to UTF-16 offset `offset` (clamped). */
+	setCursor(offset: number): void;
+}
+
+/** Consulted for every key before the composer's bindings; true takes the key. `draft` is the composer it edits. */
+export type ExtensionComposerKeyHandler = (key: KeyEvent, draft: ComposerDraft) => boolean;
 
 /** The composer's Vim state, the inputs of the built-in `vim` status-line segment. */
 export interface ExtensionComposerVimState {
