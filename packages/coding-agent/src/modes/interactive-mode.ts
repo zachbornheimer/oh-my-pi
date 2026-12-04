@@ -185,10 +185,15 @@ import {
 	setProgramStatusSupported,
 	settleStartupRun,
 } from "../utils/run-status";
-import { createBinaryHotReloadSubsystem, readBinaryReloadFacts } from "../session/binary-hot-reload";
+import {
+	createBinaryHotReloadSubsystem,
+	readBinaryReloadFacts,
+	restartLiveExecutable,
+} from "../session/binary-hot-reload";
 import { remoteRestartArgv, resolveOmpRemoteTarget } from "../session/omp-remote-target";
 import { hotReloadSettings } from "../session/settings";
 import { buildResumeArgv, clearProgramResume, disposeProgramResume, initProgramResume } from "../utils/program-resume";
+import { resolveRestartEntryCmd } from "../subprocess/worker-client";
 import { getProgramResumeToken, OSC_7577_TOKEN_ENV } from "../utils/program-resume-token";
 import {
 	disposeTerminalTitleState,
@@ -5967,7 +5972,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	 * Tear down like {@link shutdown}, then relaunch with the original argv, restoring this session when on disk.
 	 * POSIX replaces the process image (`execvp`); Windows or a failed exec spawns and forwards the exit code.
 	 */
-	async restart(): Promise<void> {
+	async restart(options: { liveExecutable?: string } = {}): Promise<void> {
 		if (this.#isShuttingDown) return;
 		try {
 			// Bun can return a cached process.cwd() after the directory is unlinked. Linux fails
@@ -5994,7 +5999,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		const remoteTarget = resolveOmpRemoteTarget(Bun.env);
 		const cmd = remoteTarget
 			? remoteRestartArgv(remoteTarget.host, buildResumeArgv(sessionFile))
-			: buildResumeArgv(sessionFile);
+			: buildResumeArgv(sessionFile, { baseCmd: resolveRestartEntryCmd(options.liveExecutable) });
 		const resumeToken = getProgramResumeToken();
 		await postmortem.cleanup();
 		await postmortem.drainStdout();
@@ -6040,7 +6045,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			createBinaryHotReloadSubsystem({
 				enabled: () => hotReloadSettings(this.session.settings).binary,
 				observe: () => readBinaryReloadFacts(Bun.env, hotReloadSettings(this.session.settings).binary),
-				restart: () => this.restart(),
+				restart: () => this.restart({ liveExecutable: restartLiveExecutable() }),
 			}),
 		);
 		this.#stopBinaryHotReload = unregister;
