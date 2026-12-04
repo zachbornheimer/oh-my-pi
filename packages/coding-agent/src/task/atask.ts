@@ -150,6 +150,18 @@ function digest(value: string): string {
 	return createHash("sha256").update(value).digest("hex").slice(0, DIGEST_LENGTH);
 }
 
+/** Shell script that runs the registered live check; it is rewritten on every registration so it tracks the installed runner. */
+function checkRunnerScript(socketPath: string, identity: string): string {
+	const host = workerHostEntry();
+	const runner =
+		process.env.PI_COMPILED === "true"
+			? [process.execPath, ATASK_CHECK_SELECTOR]
+			: host
+				? [process.execPath, host, ATASK_CHECK_SELECTOR]
+				: [process.execPath, path.join(import.meta.dir, "atask-check.ts")];
+	return `#!/bin/sh\nexec ${[...runner, socketPath, identity].map(quote).join(" ")} "$1"\n`;
+}
+
 function quote(value: string): string {
 	return `'${value.replaceAll("'", "'\\''")}'`;
 }
@@ -224,12 +236,55 @@ async function acquire(lock: string, options: RunAtaskTaskOptions, state: TaskSt
 	);
 }
 
+export interface AtaskBoardStatus {
+	taskId: string;
+	status: string;
+}
+
+/**
+ * Read a native task's authoritative board status without running its checks or starting a worker.
+ * Undefined when atask is unavailable or cannot answer, so a caller keeps its cached state.
+ */
+export async function readAtaskTaskStatus(
+	taskId: string,
+	cwd: string,
+	project?: string,
+): Promise<AtaskBoardStatus | undefined> {
+	const configuredBinary = process.env.ATASK_BIN || "atask";
+	const binary = $which(configuredBinary);
+	if (!binary) return undefined;
+	try {
+		const result = await runForgeCli(
+			{
+				bin: binary,
+				displayName: "atask",
+				installMessage: `Cannot find atask executable ${binary}`,
+				env: { ...process.env, ATASK_PROJECT: undefined, ATASK_OUTPUT: "json" },
+				timeoutMs: 15_000,
+			},
+			cwd,
+			["--json", ...(project ? ["--project", project] : []), "show", taskId],
+			undefined,
+			true,
+		);
+		const envelope = JSON.parse(result.stdout) as {
+			ok?: boolean;
+			result?: { id?: string; status?: string };
+		};
+		if (result.exitCode !== 0 || envelope.ok !== true || !envelope.result?.status) return undefined;
+		return { taskId: envelope.result.id ?? taskId, status: envelope.result.status };
+	} catch {
+		return undefined;
+	}
+}
+
 export interface AtaskTaskAttachment {
 	backend?: "atask" | "local";
 	localTaskId?: string;
 	phase: "planned" | "running" | "failed" | "complete";
 	taskId?: string;
 	nativeId: string;
+	project?: string;
 }
 
 export async function readAtaskTaskState(
@@ -247,6 +302,7 @@ export async function readAtaskTaskState(
 				nativeId: state.nativeId,
 				backend: state.backend,
 				localTaskId: state.localTaskId,
+				...(state.project ? { project: state.project } : {}),
 			}
 		: undefined;
 }
@@ -385,7 +441,7 @@ async function execute<T>(
 		const commands = options.checks
 			? undefined
 			: [options.proof!, options.regression!].map(spec => {
-					const match = /^run:\s+([\s\S]+)$/.exec(spec);
+					const match = spec.match(/^run:\s+([\s\S]+)$/);
 					if (!match)
 						throw new Error(
 							`Local task verification does not support check ${JSON.stringify(spec)}; use an explicit run: command or restore a compatible atask`,
@@ -593,12 +649,15 @@ async function execute<T>(
 			`omp-atask-${process.getuid?.() ?? "user"}`,
 		);
 		const socketPath = path.join(socketDirectory, `${identity}.sock`);
+		const checkScriptPath = path.join(socketDirectory, `${identity}.check`);
 		if (checks) {
 			// Owning the task lock proves no registered live owner can still serve this endpoint.
 			await fs.mkdir(socketDirectory, { recursive: true, mode: 0o700 });
 			assertOwnerPrivateDir(socketDirectory, "Atask check directory");
 			await fs.rm(socketPath, { force: true });
 			bridge = await registerAtaskChecks(socketPath, identity, checks, options.signal);
+			// The stored check stays short and stable; this script carries the current runner invocation.
+			await writeFileAtomically(checkScriptPath, checkRunnerScript(socketPath, identity), 0o700);
 		}
 		const satisfied = bridge ? (await bridge.check("proof")) && (await bridge.check("regression")) : false;
 		if (!state && !options.taskId && satisfied && binary) {
@@ -658,15 +717,7 @@ async function execute<T>(
 			if (!project.id) throw new Error(`Atask project registration returned no id for ${options.cwd}`);
 			state.project = project.id;
 			await save();
-			const host = workerHostEntry();
-			const runner =
-				process.env.PI_COMPILED === "true"
-					? [process.execPath, ATASK_CHECK_SELECTOR]
-					: host
-						? [process.execPath, host, ATASK_CHECK_SELECTOR]
-						: [process.execPath, path.join(import.meta.dir, "atask-check.ts")];
-			const spec = (kind: "proof" | "regression") =>
-				`run: ${[...runner, socketPath, identity, kind].map(quote).join(" ")}`;
+			const spec = (kind: "proof" | "regression") => `run: ${quote(checkScriptPath)} ${kind}`;
 			const added = await cli<{ task: TaskView }>([
 				"add",
 				options.name,
