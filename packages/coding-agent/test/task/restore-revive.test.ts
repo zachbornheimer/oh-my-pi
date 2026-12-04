@@ -144,6 +144,7 @@ async function restoreInterruptedChild(options: { transcript?: "handoff" | "fall
 		settings,
 		effectiveExtensionRoots: { explicit: [], mode: "merge", configured: [], configuredLevel: "user" },
 		preparedExtensions: undefined,
+		parkedToolCalls: () => [],
 		restoreInterruptedTurn: async () => false,
 	} as unknown as AgentSession;
 	AgentLifecycleManager.global().setPersistedSubagentReviverFactory(
