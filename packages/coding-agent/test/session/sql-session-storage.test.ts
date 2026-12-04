@@ -15,7 +15,6 @@ async function selectRows(client: SQL, sql: string, values?: unknown[]): Promise
 	return (await client.unsafe(sql, values)) as unknown[];
 }
 
-
 describe("SqlSessionStorage (SQLite backend)", () => {
 	it("indexes writeText metadata and reads content asynchronously", async () => {
 		const { client, storage } = await createSqlite();

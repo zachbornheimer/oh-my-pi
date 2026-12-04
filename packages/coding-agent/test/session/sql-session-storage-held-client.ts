@@ -1,4 +1,7 @@
-import type { SqlSessionStorageClient, SqlSessionStorageTransaction } from "@oh-my-pi/pi-coding-agent/session/sql-session-storage";
+import type {
+	SqlSessionStorageClient,
+	SqlSessionStorageTransaction,
+} from "@oh-my-pi/pi-coding-agent/session/sql-session-storage";
 import type { SQL } from "bun";
 
 /** Holds one selected statement, preserving the executor supplied by the real transaction. */

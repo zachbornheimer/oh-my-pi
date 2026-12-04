@@ -8,7 +8,10 @@ import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { SessionWriteConflictError } from "@oh-my-pi/pi-coding-agent/session/session-storage";
-import { type SqlSessionStorageAdapter, SqlSessionStorage } from "@oh-my-pi/pi-coding-agent/session/sql-session-storage";
+import {
+	type SqlSessionStorageAdapter,
+	SqlSessionStorage,
+} from "@oh-my-pi/pi-coding-agent/session/sql-session-storage";
 import { SQL } from "bun";
 import { createAssistantMessage as assistant } from "../helpers/agent-session-setup";
 import { sessionFixtureSql } from "./sql-test-table";
@@ -342,7 +345,7 @@ for (const { adapter, url } of BACKENDS) {
 				};
 				const { rewrite } = await s.holdRewriteWithWaitingEntry();
 				// Handled here: a rejection left unhandled until the awaits below would fail whichever test runs then.
-const renamed = s.manager.setSessionName("renamed during the rewrite", "user").then(
+				const renamed = s.manager.setSessionName("renamed during the rewrite", "user").then(
 					value => ({ value }),
 					error => ({ error }),
 				);
