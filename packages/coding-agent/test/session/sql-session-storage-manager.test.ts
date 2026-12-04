@@ -8,18 +8,20 @@ import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { SessionWriteConflictError } from "@oh-my-pi/pi-coding-agent/session/session-storage";
-import { type SqlSessionStorageAdapter, SqlSessionStorage } from "@oh-my-pi/pi-coding-agent/session/sql-session-storage";
-import { SQL } from "bun";
+import { SqlSessionStorage } from "@oh-my-pi/pi-coding-agent/session/sql-session-storage";
 import { createAssistantMessage as assistant } from "../helpers/agent-session-setup";
-import { sessionFixtureSql } from "./sql-test-table";
+import {
+	BACKENDS,
+	createHeldSessionFixture,
+	isEntryAppend,
+	isFullTranscriptWrite,
+	virtualDir,
+	WAITING_ENTRY,
+} from "./sql-held-session-fixture";
 import { HeldSqlClient } from "./sql-session-storage-held-client";
 import { sqliteFixture } from "./sql-session-storage-fixture";
 
 const { newClient } = sqliteFixture();
-
-// Storage keys are platform paths; `/sessions/...` is only drive-relative on Windows,
-// so a resolved `open()` would address a different key than `create()` wrote.
-const virtualDir = (dir: string): string => path.resolve(dir);
 
 describe("SessionManager + SqlSessionStorage (SQLite)", () => {
 	it("persists appended messages into SQL, reloads via open(), and lists sessions for the cwd", async () => {
@@ -119,126 +121,25 @@ describe("SessionManager + SqlSessionStorage (SQLite)", () => {
 	});
 });
 
-/** SQLite always; PostgreSQL when `OMP_TEST_SQL_POSTGRES_URL` names a database. Each case uses a table of its own. */
-const BACKENDS: ReadonlyArray<{ adapter: SqlSessionStorageAdapter; url: string | undefined }> = [
-	{ adapter: "sqlite", url: "sqlite::memory:" },
-	{ adapter: "postgres", url: process.env.OMP_TEST_SQL_POSTGRES_URL || undefined },
-];
-
-const WAITING_ENTRY = "entry recorded during the rewrite";
-
-/** A session of two stored turns whose SQL statements go through a {@link HeldSqlClient}. */
-async function openHeldSession(adapter: SqlSessionStorageAdapter, url: string) {
-	const raw = new SQL(url);
-	const table = `omp_rewrite_${Bun.randomUUIDv7().replaceAll("-", "").slice(-12)}`;
-	const client = new HeldSqlClient(raw);
-	client.holdQueryPrefix = "UPDATE ";
-	const close = async (): Promise<void> => {
-		client.allowReplace.resolve();
-		if (adapter !== "sqlite") {
-			await raw.unsafe(sessionFixtureSql("DROP TABLE IF EXISTS {entries}", table));
-			await raw.unsafe(sessionFixtureSql("DROP TABLE IF EXISTS {table}", table));
-		}
-		await raw.end();
-	};
-	try {
-		const storage = await SqlSessionStorage.create({ client, adapter, table });
-		const manager = SessionManager.create("/cwd", virtualDir(`/sessions/${table}`), storage);
-		const failures: string[] = [];
-		manager.onPersistenceError(error => failures.push(error.message));
-		await manager.ensureOnDisk();
-		const sessionFile = manager.getSessionFile() as string;
-		manager.appendMessage(assistant("seed reply"));
-		manager.appendMessage({ role: "user", content: "before rewrite", timestamp: Date.now() });
-		await manager.flush();
-		await storage.drain();
-		return {
-			client,
-			storage,
-			manager,
-			sessionFile,
-			failures,
-			/** A full write of the table's rows, stated against a size or not; an append never runs it. */
-			fullWrite: /^(UPDATE \w+ SET content|INSERT INTO \w+ \(path, content, mtime_ms, byte_len, next_seq, title)/,
-			append: /^INSERT INTO \w+ \(path, content, mtime_ms\) VALUES/,
-			/**
-			 * Edit an entry in place and start `rewriteEntries()` (as `#markPendingRetryErrors` does); once its full write
-			 * is held at the store, record {@link WAITING_ENTRY}. Returns the rewrite without hiding failures.
-			 */
-			async holdRewriteWithWaitingEntry(): Promise<{ rewrite: Promise<unknown> }> {
-				const turn = manager.getEntries().find(entry => entry.type === "message" && entry.message.role === "user");
-				if (turn?.type !== "message" || turn.message.role !== "user") throw new Error("Expected user turn");
-				turn.message.content = "annotated before rewrite";
-				client.holdNextReplace = true;
-				const rewrite = manager.rewriteEntries();
-				await client.replaceStarted.promise;
-				manager.appendMessage({ role: "user", content: WAITING_ENTRY, timestamp: Date.now() });
-				return { rewrite };
-			},
-			appendUser(content: string) {
-				manager.appendMessage({ role: "user", content, timestamp: Date.now() });
-			},
-			closeResult(): Promise<string> {
-				return manager.close().then(
-					() => "closed",
-					(err: unknown) => String(err),
-				);
-			},
-			/** Counts of each text in the stored row (read past the storage index) and whether it matches the journal. */
-			async check(texts: string[]) {
-				const rows = (await raw.unsafe(
-					sessionFixtureSql(
-						adapter === "postgres"
-							? "SELECT line FROM {entries} WHERE path = $1 ORDER BY seq"
-							: "SELECT line FROM {entries} WHERE path = ? ORDER BY seq",
-						table,
-					),
-					[sessionFile],
-				)) as Array<{ line: string }>;
-				const body = rows.map(row => row.line).join("");
-				const ids = body
-					.split("\n")
-					.filter(line => line.length > 0)
-					.map(line => JSON.parse(line) as { type?: unknown; id?: unknown })
-					.filter(record => record.type !== "title" && record.type !== "session")
-					.map(record => record.id);
-				return {
-					copies: texts.map(text => body.split(text).length - 1),
-					holdsTheJournal: JSON.stringify(ids) === JSON.stringify(manager.getEntries().map(entry => entry.id)),
-					expectsWhatIsStored: manager.captureState().expectedDiskSize === Buffer.byteLength(body, "utf8"),
-				};
-			},
-			async [Symbol.asyncDispose]() {
-				client.allowReplace.resolve();
-				try {
-					await manager.close();
-				} finally {
-					await close();
-				}
-			},
-		};
-	} catch (err) {
-		await close();
-		throw err;
-	}
-}
-
+// Each case below once reported "Session file changed before rewrite": the entry replaced the held rewrite with a
+// synchronous full write stated against the size before it, which the storage index, already holding the rewrite's
+// size, refused.
 for (const { adapter, url } of BACKENDS) {
 	describe.skipIf(!url)(
 		`SessionManager + SqlSessionStorage: an entry recorded during its own rewrite (${adapter})`,
 		() => {
-			// Before the fix each case reported "Session file changed before rewrite": the entry replaced the held rewrite
-			// with a synchronous full write stated against the size before it, which the storage index, already holding the
-			// rewrite's size, refused.
 			it("stores the entry with no conflict, and the entries after it", async () => {
-				await using s = await openHeldSession(adapter, url ?? "");
-				const { rewrite } = await s.holdRewriteWithWaitingEntry();
+				await using s = await createHeldSessionFixture(adapter, url ?? "");
+				const { rewrite } = await s.holdRewriteAndRecordEntry();
 				s.client.allowReplace.resolve();
 				await rewrite;
 				s.appendUser("later turn");
 				await s.manager.flush();
 
-				const { copies, holdsTheJournal, expectsWhatIsStored } = await s.check([WAITING_ENTRY, "later turn"]);
+				const { copies, holdsTheJournal, expectsWhatIsStored } = await s.readStoredTranscript([
+					WAITING_ENTRY,
+					"later turn",
+				]);
 				expect({ failures: s.failures, copies, holdsTheJournal, expectsWhatIsStored }).toEqual({
 					failures: [],
 					copies: [1, 1],
@@ -248,21 +149,21 @@ for (const { adapter, url } of BACKENDS) {
 			}, 120_000);
 
 			it("appends the entry once after the landed rewrite, with no second full write", async () => {
-				await using s = await openHeldSession(adapter, url ?? "");
-				const { rewrite } = await s.holdRewriteWithWaitingEntry();
+				await using s = await createHeldSessionFixture(adapter, url ?? "");
+				const { rewrite } = await s.holdRewriteAndRecordEntry();
 				const landedAt = s.client.statements.length;
 				s.client.allowReplace.resolve();
 				await rewrite;
 				await s.manager.flush();
 
 				const afterLanding = s.client.statements.slice(landedAt);
-				const { copies, holdsTheJournal } = await s.check([WAITING_ENTRY]);
+				const { copies, holdsTheJournal } = await s.readStoredTranscript([WAITING_ENTRY]);
 				expect({
 					failures: s.failures,
 					copies,
 					holdsTheJournal,
-					fullWritesAfterLanding: afterLanding.filter(query => s.fullWrite.test(query)).length,
-					appendsAfterLanding: afterLanding.filter(query => s.append.test(query)).length,
+					fullWritesAfterLanding: afterLanding.filter(isFullTranscriptWrite).length,
+					appendsAfterLanding: afterLanding.filter(isEntryAppend).length,
 				}).toEqual({
 					failures: [],
 					copies: [1],
@@ -272,23 +173,13 @@ for (const { adapter, url } of BACKENDS) {
 				});
 			}, 120_000);
 
-			// Before the fix the entry also moved the disk epoch, so the landed rewrite was recorded only once a read of the
-			// whole transcript matched it. That read can fail on a transcript of a few hundred megabytes; the session then
-			// kept the size from before the rewrite, and every later full write stated it and was refused. Now the epoch does
-			// not move and nothing reads the transcript back: a change that reads it again meets the failure injected here.
+			// A read of the whole transcript can fail on one of a few hundred megabytes. The landed rewrite must not need
+			// it: otherwise the session keeps the size from before the rewrite and every later full write is refused.
 			it("records the landed rewrite without reading the transcript back, so a failing read cannot keep the old size", async () => {
-				await using s = await openHeldSession(adapter, url ?? "");
+				await using s = await createHeldSessionFixture(adapter, url ?? "");
 				let landed = false;
-				let readsAfterLanding = 0;
-				const readText = s.storage.readText.bind(s.storage);
-				s.storage.readText = async requested => {
-					if (landed && requested === s.sessionFile) {
-						readsAfterLanding++;
-						throw new Error("canceling statement due to statement timeout");
-					}
-					return readText(requested);
-				};
-				const { rewrite } = await s.holdRewriteWithWaitingEntry();
+				const reads = s.failReadsOfTranscriptWhen(() => landed);
+				const { rewrite } = await s.holdRewriteAndRecordEntry();
 				landed = true;
 				s.client.allowReplace.resolve();
 				await rewrite;
@@ -296,8 +187,8 @@ for (const { adapter, url } of BACKENDS) {
 				await s.manager.rewriteEntries();
 				await s.manager.flush();
 
-				const { copies, expectsWhatIsStored } = await s.check([WAITING_ENTRY, "later turn"]);
-				expect({ failures: s.failures, readsAfterLanding, copies, expectsWhatIsStored }).toEqual({
+				const { copies, expectsWhatIsStored } = await s.readStoredTranscript([WAITING_ENTRY, "later turn"]);
+				expect({ failures: s.failures, readsAfterLanding: reads.count, copies, expectsWhatIsStored }).toEqual({
 					failures: [],
 					readsAfterLanding: 0,
 					copies: [1, 1],
@@ -308,14 +199,14 @@ for (const { adapter, url } of BACKENDS) {
 			// A process that exits while its rewrite publishes seals the session and closes it: the entry that waited on the
 			// rewrite the seal superseded goes out with close()'s write of the whole transcript.
 			it("stores the entry when the session is sealed and closed during the rewrite", async () => {
-				await using s = await openHeldSession(adapter, url ?? "");
-				const { rewrite } = await s.holdRewriteWithWaitingEntry();
+				await using s = await createHeldSessionFixture(adapter, url ?? "");
+				const { rewrite } = await s.holdRewriteAndRecordEntry();
 				s.manager.seal();
 				s.client.allowReplace.resolve();
 				await rewrite;
 				const closed = await s.closeResult();
 
-				const { copies, holdsTheJournal } = await s.check([WAITING_ENTRY]);
+				const { copies, holdsTheJournal } = await s.readStoredTranscript([WAITING_ENTRY]);
 				expect({ closed, failures: s.failures, copies, holdsTheJournal }).toEqual({
 					closed: "closed",
 					failures: [],
@@ -328,21 +219,13 @@ for (const { adapter, url } of BACKENDS) {
 			// whole transcript again instead of appending the waiting entry. When the seal supersedes that second write before
 			// it reaches the store, only the first body, which lacks the entry, has landed: close() must still write it.
 			it("stores the entry when the session is sealed before the rewrite's second full write lands", async () => {
-				await using s = await openHeldSession(adapter, url ?? "");
+				await using s = await createHeldSessionFixture(adapter, url ?? "");
 				const secondWriteStarted = Promise.withResolvers<void>();
 				const sealed = Promise.withResolvers<void>();
-				let fullWrites = 0;
-				const writeTextAtomic = s.storage.writeTextAtomic.bind(s.storage);
-				s.storage.writeTextAtomic = async (requested, content, options) => {
-					if (requested === s.sessionFile && ++fullWrites === 2) {
-						secondWriteStarted.resolve();
-						await sealed.promise;
-					}
-					return writeTextAtomic(requested, content, options);
-				};
-				const { rewrite } = await s.holdRewriteWithWaitingEntry();
+				s.pauseSecondFullWrite(secondWriteStarted, sealed);
+				const { rewrite } = await s.holdRewriteAndRecordEntry();
 				// Handled here: a rejection left unhandled until the awaits below would fail whichever test runs then.
-const renamed = s.manager.setSessionName("renamed during the rewrite", "user").then(
+				const renamed = s.manager.setSessionName("renamed during the rewrite", "user").then(
 					value => ({ value }),
 					error => ({ error }),
 				);
@@ -357,7 +240,7 @@ const renamed = s.manager.setSessionName("renamed during the rewrite", "user").t
 				expect(await renamed).toEqual({ value: true });
 				const closed = await s.closeResult();
 
-				const { copies, holdsTheJournal } = await s.check([WAITING_ENTRY]);
+				const { copies, holdsTheJournal } = await s.readStoredTranscript([WAITING_ENTRY]);
 				expect({ closed, failures: s.failures, sealedAtSecondWrite, copies, holdsTheJournal }).toEqual({
 					closed: "closed",
 					failures: [],
@@ -371,28 +254,14 @@ const renamed = s.manager.setSessionName("renamed during the rewrite", "user").t
 			// for a blob it cannot write. The failure is reported, and the rewrite publishes the whole transcript again
 			// instead of leaving the entries out of a file it marks current.
 			it("saves the entry with the rewrite's next full write when its append fails", async () => {
-				await using s = await openHeldSession(adapter, url ?? "");
+				await using s = await createHeldSessionFixture(adapter, url ?? "");
 				const failure = "the append of the waiting entries failed";
-				let failNextAppend = false;
-				const openWriter = s.storage.openWriter.bind(s.storage);
-				s.storage.openWriter = (writerPath, options) => {
-					const writer = openWriter(writerPath, options);
-					const appendSync = writer.appendSync?.bind(writer);
-					if (appendSync) {
-						writer.appendSync = line => {
-							if (!failNextAppend) return appendSync(line);
-							failNextAppend = false;
-							throw new Error(failure);
-						};
-					}
-					return writer;
-				};
-				const { rewrite } = await s.holdRewriteWithWaitingEntry();
-				failNextAppend = true;
+				const { rewrite } = await s.holdRewriteAndRecordEntry();
+				s.failNextAppendWith(failure);
 				s.client.allowReplace.resolve();
 				await rewrite;
 
-				const { copies, holdsTheJournal } = await s.check([WAITING_ENTRY]);
+				const { copies, holdsTheJournal } = await s.readStoredTranscript([WAITING_ENTRY]);
 				expect({ failures: s.failures, copies, holdsTheJournal }).toEqual({
 					failures: [failure],
 					copies: [1],
@@ -403,8 +272,8 @@ const renamed = s.manager.setSessionName("renamed during the rewrite", "user").t
 			// The same second full write holds the title's own entry. The title's append, queued behind the rewrite, must not
 			// write that entry again: a duplicate ID in the stored transcript.
 			it("stores a title set during the rewrite once when the rewrite writes the whole transcript again", async () => {
-				await using s = await openHeldSession(adapter, url ?? "");
-				const { rewrite } = await s.holdRewriteWithWaitingEntry();
+				await using s = await createHeldSessionFixture(adapter, url ?? "");
+				const { rewrite } = await s.holdRewriteAndRecordEntry();
 				const renamed = s.manager.setSessionName("renamed during the rewrite", "user").then(
 					value => ({ value }),
 					error => ({ error }),
@@ -417,11 +286,13 @@ const renamed = s.manager.setSessionName("renamed during the rewrite", "user").t
 
 				const titleChange = s.manager.getEntries().find(entry => entry.type === "title_change");
 				if (!titleChange) throw new Error("Expected the title's entry in the journal");
-				const { copies, holdsTheJournal } = await s.check([WAITING_ENTRY, `"id":"${titleChange.id}"`]);
+				const { copies, holdsTheJournal } = await s.readStoredTranscript([
+					WAITING_ENTRY,
+					`"id":"${titleChange.id}"`,
+				]);
 				expect({
 					failures: s.failures,
-					fullWritesAfterLanding: s.client.statements.slice(landedAt).filter(query => s.fullWrite.test(query))
-						.length,
+					fullWritesAfterLanding: s.client.statements.slice(landedAt).filter(isFullTranscriptWrite).length,
 					copies,
 					holdsTheJournal,
 				}).toEqual({
