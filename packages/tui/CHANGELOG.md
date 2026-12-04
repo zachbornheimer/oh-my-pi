@@ -8,6 +8,8 @@
 - Fixed iTerm2 images turning into blank placeholder blocks past `tui.maxInlineImages`; iTerm2 images now stay drawn and are no longer capped ([#13675](https://github.com/can1357/oh-my-pi/issues/13675), [#21565](https://github.com/can1357/oh-my-pi/pull/21565) by [@JamieJ5926](https://github.com/JamieJ5926)).
 
 ## [19.4.3] - 2026-12-04
+- `TerminalDriverOptions.keepAliveOnDisconnect` is consulted when the terminal goes away; true restores the terminal without terminating the session.
+- `MarkdownOptions.codeFrame` / `MarkdownLook.codeFrame` (off by default) draw code blocks as dashed hairlines, the top one carrying the language, instead of ``` rows; the code rows are unchanged and the native view ignores it ([#20913](https://github.com/can1357/oh-my-pi/pull/20913) by [@wapenshaw](https://github.com/wapenshaw))
 
 ### Fixed
 
