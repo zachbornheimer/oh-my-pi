@@ -257,6 +257,12 @@ export async function probeCandidates(
 	} finally {
 		signal?.removeEventListener("abort", onAbort);
 	}
+	// A winner aborts the probes still running. Wait for those kills so a hung
+	// interpreter does not outlive the call that already chose another candidate.
+	if (outcomes.length < settled.length) {
+		controller.abort();
+		await Promise.allSettled(settled);
+	}
 
 	const winner = outcomes
 		.filter(item => item.exitCode === 0)
