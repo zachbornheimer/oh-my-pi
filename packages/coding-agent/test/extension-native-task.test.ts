@@ -170,9 +170,46 @@ describe("ExtensionContext.task native host dispatch", () => {
 	);
 
 	test.serial(
+		"lets an extension read a failed task's blocker through ctx.task without starting another worker",
+		async () => {
+			let proofCalls = 0;
+			const request = nativeTaskSpec(
+				async () => {
+					proofCalls++;
+					throw new Error(CHECK_FAILURE);
+				},
+				async () => true,
+			);
+			await withNativeTaskSession(
+				() => {},
+				async nativeSession => {
+					const blocked = Promise.withResolvers<void>();
+					const unsubscribe = nativeSession.subscribe(event => {
+						if (event.type === "notice" && event.message.includes(CHECK_FAILURE)) blocked.resolve();
+					});
+					try {
+						const ctx = nativeSession.extensionRunner!.createContext();
+						const running = await ctx.task(request);
+						await blocked.promise;
+						// The extension-visible receipt: the worker's real failure, read from the recorded task.
+						const receipt = await ctx.task({ ...request }, { refresh: false });
+						expect(receipt.status).toBe("blocked");
+						expect(receipt.blocker).toContain(CHECK_FAILURE);
+						expect(receipt.jobId).toBe(running.jobId);
+						// Reading it never respawned the worker.
+						expect(proofCalls).toBe(1);
+					} finally {
+						unsubscribe();
+					}
+				},
+			);
+		},
+		TEST_TIMEOUT_MS,
+	);
+
+	test.serial(
 		"resumes the parent on native verification failure before allowing completion",
 		async () => {
-
 			let regressionCalls = 0;
 			let repaired = false;
 			let turns = 0;
@@ -259,33 +296,44 @@ describe("ExtensionContext.task native host dispatch", () => {
 	test.serial(
 		"rechecks a retained failed native proof after repair without a new declaration",
 		async () => {
-		let repaired = false;
-		let proofCalls = 0;
-		const request = nativeTaskSpec(async () => {
-			proofCalls++;
-			if (!repaired) throw new Error(CHECK_FAILURE);
-			return true;
-		}, async () => true);
-		await withNativeTaskSession(pi => {
-			pi.on("session_stop", async (_event, ctx) => {
-				if (proofCalls === 0) await ctx.task(request);
-			});
-		}, async nativeSession => {
-			nativeSession.agent.streamFn = createMockModel({ handler: () => { repaired = proofCalls > 0; return { content: ["Parent finished"] }; } }).stream;
-			const completed = Promise.withResolvers<void>();
-			const unsubscribe = nativeSession.subscribe(event => {
-				if (event.type === "agent_end" && proofCalls > 1) completed.resolve();
-			});
-			try {
-				await nativeSession.prompt("Run the parent once");
-				await completed.promise;
-				expect(proofCalls).toBe(2);
-				expect(nativeSession.nativeTaskHold).toBeUndefined();
-			} finally {
-				unsubscribe();
-				await nativeSession.abort();
-			}
-		});
+			let repaired = false;
+			let proofCalls = 0;
+			const request = nativeTaskSpec(
+				async () => {
+					proofCalls++;
+					if (!repaired) throw new Error(CHECK_FAILURE);
+					return true;
+				},
+				async () => true,
+			);
+			await withNativeTaskSession(
+				pi => {
+					pi.on("session_stop", async (_event, ctx) => {
+						if (proofCalls === 0) await ctx.task(request);
+					});
+				},
+				async nativeSession => {
+					nativeSession.agent.streamFn = createMockModel({
+						handler: () => {
+							repaired = proofCalls > 0;
+							return { content: ["Parent finished"] };
+						},
+					}).stream;
+					const completed = Promise.withResolvers<void>();
+					const unsubscribe = nativeSession.subscribe(event => {
+						if (event.type === "agent_end" && proofCalls > 1) completed.resolve();
+					});
+					try {
+						await nativeSession.prompt("Run the parent once");
+						await completed.promise;
+						expect(proofCalls).toBe(2);
+						expect(nativeSession.nativeTaskHold).toBeUndefined();
+					} finally {
+						unsubscribe();
+						await nativeSession.abort();
+					}
+				},
+			);
 		},
 		TEST_TIMEOUT_MS,
 	);
