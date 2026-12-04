@@ -1,4 +1,18 @@
-import { describe, expect, it, vi } from "bun:test";
+import * as ataskModule from "@oh-my-pi/pi-coding-agent/task/atask";
+import * as ataskRestoreModule from "@oh-my-pi/pi-coding-agent/task/atask-restore";
+const ROUTING_TASK_ID = "at-carry-routing-fixture";
+beforeEach(() => {
+	vi.spyOn(ataskRestoreModule, "recordAtaskTaskRestore").mockResolvedValue(undefined);
+	vi.spyOn(ataskModule, "runAtaskTask").mockImplementation(async (options, body) =>
+		body(
+			options.task,
+			options.cwd,
+			options.taskId ?? ROUTING_TASK_ID,
+			options.signal ?? new AbortController().signal,
+		),
+	);
+});
+import { beforeEach, describe, expect, it, vi } from "bun:test";
 import type { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async/job-manager";
 import { TaskTool } from "@oh-my-pi/pi-coding-agent/task";
 import * as executorModule from "@oh-my-pi/pi-coding-agent/task/executor";
@@ -11,8 +25,8 @@ function batchItems(scout: string, sibling: string, siblingAgent = "task") {
 	return {
 		context: "ctx",
 		tasks: [
-			{ name: scout, agent: "scout", task: "Research." },
-			{ name: sibling, agent: siblingAgent, task: "Build." },
+			{ ataskId: ROUTING_TASK_ID, name: scout, agent: "scout", task: "Research." },
+			{ ataskId: ROUTING_TASK_ID, name: sibling, agent: siblingAgent, task: "Build." },
 		],
 	};
 }

@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, setSystemTime, vi } from "bun:test";
+import * as ataskRestoreModule from "../../src/task/atask-restore";
+import { afterEach, beforeEach, describe, expect, it, setSystemTime, vi } from "bun:test";
 import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage, Message } from "@oh-my-pi/pi-ai";
@@ -68,6 +69,11 @@ describe("restoreSession (omp --restore)", () => {
 	let tempDir: TempDir | undefined;
 	let manager: AsyncJobManager | undefined;
 
+	beforeEach(() => {
+		vi.spyOn(ataskRestoreModule, "runRestoredAtaskTask").mockImplementation(async (_identity, body) =>
+			body("Restored task", "/tmp", "fixture-restore-objective", new AbortController().signal),
+		);
+	});
 	afterEach(async () => {
 		setSystemTime();
 		vi.restoreAllMocks();
@@ -156,10 +162,14 @@ describe("restoreSession (omp --restore)", () => {
 		});
 		const followUp = vi.spyOn(executorModule, "runSubagentFollowUpTurn").mockResolvedValue(result);
 		const restoreTurn = vi.fn(async () => true);
+		vi.spyOn(ataskRestoreModule, "runRestoredAtaskTask").mockImplementation(async (_identity, body) =>
+			body("Cut task", cwd, "fixture-restore-objective", new AbortController().signal),
+		);
 		const session = {
 			sessionManager: active,
 			asyncJobManager: manager,
 			settings: Settings.isolated(),
+			parkedToolCalls: () => [],
 			restoreInterruptedTurn: restoreTurn,
 		} as unknown as AgentSession;
 
@@ -220,11 +230,13 @@ describe("restoreSession (omp --restore)", () => {
 			sessionManager: active,
 			asyncJobManager: manager,
 			settings: Settings.isolated(),
+			parkedToolCalls: () => [],
 			restoreInterruptedTurn: async () => false,
 		} as unknown as AgentSession;
 
 		const outcome = await restoreSession(session);
 		expect(outcome.subagents).toEqual(["Fresh"]);
+		await manager.getJob("Fresh")!.promise;
 		expect(followUp).toHaveBeenCalledTimes(1);
 		await active.close();
 	});
@@ -285,19 +297,25 @@ describe("restoreSession (omp --restore)", () => {
 		recordSessionActivation(first);
 		const result = taskResult("Cut", "Cut", { agentSource: "user", task: "Cut task", output: "done" });
 		const pending = Promise.withResolvers<typeof result>();
+		const started = Promise.withResolvers<void>();
 		const followUp = vi
 			.spyOn(executorModule, "runSubagentFollowUpTurn")
-			.mockImplementationOnce(() => pending.promise)
+			.mockImplementationOnce(() => {
+				started.resolve();
+				return pending.promise;
+			})
 			.mockResolvedValue(result);
 		manager = new AsyncJobManager({});
 		const firstRun = {
 			sessionManager: first,
 			asyncJobManager: manager,
 			settings: Settings.isolated(),
+			parkedToolCalls: () => [],
 			restoreInterruptedTurn: async () => false,
 		} as unknown as AgentSession;
 		try {
 			expect((await restoreSession(firstRun)).subagents).toEqual(["Cut"]);
+			await started.promise;
 			expect(followUp).toHaveBeenCalledTimes(1);
 			await manager.dispose({ timeoutMs: 0 });
 			await first.close();
@@ -311,6 +329,7 @@ describe("restoreSession (omp --restore)", () => {
 					sessionManager: second,
 					asyncJobManager: manager,
 					settings: Settings.isolated(),
+					parkedToolCalls: () => [],
 					restoreInterruptedTurn: async () => false,
 				} as unknown as AgentSession;
 				expect((await restoreSession(secondRun)).subagents).toEqual(["Cut"]);
@@ -384,6 +403,7 @@ describe("restoreSession (omp --restore)", () => {
 		const session = {
 			sessionManager: { getSessionFile: () => mainFile, getEntries: () => main.getEntries() },
 			asyncJobManager: manager,
+			parkedToolCalls: () => [],
 			restoreInterruptedTurn: async () => true,
 		} as unknown as AgentSession;
 
