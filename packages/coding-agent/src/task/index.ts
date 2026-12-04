@@ -2236,6 +2236,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 						context,
 						steps: params.steps,
 						agent: params.agent,
+						sourceSession: params.sourceSession,
 						...spawnModelFields(params),
 						...this.#resultParams(params),
 						...this.#effortParams(params),
