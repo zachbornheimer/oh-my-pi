@@ -162,6 +162,13 @@ import {
 	recordSessionRecap,
 	recordSessionTitle,
 } from "./session-index";
+import {
+	encodeRecord,
+	type LeftoverDraft,
+	leftoverDrafts,
+	STASH_ARCHIVE_FILE,
+	type StashArchiveRecord,
+} from "./stash-archive";
 
 const JSONL_SUFFIX_LENGTH = ".jsonl".length;
 const DRAFT_ONLY_SESSION_MARKER = ".draft-only-session";
@@ -1138,6 +1145,7 @@ export class SessionManager {
 	#sessionStorageDirs: readonly string[];
 	readonly #persist: boolean;
 	readonly #storage: SessionStorage;
+	#stashArchiveWrites: Promise<void> = Promise.resolve();
 	readonly #blobs: BlobStore;
 
 	#sessionId = "";
@@ -3317,6 +3325,8 @@ export class SessionManager {
 		}
 		const draftPath = this.#draftPath();
 		if (draftPath && this.#storage.existsSync(draftPath)) return;
+		const stashPath = this.#stashArchivePath();
+		if (stashPath && this.#storage.existsSync(stashPath)) return;
 		if (!this.#entries.every(isDraftOnlyMetadataEntry)) {
 			await this.#clearDraftOnlySessionMarker();
 			this.#draftOnlySessionCleanupArmed = false;
@@ -3797,6 +3807,40 @@ export class SessionManager {
 		return draft;
 	}
 
+	#stashArchivePath(): string | null {
+		const dir = this.getArtifactsDir();
+		return dir && this.#persist ? path.join(dir, STASH_ARCHIVE_FILE) : null;
+	}
+
+	/** Serialize archive appends so stash and restore events stay ordered. */
+	appendStashRecord(record: StashArchiveRecord): Promise<void> {
+		const archivePath = this.#stashArchivePath();
+		if (!archivePath) return Promise.resolve();
+		const write = this.#stashArchiveWrites.then(async () => {
+			await this.ensureOnDisk();
+			let existing = "";
+			try {
+				existing = await this.#storage.readText(archivePath);
+			} catch (error) {
+				if (!isEnoent(error)) throw error;
+			}
+			await this.#storage.writeTextAtomic(archivePath, existing + encodeRecord(record));
+		});
+		this.#stashArchiveWrites = write.catch(() => undefined);
+		return write;
+	}
+
+	async readLeftoverDrafts(): Promise<LeftoverDraft[]> {
+		await this.#stashArchiveWrites;
+		const archivePath = this.#stashArchivePath();
+		if (!archivePath) return [];
+		try {
+			return leftoverDrafts(await this.#storage.readText(archivePath));
+		} catch (error) {
+			if (isEnoent(error)) return [];
+			throw error;
+		}
+	}
 	/** The source that set the session name: "user" (manual/RPC) or "auto" (generated title). */
 	get titleSource(): SessionTitleSource | undefined {
 		return this.#titleSource;

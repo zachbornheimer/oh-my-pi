@@ -2490,8 +2490,12 @@ export class InteractiveMode implements InteractiveModeContext {
 		} catch (err) {
 			logger.warn("Failed to restore session draft", { error: String(err) });
 		}
+		try {
+			await this.#inputController.recoverStashedDrafts();
+		} catch (error) {
+			logger.warn("Failed to recover stashed drafts", { error: String(error) });
+		}
 		this.#eventController.composerPrediction.restore();
-
 		this.#eventController.subscribeToAgent();
 		// Pin the default role's model now so a later config edit can tell a followed model from a pick.
 		this.#followedDefaultModel = this.#defaultModelKey();
