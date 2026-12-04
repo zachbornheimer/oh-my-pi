@@ -598,13 +598,13 @@ function buildQueries(adapter: SqlSessionStorageAdapter, table: string, entriesT
 			adapter === "postgres"
 				? _pathParamCount =>
 						joinSql(
-							"WITH RECURSIVE target AS (SELECT path, content FROM ",
+							"WITH RECURSIVE target AS (SELECT path, content, byte_len FROM ",
 							table,
 							" WHERE path = ANY($2)), head_rows(path, seq, line, rem) AS (SELECT e.path, e.seq, e.line, $1::int - e.byte_len FROM target f JOIN ",
 							entriesTable,
 							" e ON e.path = f.path AND e.seq = 1 WHERE f.content = '' AND $1::int > 0 UNION ALL SELECT e.path, e.seq, e.line, h.rem - e.byte_len FROM head_rows h JOIN ",
 							entriesTable,
-							" e ON e.path = h.path AND e.seq = h.seq + 1 WHERE h.rem > 0), agg AS (SELECT path, string_agg(line, '' ORDER BY seq ASC) AS head_text FROM head_rows GROUP BY path) SELECT f.path, CASE WHEN $1::int <= 0 THEN ''::bytea WHEN f.content <> '' THEN substring(convert_to(COALESCE((SELECT string_agg(e.line, '' ORDER BY e.seq ASC) FROM ",
+							" e ON e.path = h.path AND e.seq = h.seq + 1 WHERE h.rem > 0), agg AS (SELECT path, string_agg(line, '' ORDER BY seq ASC) AS head_text FROM head_rows GROUP BY path) SELECT f.path, CASE WHEN $1::int <= 0 THEN ''::bytea WHEN f.byte_len = 0 THEN substring(convert_to(substring(f.content from 1 for $1::int), 'UTF8') from 1 for $1::int) WHEN f.content <> '' THEN substring(convert_to(COALESCE((SELECT string_agg(e.line, '' ORDER BY e.seq ASC) FROM ",
 							entriesTable,
 							" e WHERE e.path = f.path), '') || f.content, 'UTF8') from 1 for $1::int) ELSE substring(convert_to(COALESCE(a.head_text, ''), 'UTF8') from 1 for $1::int) END AS head FROM target f LEFT JOIN agg a ON a.path = f.path",
 						)

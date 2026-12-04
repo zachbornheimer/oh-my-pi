@@ -22,6 +22,9 @@ describe.skipIf(!url)("PostgreSQL append-row session storage", () => {
 				["/legacy", "héllo\n"],
 			);
 			await reloaded.refresh();
+			expect((await reloaded.readTextPrefixes(["/legacy"], 3)).get("/legacy")).toBe("hé");
+			expect((await reloaded.readTextPrefixes(["/legacy"], 2)).get("/legacy")).toBe("h�");
+			expect((await reloaded.readTextPrefixes(["/legacy"], 0)).has("/legacy")).toBe(false);
 			expect(reloaded.statSync("/legacy").size).toBe(Buffer.byteLength("héllo\n"));
 			const writer = reloaded.openWriter("/legacy");
 			await writer.append("next\n");
