@@ -1306,6 +1306,23 @@ export class SessionManager {
 
 	#noteDiskFailure(errorLike: unknown): Error {
 		const error = toError(errorLike);
+		// A collision on a path this manager expected to be absent is a
+		// recoverable publish conflict: recovery adopts the file's entries when
+		// they are this session's journal, or moves the session to a sibling.
+		// Latching it here would keep every later write failing for the life of
+		// the process, even after the collision is gone (ZYS-13205).
+		if (
+			error instanceof SessionWriteConflictError &&
+			error.expectedSize === null &&
+			!this.#storage.defersSyncPublish
+		) {
+			this.#fileIsCurrent = false;
+			this.#rewriteRequired = true;
+			// A discarded publish may have externalized images already, so the
+			// next persist must re-check their blob refs instead of trusting the memo.
+			forgetExternalizedImages(this.#blobs);
+			return error;
+		}
 		if (!this.#diskFailure) this.#diskFailure = error;
 		// A line that failed to land leaves its blob refs unreferenced on disk,
 		// so the next persist must re-check those blobs instead of trusting the memo.
@@ -1370,16 +1387,17 @@ export class SessionManager {
 	/**
 	 * `#sessionFile` when `error` reports that it changed since this manager
 	 * last wrote it, which the caller can recover from; `undefined` reports the
-	 * conflict as before. A fresh file that already exists is never recovered,
-	 * so a colliding sibling cannot move again. Backends that defer sync
-	 * publishes also report as before: there a conflict can be this manager
-	 * racing its own unconfirmed publish, not another writer.
+	 * conflict as before. A path this manager expected to be absent is
+	 * recoverable too: the bytes are either this session's own earlier publish
+	 * (their entries are adopted) or another writer's journal (the session
+	 * moves to a sibling), so one collision cannot end persistence. Backends
+	 * that defer sync publishes also report as before: there a conflict can be
+	 * this manager racing its own unconfirmed publish, not another writer.
 	 */
 	#conflictedSessionFile(error: unknown): string | undefined {
 		const sessionFile = this.#sessionFile;
 		if (
 			!(error instanceof SessionWriteConflictError) ||
-			error.expectedSize === null ||
 			!sessionFile ||
 			path.resolve(error.path) !== path.resolve(sessionFile) ||
 			!this.#persist ||
