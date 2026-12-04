@@ -29,7 +29,6 @@ describe("hot-reload-omp-binary", () => {
 				runningPath: running,
 				launchPath: newer,
 				launchExecutable: true,
-				inMultiplexer: true,
 				enabled: true,
 			}),
 		).toBe("relaunch");
@@ -41,31 +40,28 @@ describe("hot-reload-omp-binary", () => {
 				runningPath: running,
 				launchPath: running,
 				launchExecutable: true,
-				inMultiplexer: true,
 				enabled: true,
 			}),
 		).toBe("stay");
 	});
 
-	it("stays when the session is not in herdr or tmux", () => {
+	it("relaunches in a plain terminal when a newer build is installed", () => {
 		expect(
 			decideBinaryReload({
 				runningPath: running,
 				launchPath: newer,
 				launchExecutable: true,
-				inMultiplexer: false,
 				enabled: true,
 			}),
-		).toBe("stay");
+		).toBe("relaunch");
 	});
 
-	it("stays when hot reload is off, even inside herdr or tmux", () => {
+	it("stays when hot reload is off", () => {
 		expect(
 			decideBinaryReload({
 				runningPath: running,
 				launchPath: newer,
 				launchExecutable: true,
-				inMultiplexer: true,
 				enabled: false,
 			}),
 		).toBe("stay");
@@ -77,7 +73,6 @@ describe("hot-reload-omp-binary", () => {
 				runningPath: running,
 				launchPath: newer,
 				launchExecutable: false,
-				inMultiplexer: true,
 				enabled: true,
 			}),
 		).toBe("stay");
@@ -113,7 +108,6 @@ describe("hot-reload-omp-binary", () => {
 				runningPath: running,
 				launchPath: install,
 				launchExecutable: true,
-				inMultiplexer: true,
 				enabled: true,
 			}),
 		).toBe("relaunch");
@@ -131,7 +125,6 @@ describe("hot-reload-omp-binary", () => {
 				runningPath: running,
 				launchPath: undefined,
 				launchExecutable: false,
-				inMultiplexer: true,
 				enabled: true,
 			}),
 		).toBe("stay");
@@ -147,7 +140,6 @@ describe("hot-reload-omp-binary", () => {
 				runningPath: running,
 				launchPath: executableWhichWouldLaunch(shim, mise, install),
 				launchExecutable: true,
-				inMultiplexer: true,
 				enabled: true,
 			}),
 		).toBe("relaunch");
@@ -156,7 +148,6 @@ describe("hot-reload-omp-binary", () => {
 				runningPath: install,
 				launchPath: executableWhichWouldLaunch(shim, mise, install),
 				launchExecutable: true,
-				inMultiplexer: true,
 				enabled: true,
 			}),
 		).toBe("stay");
@@ -174,7 +165,6 @@ describe("hot-reload-omp-binary", () => {
 						runningPath: running,
 						launchPath: newer,
 						launchExecutable: true,
-						inMultiplexer: true,
 						enabled: true,
 					}),
 					restart: async () => {
@@ -250,7 +240,6 @@ describe("hot-reload-omp-binary", () => {
 				runningPath: running,
 				launchPath: remoteInstall,
 				launchExecutable: true,
-				inMultiplexer: true,
 				enabled: true,
 			}),
 		).toBe("relaunch");

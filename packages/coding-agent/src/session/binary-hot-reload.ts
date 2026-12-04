@@ -1,5 +1,5 @@
 /**
- * Idle reload of the omp binary inside herdr or tmux.
+ * Idle reload of the omp binary.
  *
  * {@link decideBinaryReload} is the compare: the running executable against the
  * executable `$which("omp")` would launch now. {@link createBinaryHotReloadSubsystem}
@@ -16,7 +16,6 @@ import {
 	stripWindowsExtendedLengthPathPrefix,
 	WhichCachePolicy,
 } from "@oh-my-pi/pi-utils";
-import { hasMultiplexerSession } from "@oh-my-pi/pi-tui/driver/mux/detect";
 import type { HotReloadSubsystem } from "./hot-reload";
 import { readRemoteLatestOmp, resolveOmpRemoteTarget } from "./omp-remote-target";
 
@@ -29,38 +28,22 @@ export interface BinaryReloadFacts {
 	/** Executable `$which("omp")` would launch, when one can be named. */
 	launchPath: string | undefined;
 	launchExecutable: boolean;
-	/** True only inside herdr or tmux. A plain terminal never auto-restarts. */
-	inMultiplexer: boolean;
-	/** `hotReload.binary`. Default on; the multiplexer gate still applies. */
+	/** `hotReload.binary`. Default on. */
 	enabled: boolean;
 }
 
 export type BinaryReloadDecision = "relaunch" | "stay";
 
 /**
- * Relaunch only when a newer executable is on PATH, the session is inside
- * herdr or tmux, and hot reload is enabled. A matching path, a missing or
- * non-executable launch path, a plain terminal, or a disabled setting stays.
+ * Relaunch when the executable a new launch would run differs from the running
+ * one and hot reload is enabled. A matching path, a missing or non-executable
+ * launch path, or a disabled setting stays.
  */
 export function decideBinaryReload(facts: BinaryReloadFacts): BinaryReloadDecision {
-	if (!facts.enabled || !facts.inMultiplexer) return "stay";
+	if (!facts.enabled) return "stay";
 	if (!facts.launchPath || !facts.launchExecutable) return "stay";
 	if (facts.runningPath === facts.launchPath) return "stay";
 	return "relaunch";
-}
-
-/** True when herdr or tmux owns this session. Other multiplexers do not auto-restart. */
-export function inHerdrOrTmuxSession(env: NodeJS.ProcessEnv = Bun.env): boolean {
-	return hasMultiplexerSession("herdr", env) || hasMultiplexerSession("tmux", env);
-}
-
-/**
- * Auto-reload only for a compiled binary inside herdr or tmux, with the
- * setting on. A bun dev session's execPath is bun, which always differs from
- * `$which("omp")`; watching it would restart off the dev session every idle poll.
- */
-export function shouldWatchBinaryReload(enabled: boolean, env: NodeJS.ProcessEnv = Bun.env): boolean {
-	return enabled && isCompiledBinary() && inHerdrOrTmuxSession(env);
 }
 
 function commandName(filePath: string): string {
@@ -193,7 +176,6 @@ export async function readBinaryReloadFacts(
 		runningPath: runningExecutablePath(),
 		launchPath,
 		launchExecutable: launchPath !== undefined,
-		inMultiplexer: inHerdrOrTmuxSession(env),
 		enabled,
 	};
 }
