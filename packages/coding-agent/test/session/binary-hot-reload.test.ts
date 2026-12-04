@@ -5,7 +5,7 @@ import {
 	createBinaryHotReloadSubsystem,
 	decideBinaryReload,
 	executableWhichWouldLaunch,
-	miseLatestOmpPath,
+	miseOmpAliasPaths,
 	readMiseLatestOmp,
 } from "../../src/session/binary-hot-reload";
 import { HotReloadCoordinator } from "../../src/session/hot-reload";
@@ -85,28 +85,28 @@ describe("hot-reload-omp-binary", () => {
 		expect(executableWhichWouldLaunch("/usr/local/bin/omp", running)).toBe(running);
 	});
 
-	it("reads the mise build-latest symlink and does not reload when it is missing", () => {
+	it("reads the newest mise alias and does not reload when none exists", () => {
 		const home = "/Users/me";
-		const install = "/Users/me/.local/share/mise/installs/github-zachbornheimer-oh-my-pi/build-new/omp";
+		const older = "/Users/me/.local/share/mise/installs/github-zachbornheimer-oh-my-pi/build-old/omp";
+		const newer = "/Users/me/.local/share/mise/installs/github-zachbornheimer-oh-my-pi/build-new/omp";
+		const [buildAlias, latestAlias] = miseOmpAliasPaths(home);
 		const seen: string[] = [];
-		expect(miseLatestOmpPath(home)).toBe(
-			"/Users/me/.local/share/mise/installs/github-zachbornheimer-oh-my-pi/build-latest/omp",
-		);
 		expect(
 			readMiseLatestOmp(
 				home,
 				filePath => {
 					seen.push(filePath);
-					return install;
+					return filePath === latestAlias ? newer : older;
 				},
 				() => true,
+				filePath => (filePath === newer ? 2 : 1),
 			),
-		).toBe(install);
-		expect(seen).toEqual([miseLatestOmpPath(home)]);
+		).toBe(newer);
+		expect(seen).toEqual([buildAlias, latestAlias]);
 		expect(
 			decideBinaryReload({
-				runningPath: running,
-				launchPath: install,
+				runningPath: older,
+				launchPath: newer,
 				launchExecutable: true,
 				enabled: true,
 			}),

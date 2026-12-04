@@ -85,48 +85,52 @@ export function resolveWhichOmp(): string | undefined {
 	return whichPath;
 }
 
-/**
- * Symlink mise writes for the current omp install. The PATH shim stays a
- * symlink to the mise binary; this file is the binary that shim launches.
- */
-export function miseLatestOmpPath(home: string): string {
-	return path.join(
-		home,
-		".local",
-		"share",
-		"mise",
-		"installs",
-		"github-zachbornheimer-oh-my-pi",
-		"build-latest",
-		"omp",
-	);
+/** mise aliases a fork install may update for the current omp build. */
+export function miseOmpAliasPaths(home: string): string[] {
+	const installs = path.join(home, ".local", "share", "mise", "installs", "github-zachbornheimer-oh-my-pi");
+	return [path.join(installs, "build-latest", "omp"), path.join(installs, "latest", "omp")];
 }
 
 /**
- * `realpath` of {@link miseLatestOmpPath}. Undefined when the symlink is
- * missing or the target is not executable — then do not reload.
+ * `realpath` of the newest executable among the mise aliases. `fork install`
+ * updates `latest`; other install paths update `build-latest`, so trusting
+ * either alias alone pins the older build. Undefined when no alias names an
+ * executable.
  */
 export function readMiseLatestOmp(
 	home: string = os.homedir(),
 	realpath: (filePath: string) => string = fs.realpathSync,
 	executable: (filePath: string) => boolean = isExecutable,
+	modified: (filePath: string) => number = filePath => fs.statSync(filePath).mtimeMs,
 ): string | undefined {
-	try {
-		const resolved = realpath(miseLatestOmpPath(home));
-		return executable(resolved) ? resolved : undefined;
-	} catch {
-		return undefined;
+	let newest: { filePath: string; modified: number } | undefined;
+	for (const alias of miseOmpAliasPaths(home)) {
+		let resolved: string;
+		try {
+			resolved = realpath(alias);
+			if (!executable(resolved)) continue;
+		} catch {
+			continue;
+		}
+		let mtime = 0;
+		try {
+			mtime = modified(resolved);
+		} catch {
+			// A vanished target loses to one with a timestamp.
+		}
+		if (!newest || mtime > newest.modified) newest = { filePath: resolved, modified: mtime };
 	}
+	return newest?.filePath;
 }
 
 /**
  * `realpath` of the omp a new launch should run.
  *
  * A long-lived shell's PATH often pins an older mise install ahead of the
- * shim. That pin is not the current version: when `build-latest/omp` exists
- * it wins. `$which("omp")` is only the fallback for an install that is not
- * mise. A mise shim is resolved to `build-latest/omp`. Undefined when neither
- * names an executable.
+ * shim. That pin is not the current version: the newest mise alias wins.
+ * `$which("omp")` is only the fallback for an install that is not mise. A mise
+ * shim is resolved to the newest alias. Undefined when neither names an
+ * executable.
  */
 export function resolveLiveOmpExecutable(): string | undefined {
 	const miseInstall = readMiseLatestOmp();
