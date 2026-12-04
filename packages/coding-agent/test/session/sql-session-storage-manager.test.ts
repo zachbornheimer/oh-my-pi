@@ -8,59 +8,22 @@ import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { SessionWriteConflictError } from "@oh-my-pi/pi-coding-agent/session/session-storage";
-import {
-	type SqlSessionStorageAdapter,
-	SqlSessionStorage,
-	type SqlSessionStorageClient,
-	type SqlSessionStorageTransaction,
-} from "@oh-my-pi/pi-coding-agent/session/sql-session-storage";
+import { type SqlSessionStorageAdapter, SqlSessionStorage } from "@oh-my-pi/pi-coding-agent/session/sql-session-storage";
 import { SQL } from "bun";
 import { createAssistantMessage as assistant } from "../helpers/agent-session-setup";
 import { sessionFixtureSql } from "./sql-test-table";
+import { HeldSqlClient } from "./sql-session-storage-held-client";
+import { sqliteFixture } from "./sql-session-storage-fixture";
+
+const { newClient } = sqliteFixture();
 
 // Storage keys are platform paths; `/sessions/...` is only drive-relative on Windows,
 // so a resolved `open()` would address a different key than `create()` wrote.
 const virtualDir = (dir: string): string => path.resolve(dir);
 
-/** Records every statement and can hold the next one matching `holdQueryPrefix` until `allowReplace` resolves. */
-class HeldSqlClient implements SqlSessionStorageClient {
-	readonly options: SqlSessionStorageClient["options"];
-	holdNextReplace = false;
-	holdQueryPrefix = "INSERT INTO omp_session_files";
-	readonly statements: string[] = [];
-	readonly replaceStarted = Promise.withResolvers<void>();
-	readonly allowReplace = Promise.withResolvers<void>();
-	readonly #client: InstanceType<typeof SQL>;
-
-	constructor(client: InstanceType<typeof SQL>) {
-		this.#client = client;
-		this.options = client.options;
-	}
-
-	unsafe(query: string, values?: unknown[]) {
-		return this.#run(this.#client, query, values);
-	}
-
-	transaction(callback: (transaction: SqlSessionStorageTransaction) => Promise<void>): Promise<void> {
-		return this.#client.transaction(transaction =>
-			callback({ unsafe: (query, values) => this.#run(transaction, query, values) }),
-		);
-	}
-
-	#run(executor: SqlSessionStorageTransaction, query: string, values?: unknown[]) {
-		this.statements.push(query);
-		if (this.holdNextReplace && query.startsWith(this.holdQueryPrefix)) {
-			this.holdNextReplace = false;
-			this.replaceStarted.resolve();
-			return this.allowReplace.promise.then(() => executor.unsafe(query, values));
-		}
-		return executor.unsafe(query, values);
-	}
-}
-
 describe("SessionManager + SqlSessionStorage (SQLite)", () => {
 	it("persists appended messages into SQL, reloads via open(), and lists sessions for the cwd", async () => {
-		const client = new SQL("sqlite::memory:");
+		const client = newClient();
 		const storage = await SqlSessionStorage.create({ client });
 		const sessionDir = virtualDir("/sessions/proj");
 		const files: string[] = [];
@@ -88,11 +51,10 @@ describe("SessionManager + SqlSessionStorage (SQLite)", () => {
 
 		const sessions = await SessionManager.list("/cwd", sessionDir, storage);
 		expect(sessions.map(s => s.path).sort()).toEqual(files.sort());
-		await client.end();
 	});
 
 	it("rejects a stale rewrite after another SQL storage appends", async () => {
-		const client = new SQL("sqlite::memory:");
+		const client = newClient();
 		const sessionDir = virtualDir("/sessions/shared");
 		const first = SessionManager.create("/cwd", sessionDir, await SqlSessionStorage.create({ client }));
 		await first.ensureOnDisk();
@@ -105,13 +67,12 @@ describe("SessionManager + SqlSessionStorage (SQLite)", () => {
 
 		await expect(first.rewriteEntries()).rejects.toBeInstanceOf(SessionWriteConflictError);
 		expect(await secondStorage.readText(sessionFile)).toContain("durable SQL peer turn");
-		await client.end();
 	});
 
 	it("counts a new session as resumable only once SQL confirms its first write", async () => {
 		// The index entry appears before the backend acknowledges the write; an exit-time
 		// resume hint read in that window would advertise a session the exit then loses.
-		const client = new SQL("sqlite::memory:");
+		const client = newClient();
 		const heldClient = new HeldSqlClient(client);
 		const manager = SessionManager.create(
 			"/cwd",
@@ -129,13 +90,12 @@ describe("SessionManager + SqlSessionStorage (SQLite)", () => {
 		await firstWrite;
 		expect(manager.isSessionConfirmedOnDisk()).toBe(true);
 		await manager.close();
-		await client.end();
 	});
 
 	it("does not confirm a new file whose atomic write a synchronous rewrite superseded", async () => {
 		// SessionManager's synchronous rewrite fails the pending atomic write's commit guard
 		// and queues its own publish; until that publish lands the store holds nothing.
-		const client = new SQL("sqlite::memory:");
+		const client = newClient();
 		const heldClient = new HeldSqlClient(client);
 		const storage = await SqlSessionStorage.create({ client: heldClient });
 		const sessionFile = path.join(virtualDir("/sessions/superseded"), "s.jsonl");
@@ -156,7 +116,6 @@ describe("SessionManager + SqlSessionStorage (SQLite)", () => {
 		await storage.drain();
 		expect(storage.existsConfirmedSync(sessionFile)).toBe(true);
 		expect(await storage.readText(sessionFile)).toBe("sync\n");
-		await client.end();
 	});
 });
 
@@ -204,14 +163,14 @@ async function openHeldSession(adapter: SqlSessionStorageAdapter, url: string) {
 			append: /^INSERT INTO \w+ \(path, content, mtime_ms\) VALUES/,
 			/**
 			 * Edit an entry in place and start `rewriteEntries()` (as `#markPendingRetryErrors` does); once its full write
-			 * is held at the store, record {@link WAITING_ENTRY}. Returns the rewrite, its rejection swallowed.
+			 * is held at the store, record {@link WAITING_ENTRY}. Returns the rewrite without hiding failures.
 			 */
 			async holdRewriteWithWaitingEntry(): Promise<{ rewrite: Promise<unknown> }> {
 				const turn = manager.getEntries().find(entry => entry.type === "message" && entry.message.role === "user");
 				if (turn?.type !== "message" || turn.message.role !== "user") throw new Error("Expected user turn");
 				turn.message.content = "annotated before rewrite";
 				client.holdNextReplace = true;
-				const rewrite = manager.rewriteEntries().catch(() => undefined);
+				const rewrite = manager.rewriteEntries();
 				await client.replaceStarted.promise;
 				manager.appendMessage({ role: "user", content: WAITING_ENTRY, timestamp: Date.now() });
 				return { rewrite };
@@ -251,8 +210,11 @@ async function openHeldSession(adapter: SqlSessionStorageAdapter, url: string) {
 			},
 			async [Symbol.asyncDispose]() {
 				client.allowReplace.resolve();
-				await manager.close().catch(() => undefined);
-				await close();
+				try {
+					await manager.close();
+				} finally {
+					await close();
+				}
 			},
 		};
 	} catch (err) {
@@ -274,7 +236,7 @@ for (const { adapter, url } of BACKENDS) {
 				s.client.allowReplace.resolve();
 				await rewrite;
 				s.appendUser("later turn");
-				await s.manager.flush().catch(() => undefined);
+				await s.manager.flush();
 
 				const { copies, holdsTheJournal, expectsWhatIsStored } = await s.check([WAITING_ENTRY, "later turn"]);
 				expect({ failures: s.failures, copies, holdsTheJournal, expectsWhatIsStored }).toEqual({
@@ -291,7 +253,7 @@ for (const { adapter, url } of BACKENDS) {
 				const landedAt = s.client.statements.length;
 				s.client.allowReplace.resolve();
 				await rewrite;
-				await s.manager.flush().catch(() => undefined);
+				await s.manager.flush();
 
 				const afterLanding = s.client.statements.slice(landedAt);
 				const { copies, holdsTheJournal } = await s.check([WAITING_ENTRY]);
@@ -331,8 +293,8 @@ for (const { adapter, url } of BACKENDS) {
 				s.client.allowReplace.resolve();
 				await rewrite;
 				s.appendUser("later turn");
-				await s.manager.rewriteEntries().catch(() => undefined);
-				await s.manager.flush().catch(() => undefined);
+				await s.manager.rewriteEntries();
+				await s.manager.flush();
 
 				const { copies, expectsWhatIsStored } = await s.check([WAITING_ENTRY, "later turn"]);
 				expect({ failures: s.failures, readsAfterLanding, copies, expectsWhatIsStored }).toEqual({
@@ -380,7 +342,10 @@ for (const { adapter, url } of BACKENDS) {
 				};
 				const { rewrite } = await s.holdRewriteWithWaitingEntry();
 				// Handled here: a rejection left unhandled until the awaits below would fail whichever test runs then.
-				const renamed = s.manager.setSessionName("renamed during the rewrite", "user").catch(() => false);
+const renamed = s.manager.setSessionName("renamed during the rewrite", "user").then(
+					value => ({ value }),
+					error => ({ error }),
+				);
 				s.client.allowReplace.resolve();
 				const sealedAtSecondWrite = await Promise.race([
 					secondWriteStarted.promise.then(() => true),
@@ -389,7 +354,7 @@ for (const { adapter, url } of BACKENDS) {
 				s.manager.seal();
 				sealed.resolve();
 				await rewrite;
-				await renamed;
+				expect(await renamed).toEqual({ value: true });
 				const closed = await s.closeResult();
 
 				const { copies, holdsTheJournal } = await s.check([WAITING_ENTRY]);
@@ -440,27 +405,26 @@ for (const { adapter, url } of BACKENDS) {
 			it("stores a title set during the rewrite once when the rewrite writes the whole transcript again", async () => {
 				await using s = await openHeldSession(adapter, url ?? "");
 				const { rewrite } = await s.holdRewriteWithWaitingEntry();
-				const renamed = s.manager
-					.setSessionName("renamed during the rewrite", "user")
-					.then(String, (err: unknown) => String(err));
+				const renamed = s.manager.setSessionName("renamed during the rewrite", "user").then(
+					value => ({ value }),
+					error => ({ error }),
+				);
 				const landedAt = s.client.statements.length;
 				s.client.allowReplace.resolve();
 				await rewrite;
-				const named = await renamed;
-				await s.manager.flush().catch(() => undefined);
+				expect(await renamed).toEqual({ value: true });
+				await s.manager.flush();
 
 				const titleChange = s.manager.getEntries().find(entry => entry.type === "title_change");
 				if (!titleChange) throw new Error("Expected the title's entry in the journal");
 				const { copies, holdsTheJournal } = await s.check([WAITING_ENTRY, `"id":"${titleChange.id}"`]);
 				expect({
-					named,
 					failures: s.failures,
 					fullWritesAfterLanding: s.client.statements.slice(landedAt).filter(query => s.fullWrite.test(query))
 						.length,
 					copies,
 					holdsTheJournal,
 				}).toEqual({
-					named: "true",
 					failures: [],
 					fullWritesAfterLanding: 1,
 					copies: [1, 1],

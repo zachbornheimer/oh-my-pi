@@ -51,11 +51,8 @@ async function mysqlStorage() {
 				return result(1);
 			}
 			if (sql.startsWith("UPDATE")) {
-				const path = values[6] as string;
-				const expectedSize = values[7];
-				const row = rows.get(path);
-				if (row === undefined || Buffer.byteLength(row, "utf8") !== expectedSize) return result(0);
-				// Exercise MySQL's matched-but-unchanged metadata result; entries still must be published.
+				// Missing, mismatched and unchanged metadata all report zero affected rows.
+				// The stateful entries branch still publishes the transcript.
 				return result(0);
 			}
 			if (/^(CREATE|ALTER) TABLE|^SELECT (path|byte_len|f\.byte_len)/.test(sql)) return result(0);

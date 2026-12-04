@@ -3,7 +3,7 @@ description = "Verify bounded resume lookup and migrated SQL transcript storage"
 run = '''
 set -eu
 BUN="$(mise which bun)"
-exec env -u SESSIONS_DB_URL -u OMP_SESSION_DB_URL -u OMP_SESSION_PATH_PREFIX_ALIAS -u OMP_TEST_SQL_POSTGRES_URL -u OMP_TEST_SQL_MYSQL_URL PI_CODING_AGENT_DIR=/tmp PI_CONFIG_DIR=.nonexistent "$BUN" --env-file=/dev/null test --preload ./packages/coding-agent/test/preload-session-store.ts packages/coding-agent/test/session-listing-cache.test.ts packages/coding-agent/test/session/sql-session-storage.test.ts packages/coding-agent/test/session/sql-session-storage-migrated.test.ts packages/coding-agent/test/session/sql-session-storage-manager.test.ts packages/coding-agent/test/session/sql-session-storage-mysql-noop.test.ts packages/coding-agent/test/session/sql-session-storage-postgres.test.ts packages/coding-agent/test/session/sql-session-storage-mysql.test.ts
+exec env -u SESSIONS_DB_URL -u OMP_SESSION_DB_URL -u OMP_SESSION_PATH_PREFIX_ALIAS -u OMP_TEST_SQL_POSTGRES_URL -u OMP_TEST_SQL_MYSQL_URL PI_CODING_AGENT_DIR=/tmp PI_CONFIG_DIR=.nonexistent "$BUN" --env-file=/dev/null test --preload ./packages/coding-agent/test/preload-session-store.ts packages/coding-agent/test/session-listing-cache.test.ts packages/coding-agent/test/session/sql-session-storage.test.ts packages/coding-agent/test/session/sql-session-storage-dialect.test.ts packages/coding-agent/test/session/sql-session-storage-migrated.test.ts packages/coding-agent/test/session/sql-session-storage-manager.test.ts packages/coding-agent/test/session/sql-session-storage-mysql-noop.test.ts packages/coding-agent/test/session/sql-session-storage-postgres.test.ts packages/coding-agent/test/session/sql-session-storage-mysql.test.ts
 '''
 
 [tasks."test:resume-regression"]
