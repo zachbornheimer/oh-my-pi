@@ -47,6 +47,7 @@ export * from "./stream";
 export * from "./tool-effects";
 export * from "./types";
 export * from "./usage";
+export * from "./usage-pace";
 export * from "./usage/claude";
 export * from "./usage/claude-reset";
 export * from "./usage/cursor";
