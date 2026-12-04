@@ -182,6 +182,17 @@ import type {
 } from "../extensibility/extensions";
 import { emitSessionShutdownEvent, TOP_LEVEL_AGENT, UNAVAILABLE_ANNOTATIONS } from "../extensibility/extensions";
 import { extensionEventFromSessionEvent } from "../extensibility/extensions/lifecycle-mirror";
+import { runStopObligationAction } from "./stop-obligation-action";
+import { settleStopPass } from "./stop-obligation-pass";
+import {
+	cancelStopObligations,
+	EMPTY_STOP_OBLIGATION_STATE,
+	type HostStopHold,
+	parseStopObligationState,
+	STOP_OBLIGATIONS_CUSTOM_TYPE,
+	type StopObligationRecord,
+	type StopObligationState,
+} from "./stop-obligations";
 import { ManagedTimers } from "../extensibility/extensions/managed-timers";
 import { createExtensionModelQuery } from "../extensibility/extensions/model-api";
 import { createNoOpUIContext } from "../extensibility/extensions/noop-ui-context";
@@ -584,6 +595,7 @@ export * from "./agent-session-types";
 export type { AdvisorStats, AdvisorStatusOverviewEntry, PerAdvisorStat } from "./session-advisors";
 
 const SESSION_STOP_CONTINUATION_CAP = 8;
+const STOP_OBLIGATION_NOTICE_SOURCE = "stop-obligations";
 /** Assistant thinking+reply words a deferred auto-title waits for before retitling from context. */
 const DEFERRED_TITLE_MIN_WORDS = 40;
 /** Cap on the forked title request itself (measured p90 2.3s). */
@@ -1605,6 +1617,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#skippedPostTurnSpeculationCompletion: Promise<void> | undefined;
 	#inFlightSettledCallbacks: Array<() => void | Promise<void>> = [];
 	#sessionStopContinuationCount = 0;
+	#stopActionToolContext?: AgentSessionConfig["stopActionToolContext"];
+	readonly #hostStopHolds = new Set<() => readonly HostStopHold[]>();
 	#sessionStopHookActive = false;
 	#obfuscator: SecretObfuscator | undefined;
 	/** Last `skillful` value applied to this session; dedupes {@link setSkillful} and its setting watch. */
@@ -2496,6 +2510,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.restrictToolNames = config.restrictToolNames === true;
 		this.memoryEnabled = config.memoryEnabled ?? true;
 		this.#modelRegistry = config.modelRegistry;
+		this.#stopActionToolContext = config.stopActionToolContext;
+		this.addHostStopHolds(() => this.#failedNativeTaskHolds());
 		this.#allowSessionModelFallback = config.allowSessionModelFallback === true;
 		this.#disableModelFallback = config.disableModelFallback === true;
 		this.#interactivePrompts = config.interactivePrompts !== false;
@@ -4355,6 +4371,33 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return tasks.length > 0 ? { status, tasks } : undefined;
 	}
 
+	/**
+	 * Native tasks whose verification failed. Their progress is constant while they stay failed, so a writer that
+	 * cannot repair one is held twice and then paused (non-success) rather than looped; a passing recheck drops the hold.
+	 */
+	#failedNativeTaskHolds(): HostStopHold[] {
+		const holds: HostStopHold[] = [];
+		for (const { result } of this.#nativeTasks.values()) {
+			if (result.status === "running") {
+				// A re-check in flight keeps an earlier failure's count; it neither clears nor advances it.
+				holds.push({
+					id: result.taskId ?? result.key,
+					progress: "verification-failed",
+					detail: "",
+					inFlight: true,
+				});
+				continue;
+			}
+			if (result.status !== "blocked") continue;
+			holds.push({
+				id: result.taskId ?? result.key,
+				progress: "verification-failed",
+				detail: `Native task verification failed: ${result.blocker ?? "authoritative completion unavailable"}`,
+			});
+		}
+		return holds;
+	}
+
 	async recheckNativeTaskHooks(): Promise<void> {
 		if (this.#isDisposed || this.#agentKind === "sub" || !this.#extensionRunner?.hasHandlers("session_stop")) return;
 		await this.#extensionRunner.emitSessionStop({
@@ -6192,8 +6235,15 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			// rewind/todo/session_stop passes: any reminder or hook continuation we append
 			// here would race the retry, auto-continue prompt, queued-message drain, or
 			// the explicit pause that is preventing a compaction loop.
-			if (compactionResult.continuationScheduled || compactionResult.automaticContinuationBlocked) {
-				endLoop(compactionResult.continuationScheduled ? { continuing: true } : undefined);
+			if (compactionResult.continuationScheduled) {
+				endLoop({ continuing: true });
+				return;
+			}
+			if (compactionResult.automaticContinuationBlocked) {
+				// No further model turn may start, but the required stop checks still decide whether the run succeeded:
+				// skipping them would end the run as a success that nothing verified.
+				await this.#emitSessionStopEvent(activeMessages, msg, false);
+				endLoop();
 				return;
 			}
 			// A capped empty stop still has stopReason "stop"; built-in reminders
@@ -6861,7 +6911,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			yielded: true,
 			paused: false,
 		};
-		if (this.nativeTaskHold) {
+		// Only a running task keeps the run open; a failed one is a stop obligation that held the model or paused the run.
+		if (this.nativeTaskHold?.status === "running") {
 			this.#pauseLoop(this.#loopEnd, true);
 			return;
 		}
@@ -6905,10 +6956,54 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		ended?.resolve();
 	}
 
+	/** Obligations `session_stop` hooks raised that no hook has cleared; any of them means the work is not done. */
+	get stopObligations(): readonly StopObligationRecord[] {
+		return this.#readStopObligationState().records;
+	}
+
+	/**
+	 * Cancel obligations on the user's explicit instruction (the `/obligations cancel` command). The issuing
+	 * hook hears of it on its next stop as `cancelled_obligations`. Never reachable from a model tool call.
+	 */
+	cancelStopObligations(selector: { id?: string; issuer?: string }): StopObligationRecord[] {
+		const cancelled = cancelStopObligations(this.#readStopObligationState(), selector);
+		if (cancelled.removed.length > 0) this.#writeStopObligationState(cancelled.state);
+		return cancelled.removed;
+	}
+
+	/**
+	 * Register a host subsystem's report of required work it knows is unfinished (a failed native task). Each stop
+	 * counts these like a hook's block: unchanged progress pauses the session, never a loop; only the host
+	 * ceasing to report one satisfies it. @returns a function that unregisters the provider.
+	 */
+	addHostStopHolds(provide: () => readonly HostStopHold[]): () => void {
+		this.#hostStopHolds.add(provide);
+		return () => {
+			this.#hostStopHolds.delete(provide);
+		};
+	}
+
+	#readStopObligationState(): StopObligationState {
+		const branch = this.sessionManager.getBranch();
+		for (let index = branch.length - 1; index >= 0; index--) {
+			const entry = branch[index];
+			if (entry?.type === "custom" && entry.customType === STOP_OBLIGATIONS_CUSTOM_TYPE) {
+				return parseStopObligationState(entry.data);
+			}
+		}
+		return EMPTY_STOP_OBLIGATION_STATE;
+	}
+
+	#writeStopObligationState(state: StopObligationState): void {
+		this.sessionManager.appendCustomEntry(STOP_OBLIGATIONS_CUSTOM_TYPE, state);
+	}
+
 	/** @returns true when a hidden session_stop continuation turn was scheduled. */
 	async #emitSessionStopEvent(
 		messages: AgentMessage[],
 		lastAssistantMessage = this.getLastAssistantMessage(),
+		/** False when no model turn may follow (compaction blocked continuation): unfinished work then pauses. */
+		continuationAllowed = true,
 	): Promise<boolean> {
 		if (this.#abortInProgress || this.#isDisposed || this.#activeAgentPromptGeneration !== this.#promptGeneration) {
 			this.#resetSessionStopContinuationState();
@@ -6918,44 +7013,98 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			return false;
 		}
 		const generation = this.#promptGeneration;
-		if (!this.#nativeTaskStopRecheck) {
-			for (const { spec, result } of this.#nativeTasks.values()) {
-				if (result.status === "blocked") await this.task(spec);
-			}
+		// Every stop re-reads a blocked native task: a recheck reads atask's board without re-running the proof, and a
+		// first stop dispatches the task so its own checks decide. A completed task then reports no hold at all.
+		for (const { spec, result } of this.#nativeTasks.values()) {
+			if (result.status !== "blocked") continue;
+			await this.task(spec, this.#nativeTaskStopRecheck ? { refresh: false } : undefined);
 		}
-		const result = await this.#extensionRunner.emitSessionStop({
-			messages,
-			turn_id: Math.max(0, this.#turnIndex - 1),
-			last_assistant_message: lastAssistantMessage,
-			session_id: this.sessionId,
-			session_file: this.sessionFile,
-			stop_hook_active: this.#sessionStopHookActive,
-			signal: this.#postPromptTasksAbortController.signal,
+		const runner = this.#extensionRunner;
+		const outcome = await settleStopPass({
+			readState: () => this.#readStopObligationState(),
+			openHolds: () => [...this.#hostStopHolds].flatMap(provide => provide()),
+			writeState: state => this.#writeStopObligationState(state),
+			emit: (pending, cancelled, onHandlerRun) =>
+				runner.emitSessionStop(
+					{
+						messages,
+						turn_id: Math.max(0, this.#turnIndex - 1),
+						last_assistant_message: lastAssistantMessage,
+						session_id: this.sessionId,
+						session_file: this.sessionFile,
+						stop_hook_active: this.#sessionStopHookActive,
+						pending_obligations: pending,
+						cancelled_obligations: cancelled,
+						signal: this.#postPromptTasksAbortController.signal,
+					},
+					onHandlerRun,
+				),
+			runAction: (issuer, action) =>
+				runStopObligationAction({
+					action,
+					issuer,
+					registeredBy: toolName => runner.getRegisteredTool(toolName)?.extensionPath,
+					findTool: toolName => this.getToolByName(toolName),
+					context: this.#stopActionToolContext?.(),
+					signal: this.#postPromptTasksAbortController.signal,
+					toolCallId: `stop-obligation-${Bun.randomUUIDv7()}`,
+				}),
+			notice: (level, message) => this.emitNotice(level, message, STOP_OBLIGATION_NOTICE_SOURCE),
 		});
 		if (this.#promptGeneration !== generation || this.#abortInProgress || this.#isDisposed) {
 			this.#resetSessionStopContinuationState();
 			return false;
 		}
-		const hold = this.nativeTaskHold;
-		if (hold?.status === "running") {
+		if (outcome.kind === "paused") {
+			this.#resetSessionStopContinuationState();
+			this.emitNotice(
+				"error",
+				`Required work is still pending and the session stopped without completing it (not a success): ${outcome.detail}. Run /obligations to review or cancel.`,
+				STOP_OBLIGATION_NOTICE_SOURCE,
+			);
+			return false;
+		}
+		if (this.nativeTaskHold?.status === "running") {
+			// The host is re-verifying a task: the run stays open for its result instead of taking another turn.
 			this.#nativeTaskStopPending = true;
 			this.#resetSessionStopContinuationState();
 			return false;
 		}
 		this.#nativeTaskStopPending = false;
-		const additionalContext =
-			hold?.status === "blocked"
-				? `Native task verification failed. This turn must continue; do not report completion. Resolve these blockers, then let the native task checks run again:\n${hold.tasks.map(task => `- ${task.taskId ?? task.key}: ${task.blocker ?? "authoritative completion unavailable"}`).join("\n")}`
-				: this.#sessionStopContinuationContext(result);
+		if (!continuationAllowed) {
+			this.#resetSessionStopContinuationState();
+			if (outcome.kind !== "settled") {
+				this.emitNotice(
+					"error",
+					`Required work is still pending and no further turn can run because the context could not be compacted (not a success). Run /obligations to review or cancel.`,
+					STOP_OBLIGATION_NOTICE_SOURCE,
+				);
+			}
+			return false;
+		}
+		if (outcome.kind === "held") {
+			this.#sessionStopHookActive = true;
+			this.#queueHiddenNextTurnMessage(
+				{
+					role: "custom",
+					customType: "session-stop-continuation",
+					content: `Required work is unfinished and this turn must continue; do not report completion:\n${outcome.detail}`,
+					display: false,
+					attribution: "agent",
+					timestamp: Date.now(),
+				},
+				true,
+			);
+			return true;
+		}
+		const result = outcome.result;
+		// A failed native task is a host-held obligation (settleStopPass), so only a hook's own block reaches here.
+		const additionalContext = this.#sessionStopContinuationContext(result);
 		if (!additionalContext) {
 			this.#resetSessionStopContinuationState();
 			return false;
 		}
-		if (
-			!hold &&
-			result?.decision !== "block" &&
-			this.#sessionStopContinuationCount >= SESSION_STOP_CONTINUATION_CAP
-		) {
+		if (result?.decision !== "block" && this.#sessionStopContinuationCount >= SESSION_STOP_CONTINUATION_CAP) {
 			logger.warn("session_stop continuation cap reached", {
 				providerSessionId: this.sessionId,
 				cap: SESSION_STOP_CONTINUATION_CAP,
@@ -6963,7 +7112,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.#resetSessionStopContinuationState();
 			return false;
 		}
-		if (!hold && result?.decision !== "block") this.#sessionStopContinuationCount++;
+		if (result?.decision !== "block") this.#sessionStopContinuationCount++;
 		this.#sessionStopHookActive = true;
 		this.#queueHiddenNextTurnMessage(
 			{
