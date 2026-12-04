@@ -17,12 +17,17 @@ import { resultText } from "./default";
 import { registerToolPresenter } from "./registry";
 import { fileHref } from "./file-common";
 import { countText, inlineErrorView, pathSpans } from "./search-common";
+import { grepPresenter } from "./grep";
+import { globPresenter } from "./glob";
+import { contentParams, nameParams, inferFindMode, type FindToolInput } from "../../tools/jfind/modes";
 
 /** The args find shows. */
 export interface FindArgs {
 	readonly query?: string;
 	readonly grep_keywords?: unknown;
 	readonly path?: string;
+	readonly pattern?: string;
+	readonly glob?: string;
 }
 
 /** One judged passage. */
@@ -182,8 +187,24 @@ function Hit(props: { readonly hit: FindHit; readonly cwd?: string; readonly ran
 export const findPresenter: ToolPresenter<FindArgs, FindDetails> = {
 	inline: true,
 	merge: true,
-	call: args => callView(args),
+	call: (args, state) => {
+		const params = (args ?? {}) as FindToolInput;
+		const mode = inferFindMode(params);
+		if (mode === "content") {
+			const mapped = contentParams(params);
+			return grepPresenter.call?.({ ...mapped, skip: mapped.skip ?? undefined }, state) ?? callView(args);
+		}
+		if (mode === "names") return globPresenter.call?.(nameParams(params), state) ?? callView(args);
+		return callView(args);
+	},
 	result(result, state, args): ToolView {
+		const params = (args ?? {}) as FindToolInput;
+		const mode = inferFindMode(params);
+		if (mode === "content") {
+			const mapped = contentParams(params);
+			return grepPresenter.result?.(result, state, { ...mapped, skip: mapped.skip ?? undefined }) ?? callView(args);
+		}
+		if (mode === "names") return globPresenter.result?.(result, state, nameParams(params)) ?? callView(args);
 		const details = result.details;
 		if (result.isError) {
 			const message = resultText(result) || "Unknown error";
