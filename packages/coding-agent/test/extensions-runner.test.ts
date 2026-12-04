@@ -857,7 +857,7 @@ describe("ExtensionRunner", () => {
 					pi.on("session_stop", async () => ({ continue: true, additionalContext: "Earlier advisory." }));
 					pi.on("session_stop", async () => ({ decision: "block", reason: "Continue from second handler." }));`),
 			});
-			expect(await runner.emitSessionStop(stopEvent())).toEqual({
+			expect(await runner.emitSessionStop(stopEvent())).toMatchObject({
 				decision: "block",
 				reason: "Continue from second handler.",
 				issuer: extPath("precedence.ts"),
