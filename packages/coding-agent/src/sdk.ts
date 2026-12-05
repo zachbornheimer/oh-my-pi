@@ -1453,7 +1453,12 @@ const TOOL_DEFINITION_MARKER = Symbol("__isToolDefinition");
 /** Matches the truncation applied to per-server instructions inside `rebuildSystemPrompt`. */
 const MAX_MCP_INSTRUCTIONS_LENGTH = 4000;
 /** Built-ins `createTools` force-includes into explicit tool lists; the active set mirrors them. */
-const SESSION_MANAGED_BUILTIN_TOOL_NAMES = ["manage_skill", "learn", "context_notes", "new_context"];
+const SESSION_MANAGED_BUILTIN_TOOL_NAMES = [
+	"autolearn_manage_skill",
+	"autolearn_learn",
+	"context_notes",
+	"new_context",
+];
 
 let sshCleanupRegistered = false;
 
@@ -1786,7 +1791,7 @@ export interface AutoLearnCaptureRunnerOptions {
 	/**
 	 * Reports a successful skill mutation performed by the capture turn. The capture runs on a
 	 * detached agent with no UI event bridge, so its tool cards are invisible; a host uses this to
-	 * surface the mutation the same way a foreground `learn` / `manage_skill` call would.
+	 * surface the mutation the same way a foreground `autolearn_learn` / `autolearn_manage_skill` call would.
 	 */
 	onSkillMutated?: (mutation: { name: string; action: "create" | "update" | "delete" }) => void;
 }
@@ -1803,8 +1808,8 @@ function toolResultDetails(result: unknown): Record<string, unknown> | undefined
 }
 
 /**
- * The skill mutation a `learn` / `manage_skill` result reports, when it completed one. `manage_skill`
- * names the skill as `name`, `learn` as `skill`; a refused shadowed create carries no action.
+ * The skill mutation a `autolearn_learn` / `autolearn_manage_skill` result reports, when it completed one. `autolearn_manage_skill`
+ * names the skill as `name`, `autolearn_learn` as `skill`; a refused shadowed create carries no action.
  */
 function skillMutationFromDetails(
 	details: Record<string, unknown>,
@@ -1907,7 +1912,7 @@ export function createAutoLearnCaptureRunner(
 				if (event.type !== "tool_execution_end" || event.isError) return;
 				const details = toolResultDetails(event.result);
 				if (!details) return;
-				if (event.toolName !== "learn" && event.toolName !== "manage_skill") return;
+				if (event.toolName !== "autolearn_learn" && event.toolName !== "autolearn_manage_skill") return;
 				const mutation = skillMutationFromDetails(details);
 				if (mutation) report(mutation);
 			});
@@ -4747,9 +4752,11 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				? undefined
 				: buildAutoLearnInstructions({
 						manageSkill: hasSession
-							? session.hasBuiltInTool("manage_skill")
-							: builtInRegistryToolNames.has("manage_skill"),
-						learn: hasSession ? session.hasBuiltInTool("learn") : builtInRegistryToolNames.has("learn"),
+							? session.hasBuiltInTool("autolearn_manage_skill")
+							: builtInRegistryToolNames.has("autolearn_manage_skill"),
+						learn: hasSession
+							? session.hasBuiltInTool("autolearn_learn")
+							: builtInRegistryToolNames.has("autolearn_learn"),
 					});
 			const appendParts: string[] = [];
 			if (memoryInstructions) appendParts.push(memoryInstructions);
@@ -6652,7 +6659,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			settings,
 			primaryPromptCacheKey: model => session.getPromptCacheKeyForModel(model),
 			captureTools: () =>
-				(["manage_skill", "learn"] as const)
+				(["autolearn_manage_skill", "autolearn_learn"] as const)
 					.map(name => session.getToolByName(name))
 					.filter((tool): tool is AgentTool => tool !== undefined),
 			onPayload,
@@ -6706,7 +6713,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 					prepareToolExecutionArguments,
 					transformToolResult,
 					sanitizeToolText,
-					// No fallback resolver: only `learn`/`manage_skill` execute here (the rest are refused
+					// No fallback resolver: only `autolearn_learn`/`autolearn_manage_skill` execute here (the rest are refused
 					// copies), and the primary's resolver could reach main-session MCP tools.
 					intentTracing: agent.intentTracing,
 					intentDescription: agent.intentDescription,
@@ -6726,14 +6733,14 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// Auto-learn can immediately trigger a private capture after the first real
 		// stop. When it is enabled at startup and a memory backend is selected,
 		// install that backend's per-session state first so the capture turn's
-		// `learn` tool observes the same initialized state as normal memory tools.
+		// `autolearn_learn` tool observes the same initialized state as normal memory tools.
 		// Other sessions keep memory startup in the background to preserve the
 		// existing startup profile.
 		//
 		// The controller is installed for every top-level session and gates each
 		// stop on the live `autolearn.enabled`, so enabling or disabling it
 		// mid-session takes effect at the next stop; the tool registry reconciles
-		// `learn`/`manage_skill` on the same setting, and captures resolve those
+		// `autolearn_learn`/`autolearn_manage_skill` on the same setting, and captures resolve those
 		// tools per run. The subscription lives for the session's lifetime; the
 		// reference is intentionally discarded (the listener retains it).
 		if (!restrictToolNames) {
