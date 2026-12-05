@@ -93,7 +93,7 @@ export function selectBrowserKind(
 			);
 		}
 		case "chromium":
-			return chromiumKind(params, session);
+			return chromiumKind(params, session, env);
 		case "own":
 			return ownBrowserKind(params, session, env);
 	}
@@ -156,7 +156,7 @@ export function ownBrowserKind(
 	session: ToolSession,
 	env: Record<string, string | undefined> = process.env,
 ): BrowserKind {
-	const chromium = chromiumKind(params, session);
+	const chromium = chromiumKind(params, session, env);
 	const { settings } = session;
 	const webkit = resolveWebKitKind(
 		{ settingEnabled: cfgBrowserWebKit.get(settings), settingPath: cfgBrowserWebKitPath.get(settings) },
@@ -167,11 +167,35 @@ export function ownBrowserKind(
 	return webkit;
 }
 
-/** The Chromium browser an open launches when no attach/app mode applies and omp's WebKit host does not take it. */
+/**
+ * A display server this host can put a window on. An empty or unset `DISPLAY` and `WAYLAND_DISPLAY`
+ * is a display-less host: a windowed Chrome exits before it is ready ("Missing X server").
+ */
+export function hostHasDisplay(env: Record<string, string | undefined>): boolean {
+	return Boolean(env.DISPLAY || env.WAYLAND_DISPLAY);
+}
+
+/** What an explicit `headed: true` on a display-less host must say instead of pointing at `omp.browser.headed`. */
+export const NO_DISPLAY_HEADED_MESSAGE =
+	"This host has no display server (DISPLAY and WAYLAND_DISPLAY are unset), so a windowed Chrome cannot start. Pass headed: false, or omit headed so the open launches headless.";
+
+/**
+ * The Chromium browser an open launches when no attach/app mode applies and omp's WebKit host does not take it.
+ * An open that does not say `headed` follows `browser.headless` only on a host that can show a window: a
+ * display-less host launches headless whatever that synced setting says. An explicit `headed: true` is never
+ * rewritten into a silent headless launch; it fails naming the host fact and `headed: false`.
+ */
 export function chromiumKind(
 	params: BrowserParams,
 	session: ToolSession,
+	env: Record<string, string | undefined> = process.env,
 ): Extract<PuppeteerBrowserKind, { kind: "headless" }> {
+	const requestedWindow =
+		params.headed === true || (params.headed === undefined && !cfgBrowserHeadless.get(session.settings));
+	if (requestedWindow && !hostHasDisplay(env)) {
+		if (params.headed === true) throw new ToolError(NO_DISPLAY_HEADED_MESSAGE);
+		return { kind: "headless", headless: true, insecure: params.insecure };
+	}
 	const headless = params.headed === undefined ? cfgBrowserHeadless.get(session.settings) : !params.headed;
 	return { kind: "headless", headless, insecure: params.insecure };
 }

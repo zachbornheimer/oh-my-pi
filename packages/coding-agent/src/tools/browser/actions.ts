@@ -360,7 +360,7 @@ async function openBrowser(
 		kind = existingKind;
 	} else if (resolved.kind === "webkit" && autoWebKit && existing) {
 		// A tab that fell back to Chromium keeps it, as does one opened while the WebKit host was not installed.
-		const chromium = chromiumKind(params, session);
+		const chromium = chromiumKind(params, session, process.env);
 		if (browserKey(existing.browser.kind) === browserKey(chromium)) kind = chromium;
 	}
 	// The relays this open may use, discovered once: one per Chrome profile running the omp extension.
@@ -410,7 +410,7 @@ async function openBrowser(
 	for (;;) {
 		if (kind.kind === "webkit" && chromiumOnly) {
 			failures.push({ backend: "webkit", reason: chromiumOnly });
-			kind = chromiumKind(params, session);
+			kind = chromiumKind(params, session, process.env);
 		}
 		const opened = kind.kind === "webkit" ? "omp's WebKit browser" : "Chromium";
 		const notes = failures.map(failure =>
@@ -431,7 +431,7 @@ async function openBrowser(
 				next = ownBrowserKind(params, session);
 			} else if (kind.kind === "webkit" && autoWebKit && error instanceof WebKitUnavailableError) {
 				failures.push({ backend: "webkit", reason: error.message });
-				next = chromiumKind(params, session);
+				next = chromiumKind(params, session, process.env);
 			} else if (kind.kind === "cmux" && autoCmux && error instanceof CmuxUnavailableError) {
 				failures.push({ backend: "cmux", reason: error.message });
 				next = ownBrowserKind(params, session);

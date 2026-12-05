@@ -142,7 +142,8 @@ describe("resolveBrowserKind with omp's WebKit host", () => {
 		// runs from the link's target, so it keeps its own version's helpers when the link moves on.
 		const link = path.join(root, "abhost");
 		await fs.symlink(host, link);
-		const env = { PI_BROWSER_WEBKIT_PATH: link };
+		// A window needs a display: this host has none, and a display-less open no longer asks for one.
+		const env = { PI_BROWSER_WEBKIT_PATH: link, DISPLAY: ":0" };
 		const webkit: WebKitKind = { kind: "webkit", path: host, viewer };
 		expect(await kind({ ...OPEN, headed: true }, {}, env)).toEqual(webkit);
 		expect(await kind(OPEN, { "browser.headless": false }, env)).toEqual(webkit);
@@ -151,8 +152,9 @@ describe("resolveBrowserKind with omp's WebKit host", () => {
 
 	it("leaves a visible window to Chromium on an engine without a viewer", async () => {
 		const headed = { kind: "headless", headless: false };
-		expect(await kind({ ...OPEN, headed: true }, {}, ENGINE)).toMatchObject(headed);
-		expect(await kind(OPEN, { "browser.headless": false }, ENGINE)).toMatchObject(headed);
+		const shown = { ...ENGINE, DISPLAY: ":0" };
+		expect(await kind({ ...OPEN, headed: true }, {}, shown)).toMatchObject(headed);
+		expect(await kind(OPEN, { "browser.headless": false }, shown)).toMatchObject(headed);
 	});
 
 	it('fails a required app: "webkit" when the host is unavailable, never a quiet Chromium', async () => {
