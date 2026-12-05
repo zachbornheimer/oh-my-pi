@@ -427,6 +427,8 @@ export interface AsyncJobManagerApi {
 	releaseForegroundJob(jobId: string): void;
 	getDeliveryState(filter?: AsyncJobFilter): AsyncJobDeliveryState;
 	hasPendingDeliveries(filter?: AsyncJobFilter): boolean;
+	/** True while a foreground consumer watches this job. */
+	isJobWatched(jobId: string): boolean;
 	watchJobs(jobIds: string[]): number;
 	/** Stop watching jobs, re-enqueueing skipped deliveries. */
 	unwatchJobs(jobIds: string[]): number;
@@ -888,6 +890,9 @@ export class AsyncJobManager implements AsyncJobManagerApi {
 		return this.getDeliveryState(filter).queued > 0;
 	}
 
+	isJobWatched(jobId: string): boolean {
+		return this.#watchedJobs.has(jobId);
+	}
 	watchJobs(jobIds: string[]): number {
 		const uniqueJobIds = distinctJobIds(jobIds);
 		for (const jobId of uniqueJobIds) {
