@@ -1597,6 +1597,156 @@ describe("AgentSession message pipeline", () => {
 		return [assistant.content, persisted.message.content];
 	}
 
+	it("required assistant rewrite pauses an active goal and holds queued followups until explicit input", async () => {
+		const { api, contexts } = scriptedApi(() => "original");
+		const entered = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const rewrite: ExtensionFactory = pi =>
+			pi.on(
+				"assistant_message",
+				async () => {
+					entered.resolve();
+					await release.promise;
+					throw new Error("required review unavailable");
+				},
+				{ required: true },
+			);
+		const { session } = await sdkSession(localModel(api), { extensions: [rewrite], taskDepth: 1 });
+		await session.goalRuntime.createGoal({ objective: "Complete the bounded test objective" });
+		try {
+			const turn = session.sendUserMessage("first");
+			await entered.promise;
+			session.agent.followUp({ role: "user", content: "queued continuation", timestamp: 1 });
+			release.resolve();
+			await turn;
+			expect(contexts).toHaveLength(1);
+			expect(session.getGoalModeState()).toMatchObject({ enabled: false, goal: { status: "paused" } });
+			expect(session.agent.hasQueuedMessages()).toBe(true);
+			expect(session.hasWakeAfterTurn()).toBe(false);
+		} finally {
+			release.resolve();
+		}
+	});
+	it.each(["throw", "invalid", "timeout"] as const)(
+		"required assistant rewrite withholds rejected %s and preserves recoverable original",
+		async failure => {
+			const { api, contexts } = scriptedApi(() => "original rejected answer");
+			let stopCalls = 0;
+			const rewrite: ExtensionFactory = pi => {
+				pi.on(
+					"assistant_message",
+					() => {
+						if (failure === "throw") throw new Error("review unavailable");
+						if (failure === "timeout") return new Promise(() => {});
+						return { content: [] };
+					},
+					{ required: true, timeoutMs: 10 },
+				);
+				pi.on("session_stop", () => {
+					stopCalls++;
+					return { block: true, reason: "must not continue" };
+				});
+			};
+			const { session, sessionManager } = await sdkSession(localModel(api), { extensions: [rewrite], taskDepth: 1 });
+			const ended: AgentSessionEvent[] = [];
+			session.subscribe(event => {
+				if (event.type === "message_end" || event.type === "agent_end") ended.push(event);
+			});
+			await session.sendUserMessage("rewrite this");
+			expect(contexts).toHaveLength(1);
+			expect(stopCalls).toBe(0);
+			expect(session.agent.state.incomplete).toMatchObject({
+				kind: "assistant_message_rejected",
+				message: { content: [{ type: "text", text: "original rejected answer" }] },
+			});
+			expect(session.agent.state.messages.filter(message => message.role === "assistant")).toMatchObject([
+				{ content: [], stopReason: "error" },
+			]);
+			expect(ended.filter(event => event.type === "agent_end")).toMatchObject([
+				{ incomplete: { kind: "assistant_message_rejected" } },
+			]);
+			expect(
+				ended.filter(event => event.type === "message_end" && event.message.role === "assistant"),
+			).toMatchObject([{ message: { content: [], stopReason: "error" } }]);
+			const recovery = sessionManager
+				.getEntries()
+				.filter(entry => entry.type === "custom" && entry.customType === "assistant_message_rejected");
+			expect(recovery).toMatchObject([
+				{ data: { message: { content: [{ type: "text", text: "original rejected answer" }] } } },
+			]);
+		},
+	);
+
+	it("required assistant rewrite publishes one accepted answer to subscribers, history, persistence and next provider", async () => {
+		const { api, contexts } = scriptedApi(() => "original");
+		const rewrite: ExtensionFactory = pi =>
+			pi.on(
+				"assistant_message",
+				event => ({
+					content: event.message.content.map(block =>
+						block.type === "text" ? { ...block, text: "accepted" } : block,
+					),
+				}),
+				{ required: true },
+			);
+		const { session, sessionManager } = await sdkSession(localModel(api), { extensions: [rewrite], taskDepth: 1 });
+		const messages: AssistantMessage[] = [];
+		session.subscribe(event => {
+			if (event.type === "message_end" && event.message.role === "assistant") messages.push(event.message);
+		});
+		await session.sendUserMessage("first");
+		expect(messages.map(message => message.content)).toEqual([[{ type: "text", text: "accepted" }]]);
+		expect(finalAssistantContent(session, sessionManager)).toEqual([
+			[{ type: "text", text: "accepted" }],
+			[{ type: "text", text: "accepted" }],
+		]);
+		await session.sendUserMessage("second");
+		expect(contexts[1]?.messages.filter(message => message.role === "assistant")).toMatchObject([
+			{ content: [{ type: "text", text: "accepted" }] },
+		]);
+		expect(session.agent.state.incomplete).toBeUndefined();
+	});
+
+	it("required assistant rewrite cancellation cannot publish a late replacement into a new prompt", async () => {
+		const { api, contexts } = scriptedApi(() => "original");
+		const entered = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		let signal: AbortSignal | undefined;
+		let calls = 0;
+		const rewrite: ExtensionFactory = pi =>
+			pi.on(
+				"assistant_message",
+				async (_event, ctx) => {
+					if (++calls > 1) return { content: [{ type: "text", text: "next accepted" }] };
+					signal = ctx.signal;
+					entered.resolve();
+					await release.promise;
+					return { content: [{ type: "text", text: "stale replacement" }] };
+				},
+				{ required: true },
+			);
+		const { session, sessionManager } = await sdkSession(localModel(api), { extensions: [rewrite], taskDepth: 1 });
+		try {
+			const turn = session.sendUserMessage("first");
+			await entered.promise;
+			await session.abort();
+			await turn;
+			expect(signal?.aborted).toBe(true);
+			expect(session.agent.state.incomplete?.kind).toBe("assistant_message_rejected");
+			await session.sendUserMessage("second");
+			release.resolve();
+			await Promise.resolve();
+			expect(finalAssistantContent(session, sessionManager)).toEqual([
+				[{ type: "text", text: "next accepted" }],
+				[{ type: "text", text: "next accepted" }],
+			]);
+			expect(contexts[1]?.messages.filter(message => message.role === "assistant")).not.toContainEqual(
+				expect.objectContaining({ content: [{ type: "text", text: "original" }] }),
+			);
+		} finally {
+			release.resolve();
+		}
+	});
 	it("rewrites finalized assistant text before it reaches history and session persistence", async () => {
 		const { api } = scriptedApi(() => "original");
 		const rewrite: ExtensionFactory = pi => {
