@@ -1634,8 +1634,8 @@ export class SelectorController {
 				: undefined;
 			await this.ctx.prepareSessionSwitch();
 			const result = isUserTarget
-				? await this.ctx.session.branch(entryId, { requireIdle: true })
-				: { cancelled: !(await this.ctx.session.fork(entryId)) };
+				? await this.ctx.session.branch(entryId, { requireIdle: true, trigger: turn ?? "rewind" })
+				: { cancelled: !(await this.ctx.session.fork(entryId, { trigger: "rewind" })) };
 			if (result.cancelled) {
 				done();
 				this.ctx.showStatus("Rewind cancelled");
@@ -2195,6 +2195,7 @@ export class SelectorController {
 						sessions,
 						locked,
 						terminalRows: () => this.ctx.shell.size().rows,
+						showOverlay: (view, options) => this.ctx.shell.overlays.show(view, options),
 						fillHeight: true,
 						windowed: () => this.ctx.shell.native() && this.ctx.shell.host?.feature("window") === true,
 						onSelect: session => {

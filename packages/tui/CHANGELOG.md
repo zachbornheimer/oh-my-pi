@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Native surfaces send program stylesheets registered with `installNativeStylesheet` to terminals with the `styles` feature, for the `el` nodes components describe; `nativeFeature(name)` reports a native terminal's features
+
 ## [19.4.4] - 2026-12-04
 
 ### Fixed
