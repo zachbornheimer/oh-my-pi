@@ -18,6 +18,9 @@
 - Retry fallback chains resolve nested role aliases in primary assignments and chain entries, preserving configured effort overrides and cycle handling instead of stopping after a failed alias-backed route, so credit-exhaustion (402/403) failures on a role-assigned model fall through to the next model.
 - A roster advisor whose `model` is a role alias (`@securityAdvisor`) keeps that role's `retry.fallbackChains` entry during fallback recovery.
 - `compat.openRouterRouting.sort` in `models.yml` accepts `price`, `throughput` or `latency`; an unknown value is rejected at load time.
+### Fixed
+
+- Extension handlers now share a five-minute default from the registered timeout setting, including configured tool-call handlers and invalid-value fallbacks; explicit positive finite overrides still apply.
 
 ### Breaking Changes
 
