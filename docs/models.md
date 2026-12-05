@@ -1241,7 +1241,7 @@ Tool / message normalization:
 
 Gateway routing (only applied when `baseUrl` matches the gateway):
 
-- `openRouterRouting.only` / `openRouterRouting.order` — provider routing on `openrouter.ai` (see <https://openrouter.ai/docs/provider-routing>).
+- `openRouterRouting.only` / `openRouterRouting.order` / `openRouterRouting.sort` (`price`, `throughput` or `latency`) — provider routing on `openrouter.ai` (see <https://openrouter.ai/docs/provider-routing>).
 - `vercelGatewayRouting.only` / `vercelGatewayRouting.order` — provider routing on `ai-gateway.vercel.sh` (see <https://vercel.com/docs/ai-gateway/models-and-providers/provider-options>).
 
 Provider-level `compat` is the baseline; per-model `compat` is deep-merged on top, with
