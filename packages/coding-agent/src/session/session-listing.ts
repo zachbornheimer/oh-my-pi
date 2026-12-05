@@ -1644,7 +1644,7 @@ async function dedupeRealPaths(files: readonly string[]): Promise<string[]> {
  * Unavailable buckets are skipped individually. Unexpected enumeration errors
  * propagate so callers can distinguish a failed scan from an empty result.
  */
-async function scanBucketFiles(root: string, pattern: string): Promise<string[]> {
+async function scanBucketFiles(root: string, pattern: string, onlyFiles = true): Promise<string[]> {
 	let entries: fs.Dirent[];
 	try {
 		entries = await fs.promises.readdir(root, { withFileTypes: true });
@@ -1660,7 +1660,9 @@ async function scanBucketFiles(root: string, pattern: string): Promise<string[]>
 			if (entry.isSymbolicLink() || !entry.isDirectory()) return [];
 			const dir = path.join(root, entry.name);
 			try {
-				return await Array.fromAsync(glob.scan({ cwd: dir, followSymlinks: true }), name => path.join(dir, name));
+				return await Array.fromAsync(glob.scan({ cwd: dir, followSymlinks: true, onlyFiles }), name =>
+					path.join(dir, name),
+				);
 			} catch (err) {
 				if (isEnoent(err) || isEacces(err) || hasFsCode(err, "EPERM") || isEnotdir(err)) return [];
 				throw err;
@@ -1898,7 +1900,24 @@ export async function findSessionFiles(idPrefix: string, sessionsRoot: string = 
 	if (!/^[\w-]+$/.test(idPrefix)) return [];
 	const files = await dedupeRealPaths(await scanBucketFiles(sessionsRoot, `*_${idPrefix}*.jsonl`));
 	// `*_` can also match an underscore inside an id; keep true id-prefix matches only.
-	return files.filter(file => sessionIdFromSessionPath(file)?.startsWith(idPrefix));
+	const matches = files.filter(file => sessionIdFromSessionPath(file)?.startsWith(idPrefix));
+	const stated = await statNewestFirst(matches);
+	return stated.filter(({ stat }) => stat.isFile()).map(({ file }) => file);
+}
+
+/** Artifact directories for a session without a local transcript; never used as transcript files. */
+export async function findSessionDirectories(
+	idPrefix: string,
+	sessionsRoot: string = getSessionsDir(),
+): Promise<string[]> {
+	if (!/^[\w-]+$/.test(idPrefix)) return [];
+	const candidates = await scanBucketFiles(sessionsRoot, `*_${idPrefix}*`, false);
+	const matches = candidates.filter(file => {
+		const name = file.endsWith(".jsonl") ? file : `${file}.jsonl`;
+		return sessionIdFromSessionPath(name)?.startsWith(idPrefix);
+	});
+	const stated = await statNewestFirst(matches);
+	return stated.filter(({ stat }) => stat.isDirectory()).map(({ file }) => file);
 }
 
 /**
