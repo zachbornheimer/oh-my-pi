@@ -144,9 +144,10 @@ export class YieldQueue {
 
 	/** Non-consuming interrupt peek; deferred entries retain normal delivery. */
 	hasInterrupting(kind: string): boolean {
-		if (!this.hasDeliverable(kind)) return false;
+		const entries = this.#entries.get(kind);
+		if (!entries?.length) return false;
 		const dispatcher = this.#dispatchers.get(kind);
-		return this.#entries.get(kind)!.some(entry => {
+		return entries.some(entry => {
 			try {
 				return !dispatcher?.isStale?.(entry.value) && dispatcher?.interruptsWait?.(entry.value) !== false;
 			} catch {
