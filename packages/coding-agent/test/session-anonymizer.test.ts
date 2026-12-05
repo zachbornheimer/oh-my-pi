@@ -51,7 +51,7 @@ describe("SessionAnonymizer", () => {
 
 	test("redacts turn content, keeps metadata, and maps tool args consistently across copies", () => {
 		const usage = { input: 120, output: 30, cacheRead: 0, cacheWrite: 0, totalTokens: 150, cost: { total: 0.01 } };
-		const grepId = "toolu_01MNY3aqvM6YV4Bg";
+		const findId = "toolu_01MNY3aqvM6YV4Bg";
 		const [header, user, assistant, start, toolResult, usageEntry, ttsr] = [
 			{
 				type: "session",
@@ -71,10 +71,10 @@ describe("SessionAnonymizer", () => {
 					role: "assistant",
 					content: [
 						{ type: "thinking", thinking: "look for invoiceParser", summary: false },
-						call(grepId, "grep", {
+						call(findId, "find", {
 							pattern: "invoiceParser",
 							path: "/home/alice/acme/src/billing.ts:10-20",
-							case: "smart",
+							case: false,
 						}),
 						call("toolu_02XYZ9abcd", "task", { tasks: [{ name: "Probe", agent: "scout" }] }),
 						call("toolu_03XYZ9abcd", "read", { path: "agent://Probe" }),
@@ -88,7 +88,7 @@ describe("SessionAnonymizer", () => {
 						items: [
 							{
 								type: "function_call",
-								name: "grep",
+								name: "find",
 								arguments: JSON.stringify({
 									pattern: "invoiceParser",
 									path: "/home/alice/acme/src/billing.ts",
@@ -101,14 +101,14 @@ describe("SessionAnonymizer", () => {
 			{
 				type: "custom",
 				customType: "tool_execution_start",
-				data: { toolCallId: grepId, toolName: "grep", args: { pattern: "invoiceParser" } },
+				data: { toolCallId: findId, toolName: "find", args: { pattern: "invoiceParser" } },
 			},
 			{
 				type: "message",
 				message: {
 					role: "toolResult",
-					toolCallId: grepId,
-					toolName: "grep",
+					toolCallId: findId,
+					toolName: "find",
 					content: [{ type: "text", text: "src/billing.ts:12: export function invoiceParser() {}" }],
 					details: { matchCount: 1, searchPath: "/home/alice/acme" },
 				},
@@ -143,16 +143,16 @@ describe("SessionAnonymizer", () => {
 		const content = (...rest: Array<string | number>) => at(assistant, "message", "content", ...rest);
 		expect(content(0, "thinking")).toMatch(redacted(22));
 		expect(content(0, "summary")).toBe(false);
-		expect(content(1)).toMatchObject({ type: "toolCall", id: grepId, name: "grep" });
+		expect(content(1)).toMatchObject({ type: "toolCall", id: findId, name: "find" });
 		const pattern = String(content(1, "arguments", "pattern"));
-		const grepPath = String(content(1, "arguments", "path"));
+		const findPath = String(content(1, "arguments", "path"));
 		expect(pattern).toMatch(PLACEHOLDER);
-		expect(content(1, "arguments", "case")).toBe("smart");
-		expect(grepPath).toMatch(new RegExp(`^${cwd}/src/seg\\d+\\.ts:10-20$`));
+		expect(content(1, "arguments", "case")).toBe(false);
+		expect(findPath).toMatch(new RegExp(`^${cwd}/src/seg\\d+\\.ts:10-20$`));
 
 		// Same original → same token everywhere: wire JSON string, execution log, and the agent name/URI pair.
 		const wireArgs = JSON.parse(String(at(assistant, "message", "providerPayload", "items", 0, "arguments")));
-		expect(wireArgs).toEqual({ pattern, path: grepPath.replace(/:10-20$/, "") });
+		expect(wireArgs).toEqual({ pattern, path: findPath.replace(/:10-20$/, "") });
 		expect(at(start, "data", "args", "pattern")).toBe(pattern);
 		const agentIndex = String(content(2, "arguments", "tasks", 0, "name")).replace("PLACEHOLDER_", "");
 		expect(content(2, "arguments", "tasks", 0, "agent")).toBe("scout");
@@ -377,7 +377,7 @@ describe("SessionAnonymizer", () => {
 			),
 		).toContain('"path":"messages.1.content.0"');
 		expect(
-			json(msg({ role: "toolResult", toolName: "grep", details: { files: ["messages.aliceCustomer"] } })),
+			json(msg({ role: "toolResult", toolName: "find", details: { files: ["messages.aliceCustomer"] } })),
 		).not.toContain("alice");
 	});
 
@@ -387,7 +387,9 @@ describe("SessionAnonymizer", () => {
 			msg({
 				role: "assistant",
 				content: [
-					call("toolu_01abcdef", "grep", { pattern: 123456789, aliceCustomer: "x", limit: 5 }),
+					call("toolu_01abcdef", "find", { pattern: 123456789, aliceCustomer: "x", limit: 5 }),
+					// `grep` is no longer a built-in: its arguments stay opaque whatever their keys.
+					call("toolu_03abcdef", "grep", { pattern: "hunter2", limit: 7 }),
 					call("toolu_02abcdef", "todo", { op: "start", status: "customer-acme", jobId: "account_12345" }),
 				],
 			}),
@@ -407,15 +409,16 @@ describe("SessionAnonymizer", () => {
 			anonymizer.entry({
 				type: "custom",
 				customType: "tool_execution_start",
-				data: { toolCallId: "account_99999", toolName: "grep", provider: "customer-acme" },
+				data: { toolCallId: "account_99999", toolName: "find", provider: "customer-acme" },
 			}),
 		);
-		expectAbsent(out, ["acme", "alice", "123456789", "account_12345", "account_99999"]);
+		expectAbsent(out, ["acme", "alice", "123456789", "account_12345", "account_99999", "hunter2"]);
+		expect(out).not.toContain('"limit":7');
 		for (const kept of [
 			'"limit":5',
 			'"op":"start"',
 			'"progress":[{"status":"completed","tokens":12}]',
-			'"toolName":"grep"',
+			'"toolName":"find"',
 		])
 			expect(out).toContain(kept);
 	});

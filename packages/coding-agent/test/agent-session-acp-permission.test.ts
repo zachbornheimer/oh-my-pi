@@ -824,11 +824,11 @@ it.each<["allow_always" | "reject_always", "new" | "switch"]>([
 });
 
 it("setActiveToolsByName normalizes legacy tool names", async () => {
-	await createSession([makeFakeTool("grep"), makeFakeTool("glob")]);
+	await createSession([makeFakeTool("find")]);
 
-	await session!.setActiveToolsByName(["Search", "glob", "grep"]);
+	await session!.setActiveToolsByName(["Search", "glob", "grep", "find"]);
 
-	expect(session!.getActiveToolNames().toSorted()).toEqual(["glob", "grep"]);
+	expect(session!.getActiveToolNames().toSorted()).toEqual(["find"]);
 });
 
 // Steering supersedes an open permission dialog (ACP `_session/steering`)
