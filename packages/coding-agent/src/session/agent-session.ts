@@ -16133,39 +16133,85 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			);
 		assertEphemeralTurnReady();
 		try {
-			const source = await this.#sideStreamFn(model, context, options);
-			const stream = obfuscateProviderStream(this.#obfuscator, source);
-			for await (const event of stream) {
-				if (event.type === "text_delta") {
-					providerReplyText += event.delta;
-					if (args.onTextDelta) {
-						const readyText = this.#obfuscator?.hasSecrets()
-							? stripPendingSecretPlaceholderSuffix(providerReplyText)
-							: providerReplyText;
-						if (readyText.length > emittedReplyText.length) {
-							const delta = readyText.slice(emittedReplyText.length);
-							emittedReplyText = readyText;
-							await args.onTextDelta(delta);
+			while (!assistantMessage) {
+				assertEphemeralTurnReady();
+				tried.add(formatModelStringWithRouting(route.model));
+				const request = await requestFor(route.model);
+				context = request.context;
+				assertEphemeralTurnReady();
+				const options = makeOptions(route.model);
+				if (args.tools === false) options.toolChoice = "none";
+				let failure: AssistantMessage | undefined;
+				let consumerFailed = false;
+				try {
+					const source = await this.#sideStreamFn(route.model, context, options);
+					const stream = obfuscateProviderStream(this.#obfuscator, source);
+					for await (const event of stream) {
+						if (event.type === "text_delta") {
+							providerReplyText += event.delta;
+							if (args.onTextDelta) {
+								const readyText = this.#obfuscator?.hasSecrets()
+									? stripPendingSecretPlaceholderSuffix(providerReplyText)
+									: providerReplyText;
+								if (readyText.length > emittedReplyText.length) {
+									const delta = readyText.slice(emittedReplyText.length);
+									emittedReplyText = readyText;
+									try {
+										await args.onTextDelta(delta);
+									} catch (error) {
+										consumerFailed = true;
+										throw error;
+									}
+								}
+							}
+							continue;
+						}
+						if (event.type === "done") {
+							// A well-formed provider "done" event carries `content: AssistantContentBlock[]`,
+							// but a proxy/wrapper (custom extension providers, gateway-wrapped OAuth streams,
+							// see #4323) can hand back a message whose `content` was dropped or replaced with
+							// `undefined`. Downstream `.content.filter` at the sanitize step below would then
+							// crash the recap turn with `TypeError: undefined is not an object (evaluating
+							// 'H.content.filter')`. Normalize to `[]` so the recap surfaces an empty reply
+							// instead of turning a malformed side-channel response into a session-mute crash.
+							const rawContent = Array.isArray(event.message.content) ? event.message.content : [];
+							assistantMessage = { ...event.message, content: rawContent };
+							reportUsage(assistantMessage);
+							break;
+						}
+						if (event.type === "error") {
+							reportUsage(event.error);
+							failure = event.error;
+							break;
 						}
 					}
-					continue;
-				}
-				if (event.type === "done") {
-					// A well-formed provider "done" event carries `content: AssistantContentBlock[]`,
-					// but a proxy/wrapper (custom extension providers, gateway-wrapped OAuth streams,
-					// see #4323) can hand back a message whose `content` was dropped or replaced with
-					// `undefined`. Downstream `.content.filter` at the sanitize step below would then
-					// crash the recap turn with `TypeError: undefined is not an object (evaluating
-					// 'H.content.filter')`. Normalize to `[]` so the recap surfaces an empty reply
-					// instead of turning a malformed side-channel response into a session-mute crash.
-					const rawContent = Array.isArray(event.message.content) ? event.message.content : [];
-					assistantMessage = { ...event.message, content: rawContent };
-					reportUsage(assistantMessage);
-					break;
-				}
-				if (event.type === "error") {
-					reportUsage(event.error);
-					throw new Error(event.error.errorMessage || "Ephemeral turn failed");
+				} catch (error) {
+					// A rejected consumer delivery is the caller's failure, not the provider's:
+					// surface it unchanged and never replay the turn.
+					if (consumerFailed) {
+						streamAbort.abort();
+						throw error;
+					}
+					// An abort or user interrupt stays a cancellation, never a fallback trigger.
+					const errorId = AIError.classify(error);
+					if (
+						args.signal?.aborted ||
+						AIError.is(errorId, AIError.Flag.Abort) ||
+						AIError.is(errorId, AIError.Flag.UserInterrupt)
+					) {
+						streamAbort.abort();
+						throw error;
+					}
+					// A terminal failure need not close a custom provider's iterator; release
+					// the transport before judging fallback eligibility.
+					streamAbort.abort();
+					// A transport can reject instead of resolving an `error` event
+					// (`EventStream.fail` on credential/upstream failures). Normalize it to
+					// the same failure shape so fallback eligibility covers both paths.
+					// No usage reporter runs for a thrown attempt (there is no settled reply
+					// to account) and the normalization carries zero usage, so a fallback
+					// attempt cannot double-count quota.
+					failure = this.#providerFailureMessage(route.model, error);
 				}
 				if (!failure) break;
 				// A terminal error event need not close a custom provider's iterator.

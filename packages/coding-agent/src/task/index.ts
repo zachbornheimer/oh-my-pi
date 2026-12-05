@@ -2279,6 +2279,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 						...this.#sessionRunParams(params),
 						signal: workerSignal,
 						...(tools ? { onToolResult: (result: SubagentToolResult) => appendToolResult(tools, result) } : {}),
+						...(onWakeJob ? { onWakeJob } : {}),
 						onProgress: progress => {
 							latestProgress = { ...progress, recentTools: progress.recentTools.slice() };
 							onUpdate?.({
