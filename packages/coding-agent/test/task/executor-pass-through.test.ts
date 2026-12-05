@@ -761,7 +761,7 @@ describe("runSubprocess names the main session of its subagent tree", () => {
 					parentAgentId: MAIN_AGENT_ID,
 					rootSessionId,
 				});
-				expect(child.exitCode).toBe(0);
+				expect(child.exitCode, `${child.error ?? ""}\n${child.stderr}\n${child.output}`).toBe(0);
 				await AgentLifecycleManager.global().park("Child");
 			} catch (error) {
 				authStorage.close();

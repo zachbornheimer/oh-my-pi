@@ -1470,7 +1470,7 @@ export async function createSessionManager(
 		return SessionManager.create(
 			cwd,
 			sessionDir ?? (await SessionManager.getDefaultSessionDirAsync(cwd)),
-			undefined,
+			await resolveSessionStorage(),
 			{ sessionId },
 		);
 	}

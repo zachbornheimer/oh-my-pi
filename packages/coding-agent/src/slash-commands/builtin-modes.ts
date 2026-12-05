@@ -79,7 +79,11 @@ function resolveModelSwitch(selector: string, session: AgentSession, settings: S
 
 /** TUI `/model <selector>` and `/switch <selector>`: a session-only switch, like a pick in either picker. */
 async function switchModelTui(selector: string, ctx: InteractiveModeContext): Promise<void> {
-	const { model, thinkingLevel, speed, warning, configuredRole } = resolveModelSwitch(selector, ctx.session, ctx.settings);
+	const { model, thinkingLevel, speed, warning, configuredRole } = resolveModelSwitch(
+		selector,
+		ctx.session,
+		ctx.settings,
+	);
 	if (!model) {
 		ctx.showError(`Unknown model: ${selector}`);
 		return;
@@ -421,7 +425,12 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				return;
 			}
 			const selector = command.args.trim();
-			const { model: match, thinkingLevel, speed, configuredRole } = resolveModelSwitch(selector, runtime.session, runtime.settings);
+			const {
+				model: match,
+				thinkingLevel,
+				speed,
+				configuredRole,
+			} = resolveModelSwitch(selector, runtime.session, runtime.settings);
 			if (!match) {
 				return usage(
 					`Unknown model: ${selector}. Use ACP \`session/setModel\` for picker-driven selection or list available models with /model.`,
@@ -463,7 +472,11 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				await outputCurrentModel(runtime);
 				return;
 			}
-			const { model, thinkingLevel, speed, configuredRole } = resolveModelSwitch(selector, runtime.session, runtime.settings);
+			const { model, thinkingLevel, speed, configuredRole } = resolveModelSwitch(
+				selector,
+				runtime.session,
+				runtime.settings,
+			);
 			if (!model) return usage(`Unknown model: ${selector}`, runtime);
 			const speedError = speed && modelSpeedError(model, speed);
 			if (speedError) return usage(speedError, runtime);
