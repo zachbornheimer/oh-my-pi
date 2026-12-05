@@ -95,7 +95,6 @@ export function absoluteRemoteInstallPath(exitCode: number, stdout: string): str
 	return line;
 }
 
-
 function shQuote(value: string): string {
 	return `'${value.replaceAll("'", "'\\''")}'`;
 }
