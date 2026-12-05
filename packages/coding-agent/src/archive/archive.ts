@@ -4,6 +4,7 @@
  * Python callers can index them directly. A `cwd` of `undefined` spans every project. Tool calls, text matches, and
  * transcript records live in `activity.ts`.
  */
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { previewLine, shortenPath, TRUNCATE_LENGTHS } from "../utils/render-utils";
 import { ToolError } from "../tools/tool-errors";
@@ -12,6 +13,7 @@ import { type HistoryEntry, HistoryStorage } from "../session/history-storage";
 import { type WordQuery, wordQuery } from "../session/search-query";
 import { listSessionRecaps, listSessionTitles, type SessionRecap } from "../session/session-index";
 import {
+	findSessionDirectories,
 	findSessionFiles,
 	listRecentProjects,
 	listRecentSessions,
@@ -312,10 +314,35 @@ export function archiveRecaps(scope: ArchiveScope): ArchiveView<ArchiveRecap[]> 
  * @throws {ToolError} when no session or several sessions match the prefix.
  */
 export async function resolveSessionFile(idOrFile: string): Promise<string> {
-	if (path.isAbsolute(idOrFile)) return idOrFile;
+	const notAFile = (directory: string): never => {
+		throw new ToolError(
+			`Transcript is not a file at ${shortenPath(directory)}; read the stored transcript with get_transcript.`,
+		);
+	};
+	if (path.isAbsolute(idOrFile)) {
+		const stat = await fs.promises.stat(idOrFile).catch(error => {
+			if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+			throw error;
+		});
+		if (stat?.isFile()) return idOrFile;
+		if (stat) return notAFile(idOrFile);
+		if (idOrFile.endsWith(".jsonl")) {
+			const directory = idOrFile.slice(0, -6);
+			const artifact = await fs.promises.stat(directory).catch(error => {
+				if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+				throw error;
+			});
+			if (artifact?.isDirectory()) return notAFile(directory);
+		}
+		throw new ToolError("No transcript file on disk; read the stored transcript with get_transcript.");
+	}
 	const files = await findSessionFiles(idOrFile);
 	if (files.length === 1) return files[0];
-	if (files.length === 0) throw new ToolError(`No session id starts with "${idOrFile}".`);
+	if (files.length === 0) {
+		const directories = await findSessionDirectories(idOrFile);
+		if (directories.length) return notAFile(directories[0]);
+		throw new ToolError(`No session id starts with "${idOrFile}".`);
+	}
 	const ids = files.slice(0, 5).map(file => {
 		const name = path.basename(file, ".jsonl");
 		return name.slice(name.lastIndexOf("_") + 1);
