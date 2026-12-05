@@ -182,10 +182,9 @@ export function extractImagePastePathsFromText(text: string): string[] | undefin
  *
  * Refuses payloads carrying a second {@link INTERIOR_PATH_ANCHOR_REGEX} anchor.
  * Dragging two files at once emits `/tmp/a.png /tmp/b shot.png`, which the
- * splitter also refuses (`shot.png` is not explicit); swallowing it as one path
- * attaches nothing, and `handleImagePathPaste`'s ENOENT branch only surfaces a
- * status — unlike its other failure branches it never re-pastes the text — so
- * both paths would vanish. Genuinely ambiguous input lands here too (a
+ * splitter also refuses (`shot.png` is not explicit); taking it as one path
+ * would claim a file that does not exist, so the paste falls through to the
+ * composer's own text paste, which keeps both paths as typed.
  * directory whose name ends in a space, as in `/tmp/odd dir /sub/x.png`); a
  * plain text paste is the losing-nothing outcome, so ambiguity resolves that way.
  */
