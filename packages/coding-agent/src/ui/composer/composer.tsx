@@ -212,6 +212,16 @@ export type ComposerDecorator = (text: string) => readonly ComposerDecoration[];
 
 /** A key handler consulted before the composer's bindings; true takes the key. */
 export type ComposerKeyHandler = (key: KeyEvent, composer: Composer) => boolean;
+/** Which key surfaces a handler serves; `onDraft` adds the overlay-owned draft (see {@link Composer.addKeyHandler}). */
+export interface ComposerKeyHandlerOptions {
+	readonly onDraft?: boolean;
+}
+
+/** A registered key handler with the surfaces it serves. */
+interface ComposerKeyHandlerEntry {
+	readonly handler: ComposerKeyHandler;
+	readonly onDraft: boolean;
+}
 
 /** A paste handler consulted before the composer types or collapses the paste; true takes it. */
 export type ComposerPasteHandler = (paste: PasteEvent, composer: Composer) => boolean;
@@ -520,7 +530,8 @@ export class Composer {
 	readonly #slots = signal<ComposerSlots>({});
 	readonly #imeSafeCursor: Signal<boolean>;
 
-	readonly #keyHandlers: ComposerKeyHandler[] = [];
+	/** Registered handlers, each with the key surfaces it serves; the draft surface skips the app's own. */
+	readonly #keyHandlers: ComposerKeyHandlerEntry[] = [];
 	readonly #pasteHandlers: ComposerPasteHandler[] = [];
 	readonly #editListeners: ComposerEditListener[] = [];
 	/** The open popup lists replacements for a range of the draft. */
@@ -2279,13 +2290,27 @@ export class Composer {
 		// An invisible, pending lookup must not reopen a popup after the user cancelled it.
 		if (this.#completionRequest && !this.completing() && getKeybindings().matches(key, "tui.select.cancel"))
 			this.#closeCompletion();
-		for (const handler of this.#keyHandlers) if (handler(key, this)) return true;
-		return this.handleDraftKey(key);
+		return this.#dispatchKey(key, "composer");
+	}
+
+	/**
+	 * The draft surface: an overlay owns the keys (an ask open over the composer), so the app's own
+	 * handlers stay off and only handlers registered for this surface (`onDraft`) see the key first.
+	 */
+	handleDraftKey(key: KeyEvent): boolean {
+		return this.#dispatchKey(key, "draft");
+	}
+
+	/** One key funnel for both surfaces: the surface's handlers first, then the editor-local bindings. */
+	#dispatchKey(key: KeyEvent, surface: "composer" | "draft"): boolean {
+		if (key.kind === "release") return false;
+		for (const { handler, onDraft } of this.#keyHandlers)
+			if ((surface === "composer" || onDraft) && handler(key, this)) return true;
+		return this.#editorKey(key);
 	}
 
 	/** Editor-local keys, without the app shortcuts that can replace a dialog owning the draft. */
-	handleDraftKey(key: KeyEvent): boolean {
-		if (key.kind === "release") return false;
+	#editorKey(key: KeyEvent): boolean {
 		if (this.#finishJump(key)) return true;
 		const vim = this.#vim;
 		if (vim) {
@@ -2590,11 +2615,16 @@ export class Composer {
 
 	// ─── Extension hooks ────────────────────────────────────────────────────
 
-	/** Consult `handler` for every key before the composer's bindings; returns its removal. */
-	addKeyHandler(handler: ComposerKeyHandler): () => void {
-		this.#keyHandlers.push(handler);
+	/**
+	 * Consult `handler` for every key before the composer's bindings; returns its removal.
+	 * `onDraft` also consults it while an overlay owns the draft (an ask over the composer), where the
+	 * app's own shortcuts stay off; extension hooks register with it so a chord keeps working there.
+	 */
+	addKeyHandler(handler: ComposerKeyHandler, options: ComposerKeyHandlerOptions = {}): () => void {
+		const entry: ComposerKeyHandlerEntry = { handler, onDraft: options.onDraft === true };
+		this.#keyHandlers.push(entry);
 		return () => {
-			const at = this.#keyHandlers.indexOf(handler);
+			const at = this.#keyHandlers.indexOf(entry);
 			if (at !== -1) this.#keyHandlers.splice(at, 1);
 		};
 	}
