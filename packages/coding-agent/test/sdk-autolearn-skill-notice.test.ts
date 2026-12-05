@@ -58,7 +58,7 @@ describe("auto-learn skill notice", () => {
 		});
 
 	async function writeSkill(session: AgentSession, action = "create", description = "Poll Apple store pickup") {
-		await session.getToolByName("manage_skill")!.execute(`call-${action}`, {
+		await session.getToolByName("autolearn_manage_skill")!.execute(`call-${action}`, {
 			action,
 			name: SKILL,
 			description,
@@ -112,7 +112,7 @@ describe("auto-learn skill notice", () => {
 
 	it("sends no notice when no active tool can read skill://", async () => {
 		const session = await startSession(undefined, ["edit"]);
-		expect(session.getActiveToolNames()).toContain("manage_skill");
+		expect(session.getActiveToolNames()).toContain("autolearn_manage_skill");
 		await learnBetweenTurns(session);
 		expect(noticeCount(turns()[1]!)).toBe(0);
 	});
