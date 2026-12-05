@@ -59,6 +59,20 @@ export const cfgSessionWorktreeScope = register({
 	},
 });
 
+/** Whether a resumed session whose recorded directory is gone is re-rooted into the current directory without asking. */
+export const cfgSessionReRootMissingDirectory = register({
+	id: "session.reRootMissingDirectory",
+	type: "boolean",
+	default: false,
+	ui: {
+		tab: "interaction",
+		group: "Startup & Updates",
+		label: "Re-root Missing Session Directory",
+		description:
+			"When a resumed session's directory no longer exists, move the session into the current directory without prompting. Off asks interactively, and a non-interactive run fails instead.",
+	},
+});
+
 // Power assertions: macOS IOKit, Linux login1/ScreenSaver, Windows execution state.
 export const cfgPowerSleepPrevention = register({
 	id: "power.sleepPrevention",

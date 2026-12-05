@@ -320,4 +320,41 @@ describe("createSessionManager — cross-project --resume relocation (moved work
 		}
 		expect(movePrompt).toHaveBeenCalledTimes(1);
 	});
+	it("re-roots without asking when session.reRootMissingDirectory is set", async () => {
+		const currentProject = path.join(missingRoot, "auto-current");
+		const explicitSessionDir = path.join(missingRoot, "auto-sessions");
+		await fsp.mkdir(currentProject, { recursive: true });
+		const moved = SessionManager.create(missingProject, explicitSessionDir);
+		moved.appendMessage({ role: "user", content: "before auto move", timestamp: 1 });
+		await moved.flush();
+		const oldFile = moved.getSessionFile()!;
+		const session: SessionInfo = {
+			path: oldFile,
+			id: moved.getSessionId(),
+			cwd: missingProject,
+			title: "moved-auto",
+			created: new Date(0),
+			modified: new Date(0),
+			messageCount: 1,
+			size: 0,
+			firstMessage: "before auto move",
+			allMessagesText: "before auto move",
+		};
+		await moved.close();
+		vi.spyOn(sessionListingModule, "resolveResumableSession").mockResolvedValue({ scope: "local", session });
+
+		const movePrompt = vi.fn(async () => "declined" as const);
+		const result = (await createSessionManager(
+			buildArgs(session.id.slice(0, 8), explicitSessionDir),
+			currentProject,
+			Settings.isolated({ "session.reRootMissingDirectory": true }),
+			movePrompt,
+		))!;
+		try {
+			expect(movePrompt).not.toHaveBeenCalled();
+			expect(result.getCwd()).toBe(path.resolve(currentProject));
+		} finally {
+			await result.close();
+		}
+	});
 });
