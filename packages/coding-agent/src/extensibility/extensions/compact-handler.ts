@@ -24,7 +24,8 @@ export async function runExtensionCompact(
 
 interface SetModelCapableSession {
 	modelRegistry: { getApiKey(model: Model): Promise<string | undefined> };
-	setModel(model: Model): Promise<unknown>;
+	setModel(model: Model, role?: string): Promise<unknown>;
+	sessionManager?: { getLastModelChangeRole?(options?: { skipEphemeral?: boolean }): string | undefined };
 }
 
 /**
@@ -35,6 +36,7 @@ interface SetModelCapableSession {
 export async function runExtensionSetModel(session: SetModelCapableSession, model: Model): Promise<boolean> {
 	const key = await session.modelRegistry.getApiKey(model);
 	if (!key) return false;
-	await session.setModel(model);
+	const role = session.sessionManager?.getLastModelChangeRole?.({ skipEphemeral: true });
+	await session.setModel(model, role && role !== "default" ? role : "default");
 	return true;
 }
