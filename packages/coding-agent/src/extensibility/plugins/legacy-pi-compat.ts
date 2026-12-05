@@ -2819,7 +2819,9 @@ function finishExtensionSourceCapture(
 	if (capture.modules.size === 0) {
 		// No hook delivered anything: Bun served the whole graph from its module
 		// cache, so this is the same identity, not a new generation.
-		return extensionSourceSnapshots.get(entryRealPath) ?? { generation: capture.generation, modules: capture.modules };
+		return (
+			extensionSourceSnapshots.get(entryRealPath) ?? { generation: capture.generation, modules: capture.modules }
+		);
 	}
 	for (const [modulePath, source] of rawSources) {
 		const moduleId = extensionSourceModuleId(entryRealPath, modulePath);
@@ -2876,7 +2878,13 @@ function installExtensionGraphHook(
 					raw = await Bun.file(sourcePath).text();
 				}
 				recordExtensionSourceFingerprint(entryRealPath, sourcePath, raw);
-				const rewritten = await rewriteLegacyExtensionSource(raw, sourcePath, mtimeTag, resolvedImportMtimeTag, sources);
+				const rewritten = await rewriteLegacyExtensionSource(
+					raw,
+					sourcePath,
+					mtimeTag,
+					resolvedImportMtimeTag,
+					sources,
+				);
 				return {
 					contents: rewritten,
 					loader: getLoader(sourcePath),
@@ -2937,7 +2945,9 @@ function installExtensionGraphHook(
 async function ensureExtensionGraphHook(
 	entryRealPath: string,
 	reload: boolean,
-): Promise<{ clear(): void; rawSources: ReadonlyMap<string, string>; evaluatedModules: ReadonlySet<string> } | undefined> {
+): Promise<
+	{ clear(): void; rawSources: ReadonlyMap<string, string>; evaluatedModules: ReadonlySet<string> } | undefined
+> {
 	// The CommonJS bridge still needs its definitions even when there are no edges.
 	const plainEntry = reload || /\.(?:cjs|cts)$/i.test(entryRealPath) ? undefined : entryRealPath;
 	const sources = new ExtensionGraphSources(plainEntry);
