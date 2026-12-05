@@ -336,7 +336,7 @@ export class ModelControls {
 	async setModelTemporary(
 		model: Model,
 		thinkingLevel?: ConfiguredThinkingLevel,
-		options?: { ephemeral?: boolean; prewalk?: boolean },
+		options?: { ephemeral?: boolean; prewalk?: boolean; role?: string },
 		selection: "explicit" | "automatic" = "explicit",
 		isCurrent?: () => boolean,
 	): Promise<boolean> {
@@ -361,7 +361,9 @@ export class ModelControls {
 					? PREWALK_MODEL_CHANGE_ROLE
 					: options?.ephemeral
 						? EPHEMERAL_MODEL_CHANGE_ROLE
-						: TEMPORARY_MODEL_CHANGE_ROLE,
+						: options?.role && options.role !== "default"
+							? options.role
+							: TEMPORARY_MODEL_CHANGE_ROLE,
 			);
 			this.#host.settings.getStorage()?.recordModelUsage(`${targetModel.provider}/${targetModel.id}`);
 		}

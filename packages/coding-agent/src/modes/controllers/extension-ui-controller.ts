@@ -287,7 +287,8 @@ export class ExtensionUiController {
 			setModel: async model => {
 				const key = await this.ctx.session.modelRegistry.getApiKey(model);
 				if (!key) return false;
-				await this.ctx.session.setModel(model);
+				const role = this.ctx.sessionManager.getLastModelChangeRole({ skipEphemeral: true });
+				await this.ctx.session.setModel(model, role && role !== "default" ? role : "default");
 				return true;
 			},
 			getThinkingLevel: () => this.ctx.session.thinkingLevel,
@@ -512,7 +513,8 @@ export class ExtensionUiController {
 			setModel: async model => {
 				const key = await this.ctx.session.modelRegistry.getApiKey(model);
 				if (!key) return false;
-				await this.ctx.session.setModel(model);
+				const role = this.ctx.sessionManager.getLastModelChangeRole({ skipEphemeral: true });
+				await this.ctx.session.setModel(model, role && role !== "default" ? role : "default");
 				return true;
 			},
 			getThinkingLevel: () => this.ctx.session.thinkingLevel,

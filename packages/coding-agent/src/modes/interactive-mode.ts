@@ -9853,8 +9853,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#selectorController.showModelSelector(options);
 	}
 
-	switchSessionModel(model: Model, thinkingLevel?: ConfiguredThinkingLevel): Promise<void> {
-		return this.#selectorController.switchSessionModel(model, thinkingLevel);
+	switchSessionModel(model: Model, thinkingLevel?: ConfiguredThinkingLevel, role?: string): Promise<void> {
+		return this.#selectorController.switchSessionModel(model, thinkingLevel, role);
 	}
 
 	showPluginSelector(mode?: "install" | "uninstall"): Promise<void> {

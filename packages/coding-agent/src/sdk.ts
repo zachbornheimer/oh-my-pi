@@ -2367,7 +2367,12 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 	// extensions register below.
 	const sessionModelStrings =
 		!hasExplicitModel && hasExistingSession
-			? getRestorableSessionModels(existingSession.models, sessionManager.getLastModelChangeRole())
+			? getRestorableSessionModels(
+					existingSession.models,
+					sessionManager.getLastModelChangeRole(),
+					cfgRetryFallbackChains.get(settings),
+					sessionManager.getLastModelChangeRole({ skipEphemeral: true }),
+				)
 			: [];
 	let restoredSessionModelIndex = -1;
 	let restoredSessionThinkingLevel: ConfiguredThinkingLevel | undefined;

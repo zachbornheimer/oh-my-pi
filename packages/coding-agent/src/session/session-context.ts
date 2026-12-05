@@ -28,7 +28,9 @@ import {
 	type CompactionEntry,
 	type CustomMessageEntry,
 	EPHEMERAL_MODEL_CHANGE_ROLE,
+	PREWALK_MODEL_CHANGE_ROLE,
 	resolveSessionLeafId,
+	TEMPORARY_MODEL_CHANGE_ROLE,
 	type SessionEntry,
 	type SessionMessageEntry,
 } from "./session-entries";
@@ -135,22 +137,41 @@ export interface SessionContext {
 	cacheMissExplainedAt?: boolean[];
 }
 
+function selectorBase(selector: string): string {
+	const slash = selector.indexOf("/");
+	const colon = selector.lastIndexOf(":");
+	return colon > slash ? selector.slice(0, colon) : selector;
+}
+
 /** Lists session model strings to try when restoring, in fallback order. */
 export function getRestorableSessionModels(
 	models: Readonly<Record<string, string>>,
 	lastModelChangeRole: string | undefined,
+	chains?: Readonly<Record<string, readonly string[]>>,
+	assignedRole?: string,
 ): string[] {
 	const defaultModel = models.default;
-	if (
-		!lastModelChangeRole ||
-		lastModelChangeRole === "default" ||
-		lastModelChangeRole === EPHEMERAL_MODEL_CHANGE_ROLE
-	) {
-		return defaultModel ? [defaultModel] : [];
+	const onlyDefault = () => (defaultModel ? [defaultModel] : []);
+	if (lastModelChangeRole === EPHEMERAL_MODEL_CHANGE_ROLE) {
+		const hop = models[EPHEMERAL_MODEL_CHANGE_ROLE];
+		const role =
+			assignedRole &&
+			assignedRole !== "default" &&
+			assignedRole !== EPHEMERAL_MODEL_CHANGE_ROLE &&
+			assignedRole !== PREWALK_MODEL_CHANGE_ROLE &&
+			assignedRole !== TEMPORARY_MODEL_CHANGE_ROLE
+				? assignedRole
+				: undefined;
+		const chain = role ? chains?.[role] : undefined;
+		if (hop && chain?.some(entry => selectorBase(entry) === selectorBase(hop))) {
+			return !defaultModel || hop === defaultModel ? [hop] : [hop, defaultModel];
+		}
+		return onlyDefault();
 	}
+	if (!lastModelChangeRole || lastModelChangeRole === "default") return onlyDefault();
 
 	const roleModel = models[lastModelChangeRole];
-	if (!roleModel) return defaultModel ? [defaultModel] : [];
+	if (!roleModel) return onlyDefault();
 	if (!defaultModel || roleModel === defaultModel) return [roleModel];
 	return [roleModel, defaultModel];
 }
