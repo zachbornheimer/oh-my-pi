@@ -902,7 +902,7 @@ const SIGNAL_NUMBERS: ReadonlyMap<string, number> = new Map(Object.entries(os.co
  */
 export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 	readonly name = "bash";
-/**
+	/**
 	 * The command TTSR matches, with each remote-shell heredoc body removed (ZYS-13460). A body
 	 * whose opener's command is `ssh`, `autossh` or `mosh` runs on the remote host, so a rule that
 	 * matched it would refuse a command this machine never executes. Every other byte is identical,

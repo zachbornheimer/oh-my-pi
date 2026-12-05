@@ -9,9 +9,23 @@ describe("bashMatcherDigest", () => {
 	});
 
 	for (const prefix of [
-		"ssh", "autossh", "mosh", "/usr/bin/ssh", "A=1 ssh", "sudo -n ssh", "sudo -u root ssh",
-		"env -i A=1 ssh", "env -u HOME ssh", "nice ssh", "nice -n 5 ssh", "nice -5 ssh",
-		"timeout 30 ssh", "timeout -k 2 30 ssh", "nohup ssh", "setsid -w ssh", "exec -a remote ssh",
+		"ssh",
+		"autossh",
+		"mosh",
+		"/usr/bin/ssh",
+		"A=1 ssh",
+		"sudo -n ssh",
+		"sudo -u root ssh",
+		"env -i A=1 ssh",
+		"env -u HOME ssh",
+		"nice ssh",
+		"nice -n 5 ssh",
+		"nice -5 ssh",
+		"timeout 30 ssh",
+		"timeout -k 2 30 ssh",
+		"nohup ssh",
+		"setsid -w ssh",
+		"exec -a remote ssh",
 		"A=1 sudo -u root env B=2 timeout 30 ssh",
 	]) {
 		test(`recognizes ${prefix}`, () => {
@@ -32,13 +46,13 @@ describe("bashMatcherDigest", () => {
 
 	test("consumes mixed local and remote pipeline bodies in opener order", () => {
 		const header = "cat <<LOCAL | ssh host <<REMOTE\n";
-		expect(bashMatcherDigest(`${header}keep\nLOCAL\nsleep 2\nREMOTE\necho end\n`))
-			.toBe(`${header}keep\nLOCAL\nREMOTE\necho end\n`);
+		expect(bashMatcherDigest(`${header}keep\nLOCAL\nsleep 2\nREMOTE\necho end\n`)).toBe(
+			`${header}keep\nLOCAL\nREMOTE\necho end\n`,
+		);
 	});
 
 	test("consumes multiple heredocs attached to one remote command", () => {
-		expect(bashMatcherDigest("ssh host <<A <<B\none\nA\ntwo\nB\n"))
-			.toBe("ssh host <<A <<B\nA\nB\n");
+		expect(bashMatcherDigest("ssh host <<A <<B\none\nA\ntwo\nB\n")).toBe("ssh host <<A <<B\nA\nB\n");
 	});
 
 	test("keeps local commands before and after remote heredocs", () => {
@@ -48,16 +62,24 @@ describe("bashMatcherDigest", () => {
 
 	test("ignores operators in quotes and comments, and here-strings", () => {
 		for (const command of [
-			"ssh host 'cat > f <<EOF'\n", 'echo "ssh host <<E"\nsleep 2\nE\n',
-			"echo ok # ssh host <<E\nsleep 2\nE\n", "ssh host <<< 'sleep 2'\necho local\n",
-		]) expect(bashMatcherDigest(command)).toBe(command);
+			"ssh host 'cat > f <<EOF'\n",
+			'echo "ssh host <<E"\nsleep 2\nE\n',
+			"echo ok # ssh host <<E\nsleep 2\nE\n",
+			"ssh host <<< 'sleep 2'\necho local\n",
+		])
+			expect(bashMatcherDigest(command)).toBe(command);
 	});
 
 	test("preserves local controls and no-heredoc commands byte-identically", () => {
 		for (const command of [
-			"cat > out.txt <<'SH'\necho hi\nSH\n", "sed -i s/a/b/ f", "foo; sleep 2",
-			"while :; do sleep 1; done", "ssh host 'cat > /tmp/x'", "echo ssh <<E\nsleep 2\nE\n",
-		]) expect(bashMatcherDigest(command)).toBe(command);
+			"cat > out.txt <<'SH'\necho hi\nSH\n",
+			"sed -i s/a/b/ f",
+			"foo; sleep 2",
+			"while :; do sleep 1; done",
+			"ssh host 'cat > /tmp/x'",
+			"echo ssh <<E\nsleep 2\nE\n",
+		])
+			expect(bashMatcherDigest(command)).toBe(command);
 	});
 
 	test("strips unfinished streamed remote body through EOF", () => {

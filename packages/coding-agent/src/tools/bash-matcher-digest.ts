@@ -1,7 +1,24 @@
 /** Project local shell text for TTSR without interpreting a remote heredoc body as local code. */
 const REMOTE_SHELLS = ["ssh", "autossh", "mosh"];
 const PREFIX_OPTIONS: Record<string, readonly string[]> = {
-	sudo: ["-u", "-g", "-h", "-p", "-r", "-t", "-C", "-D", "--user", "--group", "--host", "--prompt", "--role", "--type", "--close-from", "--chdir"],
+	sudo: [
+		"-u",
+		"-g",
+		"-h",
+		"-p",
+		"-r",
+		"-t",
+		"-C",
+		"-D",
+		"--user",
+		"--group",
+		"--host",
+		"--prompt",
+		"--role",
+		"--type",
+		"--close-from",
+		"--chdir",
+	],
 	env: ["-u", "--unset", "-C", "--chdir"],
 	nice: ["-n", "--adjustment"],
 	timeout: ["-k", "--kill-after", "-s", "--signal"],
