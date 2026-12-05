@@ -192,7 +192,8 @@ export function pinnedRoleOwnsModel(
 	currentSelector: string,
 	currentModel?: Model | null,
 ): boolean {
-	if (!role || role === "default" || isRetryFallbackModelKey(role) || !Array.isArray(context.chains[role])) return false;
+	if (!role || role === "default" || isRetryFallbackModelKey(role) || !Array.isArray(context.chains[role]))
+		return false;
 	const current = parseRetryFallbackSelector(currentSelector, context.modelLookup);
 	if (!current) return false;
 	const primary = getRetryFallbackPrimarySelector(context, role);

@@ -3330,12 +3330,12 @@ export class AcpAgent implements Agent {
 				getCommands: () => getSessionSlashCommands(record.session),
 				setModel: async model => {
 					const apiKey = await record.session.modelRegistry.getApiKey(model);
-				if (!apiKey) {
-					return false;
-				}
-				const role = record.session.sessionManager.getLastModelChangeRole({ skipEphemeral: true });
-				await record.session.setModel(model, role && role !== "default" ? role : "default");
-				return true;
+					if (!apiKey) {
+						return false;
+					}
+					const role = record.session.sessionManager.getLastModelChangeRole({ skipEphemeral: true });
+					await record.session.setModel(model, role && role !== "default" ? role : "default");
+					return true;
 				},
 				getThinkingLevel: () => record.session.thinkingLevel,
 				setThinkingLevel: level => record.session.setThinkingLevel(level),

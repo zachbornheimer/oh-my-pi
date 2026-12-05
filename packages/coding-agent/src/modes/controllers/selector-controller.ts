@@ -867,7 +867,14 @@ export class SelectorController {
 		const contextWindow = model.contextWindow ?? 0;
 		const overContext = contextWindow > 0 && contextTokens > contextWindow;
 		try {
-			await this.#applySessionModel(model, `${model.provider}/${model.id}`, thinkingLevel, overContext, undefined, role);
+			await this.#applySessionModel(
+				model,
+				`${model.provider}/${model.id}`,
+				thinkingLevel,
+				overContext,
+				undefined,
+				role,
+			);
 		} catch (error) {
 			this.ctx.showError(error instanceof Error ? error.message : String(error));
 		}
