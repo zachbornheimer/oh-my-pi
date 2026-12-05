@@ -702,6 +702,12 @@ async function runPrintModeCore(
 	// text mode exits 1 on (issue #11498). Silent aborts (plan-mode compaction
 	// transitions) and aborts initiated by signal teardown stay non-fatal here;
 	// postmortem owns the signal-specific exit code (130/143/129).
+	const incompleteCompletion = admittedAgentTurn && !session.completionAccepted;
+	if (incompleteCompletion) {
+		writeStderrLine(
+			`Error: completion was not accepted${session.stopObligations.length ? `; ${session.stopObligations.length} stop obligation(s) remain pending` : ""}.`,
+		);
+	}
 	const terminalFailure =
 		!strictMCPFailure &&
 		!costCapped &&
@@ -713,7 +719,15 @@ async function runPrintModeCore(
 	// In text mode, output the final response. A terminal failure prints only
 	// the error line below; JSON mode already emitted the assistant message and
 	// stop reason through the event subscription.
-	if (mode === "text" && !outputSchema && !terminalFailure && !strictMCPFailure && !asyncWaitExpired && !costCapped) {
+	if (
+		mode === "text" &&
+		!outputSchema &&
+		!terminalFailure &&
+		!incompleteCompletion &&
+		!strictMCPFailure &&
+		!asyncWaitExpired &&
+		!costCapped
+	) {
 		if (assistantMsg) {
 			if (
 				assistantMsg.errorMessage &&
@@ -738,7 +752,7 @@ async function runPrintModeCore(
 	// `--output-schema` success: the one JSON value, printed only after local validation passed. Every other
 	// outcome leaves stdout empty and is reported on stderr below.
 	const schemaFailure = outputSchema !== undefined && structured?.ok !== true;
-	if (structured?.ok) {
+	if (structured?.ok && !incompleteCompletion) {
 		stdout.writeLine(`${structured.json}\n`);
 		session.setTextOutputCommitted(true);
 	}
@@ -814,5 +828,6 @@ async function runPrintModeCore(
 	}
 	// Required work a stop hook still holds is not a completed run.
 	if (pendingObligations.length > 0) return PRINT_MODE_PENDING_OBLIGATIONS_EXIT_CODE;
+	if (incompleteCompletion) return 1;
 	return costCapped ? PRINT_MODE_COST_CAP_EXIT_CODE : 0;
 }
