@@ -46,6 +46,7 @@ import {
 	type ThinkingLevel,
 	type ToolChoiceDirective,
 	wireToolsFingerprint,
+	Tokenizer,
 } from "@oh-my-pi/pi-agent-core";
 import {
 	type CompactionPreparation,
@@ -56,6 +57,7 @@ import {
 	getMessageFromEntry,
 	type ShakeConfig,
 	messageEstimateVersion,
+	promptBudgetTokens,
 } from "@oh-my-pi/pi-agent-core/compaction";
 import type {
 	AnthropicFallbackCreditHandle,
@@ -251,7 +253,7 @@ import { getMnemopiSessionState, type MnemopiSessionState, setMnemopiSessionStat
 import { MAGIC_KEYWORDS, type MagicKeywordContext, type MagicKeywordId } from "../modes/magic-keywords";
 import { containsMagicKeyword } from "./magic-keywords";
 import { parseTurnBudget } from "../modes/turn-budget";
-import { computeNonMessageTokens, type SystemPromptSources } from "./context-usage";
+import { computeNonMessageTokens, type SystemPromptSources, estimateContextToolSchemaTokens } from "./context-usage";
 import { type PlanApprovalDetails, resolveApprovedPlan } from "../plan-mode/approved-plan";
 import { listPlanFiles, readPlanFile, resolvePlanFilePath } from "../plan-mode/plan-files";
 import { loadOverallPlanReference } from "../plan-mode/plan-handoff";
@@ -451,14 +453,18 @@ import { recordCredentialPin, seedCredentialPins } from "./credential-pin";
 import { isDateCwdReminderControl } from "./date-cwd-reminder";
 import { EvalRunner, type EvalRunnerHost, type PythonExecuteOptions } from "./eval-runner";
 import {
+	collectParkedToolCalls,
 	collectPendingToolCalls,
 	createInterruptedToolResults,
 	createInterruptedTurnAbortMessage,
+	fillParkedToolResults,
 	hasRestorableTurn,
 	INTERRUPTED_TURN_ERROR,
 	type ContinuingSubagents,
 	continuingFromLastBatch,
 	lastBatchStarted,
+	type ParkedJobOutcome,
+	type ParkedToolCall,
 	recordSessionActivation,
 	restoreTerminatedBashJobs,
 	SESSION_EXIT_CUSTOM_TYPE,
@@ -599,7 +605,20 @@ import { registerPersistedSubagents } from "../registry/persisted-agents";
 import type { SessionObserverRegistry } from "../task/session-observer-registry";
 import { promptDigestOfEntry, SessionTools, type SessionToolsHost } from "./session-tools";
 import { resolveWebsocketPreference } from "./settings-stream-fn";
-import type { ShakeMode, ShakeResult } from "./shake-types";
+import { normalizeExtensionShakeCall, type ShakeMode, type ShakeOptions, type ShakeResult } from "./shake-types";
+import {
+	describeCustomToolsRefresh,
+	type CustomToolsRefresher,
+	type CustomToolsRefreshSummary,
+} from "./tools-hot-reload";
+import {
+	describeExtensionsRefresh,
+	type ExtensionsRefresher,
+	type ExtensionsRefreshOptions,
+	type ExtensionsRefreshSummary,
+} from "./extensions-hot-reload";
+import type { CustomToolsRefreshOptions } from "../extensibility/custom-tools/types";
+import type { HotReloadCoordinator, HotReloadSubsystem } from "./hot-reload";
 import { ToolChoiceQueue } from "./tool-choice-queue";
 import { planTurnPersistence, sameMessageContent, sessionMessagePersistenceKey } from "./turn-persistence";
 import { TurnRecovery, type TurnRecoveryHost } from "./turn-recovery";
@@ -711,6 +730,8 @@ import {
 	cfgToolsApproval,
 } from "../tools/settings";
 import { cfgTtsrJudge } from "../export/ttsr-settings";
+import { openAIResponsesReplaysNativeHistory } from "@oh-my-pi/pi-ai/providers/openai-responses-state";
+import { resolveModelCompactionSettings } from "./model-compaction-threshold";
 
 /** Advisor settings whose edit toggles or rebuilds a running advisor. */
 const cfgAdvisorRuntimeInputs = combine({
@@ -1313,6 +1334,16 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#slashCommands: FileSlashCommand[];
 	/** Tail of the serialized {@link refreshSkillsAndCommands} chain. */
 	#skillsAndCommandsRefresh: Promise<void> = Promise.resolve();
+	/** Installs {@link refreshCustomTools}; set once by the host that loaded this session's custom tools. */
+	#customToolsRefresher: CustomToolsRefresher | undefined;
+	/** Tail of the serialized {@link refreshCustomTools} chain. */
+	#customToolsRefresh: Promise<CustomToolsRefreshSummary | undefined> = Promise.resolve(undefined);
+	/** Installs {@link refreshExtensions}; set once by the host that loaded this session's extensions. */
+	#extensionsRefresher: ExtensionsRefresher | undefined;
+	/** Tail of the serialized {@link refreshExtensions} chain. */
+	#extensionsRefresh: Promise<ExtensionsRefreshSummary | undefined> = Promise.resolve(undefined);
+	/** Owns live subsystem hot-reloading for this session; installed by the host that wires it. */
+	#hotReloadCoordinator: HotReloadCoordinator | undefined;
 	/**
 	 * Raw text the caller originally submitted for a queued plain `role: "user"`
 	 * message — before slash/custom-command rewriting, prompt-template expansion,
@@ -4626,7 +4657,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			for (const { spec, result, blockedAtTurn } of this.#nativeTasks.values()) {
 				if (result.status !== "running" && result.status !== "blocked") continue;
 				// The host could not run the check at all, and one turn must not re-run the same failing check twice.
-				if (result.status === "blocked" && (result.blocker?.includes("unavailable") || blockedAtTurn === this.#turnIndex)) continue;
+				if (
+					result.status === "blocked" &&
+					(result.blocker?.includes("unavailable") || blockedAtTurn === this.#turnIndex)
+				)
+					continue;
 				if (result.jobId && this.#asyncJobManager?.getJob(result.jobId)?.status === "running") continue;
 				await this.task(spec, { refresh: false });
 				if (epoch !== this.#asyncDeliveryEpoch || this.#isDisposed) return;
@@ -4865,8 +4900,19 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		else this.#persistentNotices.delete(key);
 		this.#emit(event);
 	}
-	emitNotice(level: "info" | "warning" | "error", message: string, source?: string): void {
-		this.#emit({ type: "notice", level, message, source });
+	emitNotice(
+		level: "info" | "warning" | "error",
+		message: string,
+		source?: string,
+		supersedes?: { topic?: string; clears?: readonly string[] },
+	): void {
+		this.#emit({
+			type: "notice",
+			level,
+			message,
+			source,
+			...(supersedes ? { topic: supersedes.topic, clears: supersedes.clears } : {}),
+		});
 	}
 
 	/** Prompts scheduled with `/schedule`; inert until a host calls `start()`. */
@@ -7154,10 +7200,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			return false;
 		}
 		const generation = this.#promptGeneration;
-		if (!this.#nativeTaskStopRecheck) {
-			for (const { spec, result } of this.#nativeTasks.values()) {
-				if (result.status === "blocked") await this.task(spec);
-			}
+		// Every stop re-reads a blocked native task: a recheck reads atask's board without re-running the proof, and a
+		// first stop dispatches the task so its own checks decide. A completed task then reports no hold at all.
+		for (const { spec, result } of this.#nativeTasks.values()) {
+			if (result.status !== "blocked") continue;
+			await this.task(spec, this.#nativeTaskStopRecheck ? { refresh: false } : undefined);
 		}
 		const runner = this.#extensionRunner;
 		const outcome = await settleStopPass({
@@ -7245,7 +7292,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.#resetSessionStopContinuationState();
 			return false;
 		}
-		if (result?.decision !== "block" && this.#sessionStopContinuationCount >= SESSION_STOP_CONTINUATION_CAP) {
+		// Hard `block` counts toward the same cap as advisory continuation. A hook
+		// that keeps blocking used to restart forever; eight continuations is the limit.
+		if (this.#sessionStopContinuationCount >= SESSION_STOP_CONTINUATION_CAP) {
 			logger.warn("session_stop continuation cap reached", {
 				providerSessionId: this.sessionId,
 				cap: SESSION_STOP_CONTINUATION_CAP,
@@ -7253,7 +7302,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.#resetSessionStopContinuationState();
 			return false;
 		}
-		if (result?.decision !== "block") this.#sessionStopContinuationCount++;
+		this.#sessionStopContinuationCount++;
 		this.#sessionStopHookActive = true;
 		this.#queueHiddenNextTurnMessage(
 			{
@@ -9054,6 +9103,106 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return refresh;
 	}
 
+	/** Installs the function {@link refreshCustomTools} runs; called once by the host that loaded this session's custom tools. */
+	setCustomToolsRefresher(refresher: CustomToolsRefresher): void {
+		this.#customToolsRefresher = refresher;
+	}
+
+	/**
+	 * Re-reads the custom tool sources (`tools/` directories, plugins, configured paths) and applies
+	 * the difference to the live session: new tools are registered, edited modules replace their
+	 * tools, and tools whose files are gone are removed. The result is announced as a notice
+	 * (`tools reloaded: +2 ~1 -0`, with failed modules listed); nothing is announced when nothing
+	 * changed. A module that fails to load never disturbs the others. Overlapping calls run in order.
+	 * Resolves `undefined` when this session does not load custom tools (subagents, restricted tool sets).
+	 */
+	refreshCustomTools(options?: CustomToolsRefreshOptions): Promise<CustomToolsRefreshSummary | undefined> {
+		const refresh = this.#customToolsRefresh
+			.catch(() => {})
+			.then(async () => {
+				if (!this.#customToolsRefresher || this.#isDisposed) return undefined;
+				const summary = await this.#customToolsRefresher(options);
+				const notice = describeCustomToolsRefresh(summary);
+				if (notice) this.emitNotice(notice.level, notice.message, "tools", notice);
+				return summary;
+			});
+		this.#customToolsRefresh = refresh;
+		return refresh;
+	}
+
+	/** Installs the function {@link refreshExtensions} runs; called once by the host that loaded this session's extensions. */
+	setExtensionsRefresher(refresher: ExtensionsRefresher): void {
+		this.#extensionsRefresher = refresher;
+	}
+
+	/** Installs the {@link HotReloadCoordinator} that owns live subsystem hot-reloading for this session. */
+	setHotReloadCoordinator(coordinator: HotReloadCoordinator): void {
+		this.#hotReloadCoordinator = coordinator;
+	}
+
+	/**
+	 * Registers a custom {@link HotReloadSubsystem} on this session's hot-reload coordinator
+	 * and returns an unregister callback. Returns a no-op callback when this session does not
+	 * run a hot-reload coordinator.
+	 */
+	registerHotReloadSubsystem<TSummary = void>(subsystem: HotReloadSubsystem<TSummary>): () => void {
+		if (!this.#hotReloadCoordinator || this.#isDisposed) return () => {};
+		const unregister = this.#hotReloadCoordinator.register(subsystem);
+		void this.#hotReloadCoordinator.poll().catch(() => {});
+		return unregister;
+	}
+
+	/**
+	 * Re-reads the extension sources (`extensions/` directories, plugins, configured paths) and
+	 * applies the difference to the live session: edited extensions are re-imported as fresh module
+	 * instances and swapped in (the old instance gets `session_shutdown`, the new one the replayed
+	 * `session_start`), new ones are added, and ones whose files are gone are unloaded. Each
+	 * extension is atomic: one that is malformed or fails to start is reported and leaves its old
+	 * instance, and every other extension, running. The result is announced as a notice
+	 * (`extensions reloaded: +1 ~2 -0`, with failures listed); nothing is announced when nothing
+	 * changed. Never rejects: an unexpected failure is announced and resolves `undefined`.
+	 * Overlapping calls run in order. Resolves `undefined` when this session does not load
+	 * extensions (subagents, restricted tool sets).
+	 */
+	refreshExtensions(options?: ExtensionsRefreshOptions): Promise<ExtensionsRefreshSummary | undefined> {
+		const refresh = this.#extensionsRefresh
+			.catch(() => {})
+			.then(async () => {
+				if (!this.#extensionsRefresher || this.#isDisposed) return undefined;
+				try {
+					const summary = await this.#extensionsRefresher(options);
+					const notice = describeExtensionsRefresh(summary);
+					if (notice) this.emitNotice(notice.level, notice.message, "extensions", notice);
+					return summary;
+				} catch (error) {
+					const reason = error instanceof Error ? error.message : String(error);
+					this.emitNotice("error", `extensions reload failed: ${reason}`, "extensions");
+					return undefined;
+				}
+			});
+		this.#extensionsRefresh = refresh;
+		return refresh;
+	}
+
+	/** Tool calls this session parked on a detached job and no result has answered yet. */
+	parkedToolCalls(): ParkedToolCall[] {
+		return collectParkedToolCalls(this.sessionManager.getBranch());
+	}
+
+	/**
+	 * Answers each parked call whose job settled with its recorded outcome, once. A call whose job
+	 * is not in `settled` stays parked. Rebuilds the visible transcript when any call was filled.
+	 *
+	 * @returns how many results were appended.
+	 */
+	fillParkedToolCalls(settled: ReadonlyMap<string, ParkedJobOutcome>): number {
+		if (this.agent.state.isStreaming || this.#promptInFlightCount > 0) return 0;
+		const results = fillParkedToolResults(this.sessionManager.getBranch(), settled);
+		for (const result of results) this.sessionManager.appendMessage(result);
+		if (results.length > 0) this.replaceMessagesFromSessionContext(this.buildDisplaySessionContext().messages);
+		return results.length;
+	}
+
 	/** Selects enabled tools, ignoring names absent from the registry. */
 	setActiveToolsByName(toolNames: string[]): Promise<void> {
 		return this.#tools.setActiveToolsByName(toolNames);
@@ -9275,7 +9424,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	}
 
 	/** Reduce stored context with the selected shake strategy. */
-	shake(mode: ShakeMode, opts: { config?: ShakeConfig; signal?: AbortSignal } = {}): Promise<ShakeResult> {
+	shake(mode: ShakeMode, opts: ShakeOptions = {}): Promise<ShakeResult> {
 		return this.#inLogContext(() => this.#maintenance.shake(mode, opts));
 	}
 
@@ -10222,6 +10371,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// A user turn owns the next decision; drop a queued forced choice from
 		// a reminder continuation this prompt just preempted.
 		this.#toolChoiceQueue.removeByLabel("plan-mode-decision");
+		// A new human prompt starts a fresh session_stop chain, including after the
+		// continuation cap stopped the previous one.
+		this.#resetSessionStopContinuationState();
 	}
 
 	async #prompt(text: string, options?: PromptOptions): Promise<boolean> {
@@ -11518,6 +11670,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				void this.abort();
 			},
 			hasPendingMessages: () => this.queuedMessageCount > 0,
+			hasBackgroundWork: () => this.wakeSources !== undefined,
+			shake: ((modeOrOptions?: ShakeMode | ShakeOptions, options?: ShakeOptions) => {
+				const normalized = normalizeExtensionShakeCall(modeOrOptions, options);
+				return this.shake(normalized.mode, normalized.options);
+			}) as ExtensionCommandContext["shake"],
 			shutdown: () => {
 				// Await the idempotent dispose() before exiting so the browser
 				// reaper and other bounded teardown complete — a fire-and-forget
@@ -15811,9 +15968,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				throw new Error(`${field} must be a positive safe integer.`);
 			}
 		}
-		const cappedBudgetThinking =
-			args.maxTokens !== undefined &&
-			(model.thinking?.mode === "budget" || model.thinking?.mode === "anthropic-budget-effort");
 		const maxTokensRejection = args.maxTokens !== undefined ? ephemeralMaxTokensRejection(model) : undefined;
 		if (maxTokensRejection) {
 			throw new Error(
@@ -15835,29 +15989,17 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		const usageReporter =
 			args.onUsage ?? (args.purpose ? journalCompletion(this.sessionManager, { purpose: args.purpose }) : undefined);
 		const snapshot = this.#buildEphemeralSnapshot(args.promptText, history, promptImages, args.conversationKey);
-		const llmMessages = await this.convertMessagesToLlm(snapshot, args.signal, model);
+		const initialRequest = await this.#buildEphemeralRequest(snapshot, model, args);
 		assertEphemeralTurnReady();
-		const sideContext = await this.agent.buildSideRequestContext(llmMessages, undefined, args.signal);
-		const toolHistory = sideContext.messages.some(
-			message =>
-				message.role === "toolResult" ||
-				(message.role === "assistant" &&
-					Array.isArray(message.content) &&
-					message.content.some(block => block.type === "toolCall")),
-		);
+		const toolHistory = initialRequest.toolHistory;
 		if (args.tools === false && requiresToolFreeHistoryForToolOptOut(model) && toolHistory) {
 			throw new Error(
 				`Model ${modelDescription} cannot support tools: false with historical tool calls. Omit tools: false or start from tool-free history.`,
 			);
 		}
-		// Apply after context transforms, without mutating a potentially shared context.
-		const context = obfuscateProviderContext(
-			this.#obfuscator,
-			args.tools === false ? { ...sideContext, tools: [] } : sideContext,
-		);
 		if (
 			args.maxContextBytes !== undefined &&
-			Buffer.byteLength(JSON.stringify(context), "utf8") > args.maxContextBytes
+			Buffer.byteLength(JSON.stringify(initialRequest.context), "utf8") > args.maxContextBytes
 		) {
 			throw new Error(`Ephemeral turn context exceeds the configured ${args.maxContextBytes}-byte limit.`);
 		}
@@ -15866,40 +16008,78 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// an `error` event) would leave the transport streaming: still burning
 		// inference and queueing output nobody reads. Abort the request ourselves when
 		// we stop consuming it, without touching the caller's signal.
-		const streamAbort = new AbortController();
+		let streamAbort = new AbortController();
 		const sideSessionId = args.conversationKey
 			? `${cacheSessionId}:side:conversation:${args.conversationKey}`
 			: `${cacheSessionId}:side:${Snowflake.next()}`;
-		const options = this.prepareSimpleStreamOptions(
-			{
-				apiKey: this.#modelRegistry.resolver(model, cacheSessionId),
-				// Side-channel turns must not share OpenAI/Codex append-only
-				// conversation state with the main agent turn: IRC and /btw can run
-				// while the main turn is mid-tool-call. Keep the prompt-cache key
-				// stable, but isolate provider routing from the main conversation.
-				// Serialized BTW follow-ups reuse a topic-specific lineage; standalone
-				// side requests retain their unique request lineage.
-				sessionId: sideSessionId,
-				// Request controls (OpenAI effort updates) still replay the main
-				// conversation's, so the side request keeps its cached prefix.
-				parentSessionId: cacheSessionId,
-				promptCacheKey: this.getPromptCacheKeyForModel(model) ?? this.agent.sessionId,
-				preferWebsockets: resolveWebsocketPreference(this.settings, model),
-				providerSessionState: this.#providerSessionState,
-				reasoning: toReasoningEffort(this.thinkingLevel),
-				minimizeEffort: args.minimizeEffort,
-				// Budget-thinking transports can raise explicit caps to make room for their
-				// default thinking budget. A side turn's cap is a hard resource boundary.
-				disableReasoning: shouldDisableReasoning(this.thinkingLevel) || cappedBudgetThinking,
-				hideThinkingSummary: this.agent.hideThinkingSummary,
-				serviceTier: this.#models.effectiveServiceTier(model),
-				maxTokens: args.maxTokens,
-				signal: args.signal ? AbortSignal.any([args.signal, streamAbort.signal]) : streamAbort.signal,
-			},
-			model.provider,
-		);
-
-		if (args.tools === false) options.toolChoice = "none";
+		let route: { model: Model; thinkingLevel: ThinkingLevel | undefined; pinnedRole?: string } = {
+			model,
+			thinkingLevel: this.thinkingLevel,
+		};
+		const tried = new Set<string>();
+		let context = initialRequest.context;
+		/**
+		 * The exact request for one route, rebuilt from the captured snapshot and
+		 * that route's model, so a fallback never resends context converted for
+		 * the primary model (snapcompact reasoning and image views are per model).
+		 * Cached per route: selection builds it once to judge fit, and the attempt
+		 * that follows reuses those same bytes without mutating the parent model.
+		 */
+		const requestsByRoute = new Map<string, { context: Context; toolHistory: boolean }>([
+			[formatModelStringWithRouting(model), initialRequest],
+		]);
+		const requestFor = async (requestModel: Model) => {
+			const key = formatModelStringWithRouting(requestModel);
+			const cached = requestsByRoute.get(key);
+			if (cached) return cached;
+			assertEphemeralTurnReady();
+			const request = await this.#buildEphemeralRequest(snapshot, requestModel, args);
+			requestsByRoute.set(key, request);
+			return request;
+		};
+		// Eligibility judges the frozen side request, not the live parent context:
+		// the parent's messages and provider usage do not describe what this turn sends.
+		const fitsFrozenSideContext = async (candidate: Model): Promise<boolean> => {
+			const request = await requestFor(candidate);
+			if (
+				args.maxContextBytes !== undefined &&
+				Buffer.byteLength(JSON.stringify(request.context), "utf8") > args.maxContextBytes
+			) {
+				return false;
+			}
+			return this.#frozenSideContextFitsModel(candidate, request.context);
+		};
+		const makeOptions = (requestModel: Model) =>
+			this.prepareSimpleStreamOptions(
+				{
+					apiKey: this.#modelRegistry.resolver(requestModel, cacheSessionId),
+					// Side-channel turns must not share OpenAI/Codex append-only
+					// conversation state with the main agent turn: IRC and /btw can run
+					// while the main turn is mid-tool-call. Keep the prompt-cache key
+					// stable, but isolate provider routing from the main conversation.
+					// Serialized BTW follow-ups reuse a topic-specific lineage; standalone
+					// side requests retain their unique request lineage.
+					sessionId: sideSessionId,
+					// Request controls (OpenAI effort updates) still replay the main
+					// conversation's, so the side request keeps its cached prefix.
+					parentSessionId: cacheSessionId,
+					promptCacheKey: this.getPromptCacheKeyForModel(requestModel) ?? this.agent.sessionId,
+					preferWebsockets: resolveWebsocketPreference(this.settings, requestModel),
+					providerSessionState: this.#providerSessionState,
+					reasoning: toReasoningEffort(route.thinkingLevel),
+					minimizeEffort: args.minimizeEffort,
+					disableReasoning:
+						shouldDisableReasoning(route.thinkingLevel) ||
+						(args.maxTokens !== undefined &&
+							(requestModel.thinking?.mode === "budget" ||
+								requestModel.thinking?.mode === "anthropic-budget-effort")),
+					hideThinkingSummary: this.agent.hideThinkingSummary,
+					serviceTier: this.#models.effectiveServiceTier(requestModel),
+					maxTokens: args.maxTokens,
+					signal: args.signal ? AbortSignal.any([args.signal, streamAbort.signal]) : streamAbort.signal,
+				},
+				requestModel.provider,
+			);
 
 		let providerReplyText = "";
 		let emittedReplyText = "";
@@ -15914,6 +16094,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				});
 			}
 		};
+		const acceptsSideModel = (candidate: Model): boolean =>
+			!(args.maxTokens !== undefined && ephemeralMaxTokensRejection(candidate)) &&
+			!(
+				args.tools === false &&
+				(requiresNativeTools(candidate) || (toolHistory && requiresToolFreeHistoryForToolOptOut(candidate)))
+			);
 		assertEphemeralTurnReady();
 		try {
 			const source = await this.#sideStreamFn(model, context, options);
@@ -15950,6 +16136,27 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					reportUsage(event.error);
 					throw new Error(event.error.errorMessage || "Ephemeral turn failed");
 				}
+				if (!failure) break;
+				// A terminal error event need not close a custom provider's iterator.
+				streamAbort.abort();
+				streamAbort = new AbortController();
+				// Never append a second answer after text has already reached the panel.
+				const next =
+					!providerReplyText &&
+					(await this.#recovery.nextSideRequestFallback(
+						failure,
+						route,
+						tried,
+						args.signal,
+						acceptsSideModel,
+						fitsFrozenSideContext,
+					));
+				assertEphemeralTurnReady();
+				if (!next)
+					throw new Error(
+						`${failure.errorMessage || "Ephemeral turn failed"}. No eligible fallback remains; retry /btw or check retry.fallbackChains and provider credentials.`,
+					);
+				route = next;
 			}
 		} catch (error) {
 			streamAbort.abort();
@@ -15981,6 +16188,93 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			replyText:
 				args.dedupeReply === false ? replyText.trim() : dedupeEphemeralReply(replyText.trim(), args.replyMaxBytes),
 			assistantMessage: sanitizedMessage,
+		};
+	}
+
+	/**
+	 * Build the exact provider request for one side-turn route from the captured
+	 * snapshot. The snapshot is the original AgentMessage list, so per-model
+	 * conversion (snapcompact reasoning/image views) and the shared context
+	 * transforms are applied to it, never to context converted for another model.
+	 */
+	async #buildEphemeralRequest(
+		snapshot: AgentMessage[],
+		requestModel: Model,
+		args: EphemeralTurnOptions,
+	): Promise<{ context: Context; toolHistory: boolean }> {
+		const llmMessages = await this.convertMessagesToLlm(snapshot, args.signal, requestModel);
+		const sideContext = await this.agent.buildSideRequestContext(llmMessages, undefined, args.signal);
+		const toolHistory = sideContext.messages.some(
+			message =>
+				message.role === "toolResult" ||
+				(message.role === "assistant" &&
+					Array.isArray(message.content) &&
+					message.content.some(block => block.type === "toolCall")),
+		);
+		// Apply after context transforms, without mutating a potentially shared context.
+		const context = obfuscateProviderContext(
+			this.#obfuscator,
+			args.tools === false ? { ...sideContext, tools: [] } : sideContext,
+		);
+		return { context, toolHistory };
+	}
+
+	/**
+	 * Whether the frozen side request fits `model`'s usable window. Counts the
+	 * exact system prompt, tool schemas and messages this route would send, read
+	 * through `model`'s tokenizer, against the same reserve policy compaction
+	 * uses (`promptBudgetTokens`). The live parent context and its provider
+	 * usage describe a different request and must not decide this.
+	 */
+	#frozenSideContextFitsModel(model: Model, context: Context): boolean {
+		const contextWindow = model.contextWindow ?? 0;
+		if (contextWindow <= 0) return true;
+		const budget = promptBudgetTokens(contextWindow, resolveModelCompactionSettings(this.settings, model));
+		const tokenizerOptions = {
+			nativeHistoryReplay: openAIResponsesReplaysNativeHistory(model, this.#providerSessionState),
+		};
+		const tokenizer = this.agent.tokenizer.countsAlike(model, tokenizerOptions)
+			? this.agent.tokenizer
+			: new Tokenizer(model, tokenizerOptions);
+		const nonMessageTokens =
+			tokenizer.countTokens(context.systemPrompt ?? []) +
+			estimateContextToolSchemaTokens(context.tools ?? [], tokenizer, model, {
+				sourceRevision: this.settings.revision,
+				pruneDescriptions: this.agent.prunesToolDescriptions?.(model) === true,
+			});
+		const messageTokens = tokenizer.countMessages(context.messages, { excludeEncryptedReasoning: true });
+		return nonMessageTokens + messageTokens <= budget;
+	}
+
+	/** A thrown provider failure in the shape `nextSideRequestFallback` classifies. */
+	#providerFailureMessage(model: Model, error: unknown): AssistantMessage {
+		const carriedMessage = (error as { errorMessage?: unknown } | null)?.errorMessage;
+		const errorMessage =
+			typeof carriedMessage === "string" && carriedMessage.length > 0
+				? carriedMessage
+				: error instanceof Error
+					? error.message
+					: String(error);
+		const errorStatus = AIError.status(error);
+		return {
+			role: "assistant",
+			content: [],
+			errorMessage,
+			...(errorStatus !== undefined ? { errorStatus } : {}),
+			errorId: AIError.classify(error),
+			api: model.api,
+			provider: model.provider,
+			model: model.id,
+			usage: {
+				input: 0,
+				output: 0,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: 0,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+			},
+			stopReason: "error",
+			timestamp: Date.now(),
 		};
 	}
 
@@ -16432,6 +16726,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			if (previousSessionState.sessionId !== this.sessionManager.getSessionId()) {
 				this.#notifySessionChangeCallbacks();
 			}
+			if (switchingToDifferentSession) this.sessionManager.appendHostEvent("resume", "command");
 			generationSettled.resolve();
 			this.#sessionGenerationSettled = previousSessionGenerationSettled;
 			if (modelFallbackWarning) {

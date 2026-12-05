@@ -122,4 +122,62 @@ describe("buildUsageReportText", () => {
 		expect(text).toContain("account 2: $5.00 left");
 		expect(text).not.toContain("unknown used");
 	});
+
+	it("prints pace beside the reset and honours retry.usageReservePct", async () => {
+		const now = Date.now();
+		const day = 86_400_000;
+		const weekly = (usedFraction: number): UsageReport => ({
+			provider: "anthropic",
+			fetchedAt: now,
+			metadata: { email: "a@test" },
+			limits: [
+				{
+					id: "anthropic:7d",
+					label: "Weekly",
+					scope: { provider: "anthropic", windowId: "7d" },
+					window: { id: "7d", label: "7d", durationMs: 7 * day, resetsAt: now + 3 * day },
+					amount: { usedFraction, unit: "percent" },
+				},
+			],
+		});
+		const render = (usedFraction: number) =>
+			buildUsageReportText({
+				session: {
+					model: undefined,
+					fetchUsageReports: async () => [weekly(usedFraction)],
+					getSessionStats: () => ({}),
+				},
+				settings: Settings.isolated({}),
+			} as never);
+
+		expect(await render(0.5)).toMatch(/resets in 3d \u00b7 on pace/);
+		expect(await render(0.8)).toMatch(/resets in 3d \u00b7 empty in 1d/);
+	});
+});
+it("names paid-route spend beside the session spend", async () => {
+	const text = await buildUsageReportText({
+		session: {
+			model: undefined,
+			fetchUsageReports: async () => [
+				{
+					provider: "test-provider",
+					fetchedAt: Date.now(),
+					limits: [
+						{
+							id: "daily",
+							label: "Daily",
+							scope: { provider: "test-provider" },
+							amount: { used: 1, usedFraction: 0.1, unit: "requests" },
+						},
+					],
+				},
+			],
+			getSessionStats: () => ({
+				paidRoutes: { calls: 2, cost: 0.15, byProvider: { openrouter: { calls: 2, cost: 0.15 } } },
+			}),
+		},
+		settings: Settings.isolated({}),
+	} as never);
+	expect(text).toContain("Session spend");
+	expect(text).toContain("Paid routes: 2 calls, $0.1500 (openrouter 2 / $0.1500)");
 });
