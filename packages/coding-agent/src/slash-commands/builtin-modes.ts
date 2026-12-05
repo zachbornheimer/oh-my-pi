@@ -392,16 +392,17 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				return;
 			}
 			const resolved = resolveSessionModelSelector(selector, runtime.session, runtime.settings);
-			if (!resolved.model) return usage(`Unknown model: ${selector}`, runtime);
+			const model = resolved.model;
+			if (!model) return usage(`Unknown model: ${selector}`, runtime);
 			return changeModel(runtime, "Failed to switch model", async () => {
 				if (resolved.configuredRole) {
-					await runtime.session.setModelTemporary(resolved.model, resolved.thinkingLevel, {
+					await runtime.session.setModelTemporary(model, resolved.thinkingLevel, {
 						role: resolved.configuredRole,
 					});
 				} else {
-					await runtime.session.setModelTemporary(resolved.model, resolved.thinkingLevel);
+					await runtime.session.setModelTemporary(model, resolved.thinkingLevel);
 				}
-				return `Session-only model: ${formatModelString(resolved.model)}.`;
+				return `Session-only model: ${formatModelString(model)}.`;
 			});
 		},
 		handleTui: async (command, runtime) => {
