@@ -240,6 +240,40 @@ describe("archive prelude", () => {
 			"since must be before until",
 		);
 	});
+
+	it("an unknown archive field names the called method", async () => {
+		const unknown = await call({ action: "sessions", query: "autogoal", limit: 1 }).then(
+			() => {
+				throw new Error("expected archive.sessions to reject query");
+			},
+			(error: unknown) => error,
+		);
+		expect(unknown).toBeInstanceOf(Error);
+		const message = unknown instanceof Error ? unknown.message : String(unknown);
+		expect(message).toContain("archive.sessions");
+		expect(message).toContain("query");
+		expect(message).toContain("archive.search");
+		for (const other of ["projects", "prompts", "calls", "grep", "stats", "messages"]) {
+			expect(message).not.toContain(other);
+		}
+
+		const sessions = await call<ArchiveSession[]>({ action: "sessions", limit: 1 });
+		expect(sessions).toHaveLength(1);
+
+		const missing = await call({ action: "grep" }).then(
+			() => {
+				throw new Error("expected archive.grep to reject a missing pattern");
+			},
+			(error: unknown) => error,
+		);
+		expect(missing).toBeInstanceOf(Error);
+		const grepMessage = missing instanceof Error ? missing.message : String(missing);
+		expect(grepMessage).toContain("archive.grep");
+		expect(grepMessage).toContain("pattern");
+		for (const other of ["projects", "prompts", "calls", "stats", "messages", "sessions"]) {
+			expect(grepMessage).not.toContain(other);
+		}
+	});
 });
 
 describe("archive activity", () => {

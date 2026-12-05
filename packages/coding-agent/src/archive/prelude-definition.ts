@@ -49,13 +49,16 @@ const callFilter = {
 	"subagents?": "boolean",
 } as const;
 
-const paramsSchema = type({ action: "'projects'", "limit?": limit, ...windowed })
-	.or({ action: "'sessions' | 'recaps'", ...scoped })
-	.or({ action: "'session'", id: "string > 0", "limit?": limit, "+": "reject" })
-	.or({ action: "'prompts'", "query?": "string > 0", ...scoped })
-	.or({ action: "'search'", query: "string > 0", ...scoped })
-	.or({ action: "'calls'", ...callFilter, "limit?": recordLimit, ...windowed })
-	.or({
+/** One method's arguments. `action` is the method the prelude called, already known to the caller. */
+const methodSchemas = {
+	projects: type({ action: "'projects'", "limit?": limit, ...windowed }),
+	sessions: type({ action: "'sessions'", ...scoped }),
+	recaps: type({ action: "'recaps'", ...scoped }),
+	session: type({ action: "'session'", id: "string > 0", "limit?": limit, "+": "reject" }),
+	prompts: type({ action: "'prompts'", "query?": "string > 0", ...scoped }),
+	search: type({ action: "'search'", query: "string > 0", ...scoped }),
+	calls: type({ action: "'calls'", ...callFilter, "limit?": recordLimit, ...windowed }),
+	grep: type({
 		action: "'grep'",
 		pattern,
 		"sources?": type("'user' | 'assistant' | 'thinking' | 'args' | 'result'").array().atLeastLength(1),
@@ -65,22 +68,22 @@ const paramsSchema = type({ action: "'projects'", "limit?": limit, ...windowed }
 		"subagents?": "boolean",
 		"limit?": recordLimit,
 		...windowed,
-	})
-	.or({
+	}),
+	stats: type({
 		action: "'stats'",
 		"by?": "'tool' | 'day' | 'model' | 'version' | 'project' | 'session'",
 		...callFilter,
 		"limit?": limit,
 		...windowed,
-	})
-	.or({
+	}),
+	messages: type({
 		action: "'messages'",
 		id: "string > 0",
 		"kinds?": type("'user' | 'assistant' | 'thinking' | 'call' | 'result'").array().atLeastLength(1),
 		"limit?": recordLimit,
 		...windowed,
-	})
-	.or({
+	}),
+	transcript: type({
 		action: "'transcript'",
 		id: "string > 0",
 		"budget?": "500 <= number.integer <= 1000000",
@@ -94,7 +97,53 @@ const paramsSchema = type({ action: "'projects'", "limit?": limit, ...windowed }
 		}),
 		"turns?": type("number.integer").or(type(["number.integer", "number.integer"])),
 		...windowed,
+	}),
+} as const;
+
+const paramsSchema = methodSchemas.projects
+	.or(methodSchemas.sessions)
+	.or(methodSchemas.recaps)
+	.or(methodSchemas.session)
+	.or(methodSchemas.prompts)
+	.or(methodSchemas.search)
+	.or(methodSchemas.calls)
+	.or(methodSchemas.grep)
+	.or(methodSchemas.stats)
+	.or(methodSchemas.messages)
+	.or(methodSchemas.transcript);
+
+const archiveMethods = Object.keys(methodSchemas).join(", ");
+
+/**
+ * Failures of the method the call named, not of every method. An unknown field names the call that takes it when
+ * another method does (`query` is `archive.search`).
+ */
+function archiveArgumentError(parameters: unknown, parsed: type.errors): string {
+	const action = parameters !== null && typeof parameters === "object" ? Reflect.get(parameters, "action") : undefined;
+	const method = typeof action === "string" ? methodSchemas[action as keyof typeof methodSchemas] : undefined;
+	if (method === undefined) {
+		const shown = typeof action === "string" ? JSON.stringify(action) : "missing";
+		return `archive action must be one of ${archiveMethods} (was ${shown})`;
+	}
+	const own = method(parameters);
+	const failures = own instanceof type.errors ? [...own] : [...parsed];
+	const lines = failures.map(failure => {
+		if (failure.code !== "undeclared") return `archive.${action}: ${failure.message}`;
+		const field = String(failure.path[0] ?? "");
+		const owner = (Object.keys(methodSchemas) as (keyof typeof methodSchemas)[]).find(name => {
+			const accepted = methodSchemas[name]({ action: name, [field]: failure.data });
+			return !(accepted instanceof type.errors) || ![...accepted].some(item => item.code === "undeclared");
+		});
+		const where =
+			owner === undefined
+				? ""
+				: field === "query" && owner === "search"
+					? "; archive.search takes a query"
+					: `; archive.${owner} takes ${field}`;
+		return `archive.${action} does not take ${field}${where}`;
 	});
+	return lines.join("\n");
+}
 
 type ArchiveParams = typeof paramsSchema.infer;
 
@@ -231,8 +280,7 @@ export function createArchivePrelude(session: ToolSession): HostEvalPreludeDefin
 		enabled: () => cfgArchiveEnabled.get(session.settings) === true,
 		invoke: async (parameters, context) => {
 			const parsed = paramsSchema(parameters);
-			if (parsed instanceof type.errors)
-				throw new ToolError(`archive received invalid arguments: ${parsed.summary}`);
+			if (parsed instanceof type.errors) throw new ToolError(archiveArgumentError(parameters, parsed));
 			const view = await archiveView(parsed, session.cwd, context.signal);
 			return { content: [{ type: "text", text: view.text }], details: view.records };
 		},
