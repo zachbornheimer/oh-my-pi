@@ -4360,7 +4360,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		source?: string,
 		supersedes?: { topic?: string; clears?: readonly string[] },
 	): void {
-		this.#emit({ type: "notice", level, message, source, ...(supersedes ? { topic: supersedes.topic, clears: supersedes.clears } : {}) });
+		this.#emit({
+			type: "notice",
+			level,
+			message,
+			source,
+			...(supersedes ? { topic: supersedes.topic, clears: supersedes.clears } : {}),
+		});
 	}
 
 	#recordToolExecutionStart(event: Extract<AgentEvent, { type: "tool_execution_start" }>): void {
@@ -7819,6 +7825,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 */
 	get servingModel(): ServingModel | undefined {
 		return this.#recovery.servingModel;
+	}
+
+	/** Selector the active retry fallback replaced, when one is armed. */
+	get activeRetryFallbackOriginalSelector(): string | undefined {
+		return this.#recovery.activeRetryFallbackOriginalSelector;
 	}
 
 	/** Install the interactive decision surface for reserve-triggered model changes; it waits for the user mid-turn. */
