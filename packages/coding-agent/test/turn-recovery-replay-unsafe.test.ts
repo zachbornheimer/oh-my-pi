@@ -1361,6 +1361,31 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 		expect(recovery.resolveRetryFallbackRole(`${other.provider}/${other.id}`, other)).toBe("default");
 	});
 
+	it("drops a manual slow selection after the first hop and walks the default chain", () => {
+		const slowPrimary = getBundledModel("anthropic", "claude-opus-4-6");
+		const paid = getBundledModel("openai", "gpt-4o-mini");
+		if (!slowPrimary || !paid) throw new Error("Expected bundled slow and paid models");
+		const hop = `${model.provider}/${model.id}`;
+		const recovery = new TurnRecovery(
+			createHost(model, modelRegistry, {
+				lastModelChangeRole: "slow",
+				modelRoles: {
+					default: hop,
+					slow: `${slowPrimary.provider}/${slowPrimary.id}`,
+				},
+				fallbackChains: {
+					slow: [`${slowPrimary.provider}/${slowPrimary.id}`, hop],
+					default: [hop, `${paid.provider}/${paid.id}`],
+				},
+			}),
+		);
+		// A manual @slow switch stays on the slow chain after the first hop, even when that hop is default's primary.
+		expect(recovery.resolveRetryFallbackRole(hop, model)).toBe("slow");
+		expect(recovery.findRetryFallbackCandidates("slow", hop, model).map(candidate => candidate.id)).not.toContain(
+			paid.id,
+		);
+	});
+
 	// Gemini reports MALFORMED_FUNCTION_CALL when the model transcribes the call
 	// as text (`call:default_api:read{…}`). The text is committed, so the replay
 	// retry refuses the turn; the session must still recover by keeping the turn
