@@ -826,7 +826,7 @@ describe("ACP builtin slash commands", () => {
 
 		await executeAcpBuiltinSlashCommand("/switch @smol", runtime);
 
-		expect(temporarySpy).toHaveBeenCalledWith(available[1], undefined);
+		expect(temporarySpy).toHaveBeenCalledWith(available[1], undefined, { role: "smol" });
 	});
 
 	it("switch unknown: reports the selector and leaves the model alone", async () => {

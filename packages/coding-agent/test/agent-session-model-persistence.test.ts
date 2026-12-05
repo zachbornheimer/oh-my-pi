@@ -865,4 +865,19 @@ describe("AgentSession model persistence", () => {
 			),
 		).toEqual(["anthropic/claude-sonnet-4-5"]);
 	});
+
+	it("keeps a manual slow hop after hibernation instead of restoring the default model", () => {
+		expect(
+			getRestorableSessionModels(
+				{
+					default: "gw/anthropic/claude-sonnet-5-5",
+					slow: "gw/anthropic/claude-opus-5-5",
+					[EPHEMERAL_MODEL_CHANGE_ROLE]: "gw/xai-oauth/grok-4.7",
+				},
+				EPHEMERAL_MODEL_CHANGE_ROLE,
+				{ slow: ["gw/anthropic/claude-opus-5-5:auto", "gw/xai-oauth/grok-4.7"] },
+				"slow",
+			),
+		).toEqual(["gw/xai-oauth/grok-4.7", "gw/anthropic/claude-sonnet-5-5"]);
+	});
 });

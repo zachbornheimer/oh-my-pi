@@ -1361,7 +1361,7 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 		expect(recovery.resolveRetryFallbackRole(`${other.provider}/${other.id}`, other)).toBe("default");
 	});
 
-	it("drops a manual slow selection after the first hop and walks the default chain", () => {
+	it("keeps a manual slow selection on the slow chain after the first hop", () => {
 		const slowPrimary = getBundledModel("anthropic", "claude-opus-4-6");
 		const paid = getBundledModel("openai", "gpt-4o-mini");
 		if (!slowPrimary || !paid) throw new Error("Expected bundled slow and paid models");
