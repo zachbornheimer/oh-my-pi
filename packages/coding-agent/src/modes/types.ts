@@ -474,7 +474,8 @@ export interface InteractiveModeContext {
 	 * `subagents`, `pendingMessages`, `pendingShell`, `modelCycle`, `deferredCommand`, `progress`,
 	 * `attachments`, `editorGap`, `widgetsAbove`, `widgetsBelow`, `pills`, `tray` (feed {@link hud}
 	 * instead). Slots controllers fill: `ask`, `btw`, `omfg`, `cleanse`, `errorBanner` (via
-	 * {@link showPinnedError}), `report` (via {@link showCommandReport}).
+	 * {@link showPinnedError}), `credentialNotices` (retained account recovery warnings),
+	 * `report` (via {@link showCommandReport}).
 	 */
 	readonly shell: Shell;
 	/**
