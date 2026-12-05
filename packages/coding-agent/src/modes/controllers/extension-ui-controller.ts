@@ -393,7 +393,8 @@ export class ExtensionUiController {
 			setModel: async model => {
 				const key = await session.modelRegistry.getApiKey(model);
 				if (!key) return false;
-				await session.setModel(model);
+				const role = session.sessionManager.getLastModelChangeRole({ skipEphemeral: true });
+				await session.setModel(model, role && role !== "default" ? role : "default");
 				return true;
 			},
 			getThinkingLevel: () => session.thinkingLevel,
