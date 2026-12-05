@@ -40,6 +40,7 @@ import { initializeWithSettings, loadCapability } from "../discovery";
 import { buildRuleFromMarkdown, createSourceMeta } from "../discovery/helpers";
 import { ensureGrammar } from "../utils/grammars";
 import type { TtsrManager } from "../export/ttsr";
+import { bashMatcherDigest } from "../tools/bash-matcher-digest";
 
 export type TtsrAction = "test" | "list" | "scan";
 
@@ -420,14 +421,20 @@ async function runTest(args: TtsrTestArgs, json: boolean, cwd: string): Promise<
 		exitWithTtsrError(msg, json);
 	}
 
-	const { triggered, notTriggered } = await evaluate(manager, rules, snippet, context);
+// A tool that exposes `matcherDigest` is matched against that text live
+	// (`TtsrCoordinator.#checkStream`), so the test must match the same text or it
+	// reports a trigger the installed omp will not fire. Bash is the one such tool
+	// this command can resolve without a session: its digest drops a heredoc body
+	// whose opener's command is a remote shell (ZYS-13460).
+	const matched = source === "tool" && tool === "bash" ? bashMatcherDigest(snippet) : snippet;
+	const { triggered, notTriggered } = await evaluate(manager, rules, matched, context);
 
 	const report: TestReport = {
 		source,
 		tool,
 		filePath,
-		snippetPreview: previewSnippet(snippet),
-		snippetBytes: snippet.length,
+		snippetPreview: previewSnippet(matched),
+		snippetBytes: matched.length,
 		evaluated: rules.length,
 		triggered,
 		notTriggered,
