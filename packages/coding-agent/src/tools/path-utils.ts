@@ -24,7 +24,7 @@ import {
 	windowsPathToWslMount,
 } from "@oh-my-pi/pi-utils";
 import { InternalUrlRouter } from "../internal-urls";
-import rootSearchRefusedTemplate from "../prompts/tools/root-search-refused.md" with { type: "text" };
+import rootSearchRefusedTemplate from "../prompts/tools/root-search-refused.md" with { type: "text" }; // portable-home-ok: relative prompt import, not a home path
 import { type InternalUrlFilesystem, joinUrlPath, UrlFsError } from "../internal-urls/url-filesystem";
 import { ToolAbortError } from "./tool-errors";
 import { ToolError } from "./tool-errors";
@@ -1422,6 +1422,33 @@ export interface ResolvedExternalSearchUrl {
 	immutable?: boolean;
 }
 
+/** Suggest a unique suffix, case correction, or the nearest existing directory. */
+export async function missingPathRecovery(missing: string, cwd: string, signal?: AbortSignal): Promise<string | undefined> {
+	if (missing.includes("://")) return undefined;
+	const suffix = await findUniqueWorkspaceSuffix(missing, cwd, signal);
+	if (suffix) return `Did you mean \`${suffix.displayPath}\`?`;
+	let existing = path.resolve(cwd, missing);
+	const walked: string[] = [];
+	while (existing !== path.dirname(existing)) {
+		try { if ((await fs.promises.stat(existing)).isDirectory()) break; } catch {}
+		walked.unshift(path.basename(existing));
+		existing = path.dirname(existing);
+	}
+	let entries: fs.Dirent[];
+	try { entries = await fs.promises.readdir(existing, { withFileTypes: true }); } catch { return undefined; }
+	const where = formatPathRelativeToCwd(existing, cwd) || ".";
+	const twin = entries.find(entry => entry.name.toLowerCase() === walked[0]?.toLowerCase());
+	if (twin) return `Did you mean \`${path.join(where, twin.name)}\`? Names are case-sensitive.`;
+	const names = entries.map(entry => entry.isDirectory() ? `${entry.name}/` : entry.name).sort().slice(0, 12);
+	const more = entries.length - names.length;
+	return `\`${where}\` exists and holds: ${names.join(", ")}${more > 0 ? ` (+${more} more)` : ""}`;
+}
+
+export async function missingPathMessage(missing: string, cwd: string, signal?: AbortSignal): Promise<string> {
+	const recovery = await missingPathRecovery(missing, cwd, signal);
+	return recovery ? `Path not found: ${missing}. ${recovery}` : `Path not found: ${missing}`;
+}
+
 export interface ToolScopeOptions {
 	rawPaths: string[];
 	cwd: string;
@@ -1545,7 +1572,7 @@ export async function resolveToolSearchScope(opts: ToolScopeOptions): Promise<To
 	if (resolvedPathInputs.length > 1) {
 		const partition = await partitionExistingPaths(resolvedPathInputs, cwd, parseSearchPath, opts.filesystem);
 		if (partition.valid.length === 0) {
-			throw new ToolError(`Path not found: ${partition.missing.join(", ")}`);
+			throw new ToolError(await missingPathMessage(partition.missing.join(", "), cwd));
 		}
 		effectivePaths = partition.valid;
 		missingPaths = partition.missing;
@@ -1599,7 +1626,7 @@ export async function resolveToolSearchScope(opts: ToolScopeOptions): Promise<To
 			);
 		}
 		const hint = opts.multipathStatHint && rawPaths.length > 1 ? opts.multipathStatHint : "";
-		throw new ToolError(`Path not found: ${scopePath}${hint}`);
+		throw new ToolError(`${await missingPathMessage(scopePath, cwd)}${hint}`);
 	}
 
 	return {
