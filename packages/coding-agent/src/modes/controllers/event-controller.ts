@@ -3,8 +3,10 @@ import type { AssistantMessage, ImageContent } from "@oh-my-pi/pi-ai";
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import { getStreamingPartialJson } from "@oh-my-pi/pi-ai/utils/block-symbols";
 import { extractProviderRetryHint } from "@oh-my-pi/pi-ai/utils/retry-after";
-import { batch, isSettled, type Signal, signal } from "@oh-my-pi/pi-tui";
+import { batch, isSettled, jsx, type Signal, signal } from "@oh-my-pi/pi-tui";
 import { notifyTerminal } from "@oh-my-pi/pi-tui/driver/session";
+import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import { AnsiText } from "../../ui/transcript/ansi-text";
 import { formatDuration, isRecord, logger, sanitizeText } from "@oh-my-pi/pi-utils";
 import { INTENT_FIELD, toolIntentLabel } from "@oh-my-pi/pi-wire";
 import { extractTextContent } from "../../commit/utils";
@@ -1771,8 +1773,25 @@ export class EventController {
 		}
 	}
 
+	readonly #credentialNotices = new Map<string, string>();
 	async #handleNotice(event: Extract<AgentSessionEvent, { type: "notice" }>): Promise<void> {
 		const message = event.source ? `${event.source}: ${event.message}` : event.message;
+		if (event.source === "auth" && event.persistentKey !== undefined) {
+			this.#credentialNotices.delete(event.persistentKey);
+			if (event.message) this.#credentialNotices.set(event.persistentKey, event.message);
+			const slot = this.ctx.shell.dock.slot("credentialNotices");
+			if (this.#credentialNotices.size === 0) slot.clear();
+			else {
+				const messages = [...this.#credentialNotices.values()];
+				slot.set(() =>
+					jsx("col", {
+						children: () =>
+							messages.map(message => jsx(AnsiText, { text: currentTheme().fg("warning", message), padX: 1 })),
+					}),
+				);
+			}
+			return;
+		}
 		if (event.level === "error") {
 			this.ctx.showError(message);
 		} else if (event.level === "warning") {
