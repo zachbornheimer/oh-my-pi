@@ -35,6 +35,7 @@ describe("BUILTIN_SESSION_SLASH_COMMANDS catalog", () => {
 		expect(BUILTIN_SESSION_SLASH_COMMANDS.map(command => command.name)).toEqual([
 			"todo",
 			"session",
+			"omp",
 			"jobs",
 			"usage",
 			"stats",
@@ -56,8 +57,18 @@ describe("BUILTIN_SESSION_SLASH_COMMANDS catalog", () => {
 		]);
 	});
 
-	it("keeps the /omp alias on /session", () => {
-		expect(BUILTIN_SESSION_SLASH_COMMANDS.find(command => command.name === "session")?.aliases).toEqual(["omp"]);
+	it("registers /omp as its own command, not a /session alias", () => {
+		expect(BUILTIN_SESSION_SLASH_COMMANDS.find(command => command.name === "session")?.aliases).toBeUndefined();
+		expect(BUILTIN_SESSION_SLASH_COMMANDS.find(command => command.name === "omp")?.description).toBe(
+			"Copy this session's ID to the clipboard",
+		);
+	});
+});
+
+describe("/omp text handler", () => {
+	it("prints the current session id", async () => {
+		const { output } = await run("omp", "", { sessionId: "sess-1" });
+		expect(output).toHaveBeenCalledWith("sess-1");
 	});
 });
 
