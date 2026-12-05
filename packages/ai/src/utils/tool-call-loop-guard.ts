@@ -212,8 +212,7 @@ export class ToolCallLoopGuard {
 		// verbatim. Digits inside path-like tokens of free-form strings (shell
 		// commands) stay too. Legitimate pagination and sweeps over distinct
 		// files read as distinct turns.
-		const textRepeats =
-			assistantText.length > 0 && assistantText === this.#lastAssistantText;
+		const textRepeats = assistantText.length > 0 && assistantText === this.#lastAssistantText;
 		const exactRepeat = textRepeats && turnHash === this.#lastHash;
 		const normalizedRepeat = textRepeats && normalizedHash === this.#lastNormalizedHash;
 		if (exactRepeat || normalizedRepeat) {
