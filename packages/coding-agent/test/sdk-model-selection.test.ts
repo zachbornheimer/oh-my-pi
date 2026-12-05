@@ -983,8 +983,9 @@ describe("createAgentSession deferred model pattern resolution", () => {
 				},
 				toolNames: ["grep", "find"],
 			});
-			expect(session.getEnabledToolNames().includes("find")).toBe(cachedJudge);
-			expect(session.getFindHintVisible()).toBe(cachedJudge);
+			// Exact content and name search need no judge, so `find` is on whatever the catalog holds.
+			expect(session.getEnabledToolNames()).toContain("find");
+			expect(session.getFindHintVisible()).toBe(true);
 			expect(offlineReadsFinished).toBe(cachedJudge);
 			if (cachedJudge) {
 				expect(modelRegistry.find("opencode-go", judgeId)?.api).toBe("typesafe");
@@ -993,7 +994,7 @@ describe("createAgentSession deferred model pattern resolution", () => {
 				if (!hydrateDeferredModelCaches) throw new Error("Expected the host's offline catalog callback");
 				await hydrateDeferredModelCaches();
 				expect(offlineReadsFinished).toBe(true);
-				expect(session.getFindHintVisible()).toBe(false);
+				expect(session.getFindHintVisible()).toBe(true);
 			}
 		},
 	);
