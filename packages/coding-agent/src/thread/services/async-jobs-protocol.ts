@@ -153,6 +153,7 @@ export type AsyncJobManagerProtocol = {
 	releaseForegroundJob: RpcMethod<[jobId: string], void>;
 	getDeliveryState: RpcMethod<[filter: AsyncJobFilter | undefined], AsyncJobDeliveryState>;
 	hasPendingDeliveries: RpcMethod<[filter: AsyncJobFilter | undefined], boolean>;
+	isJobWatched: RpcMethod<[jobId: string], boolean>;
 	watchJobs: RpcMethod<[jobIds: string[]], number>;
 	unwatchJobs: RpcMethod<[jobIds: string[]], number>;
 	acknowledgeDeliveries: RpcMethod<[jobIds: string[]], number>;
