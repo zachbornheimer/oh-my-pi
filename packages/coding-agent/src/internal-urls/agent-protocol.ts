@@ -161,10 +161,25 @@ function extractJsonPath(data: unknown, segments: string[]): unknown {
  * in a long or resumed process is thousands of ids; only the closest few are
  * worth naming.
  */
+/** A promoted tool_call job id (`tc_1`). proc:// owns those rows; agent:// does not. */
+const TOOL_CALL_JOB_ID = /^tc_\d+$/;
+
+/**
+ * Ids a `Not found: <id>` error offers instead. Every `.md` in every
+ * registered artifacts dir plus every registered agent is a candidate, which
+ * in a long or resumed process is thousands of ids; only the closest few are
+ * worth naming. A `tc_N` id is a promoted tool_call job, so the hint names
+ * `proc://<id>` instead of `history://`, which cannot hold the job.
+ */
 function notFoundError(outputId: string, candidates: Iterable<string>): Error {
 	const unique = [...new Set(candidates)].filter(id => id !== outputId);
 	const suggestions = fuzzyFilter(unique, outputId, id => id).slice(0, MAX_ID_SUGGESTIONS);
-	const hint = suggestions.length > 0 ? `Did you mean: ${suggestions.join(", ")}` : "List agents with history://";
+	const hint =
+		suggestions.length > 0
+			? `Did you mean: ${suggestions.join(", ")}`
+			: TOOL_CALL_JOB_ID.test(outputId)
+				? `Read proc://${outputId} for the job`
+				: "List agents with history://";
 	return new Error(`Not found: ${outputId}\n${hint}`);
 }
 
