@@ -421,11 +421,7 @@ async function runTest(args: TtsrTestArgs, json: boolean, cwd: string): Promise<
 		exitWithTtsrError(msg, json);
 	}
 
-// A tool that exposes `matcherDigest` is matched against that text live
-	// (`TtsrCoordinator.#checkStream`), so the test must match the same text or it
-	// reports a trigger the installed omp will not fire. Bash is the one such tool
-	// this command can resolve without a session: its digest drops a heredoc body
-	// whose opener's command is a remote shell (ZYS-13460).
+	// Match the same local-command projection as BashTool.matcherDigest.
 	const matched = source === "tool" && tool === "bash" ? bashMatcherDigest(snippet) : snippet;
 	const { triggered, notTriggered } = await evaluate(manager, rules, matched, context);
 
@@ -433,8 +429,8 @@ async function runTest(args: TtsrTestArgs, json: boolean, cwd: string): Promise<
 		source,
 		tool,
 		filePath,
-		snippetPreview: previewSnippet(matched),
-		snippetBytes: matched.length,
+		snippetPreview: previewSnippet(snippet),
+		snippetBytes: snippet.length,
 		evaluated: rules.length,
 		triggered,
 		notTriggered,

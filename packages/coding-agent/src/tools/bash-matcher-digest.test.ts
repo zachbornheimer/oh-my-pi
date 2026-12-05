@@ -1,70 +1,67 @@
 import { describe, expect, test } from "bun:test";
 import { bashMatcherDigest } from "./bash-matcher-digest";
 
-/** The repro: an inner heredoc that only the remote host runs. */
-const REMOTE = [
-	"ssh -o BatchMode=yes zysys 'bash -s' <<'REMOTE'",
-	"cat > /tmp/x <<'SH'",
-	"echo hi",
-	"SH",
-	"REMOTE",
-].join("\n");
-
 describe("bashMatcherDigest", () => {
-	test("removes a heredoc body whose opener's command is a remote shell", () => {
-		expect(bashMatcherDigest(REMOTE)).toBe("ssh -o BatchMode=yes zysys 'bash -s' <<'REMOTE'\n");
+	test("removes nested remote body but preserves both outer syntax lines and local suffix", () => {
+		const header = "ssh -o BatchMode=yes zysys 'bash -s' <<'REMOTE'\n";
+		const suffix = "REMOTE\nsed -i s/a/b/ f\n";
+		expect(bashMatcherDigest(`${header}cat > /tmp/x <<'SH'\necho hi\nSH\n${suffix}`)).toBe(header + suffix);
 	});
 
-	test("keeps a local heredoc body", () => {
-		const local = "cat > out.txt <<'SH'\necho hi\nSH";
+	for (const prefix of [
+		"ssh", "autossh", "mosh", "/usr/bin/ssh", "A=1 ssh", "sudo -n ssh", "sudo -u root ssh",
+		"env -i A=1 ssh", "env -u HOME ssh", "nice ssh", "nice -n 5 ssh", "nice -5 ssh",
+		"timeout 30 ssh", "timeout -k 2 30 ssh", "nohup ssh", "setsid -w ssh", "exec -a remote ssh",
+		"A=1 sudo -u root env B=2 timeout 30 ssh",
+	]) {
+		test(`recognizes ${prefix}`, () => {
+			const header = `${prefix} host << 'E'\n`;
+			expect(bashMatcherDigest(`${header}sleep 2\nE\n`)).toBe(`${header}E\n`);
+		});
+	}
+
+	test("accepts adjacent operators, mixed-quoted delimiters, and tab-stripped closers", () => {
+		expect(bashMatcherDigest("ssh host<<E'OF'\nsleep 2\nEOF")).toBe("ssh host<<E'OF'\nEOF");
+		expect(bashMatcherDigest("ssh host <<-'E'\n\tsleep 2\n\tE\n")).toBe("ssh host <<-'E'\n\tE\n");
+	});
+
+	test("local heredoc bodies are opaque, including apparent remote openers", () => {
+		const local = "cat <<'LOCAL'\nssh host <<'REMOTE'\ncat > f <<X\nX\nREMOTE\nLOCAL\n";
 		expect(bashMatcherDigest(local)).toBe(local);
 	});
 
-	test("returns a command with no heredoc byte-identical", () => {
-		for (const command of ["foo; sleep 2", "while :; do sleep 1; done", "ssh host 'cat > /tmp/x'", "echo ok"]) {
-			expect(bashMatcherDigest(command)).toBe(command);
-		}
+	test("consumes mixed local and remote pipeline bodies in opener order", () => {
+		const header = "cat <<LOCAL | ssh host <<REMOTE\n";
+		expect(bashMatcherDigest(`${header}keep\nLOCAL\nsleep 2\nREMOTE\necho end\n`))
+			.toBe(`${header}keep\nLOCAL\nREMOTE\necho end\n`);
 	});
 
-	test("does not treat << inside a quoted string as an opener", () => {
-		const quoted = "echo 'ssh host <<'\"'\"'REMOTE'\ncat > /tmp/x\nREMOTE";
-		expect(bashMatcherDigest(quoted)).toBe(quoted);
+	test("consumes multiple heredocs attached to one remote command", () => {
+		expect(bashMatcherDigest("ssh host <<A <<B\none\nA\ntwo\nB\n"))
+			.toBe("ssh host <<A <<B\nA\nB\n");
 	});
 
-	test("recognizes a remote shell behind an env assignment and a wrapper prefix", () => {
-		const wrapped = "FOO=1 sudo -n timeout 30 ssh host 'bash -s' <<TAG\ncat > /tmp/x <<'SH'\nSH\nTAG";
-		expect(bashMatcherDigest(wrapped)).toBe("FOO=1 sudo -n timeout 30 ssh host 'bash -s' <<TAG\n");
+	test("keeps local commands before and after remote heredocs", () => {
+		const input = "echo local; ssh host <<E\nsleep 2\nE\ncat > out <<L\nkeep\nL\n";
+		expect(bashMatcherDigest(input)).toBe("echo local; ssh host <<E\nE\ncat > out <<L\nkeep\nL\n");
 	});
 
-	test("recognizes autossh and mosh, and a path-qualified ssh", () => {
-		for (const opener of ["autossh", "mosh", "/usr/bin/ssh"]) {
-			const command = `${opener} host <<'E'\ncat > f <<'X'\nX\nE`;
-			expect(bashMatcherDigest(command)).toBe(`${opener} host <<'E'\n`);
-		}
+	test("ignores operators in quotes and comments, and here-strings", () => {
+		for (const command of [
+			"ssh host 'cat > f <<EOF'\n", 'echo "ssh host <<E"\nsleep 2\nE\n',
+			"echo ok # ssh host <<E\nsleep 2\nE\n", "ssh host <<< 'sleep 2'\necho local\n",
+		]) expect(bashMatcherDigest(command)).toBe(command);
 	});
 
-	test("removes only the remote body when a local producer pipes into the remote shell", () => {
-		const piped = "cat <<'LOCAL'\nkeep me\nLOCAL\n | ssh host 'bash -s' <<'REMOTE'\ncat > /tmp/x\nREMOTE";
-		expect(bashMatcherDigest(piped)).toBe("cat <<'LOCAL'\nkeep me\nLOCAL\n | ssh host 'bash -s' <<'REMOTE'\n");
+	test("preserves local controls and no-heredoc commands byte-identically", () => {
+		for (const command of [
+			"cat > out.txt <<'SH'\necho hi\nSH\n", "sed -i s/a/b/ f", "foo; sleep 2",
+			"while :; do sleep 1; done", "ssh host 'cat > /tmp/x'", "echo ssh <<E\nsleep 2\nE\n",
+		]) expect(bashMatcherDigest(command)).toBe(command);
 	});
 
-	test("removes a nested heredoc with the outer remote body", () => {
-		const nested = "ssh host <<'OUTER'\ncat <<'INNER'\nsecret\nINNER\nOUTER";
-		expect(bashMatcherDigest(nested)).toBe("ssh host <<'OUTER'\n");
-	});
-
-	test("keeps a heredoc whose opener is a local command chained after the remote shell", () => {
-		const chained = "ssh host uptime; cat > out.txt <<'SH'\necho hi\nSH";
-		expect(bashMatcherDigest(chained)).toBe(chained);
-	});
-
-	test("matches a tab-indented delimiter of a <<- opener", () => {
-		const stripped = "ssh host <<-'E'\ncat > f\n\tE";
-		expect(bashMatcherDigest(stripped)).toBe("ssh host <<-'E'\n");
-	});
-
-	test("leaves an unclosed heredoc in place", () => {
-		const unclosed = "ssh host <<'E'\ncat > f";
-		expect(bashMatcherDigest(unclosed)).toBe(unclosed);
+	test("strips unfinished streamed remote body through EOF", () => {
+		expect(bashMatcherDigest("ssh host <<E\nsleep 2")).toBe("ssh host <<E\n");
+		expect(bashMatcherDigest("cat <<E\nsleep 2")).toBe("cat <<E\nsleep 2");
 	});
 });
