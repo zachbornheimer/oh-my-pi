@@ -13,7 +13,7 @@ import type { CostCapRefusal } from "../src/session/cost-gate";
 import { createAssistantMessage } from "./helpers/agent-session-setup";
 
 /** Prompt results for a fake session whose streaming state the test drives. */
-function createHarness() {
+function createHarness(accepted = true) {
 	const frames: object[] = [];
 	const session = {
 		isStreaming: false,
@@ -21,7 +21,9 @@ function createHarness() {
 		queuedMessageCount: 0,
 		isRunActive: false,
 	};
-	const results = new RpcPromptResults(session, frame => frames.push(frame));
+	const results = new RpcPromptResults(session, frame => frames.push(frame), undefined, {
+		completionAccepted: () => accepted,
+	});
 	return { frames, session, results };
 }
 
@@ -419,4 +421,16 @@ test("a no-turn extension send outside a prompt scope does not leak a rejection"
 		process.off("unhandledRejection", onUnhandled);
 	}
 	expect(unhandled).toEqual([]);
+});
+
+test("a blocked terminal completion never reports successful prompt_result", async () => {
+	const { frames, results } = createHarness(false);
+	const ticket = results.begin("blocked");
+	results.observe(agentStart);
+	results.observe(agentEnd([assistant()]));
+	results.settle(ticket);
+	await flushFrames();
+	expect(frames).toEqual([
+		outcome("blocked", "error", { error: { message: "Completion was not accepted", retryable: false } }),
+	]);
 });

@@ -26,6 +26,8 @@ const message = (overrides: Partial<AssistantMessage>): AssistantMessage => ({
 function mockSession(messages: AssistantMessage[], settledAs?: AssistantMessage) {
 	const disposed: Array<AgentSessionDisposeOptions | undefined> = [];
 	let settled = false;
+	let completionAccepted = true;
+	let stopObligations: Array<{ id: string }> = [];
 	const session = {
 		state: { messages },
 		getLastAssistantMessage: () => (settled && settledAs ? settledAs : messages.at(-1)),
@@ -38,6 +40,12 @@ function mockSession(messages: AssistantMessage[], settledAs?: AssistantMessage)
 			onPersistenceNotice: () => () => {},
 		},
 		extensionRunner: undefined,
+		get completionAccepted() {
+			return completionAccepted;
+		},
+		get stopObligations() {
+			return stopObligations;
+		},
 		subscribe: () => () => {},
 		prompt: async () => {},
 		disableStopTimeTodoReminders: () => {},
@@ -53,7 +61,14 @@ function mockSession(messages: AssistantMessage[], settledAs?: AssistantMessage)
 			disposed.push(options);
 		},
 	} as unknown as AgentSession;
-	return { session, disposed };
+	return {
+		session,
+		disposed,
+		rejectCompletion() {
+			completionAccepted = false;
+			stopObligations = [{ id: "pending" }];
+		},
+	};
 }
 
 describe("Print-mode exit status", () => {
@@ -117,6 +132,15 @@ describe("Print-mode exit status", () => {
 		expect(stderr.join("")).not.toContain("Temporary API failure");
 	});
 
+	it("does not print an unaccepted answer and reports pending obligations", async () => {
+		const { session, rejectCompletion } = mockSession([
+			message({ content: [{ type: "text", text: "unaccepted answer" }] }),
+		]);
+		rejectCompletion();
+		expect(await runPrintMode(session, { mode: "text", messages: ["hello"] })).toBe(1);
+		expect(stdout.join("")).toBe("");
+		expect(stderr.join("")).toContain("1 stop obligation(s) remain pending");
+	});
 	it("prints thinking blocks only when printThoughts is enabled", async () => {
 		const reply = message({
 			content: [

@@ -201,6 +201,7 @@ export type {
 } from "../../modes/view-model/overlays/ask-dialog";
 
 import type { HtmlFormData, OptionNote } from "../../tools/html-form/data";
+import { type CompletionHookRegistration } from "./completion-hooks";
 export type { HtmlFormData, HtmlFormValue, OptionNote } from "../../tools/html-form/data";
 
 /** A submitted {@link ExtensionUIContext.formDialog}: form values and optional notes on selected options. */
@@ -2153,6 +2154,13 @@ export interface LoadedSourceProvenanceSnapshot {
 	readonly modules: ReadonlyMap<string, string>;
 }
 export interface ExtensionAPI {
+	/** Register an invisible host-owned completion gate. */
+	register(registration: CompletionHookRegistration): void;
+	/** Host-only required-work execution; never enters a model tool registry. */
+	registerStopAction(
+		name: string,
+		execute: (args: Record<string, unknown>, signal: AbortSignal, ctx: ExtensionContext) => Promise<void>,
+	): void;
 	// =========================================================================
 	// Module Access
 	// =========================================================================

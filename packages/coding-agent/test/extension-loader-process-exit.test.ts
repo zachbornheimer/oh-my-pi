@@ -93,7 +93,12 @@ void withHostGuard(async () => {
 
 		expect(process.exit).toBe(originalExit);
 		expect(process.reallyExit).toBe(originalReallyExit);
-		expect(extensionResult.extensions.map(extension => path.basename(extension.path))).toEqual(["extension-good.ts"]);
+		expect(extensionResult.extensions.map(extension => path.basename(extension.path))).toEqual([
+			"extension-top.ts",
+			"extension-factory.ts",
+			"extension-native.ts",
+			"extension-good.ts",
+		]);
 		expect(hookResult.hooks).toEqual([]);
 		const errors = [...extensionResult.errors, ...hookResult.errors].map(({ path, error }) => [
 			path,
