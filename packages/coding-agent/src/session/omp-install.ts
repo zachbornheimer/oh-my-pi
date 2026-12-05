@@ -116,7 +116,10 @@ export function installFromWhich(whichPath: string): OmpInstall | undefined {
 }
 
 export function resolveLaunchInstall(home: string = os.homedir()): OmpInstall | undefined {
-	return newerInstall(readMiseOmpInstalls(home)) ?? (whichOmpPath() ? installFromWhich(whichOmpPath()!) : undefined);
+	const fromMise = newerInstall(readMiseOmpInstalls(home));
+	if (fromMise !== undefined) return fromMise;
+	const whichPath = whichOmpPath();
+	return whichPath === undefined ? undefined : installFromWhich(whichPath);
 }
 
 /**
