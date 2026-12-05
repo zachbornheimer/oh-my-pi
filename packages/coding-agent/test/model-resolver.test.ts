@@ -1138,6 +1138,22 @@ describe("parseModelString", () => {
 	});
 });
 
+describe("parseModelString layered efforts", () => {
+	test("outer role effort overrides nested efforts without stripping literal opt-in suffixes", () => {
+		expect(parseModelString("google/gemini:low:high:auto", { allowAutoAlias: true })).toEqual({
+			provider: "google",
+			id: "gemini",
+			thinkingLevel: "auto",
+		});
+		expect(
+			parseModelString("router/runtime:max:high", {
+				allowMaxSuffix: true,
+				isLiteralModelId: (provider, id) => provider === "router" && id === "runtime:max",
+			}),
+		).toEqual({ provider: "router", id: "runtime:max", thinkingLevel: Effort.High });
+	});
+});
+
 describe("role alias helpers", () => {
 	test("resolveExplicitModelRole extracts aliases before expansion but never infers one from a model selector", () => {
 		const settings = roles({ reviewer: "openai/gpt-4o" });
