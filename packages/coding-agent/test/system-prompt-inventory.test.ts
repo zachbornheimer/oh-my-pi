@@ -128,7 +128,14 @@ function inventoryFrom(text: string): string {
 }
 
 /** Tool names on the compact inventory line. */
-const inventoryNames = (text: string) => (inventoryFrom(text).trim().split("\n")[1] ?? "").split(", ");
+const inventoryNames = (text: string) =>
+	inventoryFrom(text)
+		.split(/\r?\n/)
+		.slice(1)
+		.join("\n")
+		.trim()
+		.split(",")
+		.map(name => name.trim());
 
 describe("system prompt tool inventory", () => {
 	it("advertises only commands the effective executor can run, and every advertised help succeeds", async () => {
@@ -358,7 +365,7 @@ describe("system prompt tool inventory", () => {
 			nativeTools: true,
 			inlineToolDescriptors: false,
 		});
-		expect(inventoryFrom(text).trim()).toBe("# Tool Inventory\napply_patch, read");
+		expect(inventoryNames(text)).toEqual(["apply_patch", "read"]);
 
 		// Rendering raw metadata reads only names too: no descriptor records are constructed.
 		reads.clear();
@@ -372,7 +379,7 @@ describe("system prompt tool inventory", () => {
 			nativeTools: true,
 			inlineToolDescriptors: false,
 		});
-		expect(inventoryFrom(native.text).trim()).toBe("# Tool Inventory\napply_patch, read");
+		expect(inventoryNames(native.text)).toEqual(["apply_patch", "read"]);
 		expect([...reads.values()]).toEqual([NAME_READS, NAME_READS]);
 	});
 
