@@ -12,9 +12,11 @@
  * more monitored turn as a background job of its parent: the lifecycle reviver
  * rebuilds it from its transcript, {@link runSubagentFollowUpTurn} goes on with the
  * cut-off turn and drives it to `yield` (then through the steps a stepped run had not
- * sent yet), and the parent receives the result as the
- * ordinary `async-result` of a job with the subagent's id, the id its first run's
- * job had, so a parent waiting on that job finds it again. A parent whose own
+ * sent yet). The native task's durable proof and regression contract authorizes
+ * completion; a successful worker exit alone never does. Live parent checks are
+ * re-registered by the stop hooks before the interrupted parent turn continues.
+ * The parent receives the verified result as the ordinary `async-result` of the
+ * original job, so a parent waiting on that job finds it again. A parent whose own
  * restored turn was cut off in the `task` call that spawned such subagents does not
  * replay that call ({@link ContinuingSubagents}): it would spawn them a second time.
  *
@@ -38,6 +40,7 @@ import type { PersistedSessionInit, SessionEntry } from "../session/session-entr
 import { extractSessionInit } from "../session/session-manager";
 import { collectSubSessions } from "../session/sub-sessions";
 import type { EventBus } from "../utils/event-bus";
+import { runRestoredAtaskTask } from "./atask-restore";
 import { runSubagentFollowUpTurn, softRequestBudgetFor } from "./executor";
 import { persistedAgentDefinition, persistedAgentName } from "./persisted-revive";
 import { readStepProgress } from "./steps";
@@ -106,6 +109,7 @@ export async function restoreSession(session: AgentSession, options: RestoreOpti
 	}
 	if (revivals.length > 0) logger.info("Restored interrupted subagents", { ids: revivals.map(r => r.id) });
 	await fillParkedToolCalls(session);
+	await session.recheckNativeTaskHooks?.();
 	const turn = await session.restoreInterruptedTurn(continuingOf(MAIN_AGENT_ID, revivals));
 	return { turn, subagents: revivals.map(revival => revival.id) };
 }
@@ -194,6 +198,7 @@ async function startRevival(
 	revivals: readonly Revival[],
 	options: RestoreOptions,
 ): Promise<void> {
+	if (manager.getJob(revival.id)) return;
 	const { id, ref, sessionFile, init } = revival;
 	const agentName = persistedAgentName(ref.displayName, init);
 	const steps = readStepProgress(revival.entries);
@@ -206,29 +211,40 @@ async function startRevival(
 		"task",
 		id,
 		async ({ signal }) => {
-			const result = await runSubagentFollowUpTurn({
-				id,
-				agent: persistedAgentDefinition(ref.displayName, init),
-				message: init.task,
-				restore: true,
-				continuing,
-				steps,
-				workPoolYieldItems: init.workPoolYieldItems,
-				outputSchema: init.outputSchema,
-				outputSchemaMode: init.outputSchemaMode,
-				signal,
-				eventBus: options.eventBus,
-				subagentEventBus: options.subagentEventBus,
-				artifactsDir: path.dirname(sessionFile),
-				maxRuntimeMs: cfgTaskMaxRuntimeMs.get(session.settings),
-				...softRequestBudgetFor(agentName, session.settings),
-			});
+			const sessionId = session.sessionManager.getSessionId?.();
+			if (!sessionId) throw new Error(`Atask verification parent session unavailable for restored worker ${id}`);
+			const result = await runRestoredAtaskTask(
+				{ sessionId, nativeId: id, signal },
+				async (_assignment, _workspace, _taskId, workerSignal) => {
+					const result = await runSubagentFollowUpTurn({
+						id,
+						agent: persistedAgentDefinition(ref.displayName, init),
+						message: init.task,
+						restore: true,
+						continuing,
+						steps,
+						workPoolYieldItems: init.workPoolYieldItems,
+						outputSchema: init.outputSchema,
+						outputSchemaMode: init.outputSchemaMode,
+						signal: workerSignal,
+						eventBus: options.eventBus,
+						subagentEventBus: options.subagentEventBus,
+						artifactsDir: path.dirname(sessionFile),
+						maxRuntimeMs: cfgTaskMaxRuntimeMs.get(session.settings),
+						...softRequestBudgetFor(agentName, session.settings),
+					});
+					if (result.aborted || result.exitCode !== 0 || result.error !== undefined) {
+						throw new AsyncJobError(
+							formatTaskResultSummary(result, { totalDurationMs: result.durationMs }),
+							result.structuredOutput,
+						);
+					}
+					return result;
+				},
+			);
+			if (!result) return "Restored task proof and regression verified without resuming the worker";
 			const text = formatTaskResultSummary(result, { totalDurationMs: result.durationMs });
-			const structuredOutput = result.structuredOutput;
-			if (result.aborted || result.exitCode !== 0 || result.error !== undefined) {
-				throw new AsyncJobError(text, structuredOutput);
-			}
-			return structuredOutput ? { text, structured: structuredOutput } : text;
+			return result.structuredOutput ? { text, structured: result.structuredOutput } : text;
 		},
 		{ id, agentId: id, ownerId: ref.parentId },
 	);
