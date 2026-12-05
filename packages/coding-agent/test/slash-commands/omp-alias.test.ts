@@ -7,19 +7,19 @@ import {
 import { CombinedAutocompleteProvider } from "@oh-my-pi/pi-coding-agent/autocomplete/autocomplete";
 
 describe("/omp slash command", () => {
-	it("resolves /omp to the session command", async () => {
-		expect(lookupBuiltinSlashCommand("omp")?.name).toBe("session");
+	it("resolves to its own command rather than /session", async () => {
+		expect(lookupBuiltinSlashCommand("omp")?.name).toBe("omp");
 		expect(BUILTIN_SLASH_COMMAND_RESERVED_NAMES.has("omp")).toBe(true);
 	});
 
-	it("suggests /omp as the session command in autocomplete", async () => {
+	it("suggests /omp in autocomplete", async () => {
 		const provider = new CombinedAutocompleteProvider([...BUILTIN_SLASH_COMMANDS], process.cwd());
 
 		const suggestions = await provider.getSuggestions(["/omp"], 0, 4);
 
 		expect(suggestions?.items[0]).toMatchObject({
 			value: "omp",
-			description: "Session management commands",
+			description: "Copy this session's ID to the clipboard",
 		});
 	});
 });

@@ -8,6 +8,7 @@ import {
 	selectChangelogEntries,
 } from "../utils/changelog";
 import { buildContextReportText } from "./helpers/context-report";
+import { copyToClipboard } from "../utils/clipboard";
 import { errorMessage } from "@oh-my-pi/pi-utils";
 import { handleMcpAcp } from "./helpers/mcp";
 import { openLocalFileInEditor } from "../modes/local-file-editor";
@@ -62,7 +63,6 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	},
 	{
 		name: "session",
-		aliases: ["omp"],
 		icon: "session",
 		description: "Session management commands",
 		acpDescription: "Show or configure the current session",
@@ -112,6 +112,20 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			else ctx.showStatus(SESSION_USAGE);
 			clearSubmittedText(runtime);
 		},
+	},
+	{
+		name: "omp",
+		icon: "session",
+		description: "Copy this session's ID to the clipboard",
+		acpDescription: "Show the current session ID",
+		handle: async (_command, runtime) => {
+			await runtime.output(runtime.session.sessionId);
+		},
+		handleTui: clearThen(async ctx => {
+			const sessionId = ctx.session.sessionId;
+			await copyToClipboard(sessionId);
+			ctx.showStatus(`Session ID copied: ${sessionId}`);
+		}),
 	},
 	{
 		name: "jobs",
