@@ -35,6 +35,7 @@
 - The package root no longer re-exports pi-tui components and helpers (`Text`, `Container`, `Markdown`, `Spacer`, the `modes/components` classes, `formTheme`, `styledSpans`, `compactText`, `rowsText`, `getSettingsListTheme`, …); it exports `ansiSpans` and the theme service instead.
 - Auto-learn tools are now named `autolearn_learn` and `autolearn_manage_skill` throughout the builtin registry, capture turns, and session tool activation. Managed-skill provenance keeps its existing generator identifiers.
 
+- `autostop_after` defaults to `never`, keeping interactive work alive when its terminal disconnects. A duration retains the disconnect exit; changing the setting also updates an already-started prepaint frame.
 - System prompt overrides and command templates now use Jinja-style syntax. Plain `{{ variable }}` placeholders and `$1` arguments still work; migrate Handlebars blocks and helpers using the system prompt customization guide.
 
 ### Added
