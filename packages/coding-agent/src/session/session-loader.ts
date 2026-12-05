@@ -203,7 +203,7 @@ async function readSqlHeaderId(filePath: string, storage: SessionStorage): Promi
 	return header?.type === "session" && typeof header.id === "string" ? header.id : undefined;
 }
 
-/** Read the session id from the header without parsing the rest of the transcript. */
+/** Read a bounded header from the session's storage without parsing its transcript. */
 export async function readSessionHeaderId(filePath: string, storage?: SessionStorage): Promise<string | undefined> {
 	try {
 		if (storage && !(storage instanceof FileSessionStorage)) return readSqlHeaderId(filePath, storage);
