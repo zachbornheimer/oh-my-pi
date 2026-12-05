@@ -70,6 +70,7 @@ import {
 	formatRetryFallbackBaseSelector,
 	formatRetryFallbackSelector,
 	getRetryFallbackChains,
+	pinnedRoleOwnsModel,
 	getRetryFallbackRevertPolicy,
 	parseRetryFallbackSelector,
 	type RetryFallbackChains,
@@ -2160,7 +2161,17 @@ export class TurnRecovery {
 	 */
 	#liveRetryRoleHint(currentModel: Model | null | undefined): string | undefined {
 		const role = this.#host.sessionManager?.getLastModelChangeRole?.({ skipEphemeral: true });
-		if (!role || !currentModel) return undefined;
+		if (
+			!role ||
+			!currentModel ||
+			role === "default" ||
+			role === EPHEMERAL_MODEL_CHANGE_ROLE ||
+			role === "prewalk" ||
+			role === "temporary"
+		)
+			return undefined;
+		const selector = formatRetryFallbackSelector(currentModel, this.#host.thinkingLevel());
+		if (pinnedRoleOwnsModel(this.#getRetryFallbackResolutionContext(), role, selector, currentModel)) return role;
 		const configured = this.#host.settings.getModelRole(role);
 		if (!configured) return undefined;
 		const resolved = resolveModelOverride([configured], this.#host.modelRegistry, this.#host.settings);
