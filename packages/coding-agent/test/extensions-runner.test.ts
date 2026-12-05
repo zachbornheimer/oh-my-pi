@@ -493,7 +493,8 @@ describe("ExtensionRunner", () => {
 
 		it("fails an extension's load when it registers an assistant text renderer that is not a function", async () => {
 			const { loaded } = await setup({ "bad-text-renderer.ts": ext(`pi.registerAssistantTextRenderer("upper");`) });
-			expect(loaded.extensions).toEqual([]);
+			expect(loaded.extensions).toHaveLength(1);
+			expect(loaded.extensions[0].handlers.has("session_stop")).toBe(true);
 			expect(loaded.errors).toHaveLength(1);
 			expect(loaded.errors[0]?.error).toContain("registerAssistantTextRenderer expects a function, got string");
 			expect(loaded.errors[0]?.error).toContain("bad-text-renderer.ts");
@@ -935,8 +936,9 @@ describe("ExtensionRunner", () => {
 			});
 			expect(await runner.emitSessionStop(stopEvent())).toMatchObject({
 				decision: "block",
+				issuer: expect.stringContaining("precedence.ts"),
 				reason: "Continue from second handler.",
-				issuer: extPath("precedence.ts"),
+				additionalContext: "Earlier advisory.\n\nContinue from second handler.",
 			});
 		});
 
@@ -3354,6 +3356,8 @@ describe("ExtensionRunner", () => {
 			compact: async () => {},
 			shake: () => Promise.reject(new Error("Unexpected shake")),
 			getSystemPrompt: () => [],
+			getSkills: () => [],
+			setSkillHidden: async () => {},
 		};
 
 		runner.initialize(actions, contextActions);

@@ -203,6 +203,16 @@ export function mintSessionId(): string {
  * `moveTo` refused before anything moved: another live omp process writes the
  * session, or the session file at the destination.
  */
+export interface SessionToolLogEntry {
+	tool: "write" | "editor";
+	file: string;
+	toolCallId: string;
+	details?: unknown;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 export class SessionMoveRefusedError extends Error {
 	constructor(message: string) {
 		super(message);
@@ -994,6 +1004,7 @@ export type ReadonlySessionManager = Pick<
 	| "getLastModelChangeRole"
 	| "getHeader"
 	| "getEntries"
+	| "getToolLog"
 	| "getTree"
 	| "getUsageStatistics"
 	| "putBlob"
@@ -4637,7 +4648,52 @@ export class SessionManager {
 		this.#taskSiblingCandidate = undefined;
 	}
 
-	/** All session entries (excludes header). Returns a shallow copy. */
+	/** Successful write/editor results on the active persisted branch since its latest user request. */
+	getToolLog(options: { tool: readonly ("write" | "editor")[]; turn: "current" }): SessionToolLogEntry[] {
+		const branch = this.#index.branchView();
+		let start = 0;
+		for (let index = branch.length - 1; index >= 0; index--) {
+			const entry = branch[index]!;
+			if (isUserRequestEntry(entry)) {
+				start = index;
+				break;
+			}
+		}
+		const allowed = new Set(options.tool);
+		const result: SessionToolLogEntry[] = [];
+		for (let index = start; index < branch.length; index++) {
+			const entry = branch[index]!;
+			if (entry.type !== "message" || entry.message.role !== "toolResult" || entry.message.isError) continue;
+			const message = entry.message;
+			if (!allowed.has(message.toolName as "write" | "editor")) continue;
+			const details = isRecord(message.details) ? message.details : undefined;
+			if (message.toolName === "write") {
+				const file = typeof details?.resolvedPath === "string" ? details.resolvedPath : undefined;
+				if (file && !details?.touchesNoFiles && details?.changed !== false)
+					result.push({ tool: "write", file, toolCallId: message.toolCallId, details });
+			} else {
+				const files = Array.isArray(details?.files)
+					? details.files.filter(isRecord)
+					: Array.isArray(details?.perFileResults)
+						? details.perFileResults.filter(isRecord)
+						: details
+							? [details]
+							: [];
+				for (const item of files) {
+					if (
+						typeof item.path === "string" &&
+						(item.changed === true ||
+							(typeof item.diff === "string" && item.diff.length > 0 && item.changed !== false)) &&
+						item.isError !== true
+					) {
+						result.push({ tool: "editor", file: item.path, toolCallId: message.toolCallId, details: item });
+					}
+				}
+			}
+		}
+		return result;
+	}
+
 	getEntries(): SessionEntry[] {
 		return [...this.#entries];
 	}
