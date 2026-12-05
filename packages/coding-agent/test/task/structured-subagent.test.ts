@@ -1,4 +1,22 @@
-import { afterEach, describe, expect, it, vi } from "bun:test";
+import { unregisterCustomApis } from "@oh-my-pi/pi-ai/api-registry";
+import { registerMockApi } from "@oh-my-pi/pi-ai/providers/mock";
+import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
+import { TaskTool } from "@oh-my-pi/pi-coding-agent/task";
+import type { TaskParams } from "@oh-my-pi/pi-coding-agent/task/task-details";
+import { __resetDirsFromEnvForTests, removeWithRetries, setAgentDir } from "@oh-my-pi/pi-utils";
+import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
+import * as ataskModule from "@oh-my-pi/pi-coding-agent/task/atask";
+import * as ataskRestoreModule from "@oh-my-pi/pi-coding-agent/task/atask-restore";
+const ROUTING_TASK_ID = "at-carry-routing-fixture";
+beforeEach(() => {
+	vi.spyOn(ataskRestoreModule, "recordAtaskTaskRestore").mockResolvedValue(undefined);
+	vi.spyOn(ataskModule, "runAtaskTask").mockImplementation(async (options, body) =>
+		body(options.task, options.cwd, options.taskId ?? ROUTING_TASK_ID, options.signal ?? new AbortController().signal),
+	);
+});
+import { beforeEach, afterEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -104,7 +122,7 @@ function request(overrides: Request = {}): StructuredSubagentRequest {
 }
 
 function result(): SingleResult {
-	return {
+	return { ataskId: ROUTING_TASK_ID,
 		index: 0,
 		id: "Worker",
 		agent: "worker",
@@ -907,6 +925,179 @@ describe("per-call model preflight", () => {
 	});
 });
 
+describe("agent frontmatter structured opt-in", () => {
+	const MOCK_API_SOURCE = "test/structured-subagent-opt-in";
+	const ENV_KEYS = ["HOME", "PI_CODING_AGENT_DIR", "OMP_PROFILE", "PI_PROFILE"] as const;
+	let savedEnv: Record<string, string | undefined> = {};
+	let root: string;
+
+	function restoreEnvValue(key: string, value: string | undefined): void {
+		if (value === undefined) {
+			delete process.env[key];
+			delete Bun.env[key];
+			return;
+		}
+		process.env[key] = value;
+		Bun.env[key] = value;
+	}
+
+	/** A user agent whose `output` requires `verdict`; only the frontmatter `structured` flag varies. */
+	function agentFile(name: string, structured: boolean): string {
+		return [
+			"---",
+			`name: ${name}`,
+			"description: Reports a verdict",
+			"model: mock/mock-model",
+			...(structured ? ["structured: true"] : []),
+			"output:",
+			"  properties:",
+			"    verdict:",
+			"      type: string",
+			"  optionalProperties:",
+			"    note:",
+			"      type: string",
+			"---",
+			"",
+			`Role marker ${name}.`,
+		].join("\n");
+	}
+
+	beforeEach(async () => {
+		savedEnv = Object.fromEntries(ENV_KEYS.map(key => [key, process.env[key]]));
+		root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-structured-opt-in-"));
+		const home = path.join(root, "home");
+		await fs.mkdir(home, { recursive: true });
+		restoreEnvValue("HOME", home);
+		vi.spyOn(os, "homedir").mockReturnValue(home);
+		setAgentDir(path.join(home, ".omp", "agent"));
+		AgentRegistry.resetGlobalForTests();
+		AgentLifecycleManager.resetGlobalForTests();
+		registerMockApi(MOCK_API_SOURCE);
+	});
+
+	afterEach(async () => {
+		await AgentLifecycleManager.global().dispose();
+		AgentLifecycleManager.resetGlobalForTests();
+		AgentRegistry.resetGlobalForTests();
+		unregisterCustomApis(MOCK_API_SOURCE);
+		for (const key of ENV_KEYS) restoreEnvValue(key, savedEnv[key]);
+		__resetDirsFromEnvForTests();
+		// The child sessions opened agent.db and models.db under root; Windows cannot delete open files.
+		AgentStorage.close();
+		closeModelCache();
+		await removeWithRetries(root);
+	});
+
+	it.each([
+		{ setting: false, structured: { reporter: true, plain: false } },
+		{ setting: true, structured: { reporter: true, plain: true } },
+	])(
+		"task.structured=$setting: yield and schema follow the agent opt-in",
+		async ({ setting, structured }) => {
+			// Under the isolated HOME so project discovery stops before the developer's real ~/.omp.
+			const cwd = path.join(root, "home", "work");
+			await fs.mkdir(cwd, { recursive: true });
+			const agentsDir = path.join(root, "home", ".omp", "agent", "agents");
+			await Bun.write(path.join(agentsDir, "reporter.md"), agentFile("reporter", true));
+			await Bun.write(path.join(agentsDir, "plain.md"), agentFile("plain", false));
+
+			const authStorage = createInMemoryAuthStorage();
+			authStorage.keys.setRuntime("mock", "test-key");
+			const modelRegistry = new ModelRegistry(authStorage);
+			const childTools = new Map<string, string[]>();
+			const rejections = new Map<string, string>();
+			const mock = createMockModel({
+				handler: context => {
+					const system = context.systemPrompt?.join("\n") ?? "";
+					const agent = ["reporter", "plain"].find(name => system.includes(`Role marker ${name}.`));
+					if (!agent) return { content: ["label"] };
+					const tools = (context.tools ?? []).map(tool => tool.name);
+					if (!childTools.has(agent)) childTools.set(agent, tools);
+					if (!tools.includes("yield")) return { content: [`${agent} prose report`] };
+					const last = context.messages.at(-1);
+					if (last?.role === "toolResult" && last.toolName === "yield") {
+						if (!last.isError) return { content: ["ok"] };
+						rejections.set(agent, last.content.map(part => (part.type === "text" ? part.text : "")).join(""));
+						return { content: [{ type: "toolCall", name: "yield", arguments: { data: { verdict: agent } } }] };
+					}
+					// First attempt omits the required `verdict`.
+					return {
+						content: [{ type: "toolCall", name: "yield", arguments: { data: { note: "no verdict yet" } } }],
+					};
+				},
+			});
+			const catalogAvailable = modelRegistry.getAvailable.bind(modelRegistry);
+			vi.spyOn(modelRegistry, "getAvailable").mockImplementation(kind => [mock, ...catalogAvailable(kind)]);
+
+			const tool = await TaskTool.create({
+				cwd,
+				hasUI: false,
+				settings: Settings.isolated({
+					"task.structured": setting,
+					"async.enabled": false,
+					"task.agentIdleTtlMs": 0,
+					"compaction.enabled": false,
+					"retry.enabled": false,
+					"todo.enabled": false,
+					"todo.reminders": false,
+					"advisor.enabled": false,
+					modelRoles: { default: "mock/mock-model" },
+				}),
+				getSessionFile: () => null,
+				getSessionSpawns: () => "*",
+				modelRegistry,
+				authStorage,
+				enableLsp: false,
+				enableMCP: false,
+				enableIrc: false,
+			} as unknown as ToolSession);
+			try {
+				const result = await tool.execute("tc-opt-in", {
+					context: "Report a verdict.",
+					tasks: [
+						{
+							ataskId: ROUTING_TASK_ID,
+							agent: "reporter",
+							name: "Reporter",
+							task: "Report.",
+							solutionSpace: "one fix: verdict given",
+						},
+						{
+							ataskId: ROUTING_TASK_ID,
+							agent: "plain",
+							name: "Plain",
+							task: "Report.",
+							solutionSpace: "one fix: verdict given",
+						},
+					],
+				} as TaskParams);
+				const results = new Map((result.details?.results ?? []).map(child => [child.agent, child]));
+				for (const [agent, expectStructured] of Object.entries(structured)) {
+					const child = results.get(agent);
+					expect(child?.exitCode).toBe(0);
+					if (expectStructured) {
+						expect(childTools.get(agent)).toContain("yield");
+						expect(rejections.get(agent)).toContain("does not match schema: verdict: is required");
+						expect(child?.structuredOutput).toMatchObject({
+							source: "agent",
+							status: "valid",
+							data: { verdict: agent },
+						});
+					} else {
+						expect(childTools.get(agent)).not.toContain("yield");
+						expect(rejections.has(agent)).toBe(false);
+						expect(child?.output).toBe(`${agent} prose report`);
+						expect(child?.structuredOutput).toBeUndefined();
+					}
+				}
+			} finally {
+				authStorage.close();
+			}
+		},
+		30_000,
+	);
+});
+
 describe("session upstream routing inheritance", () => {
 	it("preserves @upstream provider pinning on inherited subagent models", async () => {
 		const ROUTED = "openrouter/z-ai/glm-4.7@cerebras";
@@ -931,7 +1122,7 @@ describe("session upstream routing inheritance", () => {
 			const taskResult = await parentSession.getToolByName("task")!.execute("call-1", {
 				i: "run worker",
 				context: "test",
-				tasks: [{ name: "Worker", solutionSpace: "single", steps: ["do work"] }],
+				tasks: [{ ataskId: ROUTING_TASK_ID, name: "Worker", solutionSpace: "single", steps: ["do work"] }],
 			});
 			expect(taskResult.isError).toBeFalsy();
 			expect(dispatched).toHaveLength(1);
