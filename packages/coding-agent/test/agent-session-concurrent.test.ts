@@ -274,6 +274,16 @@ function makeRule(name: string, content: string, extra: Partial<Rule>): Rule {
 }
 
 const testRule = makeRule("no-unwrap", "Do not use .unwrap()", { condition: ["\\.unwrap\\("] });
+const worktreeRule = makeRule(
+	"worktrunk-only-worktrees",
+	"inspect: `wt list` \u2014 the raw `git worktree list` is refused and floods context",
+	{ condition: ["git\\s+worktree\\s+list"], scope: ["tool:bash"] },
+);
+const fileEditRule = makeRule(
+	"no-bash-file-edits",
+	"Use `editor` called directly with `text` anchors, or `write` for whole-file replacement.",
+	{ condition: ["sed\\s+-i"], scope: ["tool:bash"] },
+);
 const splitRule = makeRule("split-phrase", "Do not say the phrase", { condition: ["FORBIDDEN"], scope: ["text"] });
 
 function ttsr(rule: Rule, settings: Partial<TtsrSettings> = {}): TtsrManager {
@@ -770,6 +780,41 @@ describe("AgentSession TTSR resume gate", () => {
 		expect(shouldRenderAbortReason(aborted.message)).toBe(false);
 	});
 
+	it.each([
+		{
+			name: "worktrunk-only-worktrees",
+			rule: worktreeRule,
+			command: "git worktree list",
+			remedy: "wt list",
+			refused: "the raw `git worktree list` is refused",
+		},
+		{
+			name: "no-bash-file-edits",
+			rule: fileEditRule,
+			command: "sed -i 's/a/b/' builtin-session.ts",
+			remedy: "editor",
+			refused: "write",
+		},
+	])(
+		"puts the $name remedy in the aborted tool result",
+		async ({ rule, command, remedy, refused }) => {
+			const bash = call("call_ttsr_remedy", "bash", { command });
+			const sessionManager = SessionManager.inMemory();
+			const { agent } = scriptedAgent([
+				toolCallTurn([bash], { delta: command, done: false }),
+				finish(),
+			]);
+			const s = start({ agent, sessionManager, ttsrManager: ttsr(rule) });
+
+			await s.prompt("run the refused command");
+
+			const text = toolResultText(sessionManager, bash.id);
+			expect(text).toContain(`TTSR matched rule: ${rule.name}`);
+			expect(text).toContain(remedy);
+			expect(text).toContain(refused);
+			expect(text).toContain(rule.content);
+		},
+	);
 	it("does not join text across an assistant message boundary while a message_start handler stalls", async () => {
 		// A Harmony leak makes the loop abort the first response and stream again
 		// inside ONE turn (abort_retry). Each response streams half of the rule's

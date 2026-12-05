@@ -417,7 +417,9 @@ export class TtsrCoordinator {
 
 	#formatAbortReason(rules: Rule[]): string {
 		const label = rules.length === 1 ? "rule" : "rules";
-		return `TTSR matched ${label}: ${rules.map(rule => rule.name).join(", ")}`;
+		const names = `TTSR matched ${label}: ${rules.map(rule => rule.name).join(", ")}`;
+		const remedies = rules.map(rule => rule.content.trim()).filter(text => text.length > 0);
+		return remedies.length > 0 ? `${names}\n${remedies.join("\n\n")}` : names;
 	}
 
 	/**
