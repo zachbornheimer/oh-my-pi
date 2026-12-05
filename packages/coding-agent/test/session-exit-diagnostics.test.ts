@@ -23,6 +23,7 @@ import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manage
 import { postmortem, TempDir } from "@oh-my-pi/pi-utils";
 
 const SESSION_MANAGER_MODULE = path.join(import.meta.dir, "../src/session/session-manager.ts");
+const SESSION_STORAGE_MODULE = path.join(import.meta.dir, "../src/session/session-storage.ts");
 const ARGS = { command: "bun run check:ts" };
 const PENDING = { toolCallId: "toolu_repro", toolName: "bash", args: ARGS };
 
@@ -209,7 +210,8 @@ describe("session exit diagnostics", () => {
 			ownerScript,
 			[
 				`import { SessionManager } from ${JSON.stringify(SESSION_MANAGER_MODULE)};`,
-				"const manager = await SessionManager.open(process.argv[2], undefined, undefined, { suppressBreadcrumb: true });",
+				`import { FileSessionStorage } from ${JSON.stringify(SESSION_STORAGE_MODULE)};`,
+				"const manager = await SessionManager.open(process.argv[2], undefined, new FileSessionStorage(), { suppressBreadcrumb: true });",
 				'manager.appendMessage({ role: "user", content: "owner turn", timestamp: Date.now() });',
 				"await manager.flush();",
 				'process.stdout.write("ready\\n");',
