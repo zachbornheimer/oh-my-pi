@@ -15,6 +15,7 @@ import { formatDuration } from "@oh-my-pi/pi-utils";
 import type { TspSpan, TspTableColumn, TspText, TspTone } from "@oh-my-pi/pi-wire";
 import { sanitizeDisplayLine } from "../../../extensibility/inventory/display-text";
 import { formatAiuCredits } from "../../../session/aiu-billing";
+import { formatPaidRouteSpend } from "../../../session/paid-route-spend";
 import {
 	bindExhaustedUsageWindows,
 	collapseSharedUsageReports,
@@ -46,6 +47,7 @@ import {
 	pressureTone,
 	type QuotaRow,
 	requestsText,
+	paceTitle,
 	resetLabel,
 	shortDate,
 	type UsageDashboardModel,
@@ -294,6 +296,13 @@ function QuotaWindow(props: { readonly model: UsageDashboardModel; readonly row:
 					/>,
 					<text role="omp.usage.pct" spans={leftSpans(row.fraction, row.status)} />,
 					reset && <text role="omp.usage.reset" spans={dim(reset.text)} title={reset.title} />,
+					row.pace && row.paceLabel && (
+						<text
+							role="omp.usage.pace"
+							spans={[{ s: row.pace.emptyBeforeReset ? "warning" : "dim", t: row.paceLabel }]}
+							title={paceTitle(row.pace)}
+						/>
+					),
 				]
 			)}
 		</row>
@@ -522,8 +531,27 @@ function Overview(props: { readonly model: UsageDashboardModel }): JSXNode {
 			/>
 		</row>
 	) : null;
+	const paidRoutes = model.options.paidRoutes;
+	const paidRoutesSummary = paidRoutes ? (
+		<row key="paid-routes" role="omp.usage.paid-routes" wrap>
+			<StatTile
+				id="paid-routes"
+				label="Paid routes"
+				value={[{ s: "warning", t: formatCost(paidRoutes.cost) }]}
+				sub={dim(`${paidRoutes.calls.toLocaleString()} call${paidRoutes.calls === 1 ? "" : "s"} this session`)}
+				title={formatPaidRouteSpend(paidRoutes)}
+			/>
+		</row>
+	) : null;
 	const quiet = calendar !== undefined && calendar.totalCost <= 0 && calendar.totalRequests <= 0;
-	if (framed.length === 0 && quiet && !model.activityError && !model.syncError && sessionAiu === undefined) {
+	if (
+		framed.length === 0 &&
+		quiet &&
+		!model.activityError &&
+		!model.syncError &&
+		sessionAiu === undefined &&
+		paidRoutes === undefined
+	) {
 		return (
 			<col key="empty" role="omp.usage.empty" gap="sm" align="center">
 				<icon key="icon" name="gauge" />
@@ -562,6 +590,7 @@ function Overview(props: { readonly model: UsageDashboardModel }): JSXNode {
 				)}
 			</SectionHead>
 			{sessionAiuSummary}
+			{paidRoutesSummary}
 			{framed.map(card => (
 				<Provider model={model} card={card} />
 			))}

@@ -878,16 +878,30 @@ async function listTargets(
 	details.browser = resolved.kind;
 	const timeoutSignal = AbortSignal.timeout(timeoutMs);
 	const listSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+	let phase = "resolving the browser backend";
+	let endpoint: string | undefined;
+	let kind = resolved;
 	try {
 		const wslRelay = automaticWslRelay(resolved, session);
-		const kind = wslRelay ? await resolveWslRelay(wslRelay, listSignal) : resolved;
+		if (wslRelay) phase = "resolving the WSL relay endpoint";
+		kind = wslRelay ? await resolveWslRelay(wslRelay, listSignal) : resolved;
 		if (kind.kind === "connected") {
 			const cdpUrl = normalizeConnectedCdpUrl(kind.cdpUrl);
+			endpoint = nonsecretEndpoint(cdpUrl);
+			phase = "connecting to the CDP endpoint and listing its /json pages";
 			const targets = await untilAborted(listSignal, () => listCdpTargets(cdpUrl, listSignal));
 			details.value = targets;
 			return toolResult(details)
 				.text(describeCdpTargets(targets, `Pages at ${cdpUrl}`))
 				.done();
+		}
+		if (kind.kind === "relay") {
+			endpoint = nonsecretEndpoint(normalizeConnectedCdpUrl(kind.cdpUrl));
+			phase =
+				"probing the relay and acquiring its backend (readiness probe of /json/version and the extension handshake)";
+		} else {
+			endpoint = kind.socketPath;
+			phase = "connecting to the Tern pane";
 		}
 		const browser = await untilAborted(listSignal, () =>
 			acquireBrowser(kind, { cwd: session.cwd, signal: listSignal }),
@@ -897,10 +911,13 @@ async function listTargets(
 			let targets: TernTarget[] | CdpTarget[];
 			let text: string;
 			if (kind.kind === "relay") {
+				phase = "listing Chrome pages from the relay's /json endpoint";
+				const relayKind = kind;
 				({ targets, text } = await untilAborted(listSignal, () =>
-					listRelayPages(kind.cdpUrl, boundRelayUrl(params, session, kind), listSignal),
+					listRelayPages(relayKind.cdpUrl, boundRelayUrl(params, session, relayKind), listSignal),
 				));
 			} else if ("tern" in browser) {
+				phase = "listing the Tern window's browser blocks";
 				const blocks = await listTernBlocks(browser.tern, { timeoutMs, signal: listSignal });
 				const taken = ternBlocksTaken();
 				targets = ternTargets(blocks, taken);
@@ -911,11 +928,16 @@ async function listTargets(
 			details.value = targets;
 			return toolResult(details).text(text).done();
 		} finally {
+			phase = "releasing the browser after listing";
 			await releaseBrowser(browser, { kill: false });
 		}
 	} catch (error) {
 		if (signal?.aborted) throw error instanceof ToolAbortError ? error : new ToolAbortError();
-		if (timeoutSignal.aborted) throw new ToolError(`Listing browser targets timed out after ${timeoutMs}ms`);
+		if (timeoutSignal.aborted) {
+			// Preserve an acquisition error that already names its cause and remedy.
+			if (error instanceof ToolError && !(error instanceof ToolAbortError)) throw error;
+			throw new ToolError(targetsTimeoutError(kind, phase, endpoint, timeoutMs));
+		}
 		throw error;
 	}
 }
@@ -1203,6 +1225,30 @@ function ternNotes(tab: TernTabSession, requested: { width: number; height: numb
 	return notes;
 }
 
+/** Name the backend and stalled phase without inferring a missing browser or extension. */
+function targetsTimeoutError(
+	kind: BrowserKind,
+	phase: string,
+	endpoint: string | undefined,
+	timeoutMs: number,
+): string {
+	const where = endpoint === undefined ? "" : ` at ${endpoint}`;
+	return `Listing browser targets timed out after ${timeoutMs}ms (backend: ${kind.kind}) while ${phase}${where}. The endpoint stopped answering before the deadline, which on its own does not mean the browser is missing or its extension is unloaded; retry, or raise the timeout for a slow relay.`;
+}
+
+/** Strip credentials, query and fragment from a diagnostic endpoint. */
+function nonsecretEndpoint(url: string): string {
+	try {
+		const parsed = new URL(url);
+		parsed.username = "";
+		parsed.password = "";
+		parsed.search = "";
+		parsed.hash = "";
+		return parsed.toString().replace(/\/$/, "");
+	} catch {
+		return url; // Tern unix socket paths are not URLs.
+	}
+}
 function describeKind(kind: BrowserKind): string {
 	switch (kind.kind) {
 		case "headless":

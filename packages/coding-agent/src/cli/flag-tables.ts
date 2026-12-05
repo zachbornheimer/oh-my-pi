@@ -206,6 +206,10 @@ export const STRING_SETTERS: Record<string, StringSetter> = {
 		if (!value.trim()) throw new CliUsageError("--goal requires a non-empty objective.");
 		return value.trim();
 	}),
+	"--output-schema": (result, value) => {
+		if (!value.trim()) throw new CliUsageError("--output-schema requires a schema file path.");
+		result.outputSchema = value;
+	},
 	"--max-time": assign("maxTime", parseMaxTimeSeconds),
 	"--warn-cost": assign("warnCost", parseCostUsd),
 	"--max-cost": assign("maxCost", parseCostUsd),
