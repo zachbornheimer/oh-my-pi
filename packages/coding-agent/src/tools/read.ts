@@ -1119,14 +1119,16 @@ function repeatReadNotice(
  * opaque MCP resources and unregistered schemes would read the tail as part of the URL.
  */
 /**
- * A missing file, quoted as the caller passed it. When selector peeling changed the path, the message says so and
- * names the selector grammar, so a line:column such as `file.ts:62:105` is not reported as a missing `file.ts:62`.
+ * A missing file, quoted as the caller passed it. The selector grammar is named only when peeling changed the
+ * path that was looked up, so a line:column such as `file.ts:62:105` is not reported as a missing `file.ts:62`.
+ * A path that carried no selector gets only "not found": the grammar there reads as "retry with a selector" and
+ * sends the next read back to a file the error already said was absent.
  */
-const READ_SELECTOR_GRAMMAR = "a selector is 50-80, 50+150, :-60, or a comma list such as 5-16,960-973";
+export const READ_SELECTOR_GRAMMAR = "a selector is 50-80, 50+150, :-60, or a comma list such as 5-16,960-973";
 
 export function missingReadPathError(requestedPath: string, resolvedPath: string): string {
 	const quoted = "Path '" + requestedPath + "' not found";
-	if (resolvedPath === requestedPath) return quoted + ". " + READ_SELECTOR_GRAMMAR + ".";
+	if (resolvedPath === requestedPath) return quoted;
 	return (
 		quoted + ". '" + resolvedPath + "' was read after peeling a trailing selector; " + READ_SELECTOR_GRAMMAR + "."
 	);
