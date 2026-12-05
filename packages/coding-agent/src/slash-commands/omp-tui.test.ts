@@ -3,6 +3,11 @@ import { describe, expect, it, mock } from "bun:test";
 const copyToClipboard = mock(async (_text: string) => {});
 mock.module("@oh-my-pi/pi-coding-agent/utils/clipboard", () => ({ copyToClipboard }));
 
+// Dynamic import is required here: the clipboard mock must be registered before
+// builtin-session binds its copyToClipboard import, which a static import cannot
+// guarantee.
+mock.module("@oh-my-pi/pi-coding-agent/utils/clipboard", () => ({ copyToClipboard }));
+
 const { BUILTIN_SESSION_SLASH_COMMANDS } = await import("./builtin-session");
 
 describe("/omp TUI handler", () => {
