@@ -126,6 +126,8 @@ export interface SessionShutdownEvent {
 /** Fired when a main-agent turn is about to settle; handlers may request one continuation turn. */
 export interface SessionStopEvent {
 	type: "session_stop";
+	/** Main turn is held for owned asynchronous work rather than complete. */
+	awaiting_async_work?: boolean;
 	messages: AgentMessage[];
 	turn_id: number;
 	last_assistant_message?: AgentMessage;
@@ -345,6 +347,8 @@ export interface RetryFallbackAppliedEvent {
 	from: string;
 	to: string;
 	role: string;
+	/** Advisor-only transitions do not change the session's active model. Absent means session. */
+	target?: "advisor";
 	/** Decision-time cause, including whether the source request was skipped. */
 	reason?: string;
 }
