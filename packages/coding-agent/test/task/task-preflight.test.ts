@@ -4,7 +4,12 @@ const ROUTING_TASK_ID = "at-carry-routing-fixture";
 beforeEach(() => {
 	vi.spyOn(ataskRestoreModule, "recordAtaskTaskRestore").mockResolvedValue(undefined);
 	vi.spyOn(ataskModule, "runAtaskTask").mockImplementation(async (options, body) =>
-		body(options.task, options.cwd, options.taskId ?? ROUTING_TASK_ID, options.signal ?? new AbortController().signal),
+		body(
+			options.task,
+			options.cwd,
+			options.taskId ?? ROUTING_TASK_ID,
+			options.signal ?? new AbortController().signal,
+		),
 	);
 });
 import { beforeEach, describe, expect, it, vi } from "bun:test";
@@ -110,7 +115,13 @@ describe("task async preflight", () => {
 						context: "Shared context.",
 						tasks: [{ ataskId: ROUTING_TASK_ID, name: "BlankModel", agent: "task", task: "Do work.", model: "" }],
 					}
-				: { ataskId: ROUTING_TASK_ID, name: "BlankModel", agent: "task", task: "Do work.", model: "" }) as TaskParams,
+				: {
+						ataskId: ROUTING_TASK_ID,
+						name: "BlankModel",
+						agent: "task",
+						task: "Do work.",
+						model: "",
+					}) as TaskParams,
 		);
 
 		expect(result.isError).toBeFalsy();
@@ -127,7 +138,8 @@ describe("task async preflight", () => {
 			vi.spyOn(os, "homedir").mockReturnValue(home);
 			const tool = await TaskTool.create(createSession({ manager: manager(), cwd: projectDir }));
 
-			const result = await tool.execute("unknown", { ataskId: ROUTING_TASK_ID,
+			const result = await tool.execute("unknown", {
+				ataskId: ROUTING_TASK_ID,
 				agent: "missing",
 				name: "Unknown",
 				task: "Work.",
