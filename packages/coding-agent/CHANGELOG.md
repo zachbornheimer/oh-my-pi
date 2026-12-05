@@ -6,7 +6,7 @@
 
 - Fixed a background job or subagent's status chip appearing inside longer words in replies (a job named `run` chipped "running"), and inside code, paths and links
 - Fixed macOS background drags reporting success when their slider or scroll bar did not move; a web slider finished by a press at the release has its value named in the drag's output ([#19195](https://github.com/can1357/oh-my-pi/pull/19195) by [@will-bogusz](https://github.com/will-bogusz))
-- Fixed an Auto-Learn capture turn looping forever in the background when the model kept repeating the same `learn`/`manage_skill` call; the tool-call loop guard (`model.toolCallLoopGuard.*`) now stops the capture ([#21828](https://github.com/can1357/oh-my-pi/issues/21828))
+- Fixed Auto-Learn capture running indefinitely in the background. Repeated tool calls can stop capture early, and each capture stops after at most ten model turns even when the calls change ([#21828](https://github.com/can1357/oh-my-pi/issues/21828))
 
 ## [19.4.4] - 2026-12-04
 
