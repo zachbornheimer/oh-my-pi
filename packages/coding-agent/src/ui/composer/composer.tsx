@@ -414,6 +414,11 @@ interface LoadingDraftImage extends DraftImage {
 }
 
 /** Resolves links (file paths, URLs) for attached images that have none; `undefined` where there is none. */
+export interface ShelvedDraft extends StashedDraft {
+	readonly id: string;
+	readonly expandedText: string;
+	readonly attachments: { readonly images: number; readonly texts: number };
+}
 export type ImageLinkResolver = (images: readonly DraftImage[]) => Promise<readonly (string | undefined)[]>;
 
 /** See the module docs. */
@@ -1604,6 +1609,60 @@ export class Composer {
 	#remember(entry: HistoryEntry): void {
 		this.#entries.unshift(entry);
 		if (this.#entries.length > HISTORY_LIMIT) this.#entries.pop();
+	}
+
+	readonly #shelvedDrafts: ShelvedDraft[] = [];
+
+	get shelvedDraftCount(): number {
+		return this.#shelvedDrafts.length;
+	}
+
+	/** Shelve chips, images, caret and undo history, without adding a recall entry. */
+	stashDraft(): ShelvedDraft | undefined {
+		const text = this.#text();
+		if (!text.trim()) return undefined;
+		const state = this.#draftState();
+		const draft: ShelvedDraft = {
+			id: crypto.randomUUID(),
+			cursor: this.#cursor(),
+			state,
+			undo: this.#history.save(),
+			expandedText: this.expandedText(),
+			attachments: {
+				images: state.images.length,
+				texts: state.document.atoms.filter(atom => atom.data.type === "paste").length,
+			},
+		};
+		this.#shelvedDrafts.push(draft);
+		if (this.#shelvedDrafts.length > 20) this.#shelvedDrafts.shift();
+		this.#resetDraft();
+		return draft;
+	}
+
+	/** Restore only into an untouched composer, newest draft first. */
+	unstashDraft(): ShelvedDraft | undefined {
+		if (this.#text().trim() || this.pendingImages.length) return undefined;
+		const draft = this.#shelvedDrafts.pop();
+		if (!draft) return undefined;
+		batch(() => {
+			this.#restoreState(draft.state, draft.cursor);
+		});
+		this.#history.restore(draft.undo);
+		return draft;
+	}
+
+	/** Recover expanded text from disk; attachment binaries are session-local. */
+	shelveRecovered(id: string, text: string): void {
+		if (this.#shelvedDrafts.some(draft => draft.id === id)) return;
+		this.#shelvedDrafts.push({
+			id,
+			cursor: text.length,
+			state: { document: new AtomDocument(text), images: [], links: [] },
+			undo: { undo: [], redo: [] },
+			expandedText: text,
+			attachments: { images: 0, texts: 0 },
+		});
+		if (this.#shelvedDrafts.length > 20) this.#shelvedDrafts.shift();
 	}
 
 	#draftState(): DraftState {

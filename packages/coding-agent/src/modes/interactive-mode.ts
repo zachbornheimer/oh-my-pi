@@ -2478,8 +2478,12 @@ export class InteractiveMode implements InteractiveModeContext {
 		} catch (err) {
 			logger.warn("Failed to restore session draft", { error: String(err) });
 		}
+		try {
+			await this.#inputController.recoverStashedDrafts();
+		} catch (error) {
+			logger.warn("Failed to recover stashed drafts", { error: String(error) });
+		}
 		this.#eventController.composerPrediction.restore();
-
 		this.#eventController.subscribeToAgent();
 
 		this.#syncJobWidgetsListener();
