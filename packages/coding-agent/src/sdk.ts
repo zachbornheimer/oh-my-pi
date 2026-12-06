@@ -4368,7 +4368,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// a session that starts on another provider can switch to Cursor later,
 		// and the roster is built once, at session creation.
 		const editWasGranted = toolRegistry.has("edit");
-		const grepWasGranted = toolRegistry.has("grep");
+		const grepWasGranted = toolRegistry.has("find");
 
 		// Goal mode can be enabled after the session was created (settings UI,
 		// `/set goal.enabled true`). The eager registration above only runs at
