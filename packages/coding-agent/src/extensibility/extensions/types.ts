@@ -805,6 +805,22 @@ export interface ExtensionContext {
 	getContextUsage(): ContextUsage | undefined;
 	/** Get a read-only snapshot of async jobs owned by this session. */
 	getAsyncJobSnapshot(): AsyncJobSnapshot | null;
+  /**
+   * Pending work that still needs this process: running background jobs whose
+   * results will wake this session, a queued delivery, or a child agent's run.
+   * A durable job that the terminal holder owns after teardown does not count.
+   */
+  hasBackgroundWork?(): boolean;
+  /** The one durable job this session may hand to its terminal holder when it stops. */
+  getParkableTool?(): { toolCallId: string; idleSec: number } | undefined;
+  /** Release a durable job to its terminal holder; false when the key or safety re-check refuses. */
+  parkTool?(toolCallId: string): boolean;
+  /**
+   * Register a long-running extension call as a native background job: `wait`,
+   * `proc://`, the turn's wake sources and teardown blocking then treat it like
+   * a `bash` job, and its completion is delivered exactly once. Returns the id.
+   */
+  registerBackgroundJob?(label: string, run: (signal: AbortSignal) => Promise<string>, id: string): string;
 	/** Compact the session context (interactive mode shows UI). */
 	compact(instructionsOrOptions?: string | CompactOptions): Promise<void>;
 	/** Whether UI is available (false in print/RPC mode) */
@@ -2505,6 +2521,10 @@ export interface ExtensionContextActions {
 	isIdle: () => boolean;
 	abort: () => void;
 	hasPendingMessages: () => boolean;
+  hasBackgroundWork?: () => boolean;
+  getParkableTool?: ExtensionContext["getParkableTool"];
+  parkTool?: ExtensionContext["parkTool"];
+  registerBackgroundJob?: ExtensionContext["registerBackgroundJob"];
 	shutdown: () => void;
 	resolvePlanReview?: (
 		reviewId: string,

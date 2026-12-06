@@ -613,6 +613,10 @@ export class ExtensionRunner {
 	#waitForIdleFn: () => Promise<void> = async () => {};
 	#abortFn: () => void = () => {};
 	#hasPendingMessagesFn: () => boolean = () => false;
+  #hasBackgroundWorkFn: () => boolean = () => true;
+  #getParkableToolFn: NonNullable<ExtensionContext["getParkableTool"]> = () => undefined;
+  #parkToolFn: NonNullable<ExtensionContext["parkTool"]> = () => false;
+  #registerBackgroundJobFn: NonNullable<ExtensionContext["registerBackgroundJob"]> = () => { throw new Error("Native job manager unavailable"); };
 	#getContextUsageFn: () => ContextUsage | undefined = () => undefined;
 	#compactFn: (instructionsOrOptions?: string | CompactOptions) => Promise<void> = async () => {};
 	#getSystemPromptFn: () => string[] = () => [];
@@ -951,6 +955,10 @@ export class ExtensionRunner {
 		this.#isIdleFn = contextActions.isIdle;
 		this.#abortFn = contextActions.abort;
 		this.#hasPendingMessagesFn = contextActions.hasPendingMessages;
+    this.#hasBackgroundWorkFn = contextActions.hasBackgroundWork ?? (() => true);
+    this.#getParkableToolFn = contextActions.getParkableTool ?? (() => undefined);
+    this.#parkToolFn = contextActions.parkTool ?? (() => false);
+    if (contextActions.registerBackgroundJob) this.#registerBackgroundJobFn = contextActions.registerBackgroundJob;
 		this.#shutdownHandler = contextActions.shutdown;
 		if (contextActions.resolvePlanReview) this.#resolvePlanReviewFn = contextActions.resolvePlanReview;
 		if (contextActions.getPendingPlanReview) this.#getPendingPlanReviewFn = contextActions.getPendingPlanReview;
@@ -1820,6 +1828,10 @@ export class ExtensionRunner {
 			isIdle: () => this.#isIdleFn(),
 			abort: () => this.#abortFn(),
 			hasPendingMessages: () => this.#hasPendingMessagesFn(),
+      hasBackgroundWork: () => this.#hasBackgroundWorkFn(),
+      getParkableTool: () => this.#getParkableToolFn(),
+      parkTool: key => this.#parkToolFn(key),
+      registerBackgroundJob: (label, run, id) => this.#registerBackgroundJobFn(label, run, id),
 			shutdown: () => this.#shutdownHandler(),
 			resolvePlanReview: (reviewId, choice, input) => this.#resolvePlanReviewFn(reviewId, choice, input),
 			getPendingPlanReview: () => this.#getPendingPlanReviewFn(),

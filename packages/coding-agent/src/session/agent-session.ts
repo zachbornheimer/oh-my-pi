@@ -13,6 +13,7 @@
  * Modes use this class and add their own I/O layer on top.
  */
 
+import { DURABLE_BASH_ENTRY, parkableDurableBash, parkDurableBash, recoverDurableBash, type DurableBashRecord } from "../tools/durable-bash";
 import { AsyncLocalStorage } from "node:async_hooks";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -3809,6 +3810,47 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * awaits them; the stop-time passes (todo reminder, `session_stop` hooks, idle
 	 * compaction) defer to the run's end.
 	 */
+  registerBackgroundJob(label: string, run: (signal: AbortSignal) => Promise<string>, id: string): string {
+    const manager = this.#asyncJobManager;
+    if (!manager) throw new Error("Native job manager unavailable");
+    return manager.register("eval", label, ({ signal }) => run(signal), { id, ownerId: this.#agentId });
+  }
+
+  getParkableTool(): { toolCallId: string; idleSec: number } | undefined {
+    const durable = parkableDurableBash(this.sessionManager.getSessionId());
+    if (!durable || this.isStreaming) return undefined;
+    const jobs = this.#asyncJobManager?.getRunningJobs({ ownerId: this.#agentId }) ?? [];
+    if (jobs.length !== 1 || jobs[0]?.id !== durable.jobId) return undefined;
+    return { toolCallId: durable.toolCallId, idleSec: 20 };
+  }
+
+  hasBackgroundWork(): boolean {
+    const manager = this.#asyncJobManager;
+    const parked = this.getParkableTool();
+    const durable = parked ? parkableDurableBash(this.sessionManager.getSessionId()) : undefined;
+    if (manager?.getAllJobs({ ownerId: this.#agentId }).some(job => job.status === "running" && job.id !== durable?.jobId)) return true;
+    if (manager?.hasPendingDeliveries({ ownerId: this.#agentId })) return true;
+    const sources = this.wakeSources;
+    return Boolean(sources?.queued || sources?.agents.length);
+  }
+
+  parkTool(toolCallId: string): boolean {
+    if (this.getParkableTool()?.toolCallId !== toolCallId || this.hasBackgroundWork()) return false;
+    return parkDurableBash(this.sessionManager.getSessionId(), toolCallId);
+  }
+
+  async recoverDurableJobs(): Promise<void> {
+    const manager = this.#asyncJobManager;
+    if (!manager) return;
+    for (const entry of this.sessionManager.getBranch()) {
+      if (entry.type !== "custom" || entry.customType !== DURABLE_BASH_ENTRY) continue;
+      const record = entry.data as DurableBashRecord;
+      if (record.sessionId !== this.sessionManager.getSessionId() || manager.getJob(record.jobId)) continue;
+      const text = await recoverDurableBash(record);
+      if (text !== undefined) manager.publishCompleted("bash", record.command, { text }, { id: record.jobId, ownerId: this.#agentId });
+    }
+  }
+
 	get wakeSources(): WakeSources | undefined {
 		return this.#wakeSources();
 	}
@@ -10308,6 +10350,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				void this.abort();
 			},
 			hasPendingMessages: () => this.queuedMessageCount > 0,
+      hasBackgroundWork: () => this.hasBackgroundWork(),
+      getParkableTool: () => this.getParkableTool(),
+      parkTool: key => this.parkTool(key),
+      registerBackgroundJob: (label, run, id) => this.registerBackgroundJob(label, run, id),
 			shutdown: () => {
 				// Await the idempotent dispose() before exiting so the browser
 				// reaper and other bounded teardown complete — a fire-and-forget

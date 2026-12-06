@@ -1,3 +1,4 @@
+import { DURABLE_BASH_ENTRY, durableBashOwner, observeDurableBash, startDurableBash } from "./durable-bash";
 import {
 	type BashToolDetails,
 	formatBackgroundNotice,
@@ -1422,7 +1423,16 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 				const { path: artifactPath, id: artifactId } = (await this.session.allocateOutputArtifact?.()) ?? {};
 				const wallTimeStart = performance.now();
 				try {
-					const result = await executeBash(options.command, {
+          const durableOwner = durableBashOwner();
+          const runDurably = durableOwner && options.sessionId && !options.command.includes("://");
+          const result = await (runDurably ? (async () => {
+            const preflight = await applyDirenvPreflight(options.command, options.commandCwd, {
+              callerEnv: options.sessionEnv, signal: runSignal, timeoutMs: cfgBashDirenvLoadTimeoutMs.get(this.session.settings), callerTimeoutMs: options.timeoutMs, direnvSetting: cfgBashDirenv.get(this.session.settings),
+            });
+            const record = await startDurableBash(durableOwner, { sessionId: options.sessionId!, toolCallId: options.toolCallId, jobId, command: preflight.command }, options.commandCwd, preflight.env ?? options.sessionEnv, options.timeoutMs === undefined ? undefined : Date.now() + options.timeoutMs, runSignal);
+            this.session.sessionManager?.appendCustomEntry(DURABLE_BASH_ENTRY, record);
+            return observeDurableBash(durableOwner, record, runSignal, text => void report(text, { output: text, async: { state: "running", jobId, type: "bash" } }));
+          })() : executeBash(options.command, {
 						cwd: options.commandCwd,
 						env: options.sessionEnv,
 						minimize: !nativeShapingOff(this.session),
@@ -1470,7 +1480,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 						onStart: probe => {
 							pids = probe;
 						},
-					}).finally(() => {
+          })).finally(() => {
 						pids = NO_PIDS;
 						liveTrace = undefined;
 						outputTap.close();
