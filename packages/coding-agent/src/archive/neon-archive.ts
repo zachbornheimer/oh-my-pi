@@ -1,5 +1,5 @@
 import { matchingExcerpt, wordQuery } from "../session/search-query";
-import type { TimeWindow } from "../session/time-window";
+import { inWindow, type TimeWindow } from "../session/time-window";
 import { renderTranscriptRecords, type TranscriptDetailRequest } from "../session/transcript-view";
 import { listSessionRecaps } from "../session/session-index";
 import { HistoryStorage } from "../session/history-storage";
@@ -8,9 +8,6 @@ import { listing, type ArchiveScope, type ArchiveSession, type ArchiveSearchHit,
 import type { NeonArchiveQueries, StoredSession } from "./neon-archive-queries";
 import type { NeonTranscriptSource, MessageOptions } from "./neon-transcript-source";
 
-function inWindow(at: number, window: TimeWindow | undefined): boolean {
-	return (window?.since === undefined || at >= window.since) && (window?.until === undefined || at < window.until);
-}
 
 function matchesArchiveScope(session: ArchiveSession, scope: ArchiveScope): boolean {
 	const project = (value: string) => value.replace(/^\/(?:Users|home)\/[^/]+\//, "~/");

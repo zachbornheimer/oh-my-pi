@@ -1,6 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import { expect, it } from "bun:test";
-import { backfillArchiveBatch } from "../src/archive/archive-index-command";
+import { backfillArchiveBatch } from "../src/archive/archive-maintenance";
 import { installArchiveIndex } from "../src/archive/archive-index";
 
 it("backfills only a bounded historical batch and resumes with remaining sessions", async () => {

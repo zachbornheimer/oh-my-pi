@@ -61,12 +61,21 @@ export class NeonArchiveQueries {
 		let after = "";
 		for (;;) {
 			const rows = (await this.database.unsafe(CATALOG_SQL, [after, scope.window?.since ?? null, CATALOG_PAGE])).map(storedSession);
-			for (const session of rows) if (TOP_LEVEL_SESSION.test(session.path)) sessions.push(session);
+			sessions.push(...rows);
 			if (rows.length < CATALOG_PAGE) return sessions.sort((a, b) => b.mtime_ms - a.mtime_ms);
 			after = rows[rows.length - 1].path;
 		}
 	}
 
+async listTranscriptLines(sessionPath: string): Promise<string[]> {
+	return (await this.database.unsafe(
+		"SELECT line FROM public.omp_session_files_entries WHERE path = $1 ORDER BY seq", [sessionPath],
+	)).map(value => {
+		if (!value || typeof value !== "object" || !("line" in value) || typeof value.line !== "string")
+			throw new Error("Archive entries returned an invalid transcript row");
+		return value.line;
+	});
+}
 	async resolveSession(id: string): Promise<StoredSession> {
 		const pattern = `%_${id.replace(/[\\%_]/g, "\\$&")}%.jsonl`;
 		const rows = (await this.database.unsafe(
