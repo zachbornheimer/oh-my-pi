@@ -4297,6 +4297,15 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// Expose the native built-ins to same-tool `ctx.invokeTool` on re-registered tools. Set after
 		// the override loop so the map holds the natives, not the extension replacements. The context
 		// factory is the loop's own tool context, so a delegated native call sees ordinary session state.
+		toolSession.runHostTask = (spec, options) => {
+			const nativeTask = nativeToolsByName.get("task");
+			if (!(nativeTask instanceof TaskTool)) throw new Error(`Native task tool unavailable for ${spec.name}`);
+			return nativeTask.runHostTask(spec, options);
+		};
+		extensionRunner.setHostTaskDispatcher((spec, options) => {
+			if (!hasSession) throw new Error(`Native task session unavailable for ${spec.name}`);
+			return session.task(spec, options);
+		});
 		extensionRunner.setNativeToolResolver(name => {
 			const tool = nativeToolsByName.get(name);
 			return tool ? { tool, makeContext: () => toolContextStore.getContext() } : undefined;
@@ -5971,6 +5980,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			// reads the mode and per-tool policies only from the execute-time
 			// context — the primary bridge passes the same store.
 			advisorGetToolContext: toolCall => toolContextStore.getContext(toolCall),
+			stopActionToolContext: toolCall => toolContextStore.getContext(toolCall),
 			// Same live connections the primary bridge reads; an advisor's
 			// resource frame would otherwise report every server as empty.
 			advisorMcpResources: cursorMcpResources,
