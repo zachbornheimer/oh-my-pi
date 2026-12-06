@@ -35,6 +35,7 @@ export const ASYNC_PREVIEW_TAIL_CHARS = 1_000;
 
 export interface AsyncResultEntry {
 	jobId: string;
+ ownerRunId?: string;
 	result: string;
 	job: AsyncJob | undefined;
 	durationMs: number | undefined;
@@ -50,6 +51,7 @@ export interface AsyncResultEntry {
 
 type AsyncResultJobDetails = {
 	jobId: string;
+ ownerRunId?: string;
 	type?: AsyncJobType;
 	status?: AsyncJob["status"];
 	agentId?: string;
@@ -149,6 +151,7 @@ export function buildAsyncResultBatchMessage(entries: AsyncResultEntry[]): Custo
 		const headerLabel = command === undefined ? entry.job?.label : commandIdentity(command);
 		return {
 			jobId: entry.jobId,
+ ownerRunId: entry.ownerRunId,
 			agentUrlId,
 			showAgentUrl: handles === "agent",
 			showHistoryUrl: handles === "history",
@@ -175,6 +178,7 @@ export function buildAsyncResultBatchMessage(entries: AsyncResultEntry[]): Custo
 		meta: { source: { type: "report", value: "background job delivery" } },
 		jobs: jobs.map(job => ({
 			jobId: job.jobId,
+ ownerRunId: job.ownerRunId,
 			type: job.type,
 			status: job.status,
 			agentId: job.agentId,

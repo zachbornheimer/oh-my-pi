@@ -13,7 +13,9 @@
  * Modes use this class and add their own I/O layer on top.
  */
 
-import { DURABLE_BASH_ENTRY, parkableDurableBash, parkDurableBash, recoverDurableBash, type DurableBashRecord } from "../tools/durable-bash";
+import { getParkableShellOwnerJob, parkShellOwnerJob, shellOwnerRunId } from "../exec/shell-owner";
+import { SHELL_OWNER_ENTRY, type ShellOwnerRecord } from "../exec/shell-owner-protocol";
+import { BashTool } from "../tools/bash";
 import { AsyncLocalStorage } from "node:async_hooks";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -3817,7 +3819,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
   }
 
   getParkableTool(): { toolCallId: string; idleSec: number } | undefined {
-    const durable = parkableDurableBash(this.sessionManager.getSessionId());
+    const durable = getParkableShellOwnerJob(this.sessionManager.getSessionId());
     if (!durable || this.isStreaming) return undefined;
     const jobs = this.#asyncJobManager?.getRunningJobs({ ownerId: this.#agentId }) ?? [];
     if (jobs.length !== 1 || jobs[0]?.id !== durable.jobId) return undefined;
@@ -3827,27 +3829,40 @@ export class AgentSession implements SettingsScope, AgentViewSession {
   hasBackgroundWork(): boolean {
     const manager = this.#asyncJobManager;
     const parked = this.getParkableTool();
-    const durable = parked ? parkableDurableBash(this.sessionManager.getSessionId()) : undefined;
+    const durable = parked ? getParkableShellOwnerJob(this.sessionManager.getSessionId()) : undefined;
     if (manager?.getAllJobs({ ownerId: this.#agentId }).some(job => job.status === "running" && job.id !== durable?.jobId)) return true;
     if (manager?.hasPendingDeliveries({ ownerId: this.#agentId })) return true;
     const sources = this.wakeSources;
     return Boolean(sources?.queued || sources?.agents.length);
   }
 
-  parkTool(toolCallId: string): boolean {
+  async parkTool(toolCallId: string): Promise<boolean> {
     if (this.getParkableTool()?.toolCallId !== toolCallId || this.hasBackgroundWork()) return false;
-    return parkDurableBash(this.sessionManager.getSessionId(), toolCallId);
+    const record = getParkableShellOwnerJob(this.sessionManager.getSessionId());
+    if (!record) return false;
+    // Persist recovery metadata before transferring the live delivery claim.
+    this.sessionManager.appendCustomEntry(SHELL_OWNER_ENTRY, record);
+    return parkShellOwnerJob(this.sessionManager.getSessionId(), toolCallId);
   }
 
   async recoverDurableJobs(): Promise<void> {
     const manager = this.#asyncJobManager;
     if (!manager) return;
-    for (const entry of this.sessionManager.getBranch()) {
-      if (entry.type !== "custom" || entry.customType !== DURABLE_BASH_ENTRY) continue;
-      const record = entry.data as DurableBashRecord;
-      if (record.sessionId !== this.sessionManager.getSessionId() || manager.getJob(record.jobId)) continue;
-      const text = await recoverDurableBash(record);
-      if (text !== undefined) manager.publishCompleted("bash", record.command, { text }, { id: record.jobId, ownerId: this.#agentId });
+    const bash = this.#tools.registry.get("bash");
+    if (!(bash instanceof BashTool)) return;
+    const branch = this.sessionManager.getBranch();
+    const delivered = new Set<string>();
+    for (const entry of branch) {
+      if (entry.type !== "custom_message" || entry.customType !== ASYNC_RESULT_MESSAGE_TYPE) continue;
+      const details = entry.details;
+      if (!details || typeof details !== "object" || !("jobs" in details) || !Array.isArray(details.jobs)) continue;
+      for (const job of details.jobs) if (job && typeof job === "object" && "ownerRunId" in job && typeof job.ownerRunId === "string") delivered.add(job.ownerRunId);
+    }
+    for (const entry of branch) {
+      if (entry.type !== "custom" || entry.customType !== SHELL_OWNER_ENTRY) continue;
+      const record = entry.data as ShellOwnerRecord;
+      if (record.sessionId !== this.sessionManager.getSessionId() || manager.getJob(record.jobId) || delivered.has(record.runId)) continue;
+      bash.resumeOwnedJob(record);
     }
   }
 
@@ -4077,6 +4092,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		const durationMs = job ? Math.max(0, (job.endTime ?? Date.now()) - job.startTime) : undefined;
 		await this.yieldQueue.enqueueWithReceipt<AsyncResultEntry>("async-result", {
 			jobId,
+ ownerRunId: shellOwnerRunId(this.sessionManager.getSessionId(), jobId),
 			result: formatted,
 			job,
 			durationMs,
