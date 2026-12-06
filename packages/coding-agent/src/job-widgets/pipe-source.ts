@@ -29,7 +29,7 @@ export class PipeTextSource implements JobTextSource {
 	#binary = false;
 
 	constructor(
-		readonly streams: PipeStreams,
+		readonly streams: Pick<PipeStreams, "list" | "read">,
 		info: PipeStreamInfo,
 	) {
 		this.id = `pipe:${info.id}`;
@@ -58,7 +58,7 @@ export class PipeTextSource implements JobTextSource {
 export class PipeTextSources {
 	readonly #sources = new Map<number, PipeTextSource>();
 
-	constructor(readonly streams: PipeStreams) {}
+	constructor(readonly streams: Pick<PipeStreams, "list" | "read">) {}
 
 	list(): PipeTextSource[] {
 		const out: PipeTextSource[] = [];

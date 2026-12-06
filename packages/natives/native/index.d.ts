@@ -772,10 +772,6 @@ export declare class Shell {
    *
    * The options set session-scoped environment variables and a snapshot path.
    */
-  /** Export a command-boundary checkpoint; rejects live work and resources that cannot restore. */
-  exportState(): Promise<Buffer>
-  /** Restore using original options and current host callbacks. */
-  static restoreState(state: Buffer, options?: ShellOptions | undefined | null): Promise<Shell>
   constructor(options?: ShellOptions | undefined | null)
   /**
    * A new shell with this one's options whose session starts from this
@@ -797,6 +793,13 @@ export declare class Shell {
    * none.
    */
   adopt(fork: Shell): boolean
+  /** Export a safe command-boundary checkpoint; rejects live resources. */
+  exportState(): Promise<Buffer>
+  /**
+   * Restore a compatible checkpoint with original options and current
+   * callbacks.
+   */
+  static restoreState(state: Buffer, options?: ShellOptions | undefined | null): Promise<Shell>
   /**
    * Run a shell command using the provided options.
    *

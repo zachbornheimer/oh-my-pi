@@ -1,4 +1,3 @@
-import { DURABLE_BASH_ENTRY, durableBashOwner, observeDurableBash, startDurableBash } from "./durable-bash";
 import {
 	type BashToolDetails,
 	formatBackgroundNotice,
@@ -1321,9 +1320,30 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		return text + formatOutputNotice(result.details?.meta);
 	}
 
+	/** Reattach a host-owned run through the same approved filesystem, speech and result pipeline. */
+	resumeOwnedJob(record: import("../exec/shell-owner-protocol").ShellOwnerRecord): void {
+		if (this.session.asyncJobManager?.getJob(record.jobId)) return;
+		if (record.approvalTier !== "read" && record.approvalTier !== "write" && record.approvalTier !== "exec") {
+			throw new ToolError("Cannot recover shell job without its original approval tier.");
+		}
+		this.#startManagedBashJob({
+			command: record.command,
+			commandCwd: record.cwd ?? this.session.cwd,
+			timeoutMs: record.timeoutMs,
+			timeoutSec: record.timeoutMs ? record.timeoutMs / 1000 : undefined,
+			foreground: record.foreground ?? false,
+			approvalTier: record.approvalTier,
+			sessionId: record.sessionId,
+			sessionEnv: record.sessionEnv ?? {},
+			toolCallId: record.toolCallId,
+			ownerRecord: record,
+		});
+	}
+
 	#startManagedBashJob(options: {
 		command: string;
 		commandCwd: string;
+		ownerRecord?: import("../exec/shell-owner-protocol").ShellOwnerRecord;
 		timeoutMs: number | undefined;
 		timeoutSec: number | undefined;
 		requestedTimeoutSec?: number;
@@ -1357,7 +1377,17 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		const streams = new PipeStreams();
 		// The job's widget reads the command's own output and every pipe it opens.
 		const outputTap = new TextTap("out", "the command's own stdout+stderr");
-		const pipeSources = new PipeTextSources(streams);
+		let streamSnapshot: import("../exec/shell-owner").ShellOwnerStreamSnapshot[] | undefined;
+		const pipeSources = new PipeTextSources({
+			list: () => (streamSnapshot ? streamSnapshot.map(snapshot => snapshot.info) : streams.list()),
+			read: (id, from) => {
+				if (!streamSnapshot) return streams.read(id, from);
+				const chunk = streamSnapshot.find(snapshot => snapshot.info.id === id)?.chunk;
+				if (!chunk) return null;
+				const start = Math.min(chunk.end, Math.max(chunk.start, from ?? chunk.start));
+				return { ...chunk, start, data: chunk.data.subarray(start - chunk.start) };
+			},
+		});
 		let latestText = "";
 		let latestProgressDetails: BashProgressDetails | undefined;
 		let backgrounded = !options.foreground;
@@ -1423,16 +1453,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 				const { path: artifactPath, id: artifactId } = (await this.session.allocateOutputArtifact?.()) ?? {};
 				const wallTimeStart = performance.now();
 				try {
-          const durableOwner = durableBashOwner();
-          const runDurably = durableOwner && options.sessionId && !options.command.includes("://");
-          const result = await (runDurably ? (async () => {
-            const preflight = await applyDirenvPreflight(options.command, options.commandCwd, {
-              callerEnv: options.sessionEnv, signal: runSignal, timeoutMs: cfgBashDirenvLoadTimeoutMs.get(this.session.settings), callerTimeoutMs: options.timeoutMs, direnvSetting: cfgBashDirenv.get(this.session.settings),
-            });
-            const record = await startDurableBash(durableOwner, { sessionId: options.sessionId!, toolCallId: options.toolCallId, jobId, command: preflight.command }, options.commandCwd, preflight.env ?? options.sessionEnv, options.timeoutMs === undefined ? undefined : Date.now() + options.timeoutMs, runSignal);
-            this.session.sessionManager?.appendCustomEntry(DURABLE_BASH_ENTRY, record);
-            return observeDurableBash(durableOwner, record, runSignal, text => void report(text, { output: text, async: { state: "running", jobId, type: "bash" } }));
-          })() : executeBash(options.command, {
+					const result = await executeBash(options.command, {
 						cwd: options.commandCwd,
 						env: options.sessionEnv,
 						minimize: !nativeShapingOff(this.session),
@@ -1477,10 +1498,27 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 							: undefined,
 						onMinimizedSave: originalText => saveBashOriginalArtifact(this.session, originalText),
 						streams,
+						onStreams: snapshots => {
+							streamSnapshot = snapshots;
+						},
+						ownerRecord: options.ownerRecord,
+						backgroundJob: options.sessionId
+							? {
+									sessionId: options.sessionId,
+									toolCallId: options.toolCallId,
+									jobId,
+									command: options.command,
+									cwd: options.commandCwd,
+									sessionEnv: options.sessionEnv,
+									timeoutMs: options.timeoutMs,
+									approvalTier: options.approvalTier,
+									foreground: options.foreground,
+								}
+							: undefined,
 						onStart: probe => {
 							pids = probe;
 						},
-          })).finally(() => {
+					}).finally(() => {
 						pids = NO_PIDS;
 						liveTrace = undefined;
 						outputTap.close();
@@ -1532,6 +1570,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 				}
 			},
 			{
+				id: options.ownerRecord?.jobId,
 				ownerId: this.session.getAgentId?.() ?? undefined,
 				foreground: options.foreground,
 				process: { command: options.command, cwd: options.commandCwd, pids: () => pids(), streams },

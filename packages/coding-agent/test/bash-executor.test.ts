@@ -13,6 +13,7 @@ import {
 	isPersistentShellCdCommand,
 	releaseShellSessions,
 } from "@oh-my-pi/pi-coding-agent/exec/bash-executor";
+import { ShellOwnerProxy } from "@oh-my-pi/pi-coding-agent/exec/shell-owner";
 import * as direnvModule from "@oh-my-pi/pi-coding-agent/exec/direnv";
 import { evaluateLoopCondition } from "@oh-my-pi/pi-coding-agent/modes/loop-condition";
 import { DEFAULT_MAX_BYTES } from "@oh-my-pi/pi-tui/tools/streaming-output";
@@ -23,7 +24,7 @@ import {
 } from "@oh-my-pi/pi-tui/tools/shell-viz";
 import * as shellSnapshot from "@oh-my-pi/pi-coding-agent/utils/shell-snapshot";
 import { encodeTerminalImage } from "@oh-my-pi/pi-coding-agent/utils/terminal-graphics";
-import type { Shell, ShellRunResult } from "@oh-my-pi/pi-natives";
+import type { ShellRunResult } from "@oh-my-pi/pi-natives";
 import * as piNatives from "@oh-my-pi/pi-natives";
 import { $which, removeSyncWithRetries } from "@oh-my-pi/pi-utils";
 import { isShellTrace } from "@oh-my-pi/pi-wire";
@@ -831,10 +832,10 @@ exit 64
 			return;
 		}
 
-		const originalRun = piNatives.Shell.prototype.run;
+		const originalRun = ShellOwnerProxy.prototype.run;
 		let runCalls = 0;
 		const dispatched = Promise.withResolvers<void>();
-		vi.spyOn(piNatives.Shell.prototype, "run").mockImplementation(function (this: Shell, options, onChunk) {
+		vi.spyOn(ShellOwnerProxy.prototype, "run").mockImplementation(function (this: ShellOwnerProxy, options, onChunk) {
 			runCalls++;
 			if (runCalls === 1) {
 				onChunk?.(null, "started\n");
@@ -843,7 +844,7 @@ exit 64
 			}
 			return originalRun.call(this, options, onChunk);
 		});
-		const abortSpy = vi.spyOn(piNatives.Shell.prototype, "abort").mockResolvedValue();
+		const abortSpy = vi.spyOn(ShellOwnerProxy.prototype, "abort").mockResolvedValue();
 
 		const controller = new AbortController();
 		const promise = executeBash("sleep 10", {
@@ -883,12 +884,12 @@ exit 64
 
 		const nativeResult = Promise.withResolvers<{ exitCode: undefined; cancelled: true; timedOut: false }>();
 		const dispatched = Promise.withResolvers<void>();
-		vi.spyOn(piNatives.Shell.prototype, "run").mockImplementation((_options, onChunk) => {
+		vi.spyOn(ShellOwnerProxy.prototype, "run").mockImplementation((_options, onChunk) => {
 			onChunk?.(null, "started\n");
 			dispatched.resolve();
 			return nativeResult.promise;
 		});
-		vi.spyOn(piNatives.Shell.prototype, "abort").mockResolvedValue();
+		vi.spyOn(ShellOwnerProxy.prototype, "abort").mockResolvedValue();
 
 		const controller = new AbortController();
 		const promise = executeBash("sleep 10", {
@@ -973,7 +974,7 @@ exit 64
 			const gateFile = path.join(tempDir, "in-use-release-gate");
 			const sleepBin = $which("sleep");
 			if (!sleepBin) throw new Error("sleep executable not found");
-			const liveJobsSpy = vi.spyOn(piNatives.Shell.prototype, "liveBackgroundJobCount");
+			const liveJobsSpy = vi.spyOn(ShellOwnerProxy.prototype, "liveBackgroundJobCount");
 			let pid: number | undefined;
 			try {
 				const pending = evaluateLoopCondition(
@@ -1051,14 +1052,14 @@ exit 64
 		vi.spyOn(performance, "now").mockImplementation(() => (clock += 10_000));
 
 		let nativeSignal: AbortSignal | undefined;
-		vi.spyOn(piNatives.Shell.prototype, "run").mockImplementation((options, onChunk) => {
+		vi.spyOn(ShellOwnerProxy.prototype, "run").mockImplementation((options, onChunk) => {
 			if (options.signal instanceof AbortSignal) {
 				nativeSignal = options.signal;
 			}
 			onChunk?.(null, "streamed-before-timeout\n");
 			return Promise.withResolvers<never>().promise;
 		});
-		const abortSpy = vi.spyOn(piNatives.Shell.prototype, "abort").mockResolvedValue();
+		const abortSpy = vi.spyOn(ShellOwnerProxy.prototype, "abort").mockResolvedValue();
 
 		const result = await executeBash("sleep 10", {
 			cwd: tempDir,
@@ -1092,7 +1093,7 @@ exit 64
 		const isolatedResult = Promise.withResolvers<ShellRunResult>();
 		const ownerDispatched = Promise.withResolvers<void>();
 		const isolatedDispatched = Promise.withResolvers<void>();
-		vi.spyOn(piNatives.Shell.prototype, "run").mockImplementation(options => {
+		vi.spyOn(ShellOwnerProxy.prototype, "run").mockImplementation(options => {
 			if (options.command === "owner") {
 				ownerDispatched.resolve();
 				return ownerResult.promise;
@@ -1100,7 +1101,7 @@ exit 64
 			isolatedDispatched.resolve();
 			return isolatedResult.promise;
 		});
-		const abortSpy = vi.spyOn(piNatives.Shell.prototype, "abort").mockResolvedValue();
+		const abortSpy = vi.spyOn(ShellOwnerProxy.prototype, "abort").mockResolvedValue();
 
 		const owner = executeBash("owner", {
 			cwd: tempDir,
@@ -1585,7 +1586,7 @@ exit 64
 			)) as typeof globalThis.setTimeout);
 
 		let nativeSignal: AbortSignal | undefined;
-		vi.spyOn(piNatives.Shell.prototype, "run").mockImplementation((options, onChunk) => {
+		vi.spyOn(ShellOwnerProxy.prototype, "run").mockImplementation((options, onChunk) => {
 			if (options.signal instanceof AbortSignal) {
 				nativeSignal = options.signal;
 			}
@@ -1596,7 +1597,7 @@ exit 64
 			}, 20);
 			return nativeResult.promise;
 		});
-		const abortSpy = vi.spyOn(piNatives.Shell.prototype, "abort").mockResolvedValue();
+		const abortSpy = vi.spyOn(ShellOwnerProxy.prototype, "abort").mockResolvedValue();
 
 		const result = await executeBash("producer | tail -5", {
 			cwd: tempDir,

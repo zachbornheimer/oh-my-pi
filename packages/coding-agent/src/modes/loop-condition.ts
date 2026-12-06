@@ -102,6 +102,7 @@ export async function evaluateLoopCondition(
 			timeout: options.timeoutMs,
 			signal: options.signal,
 			sessionKey: `${LOOP_CONDITION_SESSION_KEY}:${options.sessionId}`,
+			ownerSessionKey: options.sessionId,
 			isSessionCurrent: options.isSessionCurrent,
 		});
 	} catch (error) {

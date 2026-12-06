@@ -814,7 +814,7 @@ export interface ExtensionContext {
   /** The one durable job this session may hand to its terminal holder when it stops. */
   getParkableTool?(): { toolCallId: string; idleSec: number } | undefined;
   /** Release a durable job to its terminal holder; false when the key or safety re-check refuses. */
-  parkTool?(toolCallId: string): boolean;
+  parkTool?(toolCallId: string): boolean | Promise<boolean>;
   /**
    * Register a long-running extension call as a native background job: `wait`,
    * `proc://`, the turn's wake sources and teardown blocking then treat it like

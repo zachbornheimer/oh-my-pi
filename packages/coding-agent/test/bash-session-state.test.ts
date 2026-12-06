@@ -44,10 +44,17 @@ function bashTool(settings: Record<string, unknown> = {}, overrides: Partial<Too
 	return new BashTool(session);
 }
 
-async function run(tool: BashTool, command: string) {
-	const result = await tool.execute("bash-session-state", { command });
+async function run(tool: BashTool, command: string, settle = false) {
+	const result = await tool.execute(crypto.randomUUID(), { command });
+	const async = result.details?.async;
+	if (settle && async?.jobId) {
+		const job = manager.getJob(async.jobId);
+		if (!job) throw new Error("Expected the backgrounded call's own job");
+		await job.promise;
+		return { text: job.resultText ?? job.errorText ?? "", async };
+	}
 	const text = result.content.find(block => block.type === "text")?.text ?? "";
-	return { text, async: result.details?.async };
+	return { text, async };
 }
 
 it.each([
@@ -102,20 +109,21 @@ it.skipIf(process.platform === "win32")(
 	"carries what calls overlapping a backgrounded one set back into the session shell",
 	async () => {
 		const tool = bashTool({ "bash.autoBackground.thresholdMs": 100 });
-		await run(tool, "PI_STATE_VAR=kept; PI_BOTH_VAR=before");
+		await run(tool, "PI_STATE_VAR=kept; PI_BOTH_VAR=before", true);
 		expect((await run(tool, "PI_BOTH_VAR=owner; sleep 2")).async?.state).toBe("running");
 
 		const overlapping = await run(
 			tool,
 			'printf "[%s]" "$PI_STATE_VAR"; PI_STATE_VAR=carried; PI_BOTH_VAR=fork; pi_fork_fn() { printf fn; }',
+			true,
 		);
 		expect(overlapping.text).toBe("[kept]");
 		// The next overlapping call sees it before the backgrounded one ends.
-		expect((await run(tool, 'printf "%s:" "$PI_STATE_VAR"; pi_fork_fn')).text).toBe("carried:fn");
+		expect((await run(tool, 'printf "%s:" "$PI_STATE_VAR"; pi_fork_fn', true)).text).toBe("carried:fn");
 
 		await manager.waitForAll();
 		// The backgrounded call ended last, so it keeps the name both set.
-		expect((await run(tool, 'printf "%s %s:" "$PI_STATE_VAR" "$PI_BOTH_VAR"; pi_fork_fn')).text).toBe(
+		expect((await run(tool, 'printf "%s %s:" "$PI_STATE_VAR" "$PI_BOTH_VAR"; pi_fork_fn', true)).text).toBe(
 			"carried owner:fn",
 		);
 	},
@@ -128,7 +136,7 @@ it.skipIf(process.platform === "win32")(
 		const tool = bashTool({ "bash.autoBackground.thresholdMs": 100 });
 		expect((await run(tool, "sleep 2")).async?.state).toBe("running");
 
-		const overlapping = await run(tool, "/bin/sleep 30 & printf %s $!");
+		const overlapping = await run(tool, "/bin/sleep 30 & printf %s $!", true);
 		expect(overlapping.text).toContain("Background jobs started here run in a copy of the busy session shell");
 		const pid = Number.parseInt(overlapping.text, 10);
 		try {
@@ -163,10 +171,10 @@ it.skipIf(process.platform === "win32")(
 			heldAllocation.resolve({});
 			await manager.waitForAll();
 
-			expect((await run(tool, 'printf "[%s]" "$PI_STATE_VAR"')).text).toBe("[]");
+			expect((await run(tool, 'printf "[%s]" "$PI_STATE_VAR"', true)).text).toBe("[]");
 			// The left session's shell was dropped when that call finished.
 			sessionId = first;
-			expect((await run(tool, 'printf "[%s]" "$PI_STATE_VAR"')).text).toBe("[]");
+			expect((await run(tool, 'printf "[%s]" "$PI_STATE_VAR"', true)).text).toBe("[]");
 		} finally {
 			releaseShellSessions(first);
 			releaseShellSessions(second);

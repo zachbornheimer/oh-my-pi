@@ -33,6 +33,13 @@ import { quotePosixArgv } from "../utils/shell-quote";
 import { getOrCreateSnapshot } from "../utils/shell-snapshot";
 import { TerminalGraphicsDecoder } from "../utils/terminal-graphics";
 import { loadDirenvEnv } from "./direnv";
+import {
+	getSessionShellOwner,
+	releaseSessionShellOwner,
+	ShellOwnerProxy,
+	type ShellOwnerStreamSnapshot,
+} from "./shell-owner";
+import type { ShellOwnerJob, ShellOwnerRecord } from "./shell-owner-protocol";
 import { buildNonInteractiveEnv } from "./non-interactive-env";
 
 import {
@@ -88,6 +95,11 @@ export interface BashExecutorOptions {
 	 * embedded shell (`proc://<id>/streams`). The user-shell paths ignore it.
 	 */
 	streams?: PipeStreams;
+	onStreams?: (snapshots: ShellOwnerStreamSnapshot[]) => void;
+	backgroundJob?: ShellOwnerJob;
+	ownerRecord?: ShellOwnerRecord;
+	/** Logical owner shared by namespaced shell roots. */
+	ownerSessionKey?: string;
 	/**
 	 * Receives the embedded shell's live trace of the command (omp-shell's
 	 * `RunTrace` snapshot) every {@link TRACE_POLL_MS} while it changed, and
@@ -287,7 +299,8 @@ export async function applyDirenvPreflight(
 	return { command: `${unsetPrefix}${withPrefix(command)}`, env: mergedEnv };
 }
 
-const shellSessions = new Map<string, Shell>();
+type ExecutionShell = Shell | ShellOwnerProxy;
+const shellSessions = new Map<string, ExecutionShell>();
 /** Session keys with a command currently in flight on the persistent Shell. */
 const shellSessionsInUse = new Set<string>();
 
@@ -300,7 +313,7 @@ const shellSessionsInUse = new Set<string>();
  * background job exits (reaped by the poll loop below). Children stay
  * kill-on-drop, so they still die when the harness tears the Shell down on exit.
  */
-const retainedShells = new Set<Shell>();
+const retainedShells = new Set<ExecutionShell>();
 const RETAIN_REAP_INTERVAL_MS = 5_000;
 // Native cancellation may spend two seconds unwinding the shell before its
 // N-API chunk bridge drains. The JS watchdog must not race that teardown.
@@ -352,7 +365,7 @@ export async function drainAbortedShells(agentSessionKey: string | undefined): P
 }
 
 /** Keeps `shell` alive while it has live background jobs; whether it had any. */
-async function retainShellWithLiveBackgroundJobs(shell: Shell): Promise<boolean> {
+async function retainShellWithLiveBackgroundJobs(shell: ExecutionShell): Promise<boolean> {
 	let live: number;
 	try {
 		live = await shell.liveBackgroundJobCount();
@@ -392,7 +405,7 @@ function cancelledRunSettleDeadline(): Promise<void> {
 /** A persistent Shell whose command ended, and the command's options. */
 interface ShellRelease {
 	sessionKey: string;
-	shell: Shell;
+	shell: ExecutionShell;
 	options: BashExecutorOptions | undefined;
 }
 
@@ -423,6 +436,9 @@ async function releasePersistentShell(
 	// settled here.
 	if (!releasedWhileInUse) {
 		shellSessions.delete(sessionKey);
+		if (shell instanceof ShellOwnerProxy && options?.sessionKey && !options.sessionKey.includes(":async:")) {
+			await releaseSessionShellOwner(options.backgroundJob?.sessionId ?? options.ownerSessionKey ?? options.sessionKey);
+		}
 	}
 	// Dropping the only reference to a per-call `:async:` or released Shell
 	// SIGKILLs any `nohup`/`&` children (kill-on-drop). If the command left a live
@@ -483,10 +499,15 @@ function isShellSessionOwnedBy(key: string, agentSessionKey: string): boolean {
  */
 export function releaseShellSessions(agentSessionKey: string | undefined): void {
 	if (!agentSessionKey) return;
+	const ownerKeys = new Set([agentSessionKey]);
 	for (const [key, shell] of shellSessions) {
 		if (!isShellSessionOwnedBy(key, agentSessionKey)) continue;
+		ownerKeys.add(key.split("\n", 1)[0]!);
 		shellSessions.delete(key);
 		if (!shellSessionsInUse.has(key)) void retainShellWithLiveBackgroundJobs(shell);
+	}
+	for (const ownerKey of ownerKeys) {
+		void releaseSessionShellOwner(ownerKey).catch(error => logger.warn("Could not release shell owner", { error }));
 	}
 }
 
@@ -871,18 +892,26 @@ export async function executeBash(command: string, options?: BashExecutorOptions
 	// session until its native run settles.
 	const sessionBusy = shellSessionsInUse.has(sessionKey);
 	let shellSession = sessionBusy ? undefined : shellSessions.get(sessionKey);
-	if (!shellSession && !sessionBusy) {
+	if (!shellSession && !sessionBusy && !options?.ownerRecord) {
 		const seed =
 			options?.seedSessionKey === undefined
 				? undefined
 				: shellSessions.get(
 						buildSessionKey(shell, prefix, snapshotPath, sessionEnv, options.seedSessionKey, minimizer),
 					);
-		shellSession = seed?.fork() ?? new Shell(shellOptions);
+		shellSession =
+			seed?.fork() ??
+			(options?.sessionKey
+				? getSessionShellOwner(
+						options.backgroundJob?.sessionId ?? options.ownerSessionKey ?? options.sessionKey,
+					).createRoot(sessionKey, shellOptions)
+				: new Shell(shellOptions));
 		shellSessions.set(sessionKey, shellSession);
 	}
 	const busyShell = sessionBusy ? shellSessions.get(sessionKey) : undefined;
-	const executionShell = shellSession ?? busyShell?.fork() ?? new Shell(shellOptions);
+	const executionShell = options?.ownerRecord
+		? getSessionShellOwner(options.ownerRecord.sessionId).resume(options.ownerRecord)
+		: (shellSession ?? busyShell?.fork() ?? new Shell(shellOptions));
 	if (shellSession) {
 		shellSessionsInUse.add(sessionKey);
 	}
@@ -890,7 +919,12 @@ export async function executeBash(command: string, options?: BashExecutorOptions
 	// the fork alive while background jobs it started run (dropping it kills them).
 	const settleFork = async (): Promise<{ fork?: ShellForkOutcome }> => {
 		if (!sessionBusy) return {};
-		const carried = busyShell?.adopt(executionShell) ?? false;
+		const carried =
+			busyShell instanceof ShellOwnerProxy
+				? executionShell instanceof ShellOwnerProxy && (await busyShell.adopt(executionShell))
+				: busyShell && executionShell instanceof Shell
+					? busyShell.adopt(executionShell)
+					: false;
 		const jobs = await retainShellWithLiveBackgroundJobs(executionShell);
 		return { fork: { carried, jobs } };
 	};
@@ -951,7 +985,8 @@ export async function executeBash(command: string, options?: BashExecutorOptions
 	let resetSession = false;
 	// Set when the command returns before its native run settled.
 	let unsettled: { run: Promise<ShellRunResult>; cleanup: Promise<void> } | undefined;
-	const runTrace = options?.onTrace ? new RunTrace(finalCommand) : undefined;
+	const runTrace =
+		options?.onTrace && !(executionShell instanceof ShellOwnerProxy) ? new RunTrace(finalCommand) : undefined;
 	const tracePoll = runTrace && options?.onTrace ? pollRunTrace(runTrace, options.onTrace) : undefined;
 	// The last snapshot once the run settled (any outcome); `stop()` is idempotent past the first call.
 	let finalTrace: ShellTrace | undefined;
@@ -963,25 +998,39 @@ export async function executeBash(command: string, options?: BashExecutorOptions
 	};
 
 	try {
-		const runPromise = executionShell.run(
-			{
-				command: finalCommand,
-				cwd: commandCwd,
-				env: commandEnv,
-				timeoutMs: nativeTimeoutMs,
-				signal: runAbortController.signal,
-				filesystem: options?.filesystem,
-				speech: options?.speech,
-				streams: options?.streams,
-				trace: runTrace,
-			},
-			(err, chunk) => {
-				if (!err) {
-					enqueueChunk(chunk);
-				}
-			},
+		const runOptions = {
+			command: finalCommand,
+			cwd: commandCwd,
+			env: commandEnv,
+			timeoutMs: nativeTimeoutMs,
+			signal: runAbortController.signal,
+			filesystem: options?.filesystem,
+			speech: options?.speech,
+			streams: options?.streams,
+			trace: runTrace,
+		};
+		const onChunk = (err: Error | null, chunk: string) => {
+			if (!err) enqueueChunk(chunk);
+		};
+		if (executionShell instanceof ShellOwnerProxy && options?.backgroundJob)
+			executionShell.bindJob(options.backgroundJob);
+		const runPromise =
+			executionShell instanceof ShellOwnerProxy
+				? executionShell.run(
+						runOptions,
+						onChunk,
+						options?.onTrace
+							? trace => {
+									finalTrace = trace;
+									options.onTrace?.(trace);
+								}
+							: undefined,
+						options?.onStreams,
+					)
+				: executionShell.run(runOptions, onChunk);
+		options?.onStart?.(() =>
+			executionShell instanceof ShellOwnerProxy ? executionShell.cachedPids() : executionShell.pids(),
 		);
-		options?.onStart?.(() => executionShell.pids());
 
 		const winner = await Promise.race<
 			{ kind: "result"; result: ShellRunResult } | { kind: "timeout" } | { kind: "abort" }
