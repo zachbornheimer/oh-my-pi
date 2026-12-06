@@ -3320,12 +3320,15 @@ export class InputController {
 				// path on the *local* filesystem. The bytes may still be on the
 				// clipboard (Win+Shift+S), so try those before giving up.
 				if (await this.#tryPasteClipboardImage(sink)) return;
-				// Over SSH the clipboard lives on the remote host, so the path is
-				// genuinely unreachable; pasting it as text would look like the
-				// image was attached when nothing was sent. Surface an SSH-aware
-				// diagnostic instead. The pasted path is untrusted terminal input —
-				// strip control/ANSI/newlines, collapse home to `~`, and bound the
-				// displayed length before splicing it into the status string.
+				// No bytes anywhere: keep the path as text rather than dropping the paste.
+				// Over SSH the path names a file on the terminal's own machine, and omp's
+				// `read` rule resolves a pasted absolute image path here and then on the
+				// tailnet's devices (screenshot://), fetching the bytes it finds — so an
+				// agent can still send the image. Saying so in the status is what keeps a
+				// path carried through from looking like an attachment. The pasted path is
+				// untrusted terminal input: strip control/ANSI/newlines, collapse home to
+				// `~`, and bound the displayed length before splicing it into the status.
+				sink.pasteText(path);
 				const env = process.env;
 				const overSsh = Boolean(env.SSH_CONNECTION || env.SSH_TTY || env.SSH_CLIENT);
 				const displayPath = truncateToWidth(
@@ -3338,8 +3341,8 @@ export class InputController {
 				);
 				this.ctx.showStatus(
 					overSsh
-						? `Image not found at ${displayPath}. Over SSH this path is local to your terminal — paste the image directly (clipboard image-paste shortcut) to send its bytes.`
-						: `Image not found at ${displayPath}`,
+						? `Image not found at ${displayPath} on this machine. Kept the path: the agent fetches it over the tailnet, or paste the image bytes to send them now.`
+						: `Image not found at ${displayPath}. Kept the path.`,
 				);
 				return;
 			}
