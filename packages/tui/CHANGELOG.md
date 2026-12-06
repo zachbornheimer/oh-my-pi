@@ -7,6 +7,8 @@
 - Fixed `visibleWidth` measuring Indic conjuncts and other complex-script clusters wider than slicing and truncation cut them, which could misalign or overflow rows ([#22037](https://github.com/can1357/oh-my-pi/issues/22037))
 
 ## [19.4.7] - 2026-12-06
+- `TerminalDriverOptions.keepAliveOnDisconnect` is consulted when the terminal goes away; true restores the terminal without terminating the session.
+- `MarkdownOptions.codeFrame` / `MarkdownLook.codeFrame` (off by default) draw code blocks as dashed hairlines, the top one carrying the language, instead of ``` rows; the code rows are unchanged and the native view ignores it ([#20913](https://github.com/can1357/oh-my-pi/pull/20913) by [@wapenshaw](https://github.com/wapenshaw))
 
 ### Fixed
 
