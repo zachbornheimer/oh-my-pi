@@ -1,3 +1,4 @@
+import { NeonArchive, withNeonArchive, type ArchiveDatabase } from "./neon-archive";
 import { type } from "@oh-my-pi/omptype";
 import { shortenPath } from "../utils/render-utils";
 import { ToolError } from "../tools/tool-errors";
@@ -151,12 +152,25 @@ function toolList(tool: string | string[] | undefined): string[] | undefined {
 	return typeof tool === "string" ? [tool] : tool;
 }
 
-async function archiveView(params: ArchiveParams, cwd: string, signal?: AbortSignal): Promise<ArchiveView<unknown>> {
+async function archiveView(
+	params: ArchiveParams,
+	cwd: string,
+	signal?: AbortSignal,
+	durable?: NeonArchive,
+): Promise<ArchiveView<unknown>> {
 	// A session id prefix as given, or a `.jsonl` transcript path resolved against the cwd.
 	const ref = (id: string) => (id.endsWith(".jsonl") ? resolveToCwd(id, cwd) : id);
 	// A transcript is bounded by its character budget, not a record limit.
 	if (params.action === "transcript") {
 		const budget = params.budget ?? DEFAULT_TRANSCRIPT_BUDGET;
+		if (durable)
+			return durable.transcript(ref(params.id), {
+				budget,
+				detail: params.detail ?? "auto",
+				turns: params.turns,
+				window: resolveWindow(params),
+				signal,
+			});
 		return archiveTranscript(ref(params.id), {
 			budget,
 			detail: params.detail ?? "auto",
@@ -166,8 +180,20 @@ async function archiveView(params: ArchiveParams, cwd: string, signal?: AbortSig
 		});
 	}
 	const count = params.limit ?? DEFAULT_LIMIT;
-	if (params.action === "projects") return archiveProjects(count, resolveWindow(params));
-	if (params.action === "session") return archiveSession(ref(params.id), count);
+	if (params.action === "projects")
+		return durable
+			? durable.projects({ cwd: undefined, window: resolveWindow(params), limit: count })
+			: archiveProjects(count, resolveWindow(params));
+	if (params.action === "session")
+		return durable ? durable.session(ref(params.id), count) : archiveSession(ref(params.id), count);
+	if (params.action === "messages")
+		if (durable)
+			return durable.messages(ref(params.id), {
+				kinds: params.kinds,
+				window: resolveWindow(params),
+				limit: count,
+				signal,
+			});
 	if (params.action === "messages")
 		return archiveMessages(ref(params.id), {
 			kinds: params.kinds,
@@ -184,11 +210,11 @@ async function archiveView(params: ArchiveParams, cwd: string, signal?: AbortSig
 	});
 	switch (params.action) {
 		case "sessions":
-			return archiveSessions(scope());
+			return durable ? durable.sessions(scope()) : archiveSessions(scope());
 		case "prompts":
-			return archivePrompts(params.query, scope());
+			return durable ? durable.prompts(params.query, scope()) : archivePrompts(params.query, scope());
 		case "search":
-			return archiveSearch(params.query, scope());
+			return durable ? durable.search(params.query, scope()) : archiveSearch(params.query, scope());
 		case "recaps":
 			return archiveRecaps(scope());
 		case "grep": {
@@ -220,7 +246,7 @@ function describeArchiveCall(parameters: unknown): string | undefined {
  * Create the read-only archive prelude: prompt history, recent projects, past
  * sessions, recaps, session search, and tool-call activity.
  */
-export function createArchivePrelude(session: ToolSession): HostEvalPreludeDefinition {
+export function createArchivePrelude(session: ToolSession, database?: ArchiveDatabase): HostEvalPreludeDefinition {
 	return {
 		name: "archive",
 		documentation: archiveDocumentation,
@@ -233,7 +259,13 @@ export function createArchivePrelude(session: ToolSession): HostEvalPreludeDefin
 			const parsed = paramsSchema(parameters);
 			if (parsed instanceof type.errors)
 				throw new ToolError(`archive received invalid arguments: ${parsed.summary}`);
-			const view = await archiveView(parsed, session.cwd, context.signal);
+			const read = (durable?: NeonArchive) => archiveView(parsed, session.cwd, context.signal, durable);
+			const dsn = process.env.SESSIONS_DB_URL?.trim();
+			const view = database
+				? await read(new NeonArchive(database))
+				: dsn
+					? await withNeonArchive(dsn, read)
+					: await read();
 			return { content: [{ type: "text", text: view.text }], details: view.records };
 		},
 		status: describeArchiveCall,
