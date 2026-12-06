@@ -203,6 +203,13 @@ const STT_WORKER_ARG = "__omp_worker_stt";
 const TTS_WORKER_ARG = "__omp_worker_tts";
 
 async function runWorkerEntrypoint(arg: string | undefined): Promise<boolean> {
+  if (arg === "__omp_worker_shell_owner") {
+    const { serveShellOwner } = await import("./exec/shell-owner-server");
+    const socket = process.argv[3];
+    if (!socket) throw new Error("Shell owner socket path missing");
+    await serveShellOwner(socket);
+    return true;
+  }
 	if (arg === TINY_WORKER_ARG) {
 		await runTinyWorker();
 		return true;
