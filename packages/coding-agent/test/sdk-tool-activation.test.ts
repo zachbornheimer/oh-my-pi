@@ -259,7 +259,7 @@ describe("createAgentSession defaultInactive tool activation", () => {
 	// Without bash the command transport is inactive: discoverable tools stay top-level and no
 	// write transport is granted; an explicitly requested defaultInactive tool joins them.
 	it.each<{ toolNames: string[]; inactive: boolean }>([
-		{ toolNames: ["read", "grep", "glob"], inactive: false },
+		{ toolNames: ["read", "find"], inactive: false },
 		{ toolNames: ["read", "default_inactive_tool"], inactive: true },
 	])(
 		"presents discoverable tools top-level when an explicit list $toolNames omits bash",
@@ -968,8 +968,10 @@ describe("createAgentSession defaultInactive tool activation", () => {
 	});
 
 	it("normalizes legacy builtin toolNames before selecting the active SDK tools", async () => {
-		const session = await open({ toolNames: ["read", "search", "glob"] });
-		expect(session.getActiveToolNames()).toEqual(expect.arrayContaining(["read", "grep", "glob"]));
+		const session = await open({ toolNames: ["read", "search", "glob", "grep"] });
+		expect(session.getActiveToolNames()).toEqual(expect.arrayContaining(["read", "find"]));
+		expect(session.getActiveToolNames()).not.toContain("grep");
+		expect(session.getActiveToolNames()).not.toContain("glob");
 		expect(session.getActiveToolNames()).not.toContain("search");
 	});
 
