@@ -79,6 +79,20 @@ export function completionHookOwner(handler: object): string | undefined {
 	return registrations.get(handler)?.owner;
 }
 
+/**
+ * How long one registered gate may take to answer. A gate may run a model review before it decides, which the
+ * generic handler budget cannot hold: a gate cut off there never answers, so its completion can never be accepted.
+ */
+export const COMPLETION_HOOK_TIMEOUT_MS = 300_000;
+let completionHookTimeoutMs = COMPLETION_HOOK_TIMEOUT_MS;
+
+export function completionHookTimeout(): number {
+	return completionHookTimeoutMs;
+}
+
+export function testSetCompletionHookTimeoutMs(timeoutMs: number): void {
+	completionHookTimeoutMs = timeoutMs;
+}
 export function completionHookFailure(message: string): SessionStopEventResult {
 	return { decision: "block", reason: message, obligation: { id: "completion", unavailable: true } };
 }

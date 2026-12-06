@@ -140,9 +140,10 @@ import {
 } from "../settings";
 import {
 	CompletionHookBatch,
-	completionHookIssuer,
 	completionHookFailure,
+	completionHookIssuer,
 	completionHookOwner,
+	completionHookTimeout,
 } from "./completion-hooks";
 import { type StopHandlerRun } from "./types";
 
@@ -2445,7 +2446,7 @@ export class ExtensionRunner {
 						event,
 						() => this.getJudge("completion-hooks"),
 						this.cwd,
-						handlerTimeoutForEvent(event.type),
+						completionHookTimeout(),
 					)
 				: undefined;
 
@@ -2496,7 +2497,7 @@ export class ExtensionRunner {
 						event,
 						ctx,
 						ext,
-						timeoutMs,
+						gateIssuer ? completionHookTimeout() : timeoutMs,
 						event.type === "session_stop"
 							? (_kind, message) => {
 									stopHandlerError = message;

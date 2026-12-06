@@ -2,15 +2,15 @@ import { afterEach, expect, it, vi } from "bun:test";
 import { type } from "@oh-my-pi/omptype";
 import type { SessionStopEventResult } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
 import {
-	EXTENSION_HANDLER_TIMEOUT_MS,
-	testSetExtensionHandlerTimeoutMs,
-} from "@oh-my-pi/pi-coding-agent/extensibility/extensions/runner";
+	COMPLETION_HOOK_TIMEOUT_MS,
+	testSetCompletionHookTimeoutMs,
+} from "@oh-my-pi/pi-coding-agent/extensibility/extensions/completion-hooks";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { useSessionHarness } from "./helpers/agent-session-9";
 
 const h = useSessionHarness();
 afterEach(() => {
-	testSetExtensionHandlerTimeoutMs(EXTENSION_HANDLER_TIMEOUT_MS);
+	testSetCompletionHookTimeoutMs(COMPLETION_HOOK_TIMEOUT_MS);
 	vi.restoreAllMocks();
 });
 
@@ -75,7 +75,7 @@ it("pauses an unchanged refusal without accepting the final answer", async () =>
 it.each(["throw", "timeout", "unavailable"] as const)("keeps %s stop judgments incomplete", async mode => {
 	const manager = SessionManager.inMemory();
 	let stops = 0;
-	if (mode === "timeout") testSetExtensionHandlerTimeoutMs(10);
+	if (mode === "timeout") testSetCompletionHookTimeoutMs(10);
 	const runner = await h.extensions(pi => {
 		pi.register({
 			on: "stop",

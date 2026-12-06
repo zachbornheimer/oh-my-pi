@@ -11,7 +11,11 @@ import {
 	type Questions,
 } from "@oh-my-pi/pi-ai";
 import type { ModelRegistry } from "../src/config/model-registry";
-import type { CompletionHookRegistration } from "../src/extensibility/extensions/completion-hooks";
+import {
+	COMPLETION_HOOK_TIMEOUT_MS,
+	type CompletionHookRegistration,
+	testSetCompletionHookTimeoutMs,
+} from "../src/extensibility/extensions/completion-hooks";
 import { ExtensionRuntime, loadExtensionFromFactory, loadExtensions } from "../src/extensibility/extensions/loader";
 import {
 	EXTENSION_HANDLER_TIMEOUT_MS,
@@ -27,6 +31,7 @@ const directories: string[] = [];
 afterEach(async () => {
 	vi.restoreAllMocks();
 	testSetExtensionHandlerTimeoutMs(EXTENSION_HANDLER_TIMEOUT_MS);
+	testSetCompletionHookTimeoutMs(COMPLETION_HOOK_TIMEOUT_MS);
 	await Promise.all(directories.splice(0).map(directory => fs.rm(directory, { recursive: true, force: true })));
 });
 
@@ -197,7 +202,7 @@ describe("host completion hook registration", () => {
 				return mode === "missing" ? undefined : { decision: "maybe" };
 			}) as unknown as CompletionHookRegistration["hook"];
 			const { runner } = await load(pi => pi.register({ on: "stop", hook }));
-			if (mode === "timeout") testSetExtensionHandlerTimeoutMs(10);
+			if (mode === "timeout") testSetCompletionHookTimeoutMs(10);
 			expect(await runner.emitSessionStop(stop())).toMatchObject({
 				decision: "block",
 				issuer: "extension-0#stop:0",
@@ -206,6 +211,20 @@ describe("host completion hook registration", () => {
 			if (mode === "timeout") expect(signal?.aborted).toBe(true);
 		},
 	);
+
+	it("gives a registered gate its own budget, past the generic handler timeout", async () => {
+		testSetExtensionHandlerTimeoutMs(10);
+		const { runner } = await load(pi =>
+			pi.register({
+				on: "stop",
+				hook: async () => {
+					await Bun.sleep(60);
+					return { decision: "allow" };
+				},
+			}),
+		);
+		expect(await runner.emitSessionStop(stop())).toBeUndefined();
+	});
 
 	it.each(["unavailable", "missing", "invalid", "throw"])(
 		"blocks on %s Judge answers without calling the hook",
