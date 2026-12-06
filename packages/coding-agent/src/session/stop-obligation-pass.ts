@@ -67,7 +67,19 @@ export async function settleStopPass(host: StopPassHost): Promise<StopPassOutcom
 				actionAttempted: record.actionAttempted,
 			})),
 			state.cancelled.map(({ issuer, id, progress }) => ({ issuer, id, progress })),
-			run => runs.push(run),
+			run => {
+				if (run.started) {
+					if (!state.records.some(record => record.issuer === run.issuer)) {
+						state = recordStopBlock(
+							state,
+							run.issuer,
+							{ id: "completion", progress: "pending" },
+							"Completion judgment is pending",
+						).state;
+						host.writeState(state);
+					}
+				} else runs.push(run);
+			},
 		);
 		state = { ...state, cancelled: [] };
 

@@ -4494,13 +4494,21 @@ export class SessionManager {
 			const details = isRecord(message.details) ? message.details : undefined;
 			if (message.toolName === "write") {
 				const file = typeof details?.resolvedPath === "string" ? details.resolvedPath : undefined;
-				if (file && !details?.touchesNoFiles) result.push({ tool: "write", file, toolCallId: message.toolCallId, details });
+				if (file && !details?.touchesNoFiles)
+					result.push({ tool: "write", file, toolCallId: message.toolCallId, details });
 			} else {
 				const files = Array.isArray(details?.perFileResults)
 					? details.perFileResults.filter(isRecord)
-					: details ? [details] : [];
+					: details
+						? [details]
+						: [];
 				for (const item of files) {
-					if (typeof item.path === "string" && typeof item.diff === "string" && item.diff && item.isError !== true) {
+					if (
+						typeof item.path === "string" &&
+						typeof item.diff === "string" &&
+						item.diff &&
+						item.isError !== true
+					) {
 						result.push({ tool: "editor", file: item.path, toolCallId: message.toolCallId, details: item });
 					}
 				}
@@ -4509,7 +4517,6 @@ export class SessionManager {
 		return result;
 	}
 
-	
 	getEntries(): SessionEntry[] {
 		return [...this.#entries];
 	}

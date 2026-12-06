@@ -7,7 +7,15 @@ function user(session: SessionManager, content: string): string {
 }
 
 function tool(session: SessionManager, toolCallId: string, toolName: string, details?: unknown, isError = false): void {
-	session.appendMessage({ role: "toolResult", toolCallId, toolName, content: [], details, isError, timestamp: Date.now() });
+	session.appendMessage({
+		role: "toolResult",
+		toolCallId,
+		toolName,
+		content: [],
+		details,
+		isError,
+		timestamp: Date.now(),
+	});
 }
 
 const options = { tool: ["write", "editor"], turn: "current" } as const;
@@ -22,14 +30,16 @@ describe("SessionManager.getToolLog", () => {
 		tool(session, "write-missing", "write");
 		tool(session, "read-1", "read", { resolvedPath: "/read" });
 		const changed = { path: "/a", diff: "diff", isError: false };
-		tool(session, "editor-many", "editor", { perFileResults: [
-			changed,
-			{ path: "/b", diff: "", isError: false },
-			{ path: "/c", diff: "diff", isError: true },
-			{ diff: "diff" },
-			{ path: "/invalid", diff: true },
-			null,
-		] });
+		tool(session, "editor-many", "editor", {
+			perFileResults: [
+				changed,
+				{ path: "/b", diff: "", isError: false },
+				{ path: "/c", diff: "diff", isError: true },
+				{ diff: "diff" },
+				{ path: "/invalid", diff: true },
+				null,
+			],
+		});
 		const single = { path: "/single", diff: "single diff", oldText: "old", newText: "new" };
 		tool(session, "editor-single", "editor", single);
 		tool(session, "editor-none", "editor", { path: "/unchanged", diff: "" });
@@ -70,10 +80,21 @@ describe("SessionManager.getToolLog", () => {
 		session.appendCompaction("summary", undefined, turn, 100);
 		tool(session, "after", "editor", { path: "/after", diff: "diff" });
 		session.appendMessage({
-			role: "assistant", provider: "anthropic", model: "test", api: "anthropic-messages",
-			content: [{ type: "text", text: "continued" }], stopReason: "stop", timestamp: Date.now(),
-			usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2,
-				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+			role: "assistant",
+			provider: "anthropic",
+			model: "test",
+			api: "anthropic-messages",
+			content: [{ type: "text", text: "continued" }],
+			stopReason: "stop",
+			timestamp: Date.now(),
+			usage: {
+				input: 1,
+				output: 1,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: 2,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+			},
 		});
 		const file = session.getSessionFile()!;
 		await session.close();
@@ -89,7 +110,14 @@ describe("SessionManager.getToolLog", () => {
 		const turn = user(session, "current");
 		tool(session, "before", "write", { resolvedPath: "/before" });
 		session.appendCompaction("summary", undefined, turn, 100);
-		session.appendMessage({ role: "custom", customType: "continuation", content: "continue", display: false, attribution: "agent", timestamp: Date.now() });
+		session.appendMessage({
+			role: "custom",
+			customType: "continuation",
+			content: "continue",
+			display: false,
+			attribution: "agent",
+			timestamp: Date.now(),
+		});
 		tool(session, "after", "write", { resolvedPath: "/after" });
 		expect(session.getToolLog(options).map(entry => entry.file)).toEqual(["/before", "/after"]);
 	});

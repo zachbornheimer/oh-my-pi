@@ -24,7 +24,7 @@ it("does not accept a blocked answer when its corrective turn cannot dispatch", 
 	let calls = 0;
 	vi.spyOn(agent, "prompt").mockImplementation((...args) => {
 		if (++calls > 1) throw new Error("correction dispatch unavailable");
-		return dispatch(...args);
+		return Reflect.apply(dispatch, agent, args);
 	});
 	await session.prompt("Finish");
 	await session.waitForIdle();
@@ -118,6 +118,30 @@ it("discards allow feedback after cancellation invalidates the generation", asyn
 	expect(session.stopObligations).toEqual([]);
 });
 
+it("persists a registered gate before awaiting it and retains that hold after abort", async () => {
+	const manager = SessionManager.inMemory();
+	const entered = Promise.withResolvers<void>();
+	const result = Promise.withResolvers<{ decision: "allow" }>();
+	const runner = await h.extensions(pi => {
+		pi.register({
+			on: "stop",
+			hook: async () => {
+				entered.resolve();
+				return result.promise;
+			},
+		});
+	}, manager);
+	const { session } = h.create({ agentKind: "sub", extensionRunner: runner, sessionManager: manager });
+	const running = session.prompt("Finish");
+	await entered.promise;
+	expect(session.stopObligations).toMatchObject([{ id: "completion", progress: "pending" }]);
+	await session.abort();
+	result.resolve({ decision: "allow" });
+	await running;
+	await session.waitForIdle();
+	expect(session.completionAccepted).toBe(false);
+	expect(session.stopObligations).toMatchObject([{ id: "completion", progress: "pending" }]);
+});
 it("runs stop hooks after a terminal yield and corrects the result before acceptance", async () => {
 	const manager = SessionManager.inMemory();
 	let stops = 0;

@@ -2486,6 +2486,7 @@ export class ExtensionRunner {
 
 				for (const handler of handlers) {
 					const gateIssuer = completionHookIssuer(handler);
+					if (gateIssuer && event.type === "session_stop") onHandlerRun?.({ issuer: gateIssuer, started: true });
 					let stopHandlerError: string | undefined;
 					const handlerResult = await this.#runHandlerWithTimeout(
 						gateIssuer && completionBatch

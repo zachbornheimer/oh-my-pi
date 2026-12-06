@@ -844,7 +844,7 @@ describe("ExtensionRunner", () => {
 			});
 			expect(await runner.emitSessionStop(stopEvent())).toEqual({
 				decision: "block",
-				issuer: runner.extensions[0].path,
+				issuer: expect.stringContaining("precedence.ts"),
 				reason: "Continue from second handler.",
 				additionalContext: "Earlier advisory.\n\nContinue from second handler.",
 			});

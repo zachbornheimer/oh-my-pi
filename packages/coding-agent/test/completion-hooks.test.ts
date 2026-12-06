@@ -158,7 +158,10 @@ describe("host completion hook registration", () => {
 			obligation: { id: "verified", progress: "before" },
 			additionalContext: "Review completed.\n\nMissing verification",
 		});
-		expect(runs.map(run => run.issuer)).toEqual(["extension-0#stop:0", "extension-0#stop:1"]);
+		expect(runs.filter(run => !run.started).map(run => run.issuer)).toEqual([
+			"extension-0#stop:0",
+			"extension-0#stop:1",
+		]);
 		expect(calls).toHaveLength(1);
 		expect(Object.keys(calls[0].questions)).toHaveLength(2);
 	});
@@ -230,7 +233,7 @@ describe("host completion hook registration", () => {
 			decision: "block",
 			issuer: "extension-1",
 		});
-		expect(runs.map(run => run.issuer)).toEqual(["extension-0#stop:0", "extension-1"]);
+		expect(runs.filter(run => !run.started).map(run => run.issuer)).toEqual(["extension-0#stop:0", "extension-1"]);
 		await runner.getStopAction("extension-0#stop:0", "repair")?.({}, new AbortController().signal);
 		expect(execute).toHaveBeenCalledTimes(1);
 		expect(runner.getStopAction("extension-1", "repair")).toBeUndefined();
@@ -312,6 +315,6 @@ describe("host completion hook registration", () => {
 		await started.promise;
 		controller.abort();
 		expect(await pending).toBeUndefined();
-		expect(runs).toEqual([]);
+		expect(runs).toEqual([{ issuer: "extension-0#stop:0", started: true }]);
 	});
 });

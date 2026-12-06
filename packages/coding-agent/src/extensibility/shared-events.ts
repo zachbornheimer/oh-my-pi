@@ -669,6 +669,8 @@ export interface StopObligationCancellationView {
 
 export interface StopHandlerRun {
 	issuer: string;
+	/** Persist the registered gate before awaiting its decision. */
+	started?: true;
 	/** An errored run cannot clear the issuer's existing obligations. */
 	error?: string;
 }

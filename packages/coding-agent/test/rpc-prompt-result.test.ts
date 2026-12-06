@@ -21,7 +21,9 @@ function createHarness(accepted = true) {
 		queuedMessageCount: 0,
 		isRunActive: false,
 	};
-	const results = new RpcPromptResults(session, frame => frames.push(frame), undefined, { completionAccepted: () => accepted });
+	const results = new RpcPromptResults(session, frame => frames.push(frame), undefined, {
+		completionAccepted: () => accepted,
+	});
 	return { frames, session, results };
 }
 
@@ -421,13 +423,14 @@ test("a no-turn extension send outside a prompt scope does not leak a rejection"
 	expect(unhandled).toEqual([]);
 });
 
-
 test("a blocked terminal completion never reports successful prompt_result", async () => {
- const { frames, results } = createHarness(false);
- const ticket = results.begin("blocked");
- results.observe(agentStart);
- results.observe(agentEnd([assistant()]));
- results.settle(ticket);
- await flushFrames();
- expect(frames).toEqual([outcome("blocked", "error", {error: { message: "Completion was not accepted", retryable: false }})]);
+	const { frames, results } = createHarness(false);
+	const ticket = results.begin("blocked");
+	results.observe(agentStart);
+	results.observe(agentEnd([assistant()]));
+	results.settle(ticket);
+	await flushFrames();
+	expect(frames).toEqual([
+		outcome("blocked", "error", { error: { message: "Completion was not accepted", retryable: false } }),
+	]);
 });
