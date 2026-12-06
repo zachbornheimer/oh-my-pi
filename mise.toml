@@ -1,0 +1,3 @@
+[tasks."test:required-assistant-rewrite"]
+description = "Prove required finalized response hooks fail closed and replace in place"
+run = "bun test packages/coding-agent/test/extensions-runner.test.ts packages/coding-agent/test/agent-session-message-pipeline.test.ts packages/coding-agent/test/required-assistant-message-render.test.ts --test-name-pattern 'assistant_message|assistant text|pending rewrite|required assistant rewrite'"
