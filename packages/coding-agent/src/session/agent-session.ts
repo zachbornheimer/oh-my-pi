@@ -198,6 +198,16 @@ import type {
 } from "../extensibility/extensions";
 import { emitSessionShutdownEvent, TOP_LEVEL_AGENT, UNAVAILABLE_ANNOTATIONS } from "../extensibility/extensions";
 import { extensionEventFromSessionEvent } from "../extensibility/extensions/lifecycle-mirror";
+import { runStopObligationAction } from "./stop-obligation-action";
+import { settleStopPass } from "./stop-obligation-pass";
+import {
+	cancelStopObligations,
+	EMPTY_STOP_OBLIGATION_STATE,
+	parseStopObligationState,
+	STOP_OBLIGATIONS_CUSTOM_TYPE,
+	type StopObligationRecord,
+	type StopObligationState,
+} from "./stop-obligations";
 import { ManagedTimers } from "../extensibility/extensions/managed-timers";
 import { createExtensionModelQuery } from "../extensibility/extensions/model-api";
 import { createNoOpUIContext } from "../extensibility/extensions/noop-ui-context";
@@ -1629,6 +1639,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#inFlightSettledCallbacks: Array<() => void | Promise<void>> = [];
 	#sessionStopContinuationCount = 0;
 	#sessionStopHookActive = false;
+	#completionAccepted = false;
 	readonly #secrets: SessionSecrets;
 
 	get #obfuscator(): SecretObfuscator | undefined {
@@ -4892,6 +4903,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * the recovery wait always sees the in-flight handler and blocks until it — and
 	 * everything it schedules — settles. */
 	#dispatchAgentEvent = async (event: AgentEvent): Promise<void> => {
+		if (event.type === "agent_start") this.#completionAccepted = false;
 		// Revoke before the first await: delayed end-of-turn maintenance must
 		// never revoke a foreground-control grant acquired by a later prompt.
 		const computerControlRevocation =
@@ -5887,7 +5899,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				} else {
 					maintenanceRoute("post-yield-trailing-stop-suppressed");
 				}
-				endLoop();
+				const continuing = await this.#emitSessionStopEvent(activeMessages, successfulYieldMessage ?? msg);
+				endLoop(continuing ? { continuing: true } : undefined);
 				return;
 			}
 			this.#lastSuccessfulYieldToolCallId = undefined;
@@ -6803,42 +6816,130 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		ended?.resolve();
 	}
 
-	/** @returns true when a hidden session_stop continuation turn was scheduled. */
+	/** Latest completion passed every stop hook; pending obligations survive reload. */
+	get completionAccepted(): boolean {
+		return this.stopObligations.length === 0 && (!this.hasStopHooks || this.#completionAccepted);
+	}
+
+	get hasStopHooks(): boolean {
+		return this.#extensionRunner?.hasHandlers("session_stop") ?? false;
+	}
+
+	get stopObligations(): readonly StopObligationRecord[] {
+		return this.#readStopObligationState().records;
+	}
+
+	get stopObligationState(): StopObligationState {
+		return this.#readStopObligationState();
+	}
+
+	/** User-authorized cancellation; model tools do not expose this operation. */
+	cancelStopObligations(selector: { id?: string; issuer?: string }): StopObligationRecord[] {
+		const cancelled = cancelStopObligations(this.#readStopObligationState(), selector);
+		if (cancelled.removed.length > 0) this.#writeStopObligationState(cancelled.state);
+		return cancelled.removed;
+	}
+
+	#readStopObligationState(): StopObligationState {
+		const branch = this.sessionManager.getBranch();
+		for (let index = branch.length - 1; index >= 0; index--) {
+			const entry = branch[index];
+			if (entry?.type === "custom" && entry.customType === STOP_OBLIGATIONS_CUSTOM_TYPE) {
+				return parseStopObligationState(entry.data);
+			}
+		}
+		return EMPTY_STOP_OBLIGATION_STATE;
+	}
+
+	#writeStopObligationState(state: StopObligationState): void {
+		this.sessionManager.appendCustomEntry(STOP_OBLIGATIONS_CUSTOM_TYPE, state);
+	}
+
+	/** True when a hidden corrective turn was queued. An unfinished pass remains unaccepted. */
 	async #emitSessionStopEvent(
 		messages: AgentMessage[],
 		lastAssistantMessage = this.getLastAssistantMessage(),
 	): Promise<boolean> {
+		this.#completionAccepted = false;
 		if (this.#abortInProgress || this.#isDisposed || this.#activeAgentPromptGeneration !== this.#promptGeneration) {
 			this.#resetSessionStopContinuationState();
 			return false;
 		}
-		if (this.#agentKind === "sub" || !this.#extensionRunner?.hasHandlers("session_stop")) {
-			return false;
-		}
+		const runner = this.#extensionRunner;
+		if (!runner?.hasHandlers("session_stop")) return false;
 		const generation = this.#promptGeneration;
-		const result = await this.#extensionRunner.emitSessionStop({
-			messages,
-			turn_id: Math.max(0, this.#turnIndex - 1),
-			last_assistant_message: lastAssistantMessage,
-			session_id: this.sessionId,
-			session_file: this.sessionFile,
-			stop_hook_active: this.#sessionStopHookActive,
-			signal: this.#postPromptTasksAbortController.signal,
+		const epoch = this.#runEpoch;
+		const signal = this.#postPromptTasksAbortController.signal;
+		const current = () =>
+			this.#promptGeneration === generation &&
+			this.#runEpoch === epoch &&
+			!this.#abortInProgress &&
+			!this.#isDisposed &&
+			!signal.aborted;
+		const outcome = await settleStopPass({
+			readState: () => this.#readStopObligationState(),
+			writeState: state => {
+				if (current()) this.#writeStopObligationState(state);
+			},
+			emit: async (pending, cancelled, onHandlerRun) => {
+				try {
+					const result = await runner.emitSessionStop(
+						{
+							messages,
+							turn_id: Math.max(0, this.#turnIndex - 1),
+							last_assistant_message: lastAssistantMessage,
+							session_id: this.sessionId,
+							session_file: this.sessionFile,
+							stop_hook_active: this.#sessionStopHookActive,
+							pending_obligations: pending,
+							cancelled_obligations: cancelled,
+							signal,
+						},
+						onHandlerRun,
+					);
+					return current() ? result : { decision: "block", obligation: { id: "interrupted", unavailable: true } };
+				} catch (error) {
+					return {
+						decision: "block",
+						issuer: "(stop-runner)",
+						reason: toError(error).message,
+						obligation: { id: "unavailable", unavailable: true },
+					};
+				}
+			},
+			runAction: (issuer, action) =>
+				runStopObligationAction({
+					action,
+					issuer,
+					findHandler: (owner, name) => runner.getStopAction(owner, name),
+					registeredBy: name => runner.getRegisteredTool(name)?.extensionPath,
+					findTool: name => this.getToolByName(name),
+					context: undefined,
+					signal,
+					toolCallId: `stop-obligation-${Bun.randomUUIDv7()}`,
+				}),
+			notice: (level, message) => this.emitNotice(level, message, "stop-obligation"),
 		});
-		if (this.#promptGeneration !== generation || this.#abortInProgress || this.#isDisposed) {
-			this.#resetSessionStopContinuationState();
+		if (!current()) return false;
+		if (outcome.kind === "paused" || outcome.kind === "held") {
+			this.emitNotice("error", `Completion is still blocked: ${outcome.detail}`, "stop-obligation");
 			return false;
 		}
+		const result = outcome.result;
 		const additionalContext = this.#sessionStopContinuationContext(result);
 		if (!additionalContext) {
+			this.#completionAccepted =
+				outcome.kind === "settled" &&
+				lastAssistantMessage?.stopReason !== "error" &&
+				lastAssistantMessage?.stopReason !== "aborted";
 			this.#resetSessionStopContinuationState();
 			return false;
 		}
 		if (result?.decision !== "block" && this.#sessionStopContinuationCount >= SESSION_STOP_CONTINUATION_CAP) {
-			logger.warn("session_stop continuation cap reached", {
-				providerSessionId: this.sessionId,
-				cap: SESSION_STOP_CONTINUATION_CAP,
-			});
+			this.#completionAccepted =
+				outcome.kind === "settled" &&
+				lastAssistantMessage?.stopReason !== "error" &&
+				lastAssistantMessage?.stopReason !== "aborted";
 			this.#resetSessionStopContinuationState();
 			return false;
 		}

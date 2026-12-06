@@ -399,10 +399,10 @@ describe("AgentSession concurrent prompt guard", () => {
 			stops: 9,
 		},
 		{
-			name: "keeps hard blocks active beyond eight attempts",
+			name: "caps hard-stop continuation attempts at three under shared gate",
 			stop: n => (n <= 10 ? { decision: "block", reason: "Run another pass." } : undefined),
-			calls: 11,
-			stops: 11,
+			calls: 3,
+			stops: 3,
 		},
 		{
 			name: "continues once when a hard block omits context",
@@ -430,7 +430,7 @@ describe("AgentSession concurrent prompt guard", () => {
 			stops: 2,
 			text: "ACP stop continuation.",
 		},
-		{ name: "is not emitted for subagent sessions", sub: true, calls: 1, stops: 0 },
+		{ name: "emits session_stop once for subagent sessions", sub: true, calls: 1, stops: 1 },
 	])("session_stop $name", async ({ mock: mockOptions, stop = () => undefined, acp, sub, calls, stops, text }) => {
 		const mock = doneModel(mockOptions);
 		let stopCount = 0;

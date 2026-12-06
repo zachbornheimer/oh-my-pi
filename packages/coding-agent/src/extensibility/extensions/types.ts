@@ -193,6 +193,7 @@ export type {
 } from "../../modes/view-model/overlays/ask-dialog";
 
 import type { HtmlFormData, OptionNote } from "../../tools/html-form/data";
+import { type CompletionHookRegistration } from "./completion-hooks";
 export type { HtmlFormData, HtmlFormValue, OptionNote } from "../../tools/html-form/data";
 
 /** A submitted {@link ExtensionUIContext.formDialog}: form values and optional notes on selected options. */
@@ -1319,6 +1320,11 @@ export type {
 	AgentStartEvent,
 	SessionStopEvent,
 	SessionStopEventResult,
+	StopHandlerRun,
+	StopObligationAction,
+	StopObligationClaim,
+	StopObligationView,
+	StopObligationCancellationView,
 	TurnEndEvent,
 	TurnStartEvent,
 } from "../shared-events";
@@ -2001,6 +2007,13 @@ export type ShortcutConflict =
  * Methods retain their extension binding when destructured or passed as callbacks.
  */
 export interface ExtensionAPI {
+	/** Register an invisible host-owned completion gate. */
+	register(registration: CompletionHookRegistration): void;
+	/** Host-only required-work execution; never enters a model tool registry. */
+	registerStopAction(
+		name: string,
+		execute: (args: Record<string, unknown>, signal: AbortSignal, ctx: ExtensionContext) => Promise<void>,
+	): void;
 	// =========================================================================
 	// Module Access
 	// =========================================================================
@@ -2693,6 +2706,10 @@ export interface Extension {
 	label?: string;
 	handlers: Map<string, HandlerFn[]>;
 	tools: Map<string, RegisteredTool<any, any>>;
+	stopActions?: Map<
+		string,
+		(args: Record<string, unknown>, signal: AbortSignal, ctx: ExtensionContext) => Promise<void>
+	>;
 	toolRegistrationListeners?: Set<ToolRegistrationListener>;
 	assistantThinkingRenderers: AssistantThinkingRenderer[];
 	assistantTextRenderers: AssistantTextRenderer[];

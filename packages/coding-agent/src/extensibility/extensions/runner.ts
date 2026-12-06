@@ -138,6 +138,13 @@ import {
 	cfgExtensionHandlersToolCallTimeoutMs,
 	cfgExtensionTranscriptPresenters,
 } from "../settings";
+import {
+	CompletionHookBatch,
+	completionHookIssuer,
+	completionHookFailure,
+	completionHookOwner,
+} from "./completion-hooks";
+import { type StopHandlerRun } from "./types";
 
 /** Combined result from all before_agent_start handlers */
 interface BeforeAgentStartCombinedResult {
@@ -1175,9 +1182,12 @@ export class ExtensionRunner {
 	}
 
 	/** Emits a session stop pass that can be cancelled with the active settle signal. */
-	async emitSessionStop(event: Omit<SessionStopEvent, "type">): Promise<SessionStopEventResult | undefined> {
+	async emitSessionStop(
+		event: Omit<SessionStopEvent, "type">,
+		onHandlerRun?: (run: StopHandlerRun) => void,
+	): Promise<SessionStopEventResult | undefined> {
 		if (event.signal.aborted) return undefined;
-		return await this.emit({ type: "session_stop", ...event });
+		return await this.#emitTo(this.extensions, { type: "session_stop", ...event }, onHandlerRun);
 	}
 
 	/**
@@ -1391,7 +1401,11 @@ export class ExtensionRunner {
 
 	/** Whether the extension loaded from `extensionPath` is present and not suspended. */
 	isExtensionActive(extensionPath: string): boolean {
-		return this.extensions.some(ext => ext.path === extensionPath);
+		return this.extensions.some(
+			ext =>
+				ext.path === extensionPath ||
+				(ext.handlers.get("session_stop") ?? []).some(handler => completionHookIssuer(handler) === extensionPath),
+		);
 	}
 
 	/**
@@ -1448,6 +1462,25 @@ export class ExtensionRunner {
 	}
 
 	/** Get the effective registered tool for a name using normal last-extension-wins precedence. */
+	/** Resolve private actions only for the extension that owns this gate. */
+	getStopAction(
+		issuer: string,
+		name: string,
+	): ((args: Record<string, unknown>, signal: AbortSignal) => Promise<void>) | undefined {
+		const extension = this.extensions.find(
+			ext =>
+				ext.path === issuer ||
+				(ext.handlers.get("session_stop") ?? []).some(handler => completionHookIssuer(handler) === issuer),
+		);
+		const owner = extension?.handlers
+			.get("session_stop")
+			?.map(handler => completionHookOwner(handler))
+			.find((candidate): candidate is string => candidate !== undefined);
+		const actionOwner = extension?.path === issuer ? extension : this.extensions.find(ext => ext.path === owner);
+		const execute = actionOwner?.stopActions?.get(name);
+		return execute ? (args, signal) => execute(args, signal, this.createContext()) : undefined;
+	}
+
 	getRegisteredTool(name: string): RegisteredTool | undefined {
 		for (let index = this.extensions.length - 1; index >= 0; index -= 1) {
 			const tool = this.extensions[index]?.tools.get(name);
@@ -2289,7 +2322,7 @@ export class ExtensionRunner {
 		return event.type === "session_shutdown";
 	}
 	async #runHandlerWithTimeout<TEvent extends { type: string }, R>(
-		handler: (event: TEvent, ctx: ExtensionContext) => Promise<R | undefined> | R | undefined,
+		handler: (event: TEvent, ctx: ExtensionContext, signal: AbortSignal) => Promise<R | undefined> | R | undefined,
 		event: TEvent,
 		ctx: ExtensionContext,
 		ext: Extension,
@@ -2330,7 +2363,7 @@ export class ExtensionRunner {
 									: undefined,
 							);
 							result = await this.#toolRegistrationScope.run(registrationScope, () =>
-								handler(event, handlerContext),
+								handler(event, handlerContext, handlerSignal),
 							);
 						} catch (error) {
 							handlerFailure = { error };
@@ -2397,6 +2430,7 @@ export class ExtensionRunner {
 	async #emitTo<TEvent extends RunnerEmitEvent>(
 		extensions: readonly Extension[],
 		event: TEvent,
+		onHandlerRun?: (run: StopHandlerRun) => void,
 	): Promise<RunnerEmitResult<TEvent>> {
 		// Defer the per-event context allocation (and the Promise.race/Bun.sleep
 		// timeout machinery) to the first matching handler. Streaming sessions emit
@@ -2404,6 +2438,16 @@ export class ExtensionRunner {
 		// subscribed; building `ctx` for a zero-handler event is pure waste.
 		let ctx: ExtensionContext | undefined;
 		let result: SessionBeforeEventResult | SessionCompactingResult | SessionStopEventResult | undefined;
+		const completionBatch =
+			event.type === "session_stop"
+				? new CompletionHookBatch(
+						extensions,
+						event,
+						() => this.getJudge("completion-hooks"),
+						this.cwd,
+						handlerTimeoutForEvent(event.type),
+					)
+				: undefined;
 
 		if (this.#isSessionShutdownEvent(event)) {
 			const timeoutMs = handlerTimeoutForEvent(event.type);
@@ -2441,17 +2485,31 @@ export class ExtensionRunner {
 				ctx ??= this.createContext();
 
 				for (const handler of handlers) {
-					// `signal` was read before any handler ran: one that deletes or replaces `event.signal`
-					// cannot stop later handlers from releasing on the original.
+					const gateIssuer = completionHookIssuer(handler);
+					let stopHandlerError: string | undefined;
 					const handlerResult = await this.#runHandlerWithTimeout(
-						handler,
+						gateIssuer && completionBatch
+							? (_event, handlerContext, handlerSignal) =>
+									completionBatch.run(handler, handlerContext, handlerSignal)
+							: handler,
 						event,
 						ctx,
 						ext,
 						timeoutMs,
-						undefined,
+						event.type === "session_stop"
+							? (_kind, message) => {
+									stopHandlerError = message;
+									return gateIssuer ? completionHookFailure(`Completion hook failed: ${message}`) : undefined;
+								}
+							: undefined,
 						signal,
 					);
+					if (event.type === "session_stop" && !signal?.aborted) {
+						onHandlerRun?.({
+							issuer: gateIssuer ?? ext.path,
+							...(stopHandlerError !== undefined && { error: stopHandlerError }),
+						});
+					}
 
 					if (this.#isSessionBeforeEvent(event) && handlerResult) {
 						result = handlerResult as SessionBeforeEventResult;
@@ -2467,10 +2525,22 @@ export class ExtensionRunner {
 					if (event.type === "session_stop" && handlerResult) {
 						const stopResult = handlerResult as SessionStopEventResult;
 						if (stopResult.decision === "block") {
-							return stopResult as RunnerEmitResult<TEvent>;
+							return {
+								...stopResult,
+								...(result && {
+									additionalContext: [
+										(result as SessionStopEventResult).additionalContext,
+										stopResult.additionalContext,
+										stopResult.reason,
+									]
+										.filter((part): part is string => Boolean(part))
+										.join("\n\n"),
+								}),
+								issuer: gateIssuer ?? ext.path,
+							} as RunnerEmitResult<TEvent>;
 						}
 						const continuationContext = stopResult.additionalContext || stopResult.reason;
-						if (stopResult.continue === true && continuationContext) {
+						if ((stopResult.continue === true || Boolean(stopResult.additionalContext)) && continuationContext) {
 							if (result) {
 								const prior = result as SessionStopEventResult;
 								result = {

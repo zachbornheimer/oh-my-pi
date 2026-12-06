@@ -62,6 +62,7 @@ import type {
 	ToolInfo,
 	TranscriptPresenter,
 } from "./types";
+import { registerCompletionHook, type CompletionHookRegistration } from "./completion-hooks";
 
 installLegacyPiSpecifierShim();
 
@@ -248,6 +249,18 @@ class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 		this.extension.handlers.set(event, list);
 	}
 
+	register(registration: CompletionHookRegistration): void {
+		registerCompletionHook(this.extension, registration, this.cwd);
+	}
+
+	registerStopAction(
+		name: string,
+		execute: (args: Record<string, unknown>, signal: AbortSignal, ctx: ExtensionContext) => Promise<void>,
+	): void {
+		const actions = (this.extension.stopActions ??= new Map());
+		if (actions.has(name)) throw new Error(`Duplicate stop action ${name}`);
+		actions.set(name, execute);
+	}
 	registerTool<TParams extends TSchema = TSchema, TDetails = unknown>(tool: ToolDefinition<TParams, TDetails>): void {
 		const registered = {
 			definition: tool,

@@ -1753,6 +1753,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 	const promptResults = new RpcPromptResults(session, output, goalTurnScheduled, {
 		costCapRefusal: () => session.costCapRefusal,
 		settledWithoutRun: () => void settleWatcher.check(),
+		completionAccepted: () => session.completionAccepted,
 	});
 	const sessionEvents = new RpcSessionEventForwarder(output);
 

@@ -64,6 +64,7 @@ export class RpcPromptResults {
 	readonly #costCapRefusal: (() => CostCapRefusal | undefined) | undefined;
 	readonly #settledWithoutRun: (() => void) | undefined;
 	#refusalAtRunStart: CostCapRefusal | undefined;
+	#completionAccepted: (() => boolean) | undefined;
 
 	/**
 	 * @param session read for queue state and, at report time, the `sessionSettled` predicate.
@@ -76,13 +77,18 @@ export class RpcPromptResults {
 		session: SessionSettleState,
 		output: (frame: RpcPromptResultFrame) => void,
 		scheduledTurn?: RpcScheduledTurnProbe,
-		hooks?: { costCapRefusal?: () => CostCapRefusal | undefined; settledWithoutRun?: () => void },
+hooks: {
+			costCapRefusal?: () => CostCapRefusal | undefined;
+			settledWithoutRun?: () => void;
+			completionAccepted: () => boolean;
+		},
 	) {
 		this.#session = session;
 		this.#output = output;
 		this.#scheduledTurn = scheduledTurn;
 		this.#costCapRefusal = hooks?.costCapRefusal;
 		this.#settledWithoutRun = hooks?.settledWithoutRun;
+this.#completionAccepted = hooks.completionAccepted;
 	}
 
 	/** Open a ticket before the prompt starts any work. Close it with exactly one report or {@link discard}. */
@@ -114,14 +120,11 @@ export class RpcPromptResults {
 			// Queued into a live run, or its own run paused for agent-owned follow-up work (e.g. a retry).
 			open.waiting = true;
 		} else {
-			// Idle with no run since acceptance: the cost gate refused the prompt, or an
-			// abort won the race before dispatch.
+			// Idle with no run since acceptance: the cost gate refused the prompt, or an abort won before dispatch.
 			this.#report(ticket, true, this.#costCapOutcome(open.refusalAtBegin) ?? { status: "aborted" });
 			this.#settledWithoutRun?.();
 		}
 	}
-
-	/** The prompt was handled locally without an agent turn. */
 	completeLocal(ticket: RpcPromptTicket): void {
 		this.#report(ticket, false, { status: "completed" });
 	}
@@ -156,7 +159,12 @@ export class RpcPromptResults {
 		if (this.#open.size === 0) return;
 		if (event.type !== "agent_end" && (event.type !== "agent_pause" || !event.yielded)) return;
 		// A request the cost gate refused during this run is its outcome, whatever message ended it.
-		const outcome = this.#costCapOutcome(this.#refusalAtRunStart) ?? runOutcome(event.messages);
+const accepted = this.#completionAccepted();
+		const outcome =
+			this.#costCapOutcome(this.#refusalAtRunStart) ??
+			(accepted
+				? runOutcome(event.messages)
+				: { status: "error", error: { message: "Completion was not accepted", retryable: false } });
 		// A still-queued steer/follow-up has not been read by the agent yet.
 		const queueDrained = this.#session.queuedMessageCount === 0;
 		for (const [ticket, open] of this.#open) {
