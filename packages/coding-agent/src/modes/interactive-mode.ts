@@ -1292,6 +1292,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	mcpTestEscapeHandlers = new Set<() => void>();
 	lastLeftTapTime = 0;
 	shutdownRequested = false;
+	#restartRequested = false;
 	#isShuttingDown = false;
 	/** Cancellation scope of the current close attempt's pre-teardown prompts. */
 	#closeAttempt: AbortController | undefined;
@@ -6352,7 +6353,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		if (this.#isShuttingDown) return;
 		this.#beginClose();
 		try {
-			await this.#teardown({ reason: postmortem.Reason.EXIT });
+			await this.#teardown({ reason: postmortem.Reason.EXIT, keepTerminalTitle: true });
 		} catch (error) {
 			this.#handleTeardownError("restart", error);
 			return;
@@ -6426,8 +6427,13 @@ export class InteractiveMode implements InteractiveModeContext {
 	/**
 	 * Shared `shutdown()`/`restart()` teardown: dispose the session and hand the terminal back.
 	 * `reason` is the dispose reason; absent, running turns are stopped as by a quit.
+	 * A quit clears the program-resume token; a restart keeps the terminal title so tab labels do not flicker.
 	 */
-	async #teardown(options?: { clearResume?: boolean; reason?: postmortem.Reason }): Promise<void> {
+	async #teardown(options?: {
+		clearResume?: boolean;
+		reason?: postmortem.Reason;
+		keepTerminalTitle?: boolean;
+	}): Promise<void> {
 		// A loop condition or auto-submit must not fire into a disposing session.
 		this.#abortLoopCondition();
 		this.#cancelLoopAutoSubmit();
@@ -6463,7 +6469,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		disposeProgramStatus();
 		if (options?.clearResume) clearProgramResume();
 		else disposeProgramResume();
-		popTerminalTitle();
+		if (!options?.keepTerminalTitle) popTerminalTitle();
 		this.stop();
 		await this.shell.stop();
 	}
@@ -6477,6 +6483,12 @@ export class InteractiveMode implements InteractiveModeContext {
 	/** True while a foreground submission is accepted but not yet handed to the session. */
 	hasPendingSubmission(): boolean {
 		return this.#pendingSubmittedInput !== undefined;
+	}
+
+	/** Like {@link requestShutdown}, but at the settled boundary relaunch in place (`/restart`) instead of quitting. */
+	requestRestart(): void {
+		this.#restartRequested = true;
+		this.requestShutdown();
 	}
 
 	async checkShutdownRequested(): Promise<void> {
@@ -6496,6 +6508,13 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.session.queuedMessageCount > 0 ||
 			this.session.isRunActive
 		) {
+			return;
+		}
+		if (this.#restartRequested) {
+			// A failed restart must leave the session running, not fall back to the pending quit.
+			this.#restartRequested = false;
+			this.shutdownRequested = false;
+			await this.restart();
 			return;
 		}
 		await this.shutdown({ cancellable: false });
