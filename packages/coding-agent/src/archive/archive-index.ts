@@ -9,10 +9,6 @@ export async function installArchiveIndex(database: ArchiveDatabase): Promise<vo
  LOCK TABLE public.omp_session_files IN SHARE ROW EXCLUSIVE MODE;
  LOCK TABLE public.omp_session_files_entries IN SHARE ROW EXCLUSIVE MODE;
  ${schema}
- DROP TRIGGER IF EXISTS omp_archive_entry_changed ON public.omp_session_files_entries;
- CREATE TRIGGER omp_archive_entry_changed AFTER INSERT OR UPDATE OR DELETE ON public.omp_session_files_entries FOR EACH ROW EXECUTE FUNCTION public.omp_archive_entry_changed();
- DROP TRIGGER IF EXISTS omp_archive_file_changed ON public.omp_session_files;
- CREATE TRIGGER omp_archive_file_changed AFTER INSERT OR UPDATE OR DELETE ON public.omp_session_files FOR EACH ROW EXECUTE FUNCTION public.omp_archive_file_changed();
  COMMIT;`,
 	);
 }

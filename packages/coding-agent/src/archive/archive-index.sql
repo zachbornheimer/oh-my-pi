@@ -89,3 +89,10 @@ BEGIN
  UPDATE public.omp_archive_coverage SET byte_len=NEW.byte_len,mtime_ms=NEW.mtime_ms WHERE path=NEW.path;
  RETURN NEW;
 END $$;
+
+DROP TRIGGER IF EXISTS omp_archive_entry_changed ON public.omp_session_files_entries;
+CREATE TRIGGER omp_archive_entry_changed AFTER INSERT OR UPDATE OR DELETE ON public.omp_session_files_entries
+ FOR EACH ROW EXECUTE FUNCTION public.omp_archive_entry_changed();
+DROP TRIGGER IF EXISTS omp_archive_file_changed ON public.omp_session_files;
+CREATE TRIGGER omp_archive_file_changed AFTER INSERT OR UPDATE OR DELETE ON public.omp_session_files
+ FOR EACH ROW EXECUTE FUNCTION public.omp_archive_file_changed();
