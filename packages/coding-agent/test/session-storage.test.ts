@@ -1063,3 +1063,16 @@ describe("IndexedSessionStorage.writeTextAtomic commitGuard", () => {
 		expect(backend.writeFullCalls.map(call => call.content)).toEqual(["pre-seal body"]);
 	});
 });
+
+it("propagates a failed atomic write even when another operation stored identical content", async () => {
+	const sessionPath = "/sessions/identical.jsonl";
+	const content = `${serializeTitleSlot({ title: "Old", source: "auto", updatedAt: "t0" })}already durable\n`;
+	const backend = new ControlledTitleUpdateBackend(sessionPath, content);
+	const storage = new IndexedSessionStorage(backend);
+	await storage.initialize();
+	const failure = new Error("write acknowledgement unavailable");
+	vi.spyOn(backend, "writeFull").mockRejectedValueOnce(failure);
+
+	await expect(storage.writeTextAtomic(sessionPath, content)).rejects.toBe(failure);
+	expect(await backend.readFull(sessionPath)).toBe(content);
+});

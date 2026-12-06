@@ -35,7 +35,9 @@ export interface SessionStorageBackend {
 	readSlices(path: string, prefixBytes: number, suffixBytes: number): Promise<[string, string]>;
 	/**
 	 * Replace content, atomically rejecting when the shared backend's current
-	 * UTF-8 byte length differs from `expectedSize`.
+	 * UTF-8 byte length differs from `expectedSize`. Resolve only after the
+	 * backend acknowledges this operation; rejection leaves its commit outcome
+	 * unconfirmed. Existing equal content is not an acknowledgment.
 	 */
 	writeFull(
 		path: string,
@@ -364,14 +366,8 @@ export class IndexedSessionStorage implements SessionStorage {
 			this.#dropFrame(path, mtimeMs);
 		} catch (err) {
 			const error = toError(err);
-			try {
-				if ((await this.#backend.readFull(path)) === content) {
-					this.#dropFrame(path, mtimeMs);
-					return;
-				}
-			} catch {
-				// Preserve the original write failure; verification was unavailable.
-			}
+			// Equal bytes may predate this operation or belong to another writer.
+			// Only the backend acknowledgment confirms this publication.
 			this.#failFrame(path, mtimeMs);
 			throw error;
 		}

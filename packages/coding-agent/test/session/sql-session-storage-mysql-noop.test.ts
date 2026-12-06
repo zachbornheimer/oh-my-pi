@@ -12,8 +12,7 @@
  *
  * Boundary: actual MySQL driver/flag behavior (e.g. CLIENT_FOUND_ROWS) is
  * unverified here; the guard under test is dialect-neutral (a size match
- * means no size-precondition conflict by definition) and mirrors the
- * verify-on-failure pattern in IndexedSessionStorage.writeTextAtomic.
+ * means no size-precondition conflict by definition).
  */
 
 import { describe, expect, it } from "bun:test";
@@ -125,10 +124,8 @@ describe("SqlSessionStorage (MySQL no-op replace)", () => {
 		expect(rows.get("/s/n.jsonl")?.content).toBe(BODY);
 	});
 
-	it("writeTextAtomic already absorbs the identical-body case via readback", async () => {
-		// Characterization: IndexedSessionStorage.writeTextAtomic re-reads on
-		// backend failure and accepts content equality, so the async path never
-		// surfaced the false positive. This pins that behavior.
+	it("accepts an acknowledged no-op atomic replacement", async () => {
+		// The backend acknowledges the no-op despite affectedRows being zero.
 		const { client, rows } = mysqlFake();
 		const storage = await SqlSessionStorage.create({ client });
 

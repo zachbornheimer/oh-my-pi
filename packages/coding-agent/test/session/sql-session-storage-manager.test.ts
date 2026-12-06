@@ -205,12 +205,12 @@ describe("SessionManager + SqlSessionStorage (SQLite)", () => {
 		await heldClient.replaceStarted.promise;
 		manager.appendMessage({ role: "user", content: "fenced append", timestamp: Date.now() });
 		heldClient.allowReplace.resolve();
-		await rewritePublished.catch(() => {});
-		await manager.flush().catch(() => {});
+		await rewritePublished;
+		await manager.flush();
 
 		manager.appendMessage({ role: "user", content: "later turn", timestamp: Date.now() });
-		await manager.flush().catch(() => {});
-		await storage.drain().catch(() => {});
+		await manager.flush();
+		await storage.drain();
 
 		const body = await storage.readText(sessionFile);
 		expect(body).toContain("fenced append");

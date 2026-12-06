@@ -1,19 +1,4 @@
-/**
- * F1 late-rollback repro (holds for HOLD finding 1 on 48642f8432).
- *
- * `writeTextAtomic` settles its backend failure OUTSIDE the path queue: the
- * catch awaits `backend.readFull` after the queued op already rejected. A
- * synchronous write that commits while that readback is parked drops its own
- * frame on success, so when the old readback settles only the old frame
- * remains and `#failFrame` restores the pre-A snapshot over the newer
- * durable index. `statSync` then describes a body the backend no longer
- * holds, and a guarded follow-up keyed on the durable size is rejected.
- *
- * Settler schedule: reject atomic A, gate A's readFull, publish
- * different-sized sync B and await B's confirmWrites, release A's readback
- * (which now observes B). The backend and `statSync` must still describe B
- * and a guarded follow-up replacement must succeed.
- */
+/** A rejected atomic write must not roll the index back over a queued replacement. */
 
 import { describe, expect, it } from "bun:test";
 import {
@@ -30,15 +15,12 @@ function deferred<T = void>() {
 	return { promise, resolve };
 }
 
-/** Minimal backend with a gateable `readFull` and one-shot write failures. */
+/** Holds one rejected publication while a replacement queues behind it. */
 class GatedBackend implements SessionStorageBackend {
 	readonly files = new Map<string, string>();
 	failWrites = 0;
-	gateReadFull = false;
-	readonly writeFullAttempted = deferred();
-	readonly readFullGated = deferred();
-	#readGate = deferred();
-	#readGateOpen = false;
+	readonly failedWriteStarted = deferred();
+	readonly releaseFailedWrite = deferred();
 
 	async init(): Promise<void> {}
 
@@ -51,18 +33,7 @@ class GatedBackend implements SessionStorageBackend {
 	}
 
 	async readFull(path: string): Promise<string | null> {
-		if (this.gateReadFull) {
-			this.readFullGated.resolve();
-			await this.#readGate.promise;
-		}
 		return this.files.get(path) ?? null;
-	}
-
-	releaseReadFull(): void {
-		if (!this.#readGateOpen) {
-			this.#readGateOpen = true;
-			this.#readGate.resolve();
-		}
 	}
 
 	async readSlices(path: string, prefixBytes: number, suffixBytes: number): Promise<[string, string]> {
@@ -84,9 +55,10 @@ class GatedBackend implements SessionStorageBackend {
 		_title?: unknown,
 		expectedSize?: number | null,
 	): Promise<void> {
-		this.writeFullAttempted.resolve();
 		if (this.failWrites > 0) {
 			this.failWrites -= 1;
+			this.failedWriteStarted.resolve();
+			await this.releaseFailedWrite.promise;
 			throw new Error("transient backend write failure");
 		}
 		const current = this.files.get(path) ?? null;
@@ -116,7 +88,7 @@ class GatedBackend implements SessionStorageBackend {
 }
 
 describe("late atomic rollback preserves a newer durable write", () => {
-	it("keeps B durable when A's gated readback settles after B commits", async () => {
+	it("keeps the queued replacement durable when its predecessor rejects", async () => {
 		const backend = new GatedBackend();
 		const storage = new IndexedSessionStorage(backend);
 		await storage.initialize();
@@ -127,16 +99,14 @@ describe("late atomic rollback preserves a newer durable write", () => {
 		const baseSize = Buffer.byteLength(base, "utf8");
 
 		backend.failWrites = 1;
-		backend.gateReadFull = true;
 		const atomic = storage.writeTextAtomic(path, "atomic-A-body\n", { expectedSize: baseSize });
-		await backend.writeFullAttempted.promise;
-		await backend.readFullGated.promise;
+		await backend.failedWriteStarted.promise;
 
 		const bBody = "B-replacement-with-a-different-size\n";
 		storage.writeTextSync(path, bBody);
-		await storage.confirmWrites(path);
-		backend.releaseReadFull();
+		backend.releaseFailedWrite.resolve();
 		await expect(atomic).rejects.toThrow("transient backend write failure");
+		await storage.confirmWrites(path);
 
 		const bSize = Buffer.byteLength(bBody, "utf8");
 		expect(backend.files.get(path)).toBe(bBody);
