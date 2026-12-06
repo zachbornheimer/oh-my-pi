@@ -12,7 +12,7 @@ import {
 } from "@oh-my-pi/pi-ai";
 import type { ModelRegistry } from "../src/config/model-registry";
 import type { CompletionHookRegistration } from "../src/extensibility/extensions/completion-hooks";
-import { ExtensionRuntime, loadExtensionFromFactory } from "../src/extensibility/extensions/loader";
+import { ExtensionRuntime, loadExtensionFromFactory, loadExtensions } from "../src/extensibility/extensions/loader";
 import {
 	EXTENSION_HANDLER_TIMEOUT_MS,
 	ExtensionRunner,
@@ -82,6 +82,26 @@ function judgeWith(answer: (question: Questions[string], id: string) => unknown,
 	};
 }
 
+it("keeps a failed extension import as an unavailable completion gate", async () => {
+	const directory = await fs.mkdtemp(path.join(os.tmpdir(), "completion-import-"));
+	directories.push(directory);
+	const filename = path.join(directory, "broken.ts");
+	await fs.writeFile(filename, `throw new Error("load failed"); export default () => {};`);
+	const loaded = await loadExtensions([filename], directory);
+	expect(loaded.errors).toHaveLength(1);
+	const runner = new ExtensionRunner(
+		loaded.extensions,
+		loaded.runtime,
+		directory,
+		SessionManager.inMemory(),
+		{} as ModelRegistry,
+	);
+	runner.initialize(noopExtensionActions(), noopContextActions());
+	expect(await runner.emitSessionStop(stop())).toMatchObject({
+		decision: "block",
+		obligation: { id: "extension-load", unavailable: true },
+	});
+});
 describe("host completion hook registration", () => {
 	it("runs questionless hooks through the real loader/runner without obtaining a Judge or exposing tools", async () => {
 		let called = false;

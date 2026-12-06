@@ -225,7 +225,7 @@ describe("extensions discovery", () => {
 	] as const)("reports an extension %s", async (_reason, code, message) => {
 		const file = write(extensionsDir, "bad.ts", code);
 		const result = await discoverForTest();
-		expect(result.extensions).toEqual([]);
+		expect(result.extensions.map(extension => extension.path)).toEqual([file]);
 		expect(result.errors).toHaveLength(1);
 		expect(result.errors[0].path).toBe(file);
 		if (message) expect(result.errors[0].error).toContain(message);
