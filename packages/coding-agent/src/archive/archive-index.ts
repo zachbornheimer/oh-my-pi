@@ -26,22 +26,33 @@ export async function backfillArchivePath(database: ArchiveDatabase, file: strin
 	);
 }
 
-/** A bounded maintenance tick, newest uncovered sessions first; rerun or schedule until coverage is complete. */
+/** Unattempted historical records precede retries; a canceled path cannot pin the batch head. */
 export async function backfillArchiveBatch(database: ArchiveDatabase, since: number, limit = 8): Promise<number> {
 	const paths = await database.unsafe(
 		`SELECT files.path FROM public.omp_session_files files
  LEFT JOIN public.omp_archive_coverage covered ON covered.path=files.path
+ LEFT JOIN public.omp_archive_attempts attempt ON attempt.path=files.path
  WHERE files.mtime_ms >= $1 AND files.path ~ '_[0-9a-fA-F-]{36}\\.jsonl$'
  AND (covered.path IS NULL OR covered.byte_len<>files.byte_len OR covered.mtime_ms<>files.mtime_ms)
- ORDER BY files.mtime_ms DESC LIMIT $2`,
+ ORDER BY (covered.path IS NOT NULL),attempt.attempted_at NULLS FIRST,files.mtime_ms,files.path LIMIT $2`,
 		[since, limit],
 	);
+	let completed = 0;
 	for (const row of paths) {
 		if (!row || typeof row !== "object" || !("path" in row) || typeof row.path !== "string")
 			throw new Error("Archive backfill catalog returned an invalid path");
-		await backfillArchivePath(database, row.path);
+		await database.unsafe(
+			`INSERT INTO public.omp_archive_attempts(path,attempted_at) VALUES($1,clock_timestamp()) ON CONFLICT(path) DO UPDATE SET attempted_at=excluded.attempted_at`,
+			[row.path],
+		);
+		try {
+			await backfillArchivePath(database, row.path);
+			completed++;
+		} catch (error) {
+			if (!error || typeof error !== "object" || !("code" in error) || error.code !== "57014") throw error;
+		}
 	}
-	return paths.length;
+	return completed;
 }
 
 if (import.meta.main) {

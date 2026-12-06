@@ -1,6 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import { expect, it } from "bun:test";
-import { installArchiveIndex, backfillArchivePath } from "../src/archive/archive-index";
+import { installArchiveIndex, backfillArchivePath, backfillArchiveBatch } from "../src/archive/archive-index";
 
 it("indexes existing append rows and keeps appends rewrites and deletes searchable", async () => {
 	const db = new PGlite();
@@ -72,3 +72,52 @@ it("indexes existing append rows and keeps appends rewrites and deletes searchab
 		await db.close();
 	}
 });
+
+for (const timeout of [false, true]) {
+	it(
+		timeout
+			? "advances historical coverage past a timed-out transcript"
+			: "covers historical backlog despite newer arrivals",
+		async () => {
+			const db = new PGlite();
+			const old = (index: number) =>
+				`/foreign/2026-12-04_00000000-0000-0000-0000-${String(index).padStart(12, "0")}.jsonl`;
+			const header =
+				JSON.stringify({ type: "session", id: "old", cwd: "/work", timestamp: "2026-12-04T10:00:00Z" }) + "\n";
+			const port = {
+				async unsafe(sql: string, values: unknown[] = []) {
+					if (timeout && sql.includes("WITH locked") && values[0] === old(0))
+						throw Object.assign(new Error("statement timeout"), { code: "57014" });
+					if (!values.length) {
+						await db.exec(sql);
+						return [];
+					}
+					return (await db.query(sql, values)).rows;
+				},
+			};
+			try {
+				await db.exec(
+					"CREATE TABLE omp_session_files(path text PRIMARY KEY,content text NOT NULL,byte_len bigint NOT NULL,mtime_ms bigint NOT NULL);CREATE TABLE omp_session_files_entries(path text,seq bigint,line text,PRIMARY KEY(path,seq));",
+				);
+				for (let i = 0; i < 3; i++)
+					await db.query("INSERT INTO omp_session_files VALUES($1,$2,10,$3)", [old(i), header, i + 1]);
+				await installArchiveIndex(port);
+				for (let tick = 0; tick < 3; tick++) {
+					const fresh = `/new/2026-12-06_00000000-0000-0000-0000-${String(tick).padStart(12, "0")}.jsonl`;
+					await db.query("INSERT INTO omp_session_files VALUES($1,$2,10,$3)", [fresh, header, 100 + tick]);
+					await db.query("DELETE FROM omp_archive_coverage WHERE path=$1", [fresh]);
+					await backfillArchiveBatch(port, 0, 1);
+				}
+				const covered = (
+					await db.query<{ path: string }>("SELECT path FROM omp_archive_coverage ORDER BY path")
+				).rows.map(row => row.path);
+				expect(covered).toContain(old(1));
+				expect(covered).toContain(old(2));
+				if (timeout) expect(covered).not.toContain(old(0));
+				else expect(covered).toContain(old(0));
+			} finally {
+				await db.close();
+			}
+		},
+	);
+}

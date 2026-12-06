@@ -1,3 +1,7 @@
+CREATE TABLE IF NOT EXISTS public.omp_archive_attempts (
+ path text PRIMARY KEY,
+ attempted_at timestamptz NOT NULL
+);
 CREATE TABLE IF NOT EXISTS public.omp_archive_entries (
  path text NOT NULL,
  seq bigint NOT NULL,
