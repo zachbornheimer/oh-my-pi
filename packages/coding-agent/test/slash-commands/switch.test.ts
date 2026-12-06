@@ -37,7 +37,9 @@ describe("/model and /switch slash commands", () => {
 		h.settings.setModelRole("smol", "openai/gpt-5.2");
 		expect(await h.run(input)).toBe(true);
 		expect(h.showError).not.toHaveBeenCalled();
-		expect(h.switchSessionModel).toHaveBeenCalledWith(model, thinking);
+		const call = h.switchSessionModel.mock.calls[0] as unknown[] | undefined;
+		expect(call?.slice(0, 2)).toEqual([model, thinking]);
+		if (input === "/switch @smol") expect(call?.at(-1)).toBe("smol");
 		expect(h.showModelSelector).not.toHaveBeenCalled();
 	});
 
