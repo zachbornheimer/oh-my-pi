@@ -1,0 +1,5 @@
+[tasks."test:completion-gates"]
+run = "bun test packages/coding-agent/test/completion-hooks.test.ts packages/coding-agent/test/completion-lifecycle.test.ts packages/coding-agent/test/task/completion-lifecycle.test.ts packages/coding-agent/test/session-tool-log.test.ts"
+
+[tasks."test:completion-callers"]
+run = "bun test packages/coding-agent/test/extensions-runner.test.ts packages/coding-agent/test/rpc-prompt-result.test.ts packages/coding-agent/test/silent-abort-print-mode.test.ts packages/coding-agent/test/agent-session-concurrent.test.ts"

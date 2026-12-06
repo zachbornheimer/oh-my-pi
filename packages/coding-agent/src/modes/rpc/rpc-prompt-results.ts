@@ -76,19 +76,19 @@ export class RpcPromptResults {
 	constructor(
 		session: SessionSettleState,
 		output: (frame: RpcPromptResultFrame) => void,
-scheduledTurn: RpcScheduledTurnProbe | undefined,
-hooks: {
+		scheduledTurn?: RpcScheduledTurnProbe,
+		hooks: {
 			costCapRefusal?: () => CostCapRefusal | undefined;
 			settledWithoutRun?: () => void;
 			completionAccepted?: () => boolean;
-		},
+		} = {},
 	) {
 		this.#session = session;
 		this.#output = output;
 		this.#scheduledTurn = scheduledTurn;
 		this.#costCapRefusal = hooks?.costCapRefusal;
 		this.#settledWithoutRun = hooks?.settledWithoutRun;
-this.#completionAccepted = hooks.completionAccepted;
+		this.#completionAccepted = hooks.completionAccepted;
 	}
 
 	/** Open a ticket before the prompt starts any work. Close it with exactly one report or {@link discard}. */
@@ -159,7 +159,7 @@ this.#completionAccepted = hooks.completionAccepted;
 		if (this.#open.size === 0) return;
 		if (event.type !== "agent_end" && (event.type !== "agent_pause" || !event.yielded)) return;
 		// A request the cost gate refused during this run is its outcome, whatever message ended it.
-const accepted = this.#completionAccepted?.() ?? false;
+		const accepted = this.#completionAccepted?.() ?? true;
 		const outcome =
 			this.#costCapOutcome(this.#refusalAtRunStart) ??
 			(accepted
