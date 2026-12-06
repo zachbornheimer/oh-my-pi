@@ -29,6 +29,7 @@ import { VIBE_TOOL_NAMES } from "../../tools/vibe";
 import type { InteractiveModeContext } from "../types";
 
 import { cfgTaskEnableLsp } from "../../task/settings";
+import { resolveSessionStorage } from "../../session/session-storage-env";
 
 /** What a tan's observer frames name it: the registry's `tan` type, with the runtime-neutral source a revived tan reports. */
 const TAN_AGENT: Pick<AgentDefinition, "name" | "source"> = { name: "tan", source: "user" };
@@ -220,20 +221,26 @@ export class TanCommandController {
 
 		let jobId = "";
 		try {
-			const cloneManager = await SessionManager.forkFrom(parentFile, cwd, sessionDir, undefined, {
-				copyArtifacts: false,
-				suppressBreadcrumb: true,
-				sessionFile: cloneFile,
-				// A tan is a fresh agent forking the parent's transcript only for
-				// context; its cost must reflect its own work, not the parent's
-				// accumulated spend that session cost is otherwise derived from.
-				resetInheritedCost: true,
-				// The parent may be mid-turn: pair any tool call it left unresolved
-				// with an unknown-outcome result (the parent may still be running it)
-				// so the clone inherits a terminal transcript instead of rendering the
-				// parent's in-flight call as its own pending work (issue #11118).
-				repairInterruptedTail: true,
-			});
+			const cloneManager = await SessionManager.forkFrom(
+				parentFile,
+				cwd,
+				sessionDir,
+				await resolveSessionStorage(),
+				{
+					copyArtifacts: false,
+					suppressBreadcrumb: true,
+					sessionFile: cloneFile,
+					// A tan is a fresh agent forking the parent's transcript only for
+					// context; its cost must reflect its own work, not the parent's
+					// accumulated spend that session cost is otherwise derived from.
+					resetInheritedCost: true,
+					// The parent may be mid-turn: pair any tool call it left unresolved
+					// with an unknown-outcome result (the parent may still be running it)
+					// so the clone inherits a terminal transcript instead of rendering the
+					// parent's in-flight call as its own pending work (issue #11118).
+					repairInterruptedTail: true,
+				},
+			);
 			cloneManager.appendCustomEntry(TAN_FORK_BOUNDARY_CUSTOM_TYPE, cloneManager.getSessionId());
 
 			jobId = manager.register(
