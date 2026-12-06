@@ -6439,10 +6439,12 @@ export class InteractiveMode implements InteractiveModeContext {
 
 		const sessionFile = this.sessionManager.isSessionOnDisk() ? this.sessionManager.getSessionFile() : undefined;
 		// On a remote target the relaunch replaces this process with ssh, which execs the far side's latest omp.
+		const cwd = this.sessionManager.getCwd();
 		const remoteTarget = resolveOmpRemoteTarget(Bun.env);
+		const localEntry = resolveRestartEntryCmd(options.liveExecutable);
 		const cmd = remoteTarget
-			? remoteRestartArgv(remoteTarget.host, buildResumeArgv(sessionFile))
-			: buildResumeArgv(sessionFile, { baseCmd: resolveRestartEntryCmd(options.liveExecutable) });
+			? remoteRestartArgv(remoteTarget.host, buildResumeArgv(sessionFile, cwd))
+			: buildResumeArgv(sessionFile, cwd, { baseCmd: localEntry });
 		const resumeToken = getProgramResumeToken();
 		await postmortem.cleanup();
 		await postmortem.drainStdout();
@@ -7572,7 +7574,12 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#selectorController.showModelSelector(options);
 	}
 
-	switchSessionModel(model: Model, thinkingLevel?: ConfiguredThinkingLevel, speed?: ModelSpeed, role?: string): Promise<void> {
+	switchSessionModel(
+		model: Model,
+		thinkingLevel?: ConfiguredThinkingLevel,
+		speed?: ModelSpeed,
+		role?: string,
+	): Promise<void> {
 		return this.#selectorController.switchSessionModel(model, thinkingLevel, speed, role);
 	}
 
