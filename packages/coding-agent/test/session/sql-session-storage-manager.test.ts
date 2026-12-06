@@ -11,7 +11,6 @@ import * as path from "node:path";
 import type { Usage } from "@oh-my-pi/pi-ai";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { SqlSessionStorage, type SqlSessionStorageClient } from "@oh-my-pi/pi-coding-agent/session/sql-session-storage";
-import { SessionWriteConflictError } from "@oh-my-pi/pi-coding-agent/session/session-storage";
 import { SQL } from "bun";
 
 // Storage keys are platform paths; `/sessions/...` is only drive-relative on Windows,
@@ -157,7 +156,7 @@ describe("SessionManager + SqlSessionStorage (SQLite)", () => {
 		await client.end();
 	});
 
-	it("rejects a stale rewrite after another SQL storage appends", async () => {
+	it("keeps another SQL writer's entries when rebasing a stale rewrite", async () => {
 		const client = new SQL("sqlite::memory:");
 		const firstStorage = await SqlSessionStorage.create({ client });
 		const sessionDir = virtualDir("/sessions/shared");
@@ -171,7 +170,7 @@ describe("SessionManager + SqlSessionStorage (SQLite)", () => {
 		second.appendMessage({ role: "user", content: "durable SQL peer turn", timestamp: Date.now() });
 		await second.close();
 
-		await expect(first.rewriteEntries()).rejects.toBeInstanceOf(SessionWriteConflictError);
+		await first.rewriteEntries();
 		expect(await secondStorage.readText(sessionFile)).toContain("durable SQL peer turn");
 		await client.end();
 	});

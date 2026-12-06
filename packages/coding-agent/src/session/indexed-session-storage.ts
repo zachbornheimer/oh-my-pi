@@ -287,6 +287,11 @@ export class IndexedSessionStorage implements SessionStorage {
 		await this.#awaitPath(path);
 		const content = await this.#backend.readFull(path);
 		if (content === null) throw enoent(path);
+		// A read-back repair observes another process's durable bytes. Never
+		// overwrite a newer optimistic frame that raced this read.
+		if (this.#index.get(path) === entry && !this.#pendingFrames.has(path) && !this.#pathPending.has(path)) {
+			entry.size = byteLength(content);
+		}
 		const title = titleUpdateForIndex(entry);
 		return title ? overlayTitleSlotContent(content, title) : content;
 	}

@@ -1,28 +1,7 @@
 /**
- * `close()` -- the method `AgentSession#doDispose` actually calls, via
- * `seal()` then `close()` -- must not report a durably-recoverable session as
- * lost just because two synchronous rewrites (`flushSync`) for the same path
- * raced a deferred-publish backend's (any indexed/SQL storage) confirm.
- * `writeTextSync` updates `IndexedSessionStorage`'s local index SYNCHRONOUSLY
- * before queuing the backend publish, but `SessionManager`'s own
- * `#expectedDiskSize` only advances once that publish is confirmed (an async
- * step) -- so a second synchronous rewrite for the same path, issued before
- * that confirm, still carries the STALE `expectedSize` and conflicts with the
- * index the first rewrite already set, entirely locally, before the backend
- * ever sees the second write. No artificial delay is needed to reproduce
- * this: it is deterministic whenever two `flushSync`-driven rewrites for one
- * path have no `await` between them.
- *
- * This is exactly the shape `AgentSession#recordSessionExit` produces at
- * dispose: it appends the session-exit bookkeeping entry and calls
- * `flushSync()` immediately after the final turn's own message-persist, with
- * no further append to trigger the existing cold-path recovery (which only
- * ever runs when a LATER append retries the whole transcript, and which
- * `seal()` disables anyway once dispose has raised it). Before the fix,
- * `close()`'s first disk-work item refuses on the already-latched failure
- * before ever draining, so the still-outstanding (and otherwise perfectly
- * fine) first publish never gets the chance to confirm, and the whole
- * transcript -- not merely the exit-record bookkeeping -- is reported lost.
+ * Terminal persistence must retain entries coalesced behind a pending remote
+ * rewrite. seal() prevents ordinary writes, so close() owns the final guarded
+ * publish and still reports genuine failures or verifies a lost acknowledgment.
  */
 
 import { describe, expect, it } from "bun:test";
@@ -166,10 +145,9 @@ describe("SessionManager seal()+close() recovers a sync-rewrite conflict against
 		} catch (err) {
 			exitRecordError = err;
 		}
-		// The exit-record rewrite really did conflict locally, before the
-		// backend ever saw it -- this is the bug's own fingerprint, not
-		// incidental to the fix.
-		expect(exitRecordError).toBeInstanceOf(SessionWriteConflictError);
+		// A terminal entry coalesces behind the pending publish instead of
+		// testing a stale durability token against its optimistic index.
+		expect(exitRecordError).toBeUndefined();
 
 		// Exactly `AgentSession#doDispose`'s own shutdown sequence: seal (which
 		// disables the ordinary mid-life repair path) then close(). No third
@@ -194,7 +172,7 @@ describe("SessionManager seal()+close() recovers a sync-rewrite conflict against
 			manager.appendCustomEntry("session_exit", { reason: "dispose" });
 			manager.flushSync();
 		} catch {
-			// Expected: the same local conflict as above.
+			// Genuine storage failures remain observable at close().
 		}
 
 		// The backend is genuinely gone (every retried write fails too), not
