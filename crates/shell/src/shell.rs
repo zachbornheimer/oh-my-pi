@@ -8,7 +8,7 @@ use std::{
 	collections::HashMap,
 	fs,
 	io::{self},
-	path::Path,
+	path::{Path, PathBuf},
 	sync::{
 		Arc,
 		atomic::{AtomicBool, Ordering},
@@ -16,7 +16,7 @@ use std::{
 	time::Duration,
 };
 
-use anyhow::{Error, Result};
+use anyhow::{Error, Result, anyhow};
 use bstr::{BString, ByteSlice};
 use bytes::Bytes;
 use flume::Sender;
@@ -251,6 +251,14 @@ pub struct Shell {
 	mounts:      Mounts,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+struct ShellCheckpoint {
+	version: String,
+	state:   Option<Vec<u8>>,
+	base:    Option<Vec<u8>>,
+	process: bool,
+	mounts:  Vec<(String, PathBuf, bool, bool)>,
+}
 impl Shell {
 	#[must_use]
 	pub fn new(options: Option<ShellOptions>) -> Self {
@@ -310,6 +318,78 @@ impl Shell {
 			process: false,
 			mounts: Mounts::default(),
 		}
+	}
+
+	/// Serialize only command-boundary state without losing host resources.
+	pub async fn export_state(&self) -> Result<Vec<u8>> {
+		let guard = self
+			.session
+			.try_lock()
+			.map_err(|_| anyhow!("cannot checkpoint a running shell"))?;
+		let state = match guard.as_ref() {
+			Some(core) => Some(
+				core
+					.session
+					.export_state()
+					.await
+					.map_err(|error| anyhow!(error))?,
+			),
+			None => None,
+		};
+		let checkpoint = ShellCheckpoint {
+			version: format!(
+				"{}:{}:{}:shell-1",
+				env!("CARGO_PKG_VERSION"),
+				std::env::consts::OS,
+				std::env::consts::ARCH
+			),
+			state,
+			base: self.config.seed.as_ref().map(Image::to_bytes),
+			process: self.process,
+			mounts: self
+				.mounts
+				.list()
+				.into_iter()
+				.map(|mount| (mount.url, mount.host, mount.read_only, mount.exact))
+				.collect(),
+		};
+		serde_json::to_vec(&checkpoint).map_err(Into::into)
+	}
+
+	/// Restore a compatible checkpoint using the original options and current
+	/// host callbacks.
+	pub async fn restore_state(bytes: &[u8], options: Option<ShellOptions>) -> Result<Self> {
+		let checkpoint: ShellCheckpoint = serde_json::from_slice(bytes)?;
+		let version = format!(
+			"{}:{}:{}:shell-1",
+			env!("CARGO_PKG_VERSION"),
+			std::env::consts::OS,
+			std::env::consts::ARCH
+		);
+		if checkpoint.version != version {
+			return Err(anyhow!("incompatible shell checkpoint"));
+		}
+		let mut shell = Self::new(options);
+		shell.process = checkpoint.process;
+		for (url, host, read_only, exact) in checkpoint.mounts {
+			shell
+				.mounts
+				.add(&url, host, read_only, exact)
+				.map_err(|error| anyhow!("invalid checkpoint mount: {error:?}"))?;
+		}
+		shell.config.seed = checkpoint
+			.base
+			.as_deref()
+			.map(Image::from_bytes)
+			.transpose()?;
+		if let Some(state) = checkpoint.state {
+			let config =
+				ShellConfig { seed: Some(Image::from_bytes(&state)?), ..shell.config.clone() };
+			let core = create_session_as(&config, None, shell.process, shell.mounts.clone()).await?;
+			*shell.active.lock() = Some(SessionHandles::of(&core.session));
+			*shell.session.lock().await = Some(core);
+		}
+		Ok(shell)
 	}
 
 	/// A new shell with this one's options whose session starts from this

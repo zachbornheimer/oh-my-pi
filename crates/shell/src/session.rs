@@ -299,6 +299,16 @@ impl SpawnObserver for Children {
 pub struct Image(Arc<MemStore>);
 
 impl Image {
+	/// Decode a boundary image produced by a compatible session.
+	pub fn from_bytes(bytes: &[u8]) -> Result<Self, crate::bash::StoreError> {
+		MemStore::from_bytes(bytes).map(|store| Self(Arc::new(store)))
+	}
+
+	/// Encode the fork base needed by later adoption.
+	pub fn to_bytes(&self) -> Vec<u8> {
+		self.0.to_bytes()
+	}
+
 	/// The shell's working directory in this state.
 	pub fn cwd(&self) -> BString {
 		store_cwd(&self.0)
@@ -630,6 +640,19 @@ impl Session {
 		Ok(Self { jobs: Some(jobs), waker, children, image })
 	}
 
+	/// Export command-boundary state only when no host resource would be lost.
+	pub async fn export_state(&self) -> Result<Vec<u8>, String> {
+		let jobs = self.jobs.as_ref().ok_or("the shell session is closed")?;
+		let (tx, rx) = flume::bounded(1);
+		jobs
+			.send(Request::Export(tx))
+			.map_err(|_| "the shell session is closed")?;
+		self.waker.wake_by_ref();
+		rx.recv_async()
+			.await
+			.map_err(|_| "the shell session is closed".to_owned())?
+	}
+
 	/// The session's state as of its last command boundary; see
 	/// [`LatestImage`].
 	pub fn latest_image(&self) -> LatestImage {
@@ -807,6 +830,8 @@ impl Drop for CancelOnDrop<'_> {
 enum Request {
 	/// Run a command.
 	Run(Job),
+	/// Serialize a safe idle checkpoint on the owning driver.
+	Export(flume::Sender<Result<Vec<u8>, String>>),
 	/// Count the background jobs running an external.
 	LiveJobs(flume::Sender<usize>),
 }
@@ -842,6 +867,23 @@ impl Driver {
 			self.image.publish_adopted(&mut self.store);
 			match self.jobs.try_recv() {
 				Ok(Request::Run(job)) => self.run(job).await,
+				Ok(Request::Export(reply)) => {
+					let result = self
+						.shell
+						.externalize(&mut Cx { host: &mut self.host, store: &mut self.store })
+						.map_err(|error| error.to_string())
+						.and_then(|report| {
+							if !report.lost.is_empty() || report.reissued_fs != 0 {
+								Err(format!(
+									"shell checkpoint would lose host resources: {:?}",
+									report.lost
+								))
+							} else {
+								Ok(self.store.to_bytes())
+							}
+						});
+					let _ = reply.send(result);
+				},
 				Ok(Request::LiveJobs(reply)) => {
 					let _ = reply.send(self.shell.live_external_jobs(&mut self.store));
 				},

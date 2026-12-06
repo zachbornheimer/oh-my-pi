@@ -549,6 +549,27 @@ impl Shell {
 		self.inner.adopt(&fork.inner)
 	}
 
+	/// Export a safe command-boundary checkpoint; rejects live resources.
+	#[napi]
+	pub async fn export_state(&self) -> Result<Buffer> {
+		self
+			.inner
+			.export_state()
+			.await
+			.map(Buffer::from)
+			.map_err(|error| Error::from_reason(error.to_string()))
+	}
+
+	/// Restore a compatible checkpoint with original options and current
+	/// callbacks.
+	#[napi(factory)]
+	pub async fn restore_state(state: Buffer, options: Option<ShellOptions>) -> Result<Self> {
+		let inner = CoreShell::restore_state(&state, options.map(Into::into))
+			.await
+			.map_err(|error| Error::from_reason(error.to_string()))?;
+		Ok(Self { inner: Arc::new(inner) })
+	}
+
 	/// Run a shell command using the provided options.
 	///
 	/// The `on_chunk` callback receives streamed stdout/stderr output. Returns
