@@ -54,6 +54,20 @@ it("indexes existing append rows and keeps appends rewrites and deletes searchab
 		expect((await db.query("SELECT count(*)::integer AS count FROM omp_archive_entries")).rows).toEqual([
 			{ count: 0 },
 		]);
+		const future = "/foreign/future.jsonl";
+		await db.query("INSERT INTO omp_session_files VALUES($1,$2,20,2)", [future, header]);
+		await db.query("INSERT INTO omp_session_files_entries VALUES($1,1,$2)", [future, line("future session")]);
+		expect(
+			(
+				await db.query(
+					"SELECT byte_len::integer AS byte_len,mtime_ms::integer AS mtime_ms FROM omp_archive_coverage WHERE path=$1",
+					[future],
+				)
+			).rows,
+		).toEqual([{ byte_len: 20, mtime_ms: 2 }]);
+		expect((await db.query("SELECT text FROM omp_archive_entries WHERE role='user'")).rows).toEqual([
+			{ text: "future session" },
+		]);
 	} finally {
 		await db.close();
 	}
