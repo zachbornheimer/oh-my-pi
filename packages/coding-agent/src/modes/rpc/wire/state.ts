@@ -343,6 +343,12 @@ export const stateDefs = {
 			"Calls whose billing frame never arrived; positive makes `nano` a lower bound.",
 		),
 	},
+	PaidRouteSpend: {
+		calls: "number.integer",
+		cost: "number",
+		byProvider: doc("Record<string, PaidRouteProviderSpend>", "Calls and dollars per pay-per-token provider."),
+	},
+	PaidRouteProviderSpend: { calls: "number.integer", cost: "number" },
 	SessionStats: {
 		"sessionFile?": "string",
 		sessionId: "string",
@@ -357,6 +363,10 @@ export const stateDefs = {
 		"credits?": "SessionCredits",
 		"aiu?": doc("SessionAiu", "Server-reported AI credits of the session and its subagent tree."),
 		"routedModels?": "Record<string, number>",
+		"paidRoutes?": doc(
+			"PaidRouteSpend",
+			"Calls and dollars the session spent on pay-per-token routes; absent when it made none.",
+		),
 		"editRejections?": doc("Record<string, number>", "Failed edits by the engine's `errorKind`."),
 		"contextUsage?": "ContextUsage",
 	},
