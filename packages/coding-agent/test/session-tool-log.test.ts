@@ -28,6 +28,7 @@ describe("SessionManager.getToolLog", () => {
 		tool(session, "write-error", "write", { resolvedPath: "/failed" }, true);
 		tool(session, "write-none", "write", { touchesNoFiles: true, resolvedPath: "/none" });
 		tool(session, "write-missing", "write");
+		tool(session, "write-unchanged", "write", { resolvedPath: "/same", changed: false });
 		tool(session, "read-1", "read", { resolvedPath: "/read" });
 		const changed = { path: "/a", diff: "diff", isError: false };
 		tool(session, "editor-many", "editor", {
@@ -55,6 +56,10 @@ describe("SessionManager.getToolLog", () => {
 			{ tool: "write", file: "/changed", toolCallId: "write-1", details: { resolvedPath: "/changed" } },
 		]);
 		expect(session.getToolLog({ tool: [], turn: "current" })).toEqual([]);
+		tool(session, "files-envelope", "editor", {
+			files: [{ path: "/result", changed: true }, { path: "/same", changed: false }, { path: "/unknown" }],
+		});
+		expect(session.getToolLog(options).at(-1)).toMatchObject({ file: "/result", tool: "editor" });
 	});
 
 	it("follows the active branch and excludes older turns and abandoned siblings", () => {
