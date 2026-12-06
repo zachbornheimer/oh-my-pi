@@ -585,7 +585,8 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 	{
 		name: "obligations",
 		icon: "todo",
-		description: "Show required work a stop hook is still holding; `cancel [id]` is the user's explicit waiver",
+		description:
+			"Show what the session still owes and what already settled; `cancel [id]` is the user's explicit waiver",
 		inlineHint: "[cancel [id]]",
 		allowArgs: true,
 		handle: async (command, runtime) => {
