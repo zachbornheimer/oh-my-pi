@@ -1,4 +1,7 @@
-import { NeonArchive, withNeonArchive, type ArchiveDatabase } from "./neon-archive";
+import { NeonArchive } from "./neon-archive";
+import { NeonArchiveQueries } from "./neon-archive-queries";
+import { NeonTranscriptSource } from "./neon-transcript-source";
+import { withArchiveDatabase, type ArchiveDatabase } from "./archive-database";
 import { type } from "@oh-my-pi/omptype";
 import { shortenPath } from "../utils/render-utils";
 import { ToolError } from "../tools/tool-errors";
@@ -260,11 +263,12 @@ export function createArchivePrelude(session: ToolSession, database?: ArchiveDat
 			if (parsed instanceof type.errors)
 				throw new ToolError(`archive received invalid arguments: ${parsed.summary}`);
 			const read = (durable?: NeonArchive) => archiveView(parsed, session.cwd, context.signal, durable);
+			const readDatabase = (store: ArchiveDatabase) => read(new NeonArchive(new NeonArchiveQueries(store), new NeonTranscriptSource(store)));
 			const dsn = process.env.SESSIONS_DB_URL?.trim();
 			const view = database
-				? await read(new NeonArchive(database))
+				? await readDatabase(database)
 				: dsn
-					? await withNeonArchive(dsn, read)
+					? await withArchiveDatabase(dsn, readDatabase)
 					: await read();
 			return { content: [{ type: "text", text: view.text }], details: view.records };
 		},

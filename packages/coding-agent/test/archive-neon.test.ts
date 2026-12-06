@@ -102,6 +102,18 @@ it("counts messages rather than text blocks in cross-host session listings", asy
 	const sessions = await call<ArchiveSession[]>({ action: "sessions", project: "*" });
 	expect(sessions.map(x => [x.id, x.messages, x.file])).toEqual([[id, 3, file]]);
 });
+it("keeps stored session detail and filtered message record shapes", async () => {
+	const detail = await call<{ id: string; file: string; messages: number; prompts: ArchivePrompt[] }>({ action: "session", id });
+	expect([detail.id, detail.file, detail.messages]).toEqual([id, file, 3]);
+	expect(detail.prompts.map(entry => entry.text)).toEqual([prompt]);
+	const messages = await call<{ kind: string; text: string; args: unknown; tool: unknown }[]>({ action: "messages", id, kinds: ["user"], limit: 1 });
+	expect(messages.map(record => [record.kind, record.text, record.args, record.tool])).toEqual([["user", prompt, null, null]]);
+});
+
+it("applies project scope before limiting durable search results", async () => {
+	expect(await call({ action: "search", query: "rewrite", project: "/other-project", limit: 1 })).toEqual([]);
+});
+
 it("reports missing projection coverage instead of returning a false empty search", async () => {
 	const session = { cwd: "/work", settings: Settings.isolated() } as unknown as ToolSession;
 	const prelude = createArchivePrelude(session, {
