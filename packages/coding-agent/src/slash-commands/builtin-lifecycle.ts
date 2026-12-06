@@ -11,7 +11,7 @@ import type { InteractiveModeContext } from "../modes/types";
 import { continuesConversation } from "../modes/utils/conversation-position";
 import { COMPACT_MODES, findCompactMode, type ParsedCompactArgs, parseCompactArgs } from "../session/compact-modes";
 import { isInterruptReason } from "../session/messages";
-import { formatStopObligations } from "../session/stop-obligations";
+import { formatStopObligationListing } from "../session/stop-obligations";
 import { resolveResumableSession, resolveResumeTarget } from "../session/session-listing";
 import { toggleSessionPin, unpinSession } from "../session/session-pins";
 import {
@@ -600,8 +600,10 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 				return commandConsumed();
 			}
 			if (verb !== "") return usage("Usage: /obligations [cancel [id]]", runtime);
-			const records = runtime.session.stopObligations;
-			await runtime.output(records.length > 0 ? formatStopObligations(records) : "No pending obligations.");
+			if (verb !== "") return usage("Usage: /obligations [cancel [id]]", runtime);
+			const listing = formatStopObligationListing(runtime.session.stopObligationState);
+			if (runtime.report) runtime.report("Obligations", listing);
+			else await runtime.output(listing);
 			return commandConsumed();
 		},
 	},

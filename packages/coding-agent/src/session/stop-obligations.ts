@@ -1,6 +1,7 @@
 /**
  * Stop obligations: required work a `session_stop` hook blocked on, tracked until the SAME hook
- * clears it or the user cancels it.
+ * clears it or the user cancels it. A cleared or waived obligation is kept as a settlement (`/obligations`
+ * shows it as settled); nothing is owed for one, and the model never sees any of it.
  *
  * A hook-reported block names an obligation (`id`) and the state of the work (`progress`). The
  * host, not the model, counts consecutive stops that leave `progress` unchanged: the second runs
@@ -45,13 +46,41 @@ export interface StopObligationCancellation {
 	progress: string;
 }
 
+/** How an obligation stopped being owed. */
+export type StopObligationOutcome = "satisfied" | "waived";
+
+/**
+ * One obligation that is no longer owed. Kept so `/obligations` can tell settled work apart from open work,
+ * and replaced in place when the same obligation settles again.
+ */
+export interface StopObligationSettlement {
+	issuer: string;
+	id: string;
+	/** The hook cleared it (`satisfied`), or the user waived it (`waived`). */
+	outcome: StopObligationOutcome;
+	/** How many times this obligation has settled in this session. */
+	settlements: number;
+	/** Consecutive stops it was held for when it last settled. */
+	stops: number;
+	/** The hook's latest reason while it was owed. */
+	detail: string;
+}
+
 export interface StopObligationState {
 	records: StopObligationRecord[];
 	/** User cancellations not yet reported to their issuer. */
 	cancelled: StopObligationCancellation[];
+	/**
+	 * Obligations already settled this session, oldest first. Display only: nothing is owed for one, and the
+	 * cap drops the oldest so the persisted entry cannot grow without bound.
+	 */
+	settled: StopObligationSettlement[];
 }
 
-export const EMPTY_STOP_OBLIGATION_STATE: StopObligationState = { records: [], cancelled: [] };
+export const EMPTY_STOP_OBLIGATION_STATE: StopObligationState = { records: [], cancelled: [], settled: [] };
+
+/** Settlements kept for `/obligations`; older ones drop once this many are held. */
+export const MAX_STOP_OBLIGATION_SETTLEMENTS = 20;
 
 /** What the session does next about a block. */
 export type StopObligationPlan =
@@ -157,8 +186,11 @@ export function reconcileHostHolds(
 	holds: readonly HostStopHold[],
 ): { state: StopObligationState; pause?: string } {
 	const open = new Set(holds.map(hold => hold.id));
+	const dropped = state.records.filter(
+		record => record.issuer === HOST_STOP_OBLIGATION_ISSUER && !open.has(record.id),
+	);
 	let next: StopObligationState = {
-		...state,
+		...settleObligations(state, dropped, "satisfied"),
 		records: state.records.filter(record => record.issuer !== HOST_STOP_OBLIGATION_ISSUER || open.has(record.id)),
 	};
 	let pause: string | undefined;
@@ -184,8 +216,36 @@ export function reconcileHostHolds(
 
 /** The issuer's hook ran cleanly and did not block: every obligation it held is satisfied. */
 export function clearIssuerObligations(state: StopObligationState, issuer: string): StopObligationState {
-	if (!state.records.some(record => record.issuer === issuer)) return state;
-	return { ...state, records: state.records.filter(record => record.issuer !== issuer) };
+	const cleared = state.records.filter(record => record.issuer === issuer);
+	if (cleared.length === 0) return state;
+	const records = state.records.filter(record => record.issuer !== issuer);
+	return settleObligations({ ...state, records }, cleared, "satisfied");
+}
+
+/**
+ * Record obligations that stopped being owed, for `/obligations` alone: the display's answer to what has
+ * been satisfied. Nothing here is owed, and the newest settlement per obligation supersedes its older one.
+ */
+function settleObligations(
+	state: StopObligationState,
+	settled: readonly StopObligationRecord[],
+	outcome: StopObligationOutcome,
+): StopObligationState {
+	if (settled.length === 0) return state;
+	let entries = state.settled;
+	for (const record of settled) {
+		const previous = entries.find(entry => entry.issuer === record.issuer && entry.id === record.id);
+		const entry: StopObligationSettlement = {
+			issuer: record.issuer,
+			id: record.id,
+			outcome,
+			settlements: (previous?.settlements ?? 0) + 1,
+			stops: record.stops,
+			detail: record.detail,
+		};
+		entries = [...entries.filter(existing => existing !== previous), entry];
+	}
+	return { ...state, settled: entries.slice(-MAX_STOP_OBLIGATION_SETTLEMENTS) };
 }
 
 /** Id of the obligation recorded when a hook fails before it has raised any: its outage is itself required work. */
@@ -234,16 +294,15 @@ export function cancelStopObligations(
 		(selector.issuer === undefined || record.issuer === selector.issuer);
 	const removed = state.records.filter(matches);
 	if (removed.length === 0) return { state, removed };
-	return {
-		state: {
-			records: state.records.filter(record => !matches(record)),
-			cancelled: [
-				...state.cancelled,
-				...removed.map(record => ({ issuer: record.issuer, id: record.id, progress: record.progress })),
-			],
-		},
-		removed,
+	const cancelled: StopObligationState = {
+		...state,
+		records: state.records.filter(record => !matches(record)),
+		cancelled: [
+			...state.cancelled,
+			...removed.map(record => ({ issuer: record.issuer, id: record.id, progress: record.progress })),
+		],
 	};
+	return { state: settleObligations(cancelled, removed, "waived"), removed };
 }
 
 /** Issuer of the record standing in for persisted state that could not be read. No hook runs as it, so only a user cancel clears it. */
@@ -265,12 +324,14 @@ export function parseStopObligationState(data: unknown): StopObligationState {
 			"the saved stop-obligation state is unreadable; required work may be owed. Review it, then /obligations cancel corrupt",
 	};
 	if (!isRecord(data) || !Array.isArray(data.records) || !Array.isArray(data.cancelled)) {
-		return { records: [corrupt], cancelled: [] };
+		return { records: [corrupt], cancelled: [], settled: [] };
 	}
 	const records = data.records.filter(isObligationRecord);
 	const cancelled = data.cancelled.filter(isCancellation);
+	// Settlements are display-only: an unreadable one is dropped, never reported as corruption.
+	const settled = Array.isArray(data.settled) ? data.settled.filter(isSettlement) : [];
 	const intact = records.length === data.records.length && cancelled.length === data.cancelled.length;
-	return { records: intact ? records : [...records, corrupt], cancelled };
+	return { records: intact ? records : [...records, corrupt], cancelled, settled };
 }
 
 function isObligationRecord(value: unknown): value is StopObligationRecord {
@@ -293,7 +354,55 @@ function isCancellation(value: unknown): value is StopObligationCancellation {
 	return typeof entry.issuer === "string" && typeof entry.id === "string" && typeof entry.progress === "string";
 }
 
+function isSettlement(value: unknown): value is StopObligationSettlement {
+	if (!isRecord(value)) return false;
+	const entry = value;
+	return (
+		typeof entry.issuer === "string" &&
+		typeof entry.id === "string" &&
+		(entry.outcome === "satisfied" || entry.outcome === "waived") &&
+		typeof entry.settlements === "number" &&
+		typeof entry.stops === "number" &&
+		typeof entry.detail === "string"
+	);
+}
+
 /** One line per obligation for notices, `/obligations`, print and RPC output. */
 export function formatStopObligations(records: readonly StopObligationRecord[]): string {
 	return records.map(record => `[${record.status}] ${record.id} (${record.issuer}): ${record.detail}`).join("\n");
+}
+
+/** Ticks the listing draws, the same boxes the todo HUD uses: owed, satisfied, waived by the user. */
+const OUTSTANDING_GLYPH = "☐";
+const SATISFIED_GLYPH = "☑";
+const WAIVED_GLYPH = "☒";
+
+function stopCount(stops: number): string {
+	return `${stops} stop${stops === 1 ? "" : "s"}`;
+}
+
+/**
+ * `/obligations`: the todo-style listing — a count line, then one ticked line per obligation with a still-owed
+ * one's reason indented under it, so what the session still owes reads apart from what already settled.
+ */
+export function formatStopObligationListing(state: StopObligationState): string {
+	const satisfied = state.settled.filter(settlement => settlement.outcome === "satisfied");
+	const waived = state.settled.filter(settlement => settlement.outcome === "waived");
+	const lines = [`${state.records.length} outstanding · ${satisfied.length} satisfied · ${waived.length} waived`];
+	for (const record of state.records) {
+		lines.push(
+			`${OUTSTANDING_GLYPH} ${record.id} (${record.issuer}) · ${record.status} · ${stopCount(record.stops)}`,
+		);
+		lines.push(`    ${record.detail}`);
+	}
+	for (const settlement of satisfied) {
+		const repeats = settlement.settlements > 1 ? ` (${settlement.settlements}×)` : "";
+		lines.push(
+			`${SATISFIED_GLYPH} ${settlement.id} (${settlement.issuer}) · satisfied after ${stopCount(settlement.stops)}${repeats}`,
+		);
+	}
+	for (const settlement of waived) {
+		lines.push(`${WAIVED_GLYPH} ${settlement.id} (${settlement.issuer}) · waived by you`);
+	}
+	return lines.join("\n");
 }

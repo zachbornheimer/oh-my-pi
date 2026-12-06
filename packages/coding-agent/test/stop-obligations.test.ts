@@ -10,9 +10,14 @@ import { runStopObligationAction } from "@oh-my-pi/pi-coding-agent/session/stop-
 import { type StopPassHost, settleStopPass } from "@oh-my-pi/pi-coding-agent/session/stop-obligation-pass";
 import {
 	cancelStopObligations,
+	clearIssuerObligations,
 	CORRUPT_STOP_OBLIGATION_ISSUER,
 	EMPTY_STOP_OBLIGATION_STATE,
+	formatStopObligationListing,
+	MAX_STOP_OBLIGATION_SETTLEMENTS,
 	parseStopObligationState,
+	reconcileHostHolds,
+	recordStopBlock,
 	type StopObligationState,
 	type HostStopHold,
 } from "@oh-my-pi/pi-coding-agent/session/stop-obligations";
@@ -257,6 +262,7 @@ describe("stop obligations", () => {
 				},
 			],
 			cancelled: [],
+			settled: [],
 		};
 		const hooks: HookScript = () => ({ result: undefined, runs: [{ issuer: SYNTHETIC_HOOK }] });
 		const harness = createHost(hooks, noAction);
@@ -320,6 +326,85 @@ describe("stop obligations", () => {
 		const second = await settleStopPass(host);
 		expect(second.kind).toBe("paused");
 		expect(ran).toBe(1);
+	});
+
+	it("lists what is still owed apart from what settled, so /obligations answers both at a glance", () => {
+		let state = recordStopBlock(
+			EMPTY_STOP_OBLIGATION_STATE,
+			REVIEW_HOOK,
+			{ id: "design-review" },
+			"rewrite ops.ts",
+		).state;
+		state = recordStopBlock(state, SYNTHETIC_HOOK, { id: "atask-verify" }, "proof failed").state;
+		const cleared = clearIssuerObligations(state, SYNTHETIC_HOOK);
+		expect(formatStopObligationListing(cleared).split("\n")).toEqual([
+			"1 outstanding · 1 satisfied · 0 waived",
+			`☐ design-review (${REVIEW_HOOK}) · pending · 1 stop`,
+			"    rewrite ops.ts",
+			`☑ atask-verify (${SYNTHETIC_HOOK}) · satisfied after 1 stop`,
+		]);
+		expect(cleared.settled).toEqual([
+			{
+				issuer: SYNTHETIC_HOOK,
+				id: "atask-verify",
+				outcome: "satisfied",
+				settlements: 1,
+				stops: 1,
+				detail: "proof failed",
+			},
+		]);
+	});
+
+	it("keeps one settlement per obligation, counts its repeats, and drops the oldest past the cap", () => {
+		let state = EMPTY_STOP_OBLIGATION_STATE;
+		for (let round = 0; round < 2; round++) {
+			state = recordStopBlock(state, REVIEW_HOOK, { id: "design-review" }, `rewrite ${round}`).state;
+			state = clearIssuerObligations(state, REVIEW_HOOK);
+		}
+		expect(state.settled).toHaveLength(1);
+		expect(state.settled[0]?.settlements).toBe(2);
+		expect(state.settled[0]?.detail).toBe("rewrite 1");
+		expect(formatStopObligationListing(state).split("\n")).toEqual([
+			"0 outstanding · 1 satisfied · 0 waived",
+			`☑ design-review (${REVIEW_HOOK}) · satisfied after 1 stop (2×)`,
+		]);
+		// A long session settles many obligations; the persisted entry still cannot grow without bound.
+		let many = EMPTY_STOP_OBLIGATION_STATE;
+		for (let n = 0; n < MAX_STOP_OBLIGATION_SETTLEMENTS + 5; n++) {
+			many = recordStopBlock(many, REVIEW_HOOK, { id: `id-${n}` }, "r").state;
+			many = clearIssuerObligations(many, REVIEW_HOOK);
+		}
+		expect(many.settled).toHaveLength(MAX_STOP_OBLIGATION_SETTLEMENTS);
+		expect(many.settled.at(-1)?.id).toBe(`id-${MAX_STOP_OBLIGATION_SETTLEMENTS + 4}`);
+	});
+
+	it("settles a host hold the host stops reporting, and an obligation the user waives", () => {
+		const hold: HostStopHold = { id: "atask-verify", progress: "failed", detail: "proof exited 1" };
+		const held = reconcileHostHolds(EMPTY_STOP_OBLIGATION_STATE, [hold]).state;
+		expect(held.records).toHaveLength(1);
+		const released = reconcileHostHolds(held, []).state;
+		expect(released.records).toEqual([]);
+		expect(released.settled.map(entry => [entry.id, entry.outcome])).toEqual([["atask-verify", "satisfied"]]);
+
+		const owed = recordStopBlock(EMPTY_STOP_OBLIGATION_STATE, REVIEW_HOOK, { id: "design-review" }, "rewrite").state;
+		const waived = cancelStopObligations(owed, { id: "design-review" }).state;
+		expect(formatStopObligationListing(waived).split("\n")).toEqual([
+			"0 outstanding · 0 satisfied · 1 waived",
+			`☒ design-review (${REVIEW_HOOK}) · waived by you`,
+		]);
+	});
+
+	it("parses an entry written before settlements existed, and drops a malformed settlement instead of calling the state corrupt", () => {
+		expect(parseStopObligationState({ records: [], cancelled: [] }).settled).toEqual([]);
+		const damaged = parseStopObligationState({ records: [], cancelled: [], settled: [{ issuer: 1 }] });
+		expect(damaged.settled).toEqual([]);
+		expect(damaged.records).toEqual([]);
+		const roundTrip = parseStopObligationState({
+			records: [],
+			cancelled: [],
+			settled: [{ issuer: REVIEW_HOOK, id: "o", outcome: "waived", settlements: 1, stops: 2, detail: "d" }],
+		});
+		expect(roundTrip.settled).toHaveLength(1);
 	});
 });
 
