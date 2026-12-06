@@ -1089,7 +1089,7 @@ export class Composer {
 					.flatMap((chunk, i): RichTextPart[] => (i === 0 ? [chunk] : [paste.data, chunk]));
 			});
 		}
-		const rich = parts.flatMap((part): RichTextPart[] =>
+		const rich = parts.flatMap((part): readonly RichTextPart[] =>
 			typeof part === "string"
 				? flattenRichText(
 						legacyTextToRichText(part, {
