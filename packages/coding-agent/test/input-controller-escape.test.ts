@@ -399,15 +399,21 @@ describe("InputController escape behavior", () => {
 		expect(bash.session.abortBash).toHaveBeenCalledTimes(1);
 	});
 
-	it("preserves typed text on Esc and does not count the next Esc toward a double-Esc", () => {
+	it("shelves typed text on Esc and does not count the next Esc toward a double-Esc", () => {
 		const t = setup();
+		const appendStashRecord = vi.fn(async () => {});
+		Object.assign(t.ctx.sessionManager, { appendStashRecord });
 		t.esc(); // empty editor: arms double-Esc timer
 		t.editor.setText("draft message");
-		t.esc(); // preserves text, must also reset the timer
-		expect(t.editor.expandedText()).toBe("draft message");
-		t.editor.setText("");
+		t.esc(); // shelving must also reset the timer
+		expect(t.editor.expandedText()).toBe("");
+		expect(t.editor.shelvedDraftCount).toBe(1);
+		expect(appendStashRecord).toHaveBeenCalledWith(
+			expect.objectContaining({ text: "draft message", attachments: { images: 0, texts: 0 } }),
+		);
 		t.esc(); // empty again: should only re-arm, not trigger
-
+		t.editor.unstashDraft();
+		expect(t.editor.expandedText()).toBe("draft message");
 		expect(t.ctx.showTreeSelector).not.toHaveBeenCalled();
 		expect(t.ctx.showUserMessageSelector).not.toHaveBeenCalled();
 		expect(t.session.abort).not.toHaveBeenCalled();
