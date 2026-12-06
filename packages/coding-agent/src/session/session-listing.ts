@@ -1756,8 +1756,8 @@ async function statNewestFirst(
 }
 
 /** Header-level {@link SessionInfo} with status for one session file; undefined when unreadable or not a session. */
-export function readSessionInfo(file: string): Promise<SessionInfo | undefined> {
-	return scanSessionFile(file, new FileSessionStorage(), true);
+export function readSessionInfo(file: string, storage: SessionStorage = new FileSessionStorage()): Promise<SessionInfo | undefined> {
+	return scanSessionFile(file, storage, true);
 }
 
 /** Selects which session files {@link listRecentSessions} considers. */
