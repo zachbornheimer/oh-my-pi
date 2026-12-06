@@ -124,6 +124,7 @@ export default function (pi: ExtensionAPI) {
 Core methods:
 
 - `on(event, handler)`
+- `register({ on: "stop", questions?, hook })` — a completion gate; see [Completion gates](#completion-gates)
 - `registerTool`, `registerCommand`, `registerShortcut`, `getShortcutConflict`, `registerFlag`
 - `registerMessageRenderer`, `registerAssistantThinkingRenderer`, `registerAssistantTextRenderer`, `registerTranscriptPresenter`, `registerLinkScheme`
 - `registerComposerShape`
@@ -147,6 +148,25 @@ labeling action. `getAllTools()` returns tool schemas and source metadata, while
 
 `getServiceTiers()` returns a detached snapshot of the session's live per-family tier map. `setServiceTier(family, tier)` changes one family for subsequent requests; pass `undefined` to clear that session override. OpenAI accepts `auto`, `default`, `flex`, `scale`, `priority`, or `ultrafast`; Anthropic accepts `priority`; Google accepts `flex` or `priority`. Changes made while a response is streaming do not alter that in-flight request.
 
+### Completion gates
+
+`pi.register({ on: "stop", questions, hook })` registers a gate the host consults before it accepts a finished answer, in main sessions and in task/subagent sessions alike.
+
+```ts
+pi.register({
+	on: "stop",
+	questions: [{ file: "questions/outcome.md" }],
+	async hook({ event, ctx, answers, signal }) {
+		return reviewed(event) ? { decision: "allow" } : { decision: "block", message: "Review the change first." };
+	},
+});
+```
+
+- **Questions.** `questions` name files relative to the extension's own directory. The host answers every gate's questions in one batch before the hooks run and passes each hook its answers in `answers`.
+- **Decision.** Only an explicit `{ decision: "allow" }` lets the answer through, and it clears only that gate. `{ decision: "block", message?, obligation? }` holds the answer; `message` is shown to the agent as hidden context.
+- **Failure is never permission.** A throw, a missing or malformed return, an unanswered question, and a hook that has not answered within 5 minutes all block as unavailable. An extension that fails to load keeps a blocking gate.
+- **What a block does.** A main session stays incomplete: print and RPC modes report that completion was not accepted. A subagent returns a failed task result in place of its answer.
+- **Not a tool.** A gate never enters the model's tool list.
 ### Keyboard shortcuts
 
 Register shortcuts in the extension factory; omp binds them before `session_start`, so a later registration applies on the next start.
@@ -652,7 +672,7 @@ Cancellation stops the host from waiting but cannot stop extension code or undo 
   the messages produced by that loop. Earlier messages can appear again in later notifications;
   compaction or branch changes can change which messages remain in that context. Track processed
   message IDs when an action should happen once per message, rather than treating this array as a delta.
-- `session_stop` — main-session stop hook, awaited before settle. Advisory `{ continue: true, additionalContext }` requests are capped at 8 continuations. Explicit `{ decision: "block", reason }` refusals take precedence over advisory requests, do not consume that allowance, and remain blocking until the hook allows completion or the operator interrupts. A refusal without a reason receives a diagnostic continuation rather than permission to finish. This event never fires for task/subagent sessions and defers until agent-owned background jobs are fully idle (`#hasPendingAsyncWake` in `session/agent-session.ts`).
+- `session_stop` — stop hook, awaited before settle, in main sessions and task/subagent sessions alike. Advisory `{ continue: true, additionalContext }` requests are capped at 8 continuations. Explicit `{ decision: "block", reason }` refusals take precedence over advisory requests, do not consume that allowance, and remain blocking until the hook allows completion or the operator interrupts. A refusal without a reason receives a diagnostic continuation rather than permission to finish. A subagent whose stop is refused returns a failed task result in place of its answer. The event defers until agent-owned background jobs are fully idle (`#hasPendingAsyncWake` in `session/agent-session.ts`). Prefer a [completion gate](#completion-gates) when the handler decides whether the answer may be accepted.
 - `cache_warming_decision` — fired before each prompt-cache warming decision with the warmer's economics: `method` (`"prewarm"` for a `max_tokens: 0` pre-warm, `"replay"` for a one-token replay; absent when the request cannot be refreshed safely), `warmCost` (a cache read of the prompt, plus the expected billed output for a replay), `missCost` (re-writing the prompt instead of reading it), `compactCost` (bridging the wait with compaction; absent when compaction is not an option), `spentCost` (refresh spend since the last real request), `continuationProbability`, and `action` (`"warm"`, `"compact"`, or `"stop"`). Return `{ action }` to override; the last handler returning an action wins, handler failures or answers slower than 2 seconds leave the warmer's decision standing, and so does an override the warmer cannot carry out (`"warm"` without a `method`, `"compact"` without `compactCost` or later than a minute before the entry expires). A `"stop"` override ends warming until the next real request. The main agent loop warms in any mode and task subagents up to `streaming`; one-shot sessions never fire this. The refresh itself goes through the same provider path as the real request, so `before_provider_request` and `after_provider_response` fire for it too; a replacement payload must stay byte-identical to the real one for the refresh to hit the cache.
 - `turn_start` / `turn_end`
 - `assistant_message` — awaited once per finalized assistant message before agent context, persistence, `message_end`, or tool dispatch. Return `{ content }` to replace text for history, persistence, `message_end` consumers, and the next provider request; handlers chain. Text already delivered through streaming updates (`message_update`, ACP/RPC chunks) is not retracted, so clients that render from the stream may keep showing the original text. Text blocks must retain their count, order, and positions; only their text may change. All non-text blocks and other block metadata must remain unchanged. Unchanged text retains its original `textSignature` (even if the handler drops or changes it); edited text loses its signature so provider replay state is never reused for different text. Invalid replacements and handler errors are reported and skipped. If aborted while a handler is pending, completed rewrites so far are retained and remaining handlers are skipped.

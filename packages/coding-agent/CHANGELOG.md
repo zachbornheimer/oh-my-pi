@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- Extensions can register a completion gate with `pi.register({ on: "stop", questions, hook })`. The host consults every gate before it accepts a finished answer and only an explicit `allow` lets it through: a throw, a missing or malformed return, a hook that has not answered within 5 minutes, and an extension that failed to load all keep the answer blocked
+- `ctx.sessionManager.getToolLog({ tool, turn })` lists the files the current turn's successful tool calls changed
+
+### Changed
+
+- Stop hooks now run in task/subagent sessions as well as main sessions. A subagent whose stop is refused returns a failed task result in place of its answer, and print and RPC modes report a main session whose completion was not accepted
 ### Fixed
 
 - Tool approvals answered in an ACP client are now saved in the session file like terminal approvals, so `omp stats` and session observers can see them and tell when a session is waiting on the client's permission dialog
