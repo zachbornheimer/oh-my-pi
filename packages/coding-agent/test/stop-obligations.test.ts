@@ -355,6 +355,20 @@ describe("stop obligations", () => {
 		]);
 	});
 
+	it("collapses a multi-line reason to one bounded line so the listing stays scannable", () => {
+		const reason = `<system-prompt source="stop-gate">\nAre you happy with where you're leaving this? ${"x".repeat(400)}\n</system-prompt>`;
+		const state = recordStopBlock(EMPTY_STOP_OBLIGATION_STATE, REVIEW_HOOK, { id: "block" }, reason).state;
+		const lines = formatStopObligationListing(state).split("\n");
+		expect(lines).toHaveLength(3);
+		expect(lines[1]).toBe(`☐ block (${REVIEW_HOOK}) · pending · 1 stop`);
+		expect(lines[2]?.startsWith('    <system-prompt source="stop-gate">')).toBe(true);
+		expect(lines[2]?.endsWith("…")).toBe(true);
+		expect(lines[2]?.length ?? 0).toBeLessThanOrEqual(184);
+		// A reason with no text adds no line at all.
+		const quiet = recordStopBlock(EMPTY_STOP_OBLIGATION_STATE, REVIEW_HOOK, { id: "quiet" }, "   \n  ").state;
+		expect(formatStopObligationListing(quiet).split("\n")).toHaveLength(2);
+	});
+
 	it("keeps one settlement per obligation, counts its repeats, and drops the oldest past the cap", () => {
 		let state = EMPTY_STOP_OBLIGATION_STATE;
 		for (let round = 0; round < 2; round++) {

@@ -381,6 +381,18 @@ function stopCount(stops: number): string {
 	return `${stops} stop${stops === 1 ? "" : "s"}`;
 }
 
+/** Characters of a reason the listing keeps; the notice and the transcript still carry the whole text. */
+const DETAIL_SUMMARY_CHARS = 180;
+
+/**
+ * One bounded line from an obligation's reason: the listing is a scan surface, and a hook's refusal can be a
+ * whole prompt, so its text is collapsed to a single line and capped.
+ */
+function summarizeDetail(detail: string): string {
+	const collapsed = detail.replace(/\s+/g, " ").trim();
+	return collapsed.length > DETAIL_SUMMARY_CHARS ? `${collapsed.slice(0, DETAIL_SUMMARY_CHARS - 1)}…` : collapsed;
+}
+
 /**
  * `/obligations`: the todo-style listing — a count line, then one ticked line per obligation with a still-owed
  * one's reason indented under it, so what the session still owes reads apart from what already settled.
@@ -393,7 +405,8 @@ export function formatStopObligationListing(state: StopObligationState): string 
 		lines.push(
 			`${OUTSTANDING_GLYPH} ${record.id} (${record.issuer}) · ${record.status} · ${stopCount(record.stops)}`,
 		);
-		lines.push(`    ${record.detail}`);
+		const reason = summarizeDetail(record.detail);
+		if (reason !== "") lines.push(`    ${reason}`);
 	}
 	for (const settlement of satisfied) {
 		const repeats = settlement.settlements > 1 ? ` (${settlement.settlements}×)` : "";
