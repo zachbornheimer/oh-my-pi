@@ -76,11 +76,11 @@ export class RpcPromptResults {
 	constructor(
 		session: SessionSettleState,
 		output: (frame: RpcPromptResultFrame) => void,
-		scheduledTurn?: RpcScheduledTurnProbe,
+scheduledTurn: RpcScheduledTurnProbe | undefined,
 hooks: {
 			costCapRefusal?: () => CostCapRefusal | undefined;
 			settledWithoutRun?: () => void;
-			completionAccepted: () => boolean;
+			completionAccepted?: () => boolean;
 		},
 	) {
 		this.#session = session;
@@ -159,7 +159,7 @@ this.#completionAccepted = hooks.completionAccepted;
 		if (this.#open.size === 0) return;
 		if (event.type !== "agent_end" && (event.type !== "agent_pause" || !event.yielded)) return;
 		// A request the cost gate refused during this run is its outcome, whatever message ended it.
-const accepted = this.#completionAccepted();
+const accepted = this.#completionAccepted?.() ?? false;
 		const outcome =
 			this.#costCapOutcome(this.#refusalAtRunStart) ??
 			(accepted
