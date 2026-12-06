@@ -54,3 +54,4 @@ feat/obligations-view
 fix/role-switch-assertion
 feat/required-assistant-rewrite
 fix/archive-neon-discovery
+fix/archive-explicit-file-readers
