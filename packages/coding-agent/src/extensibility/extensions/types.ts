@@ -922,6 +922,8 @@ export interface ExtensionContext {
 	shake(mode: ShakeMode, options?: ExtensionShakeOptions): Promise<ShakeResult>;
 	/** Whether UI is available (false in print/RPC mode) */
 	hasUI: boolean;
+	/** This handler's cancellation and timeout signal; pass it to external work. */
+	signal?: AbortSignal;
 	/** Current working directory */
 	cwd: string;
 	/** Session manager (read-only) */
@@ -1445,7 +1447,9 @@ export interface MessageEndEvent {
  *
  * `message` is a detached copy — in-place mutation has no effect; return
  * `content` instead. If cancellation arrives while handlers are pending,
- * rewrites accepted so far are returned and remaining handlers are skipped.
+ * rewrites accepted so far are returned and remaining optional handlers are skipped.
+ * With any required handler registered, cancellation withholds the whole message.
+ * `ctx.signal` cancels pending external work on abort or timeout.
  * This event is not fired if the provider stream is cut off before finalizing.
  */
 export interface AssistantMessageRewriteEvent {
@@ -1932,6 +1936,12 @@ export interface ContextEventResult {
 	messages?: AgentMessage[];
 }
 
+/** Required handlers gate publication; undefined approves unchanged content. */
+export interface AssistantMessageHandlerOptions {
+	required?: boolean;
+	/** Positive finite milliseconds, at most 300000 (five minutes); defaults to the host handler budget. */
+	timeoutMs?: number;
+}
 /**
  * Result from an `assistant_message` handler. Return `undefined` to leave the
  * message unchanged.
@@ -1941,7 +1951,8 @@ export interface ContextEventResult {
  * A text block with unchanged text keeps its original `textSignature` even if
  * a handler replaces it; editing text removes its signature because that
  * provider replay state cannot be reused for different text. Invalid
- * replacements are reported as extension errors and skipped.
+ * replacements are reported as extension errors and skipped unless required;
+ * required failures withhold the answer in a recoverable incomplete host state.
  */
 export interface AssistantMessageRewriteResult {
 	content?: AssistantMessage["content"];
@@ -2150,6 +2161,8 @@ export interface ExtensionAPI {
 	// =========================================================================
 
 	/** File logger for error/warning/debug messages */
+	/** True only on hosts enforcing required assistant_message hooks before publication. */
+	readonly supportsRequiredAssistantMessage: true;
 	logger: typeof PiLogger;
 
 	/** Injected TypeBox shim for legacy `Type.Object(...)` parameter authoring. */
@@ -2230,6 +2243,7 @@ export interface ExtensionAPI {
 	on(
 		event: "assistant_message",
 		handler: ExtensionHandler<AssistantMessageRewriteEvent, AssistantMessageRewriteResult>,
+		options?: AssistantMessageHandlerOptions,
 	): void;
 	on(event: "tool_execution_start", handler: ExtensionHandler<ToolExecutionStartEvent>): void;
 	on(event: "tool_execution_update", handler: ExtensionHandler<ToolExecutionUpdateEvent>): void;
@@ -2867,6 +2881,7 @@ export interface Extension {
 	resolvedPath: string;
 	label?: string;
 	handlers: Map<string, HandlerFn[]>;
+	assistantMessageHandlerOptions?: Map<HandlerFn, AssistantMessageHandlerOptions>;
 	tools: Map<string, RegisteredTool<any, any>>;
 	stopActions?: Map<
 		string,
