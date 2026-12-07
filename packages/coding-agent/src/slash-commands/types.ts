@@ -48,12 +48,17 @@ export interface ParsedSlashCommand {
 
 /**
  * Result returned by a slash-command handler: `undefined` (or a plain `return`) and
- * `{ consumed: true }` mean handled; `{ prompt }` passes `prompt` on as the new user input.
+ * `{ consumed: true }` mean handled; `{ prompt }` passes `prompt` on as the new user input
+ * (`forcedTool` names the tool a `/force` consumed for the turn that prompt starts).
  */
 export type SlashCommandResult =
 	| undefined
 	| { consumed: true; agentInvoked?: boolean; failed?: boolean }
-	| { prompt: string };
+	| {
+			prompt: string;
+			/** Canonical tool name a `/force` consumed for the turn `prompt` starts. */
+			forcedTool?: string;
+	  };
 
 /** Runtime for text/ACP-mode handlers; implementations MUST NOT depend on TUI-only state. */
 export interface SlashCommandRuntime {
@@ -134,7 +139,4 @@ export interface SlashCommandSpec extends BuiltinSlashCommand {
 }
 
 /** Result returned by `executeAcpBuiltinSlashCommand`. */
-export type AcpBuiltinSlashCommandResult =
-	| false
-	| { consumed: true; agentInvoked?: boolean; failed?: boolean }
-	| { prompt: string };
+export type AcpBuiltinSlashCommandResult = Exclude<SlashCommandResult, undefined> | false;
