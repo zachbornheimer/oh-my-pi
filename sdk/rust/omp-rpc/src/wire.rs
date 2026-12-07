@@ -3481,6 +3481,21 @@ pub struct SessionAiu {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PaidRouteSpend {
+	pub calls: i64,
+	pub cost: f64,
+	/// Calls and dollars per pay-per-token provider.
+	#[serde(rename = "byProvider")]
+	pub by_provider: BTreeMap<String, PaidRouteProviderSpend>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PaidRouteProviderSpend {
+	pub calls: i64,
+	pub cost: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionStats {
 	#[serde(rename = "sessionId")]
 	pub session_id: String,
@@ -3507,6 +3522,9 @@ pub struct SessionStats {
 	pub aiu: Option<SessionAiu>,
 	#[serde(rename = "routedModels", default, skip_serializing_if = "Option::is_none")]
 	pub routed_models: Option<BTreeMap<String, f64>>,
+	/// Calls and dollars the session spent on pay-per-token routes; absent when it made none.
+	#[serde(rename = "paidRoutes", default, skip_serializing_if = "Option::is_none")]
+	pub paid_routes: Option<PaidRouteSpend>,
 	/// Failed edits by the engine's `errorKind`.
 	#[serde(rename = "editRejections", default, skip_serializing_if = "Option::is_none")]
 	pub edit_rejections: Option<BTreeMap<String, f64>>,
