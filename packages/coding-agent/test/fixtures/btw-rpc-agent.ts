@@ -8,6 +8,7 @@ import { runRpcMode } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-mode";
 import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { resolveSessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-storage-env";
 
 // Real SDK session and RPC dispatch with a persisted session; only the model is scripted.
 // A main prompt containing "slow main" streams until aborted. The side channel is scripted at
@@ -19,6 +20,8 @@ import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manage
 // replayed context messages.
 const cwd = process.cwd();
 const authStorage = await AuthStorage.create(path.join(cwd, "auth.db"));
+// The suite preload declares SESSIONS_DB_URL; the child resolves it before its manager.
+await resolveSessionStorage();
 authStorage.keys.setRuntime("anthropic", "test-key");
 const modelRegistry = new ModelRegistry(authStorage, path.join(cwd, "models.yml"));
 const settings = await Settings.init({ inMemory: true, cwd });

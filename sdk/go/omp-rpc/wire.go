@@ -3998,6 +3998,33 @@ func (v AgentStartEvent) MarshalJSON() ([]byte, error) {
 	return encodeObject(plain(v), `"type":"agent_start"`, nil)
 }
 
+type IncompleteAssistantMessage struct {
+	Reason  string           `json:"reason"`
+	Message AssistantMessage `json:"message"`
+}
+
+func (v *IncompleteAssistantMessage) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "IncompleteAssistantMessage", v.decodeFrom)
+}
+
+func (v *IncompleteAssistantMessage) decodeFrom(raw map[string]json.RawMessage) error {
+	var out IncompleteAssistantMessage
+	d := fieldDecoder{raw: raw, owner: "IncompleteAssistantMessage"}
+	d.constant("kind", "assistant_message_rejected")
+	d.required("reason", &out.Reason)
+	d.required("message", &out.Message)
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
+func (v IncompleteAssistantMessage) MarshalJSON() ([]byte, error) {
+	type plain IncompleteAssistantMessage
+	return encodeObject(plain(v), `"kind":"assistant_message_rejected"`, nil)
+}
+
 type AgentEndEvent struct {
 	// Messages of the run; an oversized frame drops a prefix already delivered by `message_end` (see `messageCount`).
 	Messages []AgentMessage `json:"messages"`
@@ -4008,9 +4035,11 @@ type AgentEndEvent struct {
 	// The agent finished its turn and resumes only for queued input or background-job results.
 	Yielded *bool `json:"yielded,omitempty"`
 	// Non-terminal end whose only possible resume is a background-job result.
-	AwaitingAsyncWork *bool                      `json:"awaitingAsyncWork,omitempty"`
-	Telemetry         map[string]json.RawMessage `json:"telemetry,omitempty"`
-	Coverage          map[string]json.RawMessage `json:"coverage,omitempty"`
+	AwaitingAsyncWork *bool `json:"awaitingAsyncWork,omitempty"`
+	// Required finalized-answer review failed; the answer was not published.
+	Incomplete *IncompleteAssistantMessage `json:"incomplete,omitempty"`
+	Telemetry  map[string]json.RawMessage  `json:"telemetry,omitempty"`
+	Coverage   map[string]json.RawMessage  `json:"coverage,omitempty"`
 }
 
 func (v *AgentEndEvent) UnmarshalJSON(data []byte) error {
@@ -4026,6 +4055,7 @@ func (v *AgentEndEvent) decodeFrom(raw map[string]json.RawMessage) error {
 	d.optional("isTerminal", &out.IsTerminal)
 	d.optional("yielded", &out.Yielded)
 	d.optional("awaitingAsyncWork", &out.AwaitingAsyncWork)
+	d.optional("incomplete", &out.Incomplete)
 	d.optional("telemetry", &out.Telemetry)
 	d.optional("coverage", &out.Coverage)
 	if d.err != nil {
