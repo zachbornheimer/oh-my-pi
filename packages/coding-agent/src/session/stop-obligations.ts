@@ -163,7 +163,18 @@ export function reconcileHostHolds(
 	};
 	let pause: string | undefined;
 	for (const hold of holds) {
-		if (hold.inFlight) continue;
+		if (hold.inFlight) {
+			// A recheck in flight keeps the record and its count, but this stop must not repeat the stale failure text.
+			next = {
+				...next,
+				records: next.records.map(record =>
+					record.issuer === HOST_STOP_OBLIGATION_ISSUER && record.id === hold.id
+						? { ...record, detail: hold.detail }
+						: record,
+				),
+			};
+			continue;
+		}
 		const recorded = recordStopBlock(next, HOST_STOP_OBLIGATION_ISSUER, hold, hold.detail);
 		next = recorded.state;
 		if (recorded.plan.kind === "pause") pause ??= recorded.plan.detail;

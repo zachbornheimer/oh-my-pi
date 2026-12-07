@@ -29,6 +29,7 @@ import {
 import { canonicalKeyId, type KeyId } from "../../config/keybindings/key-id";
 import { KeybindingsManager } from "../../config/keybindings/keybindings";
 import { KEYBINDINGS, type Keybinding } from "../../config/keybindings/app-keybindings";
+import { normalizeExtensionShakeCall } from "../../session/shake-types";
 import { appApproveKeys, appFollowUpKeys } from "../../config/keybindings/matchers";
 import { isRecord, logger } from "@oh-my-pi/pi-utils";
 import { refreshShellConfigCache } from "@oh-my-pi/pi-utils/procmgr";
@@ -141,6 +142,7 @@ import {
 	cfgExtensionHandlersToolCallTimeoutMs,
 	cfgExtensionTranscriptPresenters,
 } from "../settings";
+import type { SessionGoalRow } from "../../session/host-events";
 
 /** Combined result from all before_agent_start handlers */
 interface BeforeAgentStartCombinedResult {
@@ -205,6 +207,13 @@ function handlerTimeoutForEvent(eventType: string): number {
 
 const EXTENSION_HANDLER_TIMEOUT = Symbol("extensionHandlerTimeout");
 const EXTENSION_HANDLER_ABORTED = Symbol("extensionHandlerAborted");
+
+/** Events whose handler timings `extension_handler_settled` never reports: itself, and per-delta streams. */
+const UNREPORTED_HANDLER_EVENTS: Record<string, true> = {
+	extension_handler_settled: true,
+	message_update: true,
+	tool_execution_update: true,
+};
 
 /** Events after which the session file and id may differ from what child shells last saw. */
 const SESSION_IDENTITY_EVENTS: Record<string, true> = {
@@ -360,10 +369,31 @@ function createHandlerContext(
 	ui: ExtensionUIContext,
 	handlerSignal: AbortSignal,
 	timeoutBudget?: HandlerTimeoutBudget,
+	trackMaintenance?: (task: Promise<unknown>) => void,
 ): ExtensionContext {
 	const scoped: ExtensionContext = Object.create(ctx);
 	Object.defineProperty(scoped, "ui", {
 		value: createHandlerUIContext(ui, handlerSignal, timeoutBudget),
+		enumerable: true,
+		configurable: true,
+	});
+	// A shake a handler starts is composed with its own signal, so a cancelled or timed-out
+	// handler cannot leave a history rewrite running, and the handler is not reported settled
+	// until that rewrite finishes.
+	Object.defineProperty(scoped, "shake", {
+		value: (
+			modeOrOptions?: Parameters<ExtensionContext["shake"]>[0],
+			options?: Parameters<ExtensionContext["shake"]>[1],
+		) => {
+			const normalized = normalizeExtensionShakeCall(modeOrOptions, options);
+			const signal = normalized.options.signal
+				? AbortSignal.any([normalized.options.signal, handlerSignal])
+				: handlerSignal;
+			const task = ctx.shake(normalized.mode, { ...normalized.options, signal });
+			trackMaintenance?.(task);
+			void task.catch(() => {});
+			return task;
+		},
 		enumerable: true,
 		configurable: true,
 	});
@@ -654,8 +684,12 @@ export class ExtensionRunner {
 	#waitForIdleFn: () => Promise<void> = async () => {};
 	#abortFn: () => void = () => {};
 	#hasPendingMessagesFn: () => boolean = () => false;
+	#hasBackgroundWorkFn: () => boolean = () => true;
 	#getContextUsageFn: () => ContextUsage | undefined = () => undefined;
 	#compactFn: (instructionsOrOptions?: string | CompactOptions) => Promise<void> = async () => {};
+	#shakeFn: NonNullable<ExtensionContextActions["shake"]> = async () => {
+		throw new Error("Session shake is not initialized");
+	};
 	#getSystemPromptFn: () => string[] = () => [];
 	#getSkillsFn: () => readonly Skill[] = () => [];
 
@@ -794,7 +828,17 @@ export class ExtensionRunner {
 	 * the cost is that a first registration for that seam after `initialize` never
 	 * takes effect, which is why the API documents load-time registration.
 	 */
-	#fileFallbackDisposers: Array<() => void> = [];
+	#fileFallbackDisposers = new Map<Extension, Array<() => void>>();
+	/**
+	 * Timers scheduled through `ctx.setInterval` / `ctx.setTimeout` from inside one extension's
+	 * own event handlers, kept per extension so retiring it ({@link replaceExtension},
+	 * {@link removeExtension}) clears exactly its timers. A timer scheduled where no handler is
+	 * running (a command or tool body) cannot be attributed and lives in {@link #managedTimers}
+	 * until session teardown.
+	 */
+	#extensionTimers = new Map<Extension, ManagedTimers>();
+	/** The extension whose handler is running, so `ctx.setInterval` can attribute its timers. */
+	#extensionScope = new AsyncLocalStorage<Extension>();
 	/**
 	 * Dedup markers for `tool_call` emission, keyed `${toolCallId}:${toolName}`.
 	 * The agent loop emits `tool_call` at arg-prep time (before scheduling and
@@ -1069,6 +1113,7 @@ export class ExtensionRunner {
 		this.#hasPendingMessagesFn = contextActions.hasPendingMessages;
 		this.#shutdownHandler = contextActions.shutdown;
 		this.#restartHandler = contextActions.restart;
+		if (contextActions.hasBackgroundWork) this.#hasBackgroundWorkFn = contextActions.hasBackgroundWork;
 		if (contextActions.resolvePlanReview) this.#resolvePlanReviewFn = contextActions.resolvePlanReview;
 		if (contextActions.getPendingPlanReview) this.#getPendingPlanReviewFn = contextActions.getPendingPlanReview;
 		if (contextActions.openPlanReview) this.#openPlanReviewFn = contextActions.openPlanReview;
@@ -1077,6 +1122,7 @@ export class ExtensionRunner {
 		this.#keybindings = contextActions.keybindings;
 		this.#getContextUsageFn = contextActions.getContextUsage;
 		this.#compactFn = contextActions.compact;
+		if (contextActions.shake) this.#shakeFn = contextActions.shake;
 		this.#getSystemPromptFn = contextActions.getSystemPrompt;
 		this.#getSkillsFn = contextActions.getSkills;
 		this.#setSkillHiddenFn = contextActions.setSkillHidden;
@@ -1321,8 +1367,10 @@ export class ExtensionRunner {
 	 * contract and registration order for a backup-handler setup.
 	 */
 	#installFileFallbacks(ext: Extension): void {
+		const disposers = this.#fileFallbackDisposers.get(ext) ?? [];
+		this.#fileFallbackDisposers.set(ext, disposers);
 		if (ext.fileWriteFallbackHandlers.length > 0) {
-			this.#fileFallbackDisposers.push(
+			disposers.push(
 				addFileWriteFallback(async req => {
 					if (this.#suspendedExtensions.has(ext)) return false;
 					const ctx = this.createContext();
@@ -1342,7 +1390,7 @@ export class ExtensionRunner {
 			);
 		}
 		if (ext.fileDeleteFallbackHandlers.length > 0) {
-			this.#fileFallbackDisposers.push(
+			disposers.push(
 				addFileDeleteFallback(async req => {
 					if (this.#suspendedExtensions.has(ext)) return false;
 					const ctx = this.createContext();
@@ -1383,31 +1431,208 @@ export class ExtensionRunner {
 		if (this.#initialized) {
 			for (const extension of added) this.#installFileFallbacks(extension);
 		}
-		for (const extension of added) {
-			const scope: ToolRegistrationScope = {
-				pending: new Set(),
-				closed: false,
-				signal: AbortSignal.timeout(extensionHandlerTimeoutMs),
-			};
-			this.#toolRegistrationScope.run(scope, () => {
-				for (const attach of this.#toolRegistrationSubscribers) {
-					const listener = attach(extension);
-					for (const toolName of extension.tools.keys()) listener(toolName);
-				}
+		for (const extension of added) await this.#attachToolRegistrations(extension);
+		if (this.#sessionStartEvent) await this.#emitTo(added, this.#sessionStartEvent);
+	}
+
+	/** Hand `extension`'s tools to every {@link onToolRegistered} subscriber and wait for their activation. */
+	async #attachToolRegistrations(extension: Extension): Promise<void> {
+		const scope: ToolRegistrationScope = {
+			pending: new Set(),
+			closed: false,
+			signal: AbortSignal.timeout(extensionHandlerTimeoutMs),
+		};
+		this.#toolRegistrationScope.run(scope, () => {
+			for (const attach of this.#toolRegistrationSubscribers) {
+				const listener = attach(extension);
+				for (const toolName of extension.tools.keys()) listener(toolName);
+			}
+		});
+		scope.closed = true;
+		try {
+			await this.#flushToolRegistrations(scope.pending);
+		} catch (error) {
+			this.emitError({
+				extensionPath: extension.path,
+				event: "tool_registration",
+				error: error instanceof Error ? error.message : String(error),
+				stack: error instanceof Error ? error.stack : undefined,
 			});
-			scope.closed = true;
+		}
+	}
+
+	/**
+	 * Release what the runner holds on behalf of `extension`: its file fallbacks and the timers it
+	 * scheduled from inside its handlers. Event-bus subscriptions are dropped separately (see
+	 * {@link Extension.disposeEventSubscriptions}) so a reload that has to be undone can keep them.
+	 */
+	#releaseExtensionResources(extension: Extension): void {
+		for (const dispose of this.#fileFallbackDisposers.get(extension) ?? []) dispose();
+		this.#fileFallbackDisposers.delete(extension);
+		this.#extensionTimers.get(extension)?.clearAll();
+		this.#extensionTimers.delete(extension);
+	}
+
+	/** Run `extension`'s `session_shutdown` handlers alone. Handler failures are routed to {@link onError}. */
+	async #shutdownExtension(extension: Extension): Promise<void> {
+		if (this.#suspendedExtensions.has(extension)) return;
+		await this.#emitTo([extension], { type: "session_shutdown" });
+	}
+
+	/**
+	 * Bring a loaded-but-idle `extension` live the way {@link addExtensions} does: file fallbacks,
+	 * tool activation, and the replayed `session_start`. Resolves the reason the replayed
+	 * `session_start` failed (a handler threw or timed out), else `undefined`.
+	 */
+	async #activateExtension(extension: Extension): Promise<string | undefined> {
+		if (this.#initialized) this.#installFileFallbacks(extension);
+		if (this.#suspendedExtensions.has(extension)) return undefined;
+		await this.#attachToolRegistrations(extension);
+		const startEvent = this.#sessionStartEvent;
+		if (!startEvent) return undefined;
+		let failure: string | undefined;
+		const stopListening = this.onError(error => {
+			if (error.extensionPath === extension.path && error.event === startEvent.type) failure ??= error.error;
+		});
+		try {
+			await this.#emitTo([extension], startEvent);
+		} catch (error) {
+			failure ??= error instanceof Error ? error.message : String(error);
+		} finally {
+			stopListening();
+		}
+		return failure;
+	}
+
+	/** Replace `previous` with `next`, the same extension re-imported from source. Never throws. */
+	async replaceExtension(
+		previous: Extension,
+		next: Extension,
+		commit?: () => void,
+	): Promise<{ ok: true } | { ok: false; error: string }> {
+		this.#loadOrder ??= [...this.extensions];
+		if (!this.#loadOrder.includes(previous)) {
+			next.disposeEventSubscriptions?.();
+			return { ok: false, error: `Extension is not loaded: ${previous.path}` };
+		}
+		const suspended = this.#suspendedExtensions.has(previous);
+		await this.#shutdownExtension(previous);
+		this.#releaseExtensionResources(previous);
+		this.#substituteExtension(previous, next, suspended);
+		let failure: string | undefined;
+		try {
+			failure = await this.#activateExtension(next);
+		} catch (error) {
+			failure = error instanceof Error ? error.message : String(error);
+		}
+		if (failure === undefined) {
+			if (previous.registersProviders) this.modelRegistry.clearSourceRegistrations(previous.path);
 			try {
-				await this.#flushToolRegistrations(scope.pending);
+				commit?.();
 			} catch (error) {
-				this.emitError({
-					extensionPath: extension.path,
-					event: "tool_registration",
+				logger.warn("Extension provider registration failed after reload", {
+					extension: next.path,
 					error: error instanceof Error ? error.message : String(error),
-					stack: error instanceof Error ? error.stack : undefined,
+				});
+				this.emitError({
+					extensionPath: next.path,
+					event: "reload",
+					error: error instanceof Error ? error.message : String(error),
 				});
 			}
+			previous.disposeEventSubscriptions?.();
+			return { ok: true };
 		}
-		if (this.#sessionStartEvent) await this.#emitTo(added, this.#sessionStartEvent);
+		// Undo: stop `next`, put `previous` back, restart it.
+		await this.#shutdownExtension(next);
+		this.#releaseExtensionResources(next);
+		next.disposeEventSubscriptions?.();
+		this.#substituteExtension(next, previous, suspended);
+		try {
+			const restartFailure = await this.#activateExtension(previous);
+			if (restartFailure !== undefined) {
+				logger.warn("Extension failed to restart after a reload was rolled back", {
+					extension: previous.path,
+					error: restartFailure,
+				});
+			}
+		} catch (error) {
+			logger.warn("Extension failed to restart after a reload was rolled back", {
+				extension: previous.path,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+		return { ok: false, error: failure };
+	}
+
+	/** Install `next` in `previous`'s load-order slot, inheriting a suspension. */
+	#substituteExtension(previous: Extension, next: Extension, suspended: boolean): void {
+		const loadOrder = this.#loadOrder ?? [...this.extensions];
+		this.#loadOrder = loadOrder;
+		const orderIndex = loadOrder.indexOf(previous);
+		if (orderIndex !== -1) loadOrder[orderIndex] = next;
+		const index = this.extensions.indexOf(previous);
+		if (index !== -1) this.extensions[index] = next;
+		this.#suspendedExtensions.delete(previous);
+		if (suspended) this.#suspendedExtensions.add(next);
+	}
+
+	/** Add an extension whose source appeared after startup, atomically. Never throws. */
+	async addReloadedExtension(
+		next: Extension,
+		commit?: () => void,
+	): Promise<{ ok: true } | { ok: false; error: string }> {
+		this.#loadOrder ??= [...this.extensions];
+		this.extensions.push(next);
+		this.#loadOrder.push(next);
+		let failure: string | undefined;
+		try {
+			failure = await this.#activateExtension(next);
+		} catch (error) {
+			failure = error instanceof Error ? error.message : String(error);
+		}
+		if (failure === undefined) {
+			try {
+				commit?.();
+			} catch (error) {
+				logger.warn("Extension provider registration failed after reload", {
+					extension: next.path,
+					error: error instanceof Error ? error.message : String(error),
+				});
+				this.emitError({
+					extensionPath: next.path,
+					event: "reload",
+					error: error instanceof Error ? error.message : String(error),
+				});
+			}
+			return { ok: true };
+		}
+		await this.#shutdownExtension(next);
+		this.#releaseExtensionResources(next);
+		next.disposeEventSubscriptions?.();
+		this.#loadOrder.splice(this.#loadOrder.indexOf(next), 1);
+		const active = this.extensions.indexOf(next);
+		if (active !== -1) this.extensions.splice(active, 1);
+		return { ok: false, error: failure };
+	}
+
+	/**
+	 * Retire a loaded extension for good (its source is gone): `session_shutdown`, then release its
+	 * fallbacks, timers, bus subscriptions, and providers, and drop it from the runner. Tools it
+	 * registered stop resolving through {@link getRegisteredTool}; the host reconciles its own registry.
+	 */
+	async removeExtension(extension: Extension): Promise<void> {
+		this.#loadOrder ??= [...this.extensions];
+		const index = this.#loadOrder.indexOf(extension);
+		if (index === -1) return;
+		await this.#shutdownExtension(extension);
+		this.#releaseExtensionResources(extension);
+		extension.disposeEventSubscriptions?.();
+		if (extension.registersProviders) this.modelRegistry.clearSourceRegistrations(extension.path);
+		this.#loadOrder.splice(index, 1);
+		const active = this.extensions.indexOf(extension);
+		if (active !== -1) this.extensions.splice(active, 1);
+		this.#suspendedExtensions.delete(extension);
 	}
 
 	getExtensionPaths(): string[] {
@@ -1478,7 +1703,10 @@ export class ExtensionRunner {
 	}
 
 	/** Private actions are resolved only within the extension that issued the obligation. */
-	getStopAction(issuer: string, name: string): ((args: Record<string, unknown>, signal: AbortSignal) => Promise<void>) | undefined {
+	getStopAction(
+		issuer: string,
+		name: string,
+	): ((args: Record<string, unknown>, signal: AbortSignal) => Promise<void>) | undefined {
 		const execute = this.extensions.find(extension => extension.path === issuer)?.stopActions?.get(name);
 		return execute ? (args, signal) => execute(args, signal, this.createContext()) : undefined;
 	}
@@ -1820,6 +2048,23 @@ export class ExtensionRunner {
 			}
 		}
 		return [...owners.keys()];
+	}
+
+	/**
+	 * Goals the extensions report for `/session`. A provider that throws is logged and skipped: the
+	 * panel must open even when an extension's goal state is broken.
+	 */
+	getSessionGoals(): SessionGoalRow[] {
+		const rows: SessionGoalRow[] = [];
+		for (const extension of this.extensions) {
+			if (!extension.sessionGoals) continue;
+			try {
+				rows.push(...extension.sessionGoals());
+			} catch (error) {
+				logger.warn("Extension session-goals provider failed", { extension: extension.path, error: String(error) });
+			}
+		}
+		return rows;
 	}
 
 	/** Todo backends by id. When extensions reuse an id, the first one loaded keeps it. */
@@ -2193,6 +2438,13 @@ export class ExtensionRunner {
 				return this.#hostTaskDispatcher(spec, options);
 			},
 			compact: instructionsOrOptions => this.#compactFn(instructionsOrOptions),
+			shake: ((
+				modeOrOptions?: Parameters<NonNullable<ExtensionContextActions["shake"]>>[0],
+				options?: Parameters<NonNullable<ExtensionContextActions["shake"]>>[1],
+			) => {
+				const normalized = normalizeExtensionShakeCall(modeOrOptions, options);
+				return this.#shakeFn(normalized.mode, normalized.options);
+			}) as ExtensionContext["shake"],
 			getAsyncJobSnapshot: () => this.#asyncJobs?.getSnapshot() ?? null,
 			cancelAsyncJob: id => this.#asyncJobs?.cancel(id) ?? false,
 			hasUI: this.hasUI(),
@@ -2208,6 +2460,7 @@ export class ExtensionRunner {
 			isIdle: () => this.#isIdleFn(),
 			abort: () => this.#abortFn(),
 			hasPendingMessages: () => this.#hasPendingMessagesFn(),
+			hasBackgroundWork: () => this.#hasBackgroundWorkFn(),
 			shutdown: () => this.#shutdownHandler(),
 			restart: () => {
 				if (!this.#restartHandler) return false;
@@ -2267,9 +2520,12 @@ export class ExtensionRunner {
 			get annotations(): ExtensionAnnotationsAPI {
 				return createAnnotations ? createAnnotations(() => this, sendUserMessage) : UNAVAILABLE_ANNOTATIONS;
 			},
-			setInterval: (callback, ms, ...args) => this.#managedTimers.setInterval(callback, ms, ...args),
-			setTimeout: (callback, ms, ...args) => this.#managedTimers.setTimeout(callback, ms, ...args),
-			clearTimer: timer => this.#managedTimers.clear(timer),
+			setInterval: (callback, ms, ...args) => this.#timersForRunningExtension().setInterval(callback, ms, ...args),
+			setTimeout: (callback, ms, ...args) => this.#timersForRunningExtension().setTimeout(callback, ms, ...args),
+			clearTimer: timer => {
+				this.#managedTimers.clear(timer);
+				for (const timers of this.#extensionTimers.values()) timers.clear(timer);
+			},
 			addAdditionalContext: delegation?.context?.addAdditionalContext,
 			toolContext: delegation?.context && {
 				ui: delegation.context.ui,
@@ -2306,6 +2562,22 @@ export class ExtensionRunner {
 	 */
 	clearManagedTimers(): void {
 		this.#managedTimers.clearAll();
+		for (const timers of this.#extensionTimers.values()) timers.clearAll();
+		this.#extensionTimers.clear();
+	}
+
+	/** The timer pool of the extension whose handler is running, else the shared pool. */
+	#timersForRunningExtension(): ManagedTimers {
+		const extension = this.#extensionScope.getStore();
+		if (!extension) return this.#managedTimers;
+		let timers = this.#extensionTimers.get(extension);
+		if (!timers) {
+			timers = new ManagedTimers((event, error, stack) =>
+				this.emitError({ extensionPath: extension.path, event, error, stack }),
+			);
+			this.#extensionTimers.set(extension, timers);
+		}
+		return timers;
 	}
 
 	/**
@@ -2315,7 +2587,8 @@ export class ExtensionRunner {
 	 * context can never fire for another session sharing this process.
 	 */
 	disposeFileFallbacks(): void {
-		for (const dispose of this.#fileFallbackDisposers.splice(0)) dispose();
+		for (const disposers of this.#fileFallbackDisposers.values()) for (const dispose of disposers) dispose();
+		this.#fileFallbackDisposers.clear();
 	}
 
 	/** Build the context for a command or shortcut, attributing widgets when it has an extension owner. */
@@ -2369,6 +2642,8 @@ export class ExtensionRunner {
 		const registrationScope: ToolRegistrationScope = { pending: new Set(), closed: false };
 		let handlerResult: R | typeof EXTENSION_HANDLER_TIMEOUT | typeof EXTENSION_HANDLER_ABORTED | undefined;
 		let handlerFailure: { error: unknown } | undefined;
+		let maintenanceTasks: Promise<unknown>[] | undefined;
+		const startedAt = performance.now();
 		try {
 			handlerResult = await withActiveSettings(this.settings, () =>
 				raceHandlerWithTimeout(
@@ -2385,9 +2660,10 @@ export class ExtensionRunner {
 									SESSION_BEFORE_EVENTS[event.type] === true
 									? budget
 									: undefined,
+								task => (maintenanceTasks ??= []).push(task),
 							);
 							result = await this.#toolRegistrationScope.run(registrationScope, () =>
-								handler(event, handlerContext),
+								this.#extensionScope.run(ext, () => handler(event, handlerContext)),
 							);
 						} catch (error) {
 							handlerFailure = { error };
@@ -2409,6 +2685,13 @@ export class ExtensionRunner {
 			handlerFailure = { error };
 		} finally {
 			registrationScope.closed = true;
+			// Cancellation prevents uncommitted work; an in-progress rewrite still owns the
+			// history until it settles, even after the handler budget expires.
+			if (maintenanceTasks) {
+				for (const result of await Promise.allSettled(maintenanceTasks)) {
+					if (result.status === "rejected") handlerFailure ??= { error: result.reason };
+				}
+			}
 		}
 		if (handlerResult === EXTENSION_HANDLER_ABORTED) return undefined;
 		if (handlerResult === EXTENSION_HANDLER_TIMEOUT) {
@@ -2423,6 +2706,7 @@ export class ExtensionRunner {
 				event: event.type,
 				error,
 			});
+			this.#reportHandlerSettled(ext, event.type, startedAt, "timeout", timeoutMs, error);
 			return onFailure?.("timeout", error);
 		}
 		if (handlerFailure) {
@@ -2435,9 +2719,41 @@ export class ExtensionRunner {
 				error: message,
 				stack,
 			});
+			this.#reportHandlerSettled(ext, event.type, startedAt, "error", timeoutMs, message);
 			return onFailure?.("error", message);
 		}
+		this.#reportHandlerSettled(ext, event.type, startedAt, "ok", timeoutMs);
 		return handlerResult as R | undefined;
+	}
+
+	/**
+	 * Tell `extension_handler_settled` observers how a handler ended. Fire-and-forget so an observer can never
+	 * delay or fail the handled event; skipped when nothing listens, for the event's own handlers (no
+	 * recursion), and for per-delta streaming events.
+	 */
+	#reportHandlerSettled(
+		ext: Extension,
+		handledEvent: string,
+		startedAt: number,
+		outcome: "ok" | "error" | "timeout",
+		timeoutMs: number,
+		error?: string,
+	): void {
+		if (UNREPORTED_HANDLER_EVENTS[handledEvent] || !this.hasHandlers("extension_handler_settled")) return;
+		const durationMs = Math.round(performance.now() - startedAt);
+		this.emit({
+			type: "extension_handler_settled",
+			extensionPath: ext.path,
+			handledEvent,
+			durationMs,
+			outcome,
+			timeoutMs,
+			...(error === undefined ? {} : { error }),
+		}).catch((cause: unknown) => {
+			logger.warn("extension_handler_settled observer threw", {
+				error: cause instanceof Error ? cause.message : String(cause),
+			});
+		});
 	}
 
 	async emit<TEvent extends RunnerEmitEvent>(event: TEvent): Promise<RunnerEmitResult<TEvent>> {

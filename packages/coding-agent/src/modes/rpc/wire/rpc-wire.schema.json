@@ -3434,6 +3434,45 @@
 				"unknownCalls"
 			]
 		},
+		"PaidRouteSpend": {
+			"type": "object",
+			"properties": {
+				"calls": {
+					"type": "integer"
+				},
+				"cost": {
+					"type": "number"
+				},
+				"byProvider": {
+					"type": "object",
+					"properties": {},
+					"additionalProperties": {
+						"$ref": "#/$defs/PaidRouteProviderSpend"
+					},
+					"description": "Calls and dollars per pay-per-token provider."
+				}
+			},
+			"required": [
+				"calls",
+				"cost",
+				"byProvider"
+			]
+		},
+		"PaidRouteProviderSpend": {
+			"type": "object",
+			"properties": {
+				"calls": {
+					"type": "integer"
+				},
+				"cost": {
+					"type": "number"
+				}
+			},
+			"required": [
+				"calls",
+				"cost"
+			]
+		},
 		"SessionStats": {
 			"type": "object",
 			"properties": {
@@ -3480,6 +3519,10 @@
 					"additionalProperties": {
 						"type": "number"
 					}
+				},
+				"paidRoutes": {
+					"$ref": "#/$defs/PaidRouteSpend",
+					"description": "Calls and dollars the session spent on pay-per-token routes; absent when it made none."
 				},
 				"editRejections": {
 					"type": "object",
