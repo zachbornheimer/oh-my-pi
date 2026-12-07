@@ -668,7 +668,7 @@ describe("InputController image paste into an image-accepting prompt", () => {
 		expect(text.editor.text()).toBe("");
 	});
 
-	it("recovers the clipboard bitmap for a vanished path and reports a missing one like the main editor (#2375)", async () => {
+	it("recovers the clipboard bitmap for a vanished path and keeps a missing one as text (#2375)", async () => {
 		const t = createPrompt({ acceptImages: true });
 		let clipboardImage: { data: Uint8Array; mimeType: string } | null = { data: PNG_BYTES, mimeType: "image/png" };
 		const controller = new InputController(t.ctx, {
@@ -682,12 +682,36 @@ describe("InputController image paste into an image-accepting prompt", () => {
 		await controller.handleImagePathPaste(tempDir.join("missing.png"));
 
 		expect(t.attachedSource()).toMatch(/^local:\/\/pasted-image-[0-9a-f]+\.png$/);
-		// The missing path is never pasted as text.
-		expect(t.ctx.showStatus).toHaveBeenCalledWith(expect.stringMatching(/^Image not found at /));
-		expect(t.fn.shell.paste).not.toHaveBeenCalled();
+		// The path exists nowhere here, so it is kept as prompt text instead of dropped:
+		// omp's read rule resolves a pasted absolute image path on this machine and then on
+		// the tailnet's devices, so an agent can still send the image.
+		expect(t.fn.shell.paste).toHaveBeenCalledWith(tempDir.join("missing.png"));
+		expect(t.ctx.showStatus).toHaveBeenCalledWith(expect.stringMatching(/Kept the path/));
 		expect(t.editor.pendingImages).toHaveLength(0);
 	});
 
+	it("points a missing pasted path at the tailnet fetch when it arrived over ssh", async () => {
+		const t = createPrompt({ acceptImages: true });
+		const controller = new InputController(t.ctx, { readImage: async () => null, readText: async () => "" });
+		const keys = ["SSH_CONNECTION", "SSH_TTY", "SSH_CLIENT"] as const;
+		const saved = keys.map(key => [key, process.env[key]] as const);
+		process.env.SSH_CONNECTION = "10.0.0.9 52135 10.0.0.9 22";
+		delete process.env.SSH_TTY;
+		delete process.env.SSH_CLIENT;
+		try {
+			await controller.handleImagePathPaste(tempDir.join("missing.png"));
+		} finally {
+			for (const [key, value] of saved) {
+				if (value === undefined) delete process.env[key];
+				else process.env[key] = value;
+			}
+		}
+
+		expect(t.fn.shell.paste).toHaveBeenCalledWith(tempDir.join("missing.png"));
+		expect(t.ctx.showStatus).toHaveBeenCalledWith(
+			expect.stringMatching(/on this machine\. Kept the path: the agent fetches it over the tailnet/),
+		);
+	});
 	it("keeps a pasted video path as text and says why in an image-accepting prompt", async () => {
 		const t = createPrompt({ acceptImages: true });
 		const videoPath = tempDir.join("clip.mp4");
