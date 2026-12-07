@@ -202,10 +202,11 @@ import {
 	setProgramStatusSupported,
 	settleStartupRun,
 } from "../utils/run-status";
-import { createBinaryHotReloadSubsystem, readBinaryReloadFacts } from "../session/binary-hot-reload";
+import { createBinaryHotReloadSubsystem, observeBinaryReload, restartTarget } from "../session/binary-hot-reload";
 import { remoteRestartArgv, resolveOmpRemoteTarget } from "../session/omp-remote-target";
 import { hotReloadSettings } from "../session/settings";
 import { buildResumeArgv, clearProgramResume, disposeProgramResume, initProgramResume } from "../utils/program-resume";
+import { resolveRestartEntryCmd } from "../subprocess/worker-client";
 import { getProgramResumeToken, OSC_7577_TOKEN_ENV } from "../utils/program-resume-token";
 import {
 	disposeTerminalTitleState,
@@ -253,6 +254,7 @@ import { SSHCommandController } from "./controllers/ssh-command-controller";
 import { TanCommandController } from "./controllers/tan-command-controller";
 import { TodoCommandController } from "./controllers/todo-command-controller";
 import { describeLoopCondition, evaluateLoopCondition, type LoopConditionVerdict } from "./loop-condition";
+import { defaultModelFollowAction } from "./model-default-follow";
 import {
 	consumeLoopLimitIteration,
 	createLoopLimitRuntime,
@@ -1377,6 +1379,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	#goalSuppressNextContinuation = false;
 	#planModePreviousModelState: PlanPreModelState | undefined;
 	#pendingModelSwitch: { model: Model; thinkingLevel?: ConfiguredThinkingLevel } | undefined;
+	#followedDefaultModel: string | undefined;
 	#pendingPlanModelSwitch = false;
 	#planModeHasEntered = false;
 	#planReview: PlanReviewModel | undefined;
@@ -2499,6 +2502,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		}
 		this.#eventController.composerPrediction.restore();
 		this.#eventController.subscribeToAgent();
+		// Pin the default role's model now so a later config edit can tell a followed model from a pick.
+		this.#followedDefaultModel = this.#defaultModelKey();
 
 		this.#syncJobWidgetsListener();
 		this.#eventBusUnsubscribers.push(() => {
@@ -2527,7 +2532,10 @@ export class InteractiveMode implements InteractiveModeContext {
 				void this.#handleGoalSessionEvent(event);
 			}),
 			cfgLiveUiSettings.listen(this.settings, (next, previous) => this.#applyUiSettingChanges(next, previous)),
-			cfgModelRoles.listen(this.settings, () => this.#reapplyPlanModeModelOnRoleChange()),
+			cfgModelRoles.listen(this.settings, () => {
+				void this.#reapplyPlanModeModelOnRoleChange();
+				void this.#reapplyDefaultModelOnRoleChange();
+			}),
 			this.session.subscribeCommandMetadataChanged(() => {
 				this.#pendingSlashCommands = this.#buildPendingSlashCommands();
 				this.#rebuildSlashCommandAutocomplete(this.sessionManager.getCwd());
@@ -4294,6 +4302,37 @@ export class InteractiveMode implements InteractiveModeContext {
 			return;
 		}
 		await this.#applyPlanModelTransition(this.session.model, resolved);
+	}
+
+	/** Identity of the default role's model while this session follows that role. */
+	#defaultModelKey(): string | undefined {
+		const resolved = this.session.resolveRoleModelWithThinking("default");
+		return resolved.model ? formatModelStringWithRouting(resolved.model) : undefined;
+	}
+
+	/**
+	 * Applies a `modelRoles.default` edit to the live session while its active model still
+	 * follows the previous default; a model the user picked stays. A switch mid-turn is
+	 * deferred to {@link flushPendingModelSwitch}, like the plan-role switch.
+	 */
+	async #reapplyDefaultModelOnRoleChange(): Promise<void> {
+		const current = this.session.model ? formatModelStringWithRouting(this.session.model) : undefined;
+		const resolved = this.session.resolveRoleModelWithThinking("default");
+		const next = resolved.model ? formatModelStringWithRouting(resolved.model) : undefined;
+		const previous = this.#followedDefaultModel;
+		this.#followedDefaultModel = next;
+		if (!resolved.model || next === undefined) return;
+		if (defaultModelFollowAction({ previousDefault: previous, current, nextDefault: next }) !== "switch") return;
+		const thinkingLevel = resolved.explicitThinkingLevel ? resolved.thinkingLevel : undefined;
+		if (this.session.isStreaming) {
+			this.#pendingModelSwitch = { model: resolved.model, thinkingLevel };
+			return;
+		}
+		try {
+			await this.session.setModelTemporary(resolved.model, thinkingLevel);
+		} catch (error) {
+			this.showWarning(`Failed to switch to the new default model: ${errorMessage(error)}`);
+		}
 	}
 
 	/** Drop a stale deferred switch queued for a previous plan-role assignment (others stay). */
@@ -6369,7 +6408,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	 * with them through `--restore` exactly as after a crash.
 	 * POSIX replaces the process image; the Windows launcher waits for this runtime to exit before relaunching.
 	 */
-	async restart(): Promise<void> {
+	async restart(options: { liveExecutable?: string } = {}): Promise<void> {
 		if (this.#isShuttingDown) return;
 		try {
 			// Bun can return a cached process.cwd() after the directory is unlinked. Linux fails
@@ -6394,8 +6433,10 @@ export class InteractiveMode implements InteractiveModeContext {
 		const sessionFile = this.sessionManager.isSessionOnDisk() ? this.sessionManager.getSessionFile() : undefined;
 		// On a remote target the relaunch replaces this process with ssh, which execs the far side's latest omp.
 		const remoteTarget = resolveOmpRemoteTarget(Bun.env);
-		const resumeArgv = buildResumeArgv(sessionFile, this.sessionManager.getCwd());
-		const cmd = remoteTarget ? remoteRestartArgv(remoteTarget.host, resumeArgv) : resumeArgv;
+		const cwd = this.sessionManager.getCwd();
+		const cmd = remoteTarget
+			? remoteRestartArgv(remoteTarget.host, buildResumeArgv(sessionFile, cwd))
+			: buildResumeArgv(sessionFile, cwd, { baseCmd: resolveRestartEntryCmd(options.liveExecutable) });
 		const resumeToken = getProgramResumeToken();
 		await postmortem.cleanup();
 		await postmortem.drainStdout();
@@ -6452,8 +6493,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		const unregister = this.session.registerHotReloadSubsystem(
 			createBinaryHotReloadSubsystem({
 				enabled: () => hotReloadSettings(this.session.settings).binary,
-				observe: () => readBinaryReloadFacts(Bun.env, hotReloadSettings(this.session.settings).binary),
-				restart: () => this.restart(),
+				observe: () => observeBinaryReload(Bun.env),
+				restart: () => this.restart({ liveExecutable: restartTarget() }),
 			}),
 		);
 		this.#stopBinaryHotReload = unregister;
