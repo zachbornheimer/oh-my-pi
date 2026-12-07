@@ -12,6 +12,7 @@ import { getSessionSlashCommands } from "../extensibility/extensions/get-command
 import type { ExtensionError, ExtensionMode, ExtensionUIContext } from "../extensibility/extensions/types";
 import type { AgentSession } from "../session/agent-session";
 import { computeSessionContextBreakdownWithSavings } from "../session/context-usage-runtime";
+import { normalizeExtensionShakeCall } from "../session/shake-types";
 import { USER_INTERRUPT_LABEL } from "../session/messages";
 
 /** Action name for an extension-originated send failure. */
@@ -146,6 +147,11 @@ export async function initializeExtensions(session: AgentSession, options: Initi
 			isIdle: () => !session.isStreaming,
 			abort: () => session.abort({ reason: USER_INTERRUPT_LABEL }),
 			hasPendingMessages: () => session.queuedMessageCount > 0,
+			hasBackgroundWork: () => session.wakeSources !== undefined,
+			shake: (modeOrOptions, options) => {
+				const normalized = normalizeExtensionShakeCall(modeOrOptions, options);
+				return session.shake(normalized.mode, normalized.options);
+			},
 			shutdown,
 			getContextUsage: () => session.getContextUsage(),
 			getSystemPrompt: () => session.systemPrompt,

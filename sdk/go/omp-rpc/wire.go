@@ -3277,6 +3277,51 @@ func (v *SessionAiu) decodeFrom(raw map[string]json.RawMessage) error {
 	return nil
 }
 
+type PaidRouteSpend struct {
+	Calls int64   `json:"calls"`
+	Cost  float64 `json:"cost"`
+	// Calls and dollars per pay-per-token provider.
+	ByProvider map[string]PaidRouteProviderSpend `json:"byProvider"`
+}
+
+func (v *PaidRouteSpend) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "PaidRouteSpend", v.decodeFrom)
+}
+
+func (v *PaidRouteSpend) decodeFrom(raw map[string]json.RawMessage) error {
+	var out PaidRouteSpend
+	d := fieldDecoder{raw: raw, owner: "PaidRouteSpend"}
+	d.required("calls", &out.Calls)
+	d.required("cost", &out.Cost)
+	d.required("byProvider", &out.ByProvider)
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
+type PaidRouteProviderSpend struct {
+	Calls int64   `json:"calls"`
+	Cost  float64 `json:"cost"`
+}
+
+func (v *PaidRouteProviderSpend) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "PaidRouteProviderSpend", v.decodeFrom)
+}
+
+func (v *PaidRouteProviderSpend) decodeFrom(raw map[string]json.RawMessage) error {
+	var out PaidRouteProviderSpend
+	d := fieldDecoder{raw: raw, owner: "PaidRouteProviderSpend"}
+	d.required("calls", &out.Calls)
+	d.required("cost", &out.Cost)
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
 type SessionStats struct {
 	SessionID         string          `json:"sessionId"`
 	UserMessages      int64           `json:"userMessages"`
@@ -3292,6 +3337,8 @@ type SessionStats struct {
 	// Server-reported AI credits of the session and its subagent tree.
 	Aiu          *SessionAiu        `json:"aiu,omitempty"`
 	RoutedModels map[string]float64 `json:"routedModels,omitempty"`
+	// Calls and dollars the session spent on pay-per-token routes; absent when it made none.
+	PaidRoutes *PaidRouteSpend `json:"paidRoutes,omitempty"`
 	// Failed edits by the engine's `errorKind`.
 	EditRejections map[string]float64 `json:"editRejections,omitempty"`
 	ContextUsage   *ContextUsage      `json:"contextUsage,omitempty"`
@@ -3317,6 +3364,7 @@ func (v *SessionStats) decodeFrom(raw map[string]json.RawMessage) error {
 	d.optional("credits", &out.Credits)
 	d.optional("aiu", &out.Aiu)
 	d.optional("routedModels", &out.RoutedModels)
+	d.optional("paidRoutes", &out.PaidRoutes)
 	d.optional("editRejections", &out.EditRejections)
 	d.optional("contextUsage", &out.ContextUsage)
 	if d.err != nil {
