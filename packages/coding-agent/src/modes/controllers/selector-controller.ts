@@ -91,9 +91,9 @@ import {
 } from "../../session/conversation-tree";
 import { conversationGraphShown } from "../../ui/overlays/pickers/conversation-graph";
 import { foldSessionFamilies } from "../view-model/overlays/session-families";
+import { resolveSessionStorage } from "../../session/session-storage-env";
 import { SessionManager } from "../../session/session-manager";
 import { loadPinnedSessionIds, setSessionPinned } from "../../session/session-pins";
-import { resolveSessionStorage } from "../../session/session-storage-env";
 import { listLogoutAccounts, logoutCredential } from "../../slash-commands/helpers/logout";
 import { connectedProviderName } from "../view-model/chrome/format";
 import type { LogoutAccount, LogoutAccountAction } from "../view-model/overlays/logout-account-selector";
