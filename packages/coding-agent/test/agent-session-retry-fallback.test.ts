@@ -4,17 +4,13 @@ import { describe, expect, it, vi } from "bun:test";
 import {
 	Effort,
 	type ModelUsageHealth,
-	type Api,
-	type Context,
-	type Model,
 	type AssistantMessage,
+	type Api,
+	type Model,
 	type ToolCall,
 	type AnthropicFallbackCreditHandle,
 	type ProviderSessionState,
-	type FetchImpl,
-	type Message,
 } from "@oh-my-pi/pi-ai";
-import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { ExtensionRuntime, loadExtensionFromFactory } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
@@ -49,16 +45,65 @@ import {
 	FLASH,
 	finalizeCodexCapacityError,
 	finalizedErrorStream,
-	scriptedAgent,
 	type Reply,
 	transportErrorAfterToolCallStream,
 	recordEvents,
 	thinkingLoopErrorStream,
 } from "./helpers/retry-fallback-harness";
+import {
+	ADVISOR_HIGH,
+	advisorRun,
+	chainSession,
+	chainWarning,
+	cliChainSession,
+	codexDiscoveryFetch,
+	hydrateCopilotCacheWithoutVariant,
+	catalogModel,
+	copilotLongContextPair,
+	cyberRefusal,
+	developerText,
+	depleteUsageOf,
+	healthyUsage,
+	depletedUsage,
+	finalizeAnthropic429,
+	gatedFirstReply,
+	gatedTextStream,
+	hangUsageProbeUntilAborted,
+	installTestClock,
+	isAdvisorUnavailable,
+	isFallbackSucceeded,
+	LITELLM_CHAINS,
+	modelPrompt,
+	nativeReplayAdvisorRun,
+	nextSessionEvent,
+	OLLAMA_CLOUD,
+	expectSingleNativeReplay,
+	OVERLOADED_503,
+	poolUsage,
+	POOL_WITH_HEALTHY_SIBLING,
+	promptRenderingFallback,
+	RATE_LIMITED,
+	remoteCompactionDisabled,
+	RESERVED_SELECTED,
+	reserveUsage,
+	restampLastAssistant,
+	routedFallback,
+	routedSelector,
+	servedBy,
+	stubAnthropicUsageHealth as stubAnthropicUsage,
+	stubUsageHealth,
+	subscriptionAtReserve,
+	subscriptionWithRunway,
+	turnAfterSignedSeed,
+	untilEvent,
+	usageReport,
+	useWindowedRegistry,
+	withScratchAuth,
+	writeLitellmConfig,
+} from "./helpers/retry-fallback-fixtures";
 import { type } from "@oh-my-pi/omptype";
 import { Agent, type AgentTool } from "@oh-my-pi/pi-agent-core";
 import * as compactionModule from "@oh-my-pi/pi-agent-core/compaction";
-import { buildParams } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import { createCodexProviderStreamError } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import type { AgentSession, AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { type MockResponse, createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
@@ -66,175 +111,22 @@ import { mockSchedulerWaitWithClock } from "./helpers/mock-scheduler-clock";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { parseModelPattern, formatModelStringWithRouting } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import {
-	type ServingModel,
 	validateRetryFallbackChains,
+	type ServingModel,
 } from "@oh-my-pi/pi-coding-agent/session/retry-fallback-chains";
 import type { ConfiguredThinkingLevel } from "@oh-my-pi/pi-coding-agent/utils/render-utils";
 import { scheduler } from "node:timers/promises";
 import { writeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
-import type { ModelRefreshStrategy } from "@oh-my-pi/pi-catalog/model-manager";
 import { resolveModelCacheProviderId } from "@oh-my-pi/pi-catalog/provider-models";
-import type { ModelSpec } from "@oh-my-pi/pi-catalog/types";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
-import { TempDir, withTimeout, setAgentDir } from "@oh-my-pi/pi-utils";
+import { setAgentDir } from "@oh-my-pi/pi-utils";
 import { restoreEnvValue } from "./helpers/settings-test-state";
 
-const OVERLOADED_503 = "overloaded_error: provider returned error 503";
 const USAGE_AWARE = { "retry.usageAwareFallback": true };
 const RESERVE_CONFIRM = { ...USAGE_AWARE, "retry.usageReservePolicy": "confirm" };
 const RESERVE_AUTO = { ...USAGE_AWARE, "retry.usageReservePolicy": "auto" };
-const RESERVED_SELECTED = account(1, "reserve", { selected: true, remainingFraction: 0.05 });
-const POOL_WITH_HEALTHY_SIBLING: ModelUsageHealth = {
-	state: "healthy",
-	accounts: [RESERVED_SELECTED, account(2, "healthy", { remainingFraction: 0.8 })],
-};
 
-/** Usage health with one unselected account inside reserve. */
-function reserveUsage(): ModelUsageHealth {
-	return { state: "reserve", accounts: [account(1, "reserve", { remainingFraction: 0.05 })] };
-}
-
-/** Stubs pooled usage health: anthropic reports `anthropic()`; every other provider is healthy with no accounts. */
-function stubAnthropicUsage(registry: ModelRegistry, anthropic: () => ModelUsageHealth) {
-	return vi
-		.spyOn(registry.authStorage.health, "model")
-		.mockImplementation(async provider =>
-			provider === "anthropic" ? anthropic() : { state: "healthy", accounts: [] },
-		);
-}
-
-/** Responder whose first reply streams `firstReply` once it resolves, resolving `started` when that stream opens. */
-function gatedFirstReply(started: PromiseWithResolvers<void>, firstReply: Promise<string>): Responder {
-	let calls = 0;
-	return model => {
-		if (calls++ > 0) return { content: [`ok:${sel(model)}`] };
-		started.resolve();
-		const stream = new AssistantMessageEventStream();
-		void firstReply.then(async text => {
-			for await (const event of textStream(model, text)) stream.push(event);
-		});
-		return stream;
-	};
-}
-
-/** SONNET→MINI fallback whose rebuilt system prompt is `render(run)`, counting rebuilds after the initial render. */
-async function promptRenderingFallback(
-	h: RetryFallbackHarness,
-	render: (run: FallbackRun) => string,
-	setup: FallbackSetup = {},
-) {
-	const stats = { rebuilds: 0 };
-	const run: FallbackRun = h.fallback({
-		chains: [MINI],
-		respond: { [SONNET]: { throw: OVERLOADED_503 } },
-		...setup,
-		session: {
-			toolRegistry: new Map(),
-			rebuildSystemPrompt: async () => {
-				stats.rebuilds++;
-				return { systemPrompt: [render(run)] };
-			},
-		},
-	});
-	await run.session.refreshBaseSystemPrompt();
-	stats.rebuilds = 0;
-	return { ...run, stats };
-}
-
-const modelPrompt = (run: FallbackRun): string => `model:${sel(run.session.model!)}`;
-
-const ADVISOR_HIGH = `${SONNET}:high`;
 const FAIL_CLOSED = { "retry.usageAwareFallback": true, "retry.usageReservePolicy": "fail-closed" };
-
-function usageHealthReport(reserve: boolean): ModelUsageHealth {
-	const state = reserve ? "reserve" : "healthy";
-	return { state, accounts: [account(1, state, { remainingFraction: reserve ? 0.05 : 0.8 })] };
-}
-
-/** Usage health that reports reserve only for `reserveModelId`, recording each checked model id. */
-function spyReserveForModel(
-	h: RetryFallbackHarness,
-	reserveModelId: string,
-	beforeReply?: (modelId: string) => Promise<void>,
-) {
-	const checks: string[] = [];
-	const health = vi.spyOn(h.authStorage.health, "model").mockImplementation(async (_provider, options) => {
-		const modelId = options.modelId ?? "";
-		checks.push(modelId);
-		await beforeReply?.(modelId);
-		return usageHealthReport(modelId === reserveModelId);
-	});
-	return { health, checks };
-}
-
-/** A text stream that starts emitting only once `gate` resolves. */
-function gatedTextStream(model: Model<Api>, gate: Promise<void>, text: string): AssistantMessageEventStream {
-	const stream = new AssistantMessageEventStream();
-	void gate.then(async () => {
-		for await (const event of textStream(model, text)) stream.push(event);
-	});
-	return stream;
-}
-
-function untilEvent(session: AgentSession, match: (event: AgentSessionEvent) => boolean): Promise<void> {
-	const { promise, resolve } = Promise.withResolvers<void>();
-	session.subscribe(event => {
-		if (match(event)) resolve();
-	});
-	return promise;
-}
-
-const isAdvisorUnavailable = (event: AgentSessionEvent) =>
-	event.type === "notice" && event.source === "advisor" && event.message.includes("unavailable");
-const isFallbackSucceeded = (event: AgentSessionEvent) => event.type === "retry_fallback_succeeded";
-
-type AdvisorSetup = Pick<FallbackSetup, "model" | "chains" | "settings" | "roles" | "respond" | "session">;
-
-/** A session (main agent on MINI by default) with the advisor enabled and answering through `respond`. */
-function advisorRun(h: RetryFallbackHarness, setup: AdvisorSetup) {
-	const advisor = scriptedAgent(bundled(MINI), setup.respond);
-	const run = h.fallback({
-		model: setup.model ?? MINI,
-		chains: setup.chains,
-		settings: { "advisor.syncBacklog": "1", ...setup.settings },
-		roles: setup.roles,
-		session: { ...setup.session, advisorStreamFn: advisor.agent.streamFn },
-	});
-	run.session.setAdvisorEnabled(true);
-	return { ...run, advisor };
-}
-
-/** Advisor whose fallback chain is checked against native-compaction replay compatibility. */
-function nativeReplayAdvisorRun(
-	h: RetryFallbackHarness,
-	policy: string,
-	primary: Model<Api>,
-	chain: Model<Api>[],
-	respond: AdvisorSetup["respond"],
-) {
-	vi.spyOn(h.registry, "getAvailable").mockReturnValue([primary, ...chain]);
-	vi.spyOn(h.authStorage.limits, "markReached").mockResolvedValue({ switched: false });
-	return advisorRun(h, {
-		model: primary,
-		chains: { advisor: chain.map(sel) },
-		settings: { "compaction.methodOrder": policy === "remote-disabled" ? ["soft"] : ["remote", "soft"] },
-		roles: { advisor: sel(primary) },
-		respond,
-	});
-}
-
-function remoteCompactionDisabled(model: Model<Api>): Model<Api> {
-	return { ...model, remoteCompaction: { ...model.remoteCompaction, enabled: false } };
-}
-
-/** The advisor's replayed native history appears exactly once on the Responses wire. */
-function expectSingleNativeReplay(advisor: Agent, context: Context) {
-	const params = buildParams(advisor.state.model as Model<"openai-responses">, context, undefined, undefined);
-	const wire = JSON.stringify(params.params.input);
-	expect(wire.match(/retained-advisor-transition-decision/g)).toHaveLength(1);
-	expect(wire.match(/native-advisor-transition-state/g)).toHaveLength(1);
-}
 
 const OPUS = "anthropic/claude-opus-4-5";
 const CODEX_SOL = "openai-codex/gpt-5.6-sol";
@@ -253,48 +145,6 @@ const ANTHROPIC_TPM_429: MockResponse = {
 	throw: '429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your organization\'s rate limit of 10,000,000 input tokens per minute (org: test-org, model: claude-sonnet-4-5). Reduce the prompt length or the maximum tokens requested, or try again later."}} retry-after-ms=1',
 };
 
-/** Runs a turn answered with Sonnet-signed thinking (attributed to Sonnet), then a second turn. */
-async function turnAfterSignedSeed({ session, agent }: FallbackRun): Promise<void> {
-	await turn(session, "Seed signed thinking");
-	const seeded = agent.state.messages.findLast((message): message is AssistantMessage => message.role === "assistant");
-	if (!seeded) throw new Error("Expected seeded assistant message");
-	const signer = bundled(SONNET);
-	seeded.api = signer.api;
-	seeded.provider = signer.provider;
-	seeded.model = signer.id;
-	await turn(session);
-}
-
-/** A finalized Anthropic 429 whose body is `message`. */
-function finalizeAnthropic429(message: string): () => Promise<AIError.FinalizeResult> {
-	return () =>
-		AIError.finalize(Object.assign(new Error(message), { status: 429 }), {
-			api: "anthropic-messages",
-			provider: "anthropic",
-			model: "claude-sonnet-4-5",
-		});
-}
-
-/** A `cyber` classifier refusal declining with `explanation`. */
-function cyberRefusal(explanation = "Declined.", fields: Partial<MockResponse> = {}): MockResponse {
-	return {
-		stopReason: "error",
-		stopDetails: { type: "refusal", category: "cyber", explanation },
-		errorMessage: `Refusal (cyber): ${explanation}`,
-		...fields,
-	};
-}
-
-/** Give the latest assistant turn `model`'s identity, as its real provider would have stamped it (the mock stamps its own). */
-function restampLastAssistant(agent: Agent, model: Model<Api>): void {
-	const message = agent.state.messages.findLast((entry): entry is AssistantMessage => entry.role === "assistant");
-	if (!message) throw new Error("Expected an assistant message");
-	message.api = model.api;
-	message.provider = model.provider;
-	message.model = model.id;
-}
-
-const RATE_LIMITED = { throw: "rate limit exceeded retry-after-ms=200" };
 const COOLDOWN_REVERT = { "retry.fallbackRevertPolicy": "cooldown-expiry" };
 const COMPACTING = {
 	"compaction.enabled": true,
@@ -305,7 +155,6 @@ const COMPACTING = {
 };
 /** ~15k estimated tokens: over a 4000 window (80% => 3200), far under a 1M one. */
 const BIG_TEXT = "lorem ipsum ".repeat(5000);
-const CODEX = "openai-codex/gpt-5.6-sol";
 const GLM = "openrouter/z-ai/glm-4.7";
 
 /** Freeze `Date.now`; the result advances the frozen clock. */
@@ -316,197 +165,8 @@ function frozenClock(): (ms: number) => void {
 		now += ms;
 	};
 }
-
-let windowedRegistry: ModelRegistry | undefined;
-/**
- * Point the harness at a registry where sonnet and gpt-4o hold 1M tokens and gpt-4o-mini holds 4000
- * (promoting to gpt-4o); returns a lookup for those overridden models.
- */
-async function useWindowedRegistry(h: RetryFallbackHarness): Promise<(selector: string) => Model<Api>> {
-	if (!windowedRegistry) {
-		const configPath = path.join(h.tempDir.path(), "windowed-models.json");
-		const providers = {
-			anthropic: { modelOverrides: { "claude-sonnet-4-5": { contextWindow: 1_000_000 } } },
-			openai: {
-				modelOverrides: {
-					"gpt-4o-mini": { contextWindow: 4000, contextPromotionTarget: GPT4O },
-					"gpt-4o": { contextWindow: 1_000_000 },
-				},
-			},
-		};
-		await Bun.write(configPath, JSON.stringify({ providers }));
-		windowedRegistry = new ModelRegistry(h.authStorage, configPath);
-	}
-	const registry = windowedRegistry;
-	registry.clearSuppressedSelectors();
-	h.registry = registry;
-	return selector => {
-		const slash = selector.indexOf("/");
-		const model = registry.find(selector.slice(0, slash), selector.slice(slash + 1));
-		if (!model) throw new Error(`Expected override model ${selector}`);
-		return model;
-	};
-}
-
-/** Report `depletedId` as depleted and every other model healthy; returns the model ids checked. */
-function depleteUsageOf(h: RetryFallbackHarness, depletedId: string): string[] {
-	const checks: string[] = [];
-	vi.spyOn(h.registry.authStorage.health, "model").mockImplementation(async (_provider, options) => {
-		checks.push(options.modelId ?? "");
-		return options.modelId === depletedId
-			? { state: "depleted", accounts: [account(1, "depleted")] }
-			: { state: "healthy", accounts: [] };
-	});
-	return checks;
-}
-
-/** `provider/id`, plus `@route` for an OpenRouter-routed model. */
-function routedSelector(model: Model<Api>): string {
-	const only =
-		model.compat && "openRouterRouting" in model.compat ? model.compat.openRouterRouting?.only?.[0] : undefined;
-	return only ? `${sel(model)}@${only}` : sel(model);
-}
-
-/** A session on a routed OpenRouter primary that rate-limits once, falling back to MINI; records routed selectors. */
-function routedFallback(h: RetryFallbackHarness, model: Model<Api>, role: string, settings = {}) {
-	const routed: string[] = [];
-	const { session } = h.fallback({
-		model,
-		chains: [MINI],
-		roles: { default: role },
-		settings,
-		respond: (target, { attempt }) => {
-			routed.push(routedSelector(target));
-			return target.provider === "openrouter" && attempt === 0 ? RATE_LIMITED : { content: ["ok"] };
-		},
-	});
-	return { session, routed };
-}
-
-const LITELLM_CHAINS = { "litellm/Qwen3.8-27B": ["litellm/Qwen3.8-27B-hetzner"] };
-const chainWarning = (selector: string) => `Fallback chain for role 'default' references unknown model: ${selector}`;
-
-/** Session on `registry` whose only relevant config is its fallback chains; its agent never runs. */
-function chainSession(
-	h: RetryFallbackHarness,
-	registry: ModelRegistry,
-	chains: readonly string[] | Readonly<Record<string, readonly string[]>>,
-	deferRetryFallbackValidation = false,
-): AgentSession {
-	return h.fallback({ model: MINI, chains, session: { modelRegistry: registry, deferRetryFallbackValidation } })
-		.session;
-}
-
-/** The CLI order: deferred-validation session, background refresh started, then validation. */
-function cliChainSession(
-	h: RetryFallbackHarness,
-	registry: ModelRegistry,
-	chain: readonly string[],
-	strategy: ModelRefreshStrategy = "offline",
-): AgentSession {
-	const session = chainSession(h, registry, chain, true);
-	registry.refreshInBackground(strategy);
-	session.validateRetryFallbackChains();
-	return session;
-}
-
-/** Resolves on the session's next `type` event; rejects after 5s. */
-function nextSessionEvent(session: AgentSession, type: AgentSessionEvent["type"]): Promise<void> {
-	return withTimeout(
-		untilEvent(session, event => event.type === type),
-		5_000,
-		`${type} was not emitted after discovery settled`,
-	);
-}
-
-/** Runs `run` against a throwaway dir and auth DB, isolated from the shared fixture's keys and caches. */
-async function withScratchAuth(run: (dir: TempDir, auth: AuthStorage) => Promise<void>): Promise<void> {
-	using dir = TempDir.createSync("@omp-fallback-scratch-");
-	const auth = await AuthStorage.create(path.join(dir.path(), "auth.db"));
-	try {
-		await run(dir, auth);
-	} finally {
-		auth.close();
-	}
-}
-
-async function writeLitellmConfig(dir: TempDir, name: string, provider: Record<string, unknown>): Promise<string> {
-	const file = path.join(dir.path(), name);
-	const litellm = { baseUrl: "https://litellm.example.net/v1", api: "openai-completions", ...provider };
-	await Bun.write(file, JSON.stringify({ providers: { litellm } }));
-	return file;
-}
-
-type CatalogModelDefaults = "name" | "reasoning" | "input" | "cost" | "maxTokens";
-/** A discovery-style catalog model: free, text-only, reasoning, 32K output unless overridden. */
-function catalogModel<TApi extends Api>(
-	spec: Omit<ModelSpec<TApi>, CatalogModelDefaults> & Partial<Pick<ModelSpec<TApi>, CatalogModelDefaults>>,
-): Model<TApi> {
-	const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
-	return buildModel<TApi>({ name: spec.id, reasoning: true, input: ["text"], cost, maxTokens: 32_000, ...spec });
-}
-const OLLAMA_CLOUD = { api: "ollama-chat", provider: "ollama-cloud", baseUrl: "https://ollama.com" } as const;
-
-/** Fetch serving a ChatGPT Codex `/models` listing with one discovery-only model. */
-function codexDiscoveryFetch(slug: string): FetchImpl {
-	return async input => {
-		const url = String(input);
-		if (!url.startsWith("https://chatgpt.com/backend-api") || !url.includes("/models")) {
-			throw new Error(`Unexpected URL: ${url}`);
-		}
-		const model = { slug, context_window: 500_000, supported_in_api: true, input_modalities: ["text"] };
-		return Response.json({ models: [model] });
-	};
-}
-
-/** A Copilot base model plus its synthesized `-1m` variant, which only discovery supplies. */
-function copilotLongContextPair(baseId: string): [Model<Api>, Model<Api>] {
-	const base = bundled(`github-copilot/${baseId}`);
-	return [base, { ...base, id: `${baseId}-1m`, requestModelId: base.id, contextWindow: 1_050_000 }];
-}
-
-/**
- * Startup shape behind spurious Copilot `-1m` warnings: credential-scoped hydration replays a `cached` row lacking
- * an id the online refresh supplies; `publishVariant` stands in for that refresh writing the row.
- */
-async function hydrateCopilotCacheWithoutVariant(dir: TempDir, auth: AuthStorage) {
-	const cachedPair = copilotLongContextPair("claude-opus-5.5");
-	const laterPair = copilotLongContextPair("gpt-5.3-codex");
-	auth.keys.setRuntime("github-copilot", "ghp_startup_validation_token");
-	const cacheDbPath = path.join(dir.path(), "models.db");
-	const cacheProviderId = resolveModelCacheProviderId("github-copilot", { apiKey: "ghp_startup_validation_token" });
-	writeModelCache(cacheProviderId, Date.now(), cachedPair, true, "", cacheDbPath, [cachedPair[0]]);
-	const registry = new ModelRegistry(auth, path.join(dir.path(), "models.yml"));
-	await registry.hydrateCredentialScopedModelCaches();
-	const allModels = [...cachedPair, ...laterPair];
-	return {
-		registry,
-		variantSelector: `github-copilot/${laterPair[1].id}`,
-		publishVariant: () =>
-			writeModelCache(cacheProviderId, Date.now(), allModels, true, "", cacheDbPath, [cachedPair[0], laterPair[0]]),
-	};
-}
-
 const GEMINI_1_5 = "google/gemini-1.5-flash";
 const MALFORMED_FUNCTION_CALL = "Generation failed with finish reason: MALFORMED_FUNCTION_CALL";
-
-/** Text of a developer message, asserting the role. */
-function developerText(message: Message | undefined): string {
-	if (message?.role !== "developer") throw new Error(`Expected developer message, got ${message?.role}`);
-	if (typeof message.content === "string") return message.content;
-	return message.content.map(part => (part.type === "text" ? part.text : "")).join("");
-}
-
-/** The `servingModel` a session reports for a bundled selector with no thinking suffix. */
-function servedBy(selector: string, isFallback: boolean): ServingModel {
-	return {
-		selector,
-		modelIdentity: selector,
-		thinkingLevel: undefined,
-		isFallback,
-		contextWindow: bundled(selector).contextWindow,
-	};
-}
 
 interface SagaWriteFailure {
 	name: string;
@@ -718,9 +378,7 @@ describe("AgentSession retry fallback", () => {
 	);
 
 	it("skips a fallback entry inside its usage reserve and takes the next healthy one", async () => {
-		vi.spyOn(h.registry.authStorage.health, "model").mockImplementation(async provider =>
-			provider === "openai" ? subscriptionAtReserve : { state: "healthy", accounts: [] },
-		);
+		stubUsageHealth(h.registry, provider => (provider === "openai" ? subscriptionAtReserve : healthyUsage()));
 		const { session, requested, events } = h.fallback({
 			chains: [MINI, FLASH],
 			settings: { ...USAGE_AWARE, "retry.usageReservePct": 10 },
@@ -739,7 +397,7 @@ describe("AgentSession retry fallback", () => {
 		chain: Model[],
 		healthOf: (provider: string) => ModelUsageHealth,
 	): Promise<string[]> {
-		vi.spyOn(h.registry.authStorage.health, "model").mockImplementation(async provider => healthOf(provider));
+		stubUsageHealth(h.registry, provider => healthOf(provider));
 		const { session, requested } = h.fallback({
 			chains: chain.map(sel),
 			settings: { ...USAGE_AWARE, "retry.usageReservePct": 10 },
@@ -781,7 +439,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("skips a paid route while any subscription still has room", async () => {
-		const paid = bundled("openrouter/google/gemini-2.5-flash");
+		const paid = bundled("openrouter/google/gemini-3.5-flash");
 		const subscription = bundled(MINI);
 
 		const requested = await recoverOverBudgetChain([paid, subscription], provider =>
@@ -792,7 +450,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("takes a paid route only once every subscription is at its reserve", async () => {
-		const paid = bundled("openrouter/google/gemini-2.5-flash");
+		const paid = bundled("openrouter/google/gemini-3.5-flash");
 		const first = bundled(MINI);
 		const second = bundled(FLASH);
 
@@ -808,9 +466,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("still takes a reserved fallback entry when usage-aware fallback is off", async () => {
-		const health = vi
-			.spyOn(h.registry.authStorage.health, "model")
-			.mockResolvedValue({ state: "reserve", accounts: [] });
+		stubUsageHealth(h.registry, () => poolUsage("reserve"));
 		const { session, requested } = h.fallback({
 			chains: [MINI],
 			settings: { "retry.usageAwareFallback": false },
@@ -864,12 +520,12 @@ describe("AgentSession retry fallback", () => {
 		await turn(session, "Force a fallback that keeps the edit mode");
 
 		expect(sel(session.model!)).toBe(MINI);
-		expect(stats.rebuilds).toBe(0);
+		expect(stats.promptRebuilds).toBe(0);
 		expect(contexts.map(context => context.systemPrompt)).toEqual([[`model:${SONNET}`], [`model:${SONNET}`]]);
 		// A deliberate switch after the hop compares against the model the prompt describes, so it
 		// still renders the fallback's policy.
 		await session.setModel(bundled(MINI));
-		expect(stats.rebuilds).toBe(1);
+		expect(stats.promptRebuilds).toBe(1);
 		expect(session.agent.state.systemPrompt).toEqual([`model:${MINI}`]);
 	});
 
@@ -884,8 +540,7 @@ describe("AgentSession retry fallback", () => {
 					? { throw: "rate limit exceeded retry-after-ms=200" }
 					: { content: [`served by ${model.id}`] },
 		});
-		let now = Date.now();
-		vi.spyOn(Date, "now").mockImplementation(() => now);
+		const clock = installTestClock();
 
 		await turn(session, "Fail over to the fallback");
 		expect(sel(session.model!)).toBe(MINI);
@@ -893,7 +548,7 @@ describe("AgentSession retry fallback", () => {
 		expect(session.agent.state.systemPrompt).toEqual([`model:${MINI}`]);
 
 		primaryDown = false;
-		now += 240;
+		clock.advance(240);
 		await turn(session, "Cooldown expired: revert to the primary");
 
 		expect(sel(session.model!)).toBe(SONNET);
@@ -1154,7 +809,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("reselects a healthy same-provider account before considering a model fallback", async () => {
-		vi.spyOn(h.registry.authStorage.health, "model").mockResolvedValue(POOL_WITH_HEALTHY_SIBLING);
+		stubUsageHealth(h.registry, () => POOL_WITH_HEALTHY_SIBLING);
 		const release = vi.spyOn(h.registry.authStorage.sessions, "release").mockReturnValue(true);
 		const { session, requested } = h.fallback({ chains: [MINI], settings: USAGE_AWARE });
 		const confirmFallback = vi.fn(async () => true);
@@ -1168,10 +823,8 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("reselects a healthy sibling before applying a same-provider model fallback", async () => {
-		vi.spyOn(h.registry.authStorage.health, "model").mockImplementation(async (_provider, options) =>
-			options.modelId === bundled(SONNET).id
-				? { state: "reserve", accounts: [RESERVED_SELECTED] }
-				: POOL_WITH_HEALTHY_SIBLING,
+		stubUsageHealth(h.registry, (_provider, modelId) =>
+			modelId === bundled(SONNET).id ? poolUsage("reserve", [RESERVED_SELECTED]) : POOL_WITH_HEALTHY_SIBLING,
 		);
 		const release = vi.spyOn(h.registry.authStorage.sessions, "release").mockReturnValue(true);
 		const { session, requested } = h.fallback({ chains: [HAIKU], settings: RESERVE_AUTO });
@@ -1184,12 +837,7 @@ describe("AgentSession retry fallback", () => {
 
 	it("does not dispatch a prompt after its usage preflight is cancelled", async () => {
 		const probeStarted = Promise.withResolvers<void>();
-		vi.spyOn(h.registry.authStorage.health, "model").mockImplementation((_provider, options) => {
-			probeStarted.resolve();
-			const aborted = Promise.withResolvers<ModelUsageHealth>();
-			options.signal?.addEventListener("abort", () => aborted.reject(options.signal?.reason), { once: true });
-			return aborted.promise;
-		});
+		hangUsageProbeUntilAborted(h.registry, probeStarted);
 		const { session, requested } = h.fallback({ settings: USAGE_AWARE });
 
 		const prompt = session.prompt("Do not send this after cancellation");
@@ -1265,14 +913,17 @@ describe("AgentSession retry fallback", () => {
 		const probeStarted = Promise.withResolvers<void>();
 		const releaseProbe = Promise.withResolvers<void>();
 		let blockNextProbe = false;
-		vi.spyOn(h.registry.authStorage.health, "model").mockImplementation(async () => {
-			if (blockNextProbe) {
-				blockNextProbe = false;
-				probeStarted.resolve();
-				await releaseProbe.promise;
-			}
-			return { state: "healthy", accounts: [] };
-		});
+		stubUsageHealth(
+			h.registry,
+			() => healthyUsage(),
+			async () => {
+				if (blockNextProbe) {
+					blockNextProbe = false;
+					probeStarted.resolve();
+					await releaseProbe.promise;
+				}
+			},
+		);
 		const { session, contexts } = h.fallback({
 			settings: USAGE_AWARE,
 			respond: gatedFirstReply(streamStarted, firstReply.promise),
@@ -1315,7 +966,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("enforces fail-closed usage health when model fallback is disabled", async () => {
-		vi.spyOn(h.authStorage.health, "model").mockResolvedValue(usageHealthReport(true));
+		stubUsageHealth(h.registry, () => usageReport(true));
 		const { session } = h.fallback({ settings: { ...FAIL_CLOSED, "retry.modelFallback": false } });
 
 		await expect(session.prompt("Do not spend reserve")).rejects.toThrow("reserve policy is fail-closed");
@@ -1324,9 +975,7 @@ describe("AgentSession retry fallback", () => {
 	it("does not degrade Fireworks Fast or retry a chain after queued fail-closed preflight", async () => {
 		const fast = "fireworks/kimi-k3-fast";
 		let useReserve = false;
-		const health = vi
-			.spyOn(h.authStorage.health, "model")
-			.mockImplementation(async () => usageHealthReport(useReserve));
+		const { health } = stubUsageHealth(h.registry, () => usageReport(useReserve));
 		const streamStarted = Promise.withResolvers<void>();
 		const finishFirst = Promise.withResolvers<void>();
 		const { session, agent, requested } = h.fallback({
@@ -1358,9 +1007,7 @@ describe("AgentSession retry fallback", () => {
 		{ continuation: "a same-turn tool continuation", viaTool: true },
 	])("rechecks fail-closed usage health before $continuation", async ({ viaTool }) => {
 		let useReserve = false;
-		const health = vi
-			.spyOn(h.authStorage.health, "model")
-			.mockImplementation(async () => usageHealthReport(useReserve));
+		const { health } = stubUsageHealth(h.registry, () => usageReport(useReserve));
 		const toolSchema = type({ value: type("string") });
 		const consume: AgentTool<typeof toolSchema, { value: string }> = {
 			name: "consume",
@@ -1393,7 +1040,9 @@ describe("AgentSession retry fallback", () => {
 
 	it("rechecks fail-closed usage health when prompt setup changes the model", async () => {
 		const setupTarget = bundled("anthropic/claude-sonnet-4-6");
-		const { health, checks } = spyReserveForModel(h, setupTarget.id);
+		const { health, checks } = stubUsageHealth(h.registry, (_provider, modelId) =>
+			usageReport(modelId === setupTarget.id),
+		);
 		const created = Promise.withResolvers<AgentSession>();
 		const extensionRunner = {
 			emit: vi.fn().mockResolvedValue(undefined),
@@ -1418,11 +1067,16 @@ describe("AgentSession retry fallback", () => {
 		const selected = bundled("anthropic/claude-sonnet-4-6");
 		const healthStarted = Promise.withResolvers<void>();
 		const releaseHealth = Promise.withResolvers<void>();
-		const { health, checks } = spyReserveForModel(h, selected.id, async modelId => {
-			if (modelId !== "claude-sonnet-4-5") return;
-			healthStarted.resolve();
-			await releaseHealth.promise;
-		});
+		const { health, checks } = stubUsageHealth(
+			h.registry,
+			(_provider, modelId) => usageReport(modelId === selected.id),
+			async modelId => {
+				if (modelId !== "claude-sonnet-4-5") return;
+				healthStarted.resolve();
+				await releaseHealth.promise;
+			},
+		);
+
 		const { session, requested } = h.fallback({ settings: FAIL_CLOSED });
 
 		const prompting = session.prompt("Change models during preflight");
@@ -2920,7 +2574,7 @@ describe("AgentSession retry fallback", () => {
 		const routedPrimary = parseModelPattern(`${GLM}@cerebras`, [bundled(GLM)]).model;
 		if (!routedPrimary) throw new Error("Expected routed OpenRouter primary to resolve");
 		const { session, routed } = routedFallback(h, routedPrimary, `${GLM}@cerebras`, COOLDOWN_REVERT);
-		const advance = frozenClock();
+		const { advance } = installTestClock();
 
 		await turn(session);
 		expect(routed).toEqual([`${GLM}@cerebras`, MINI]);
@@ -2963,7 +2617,7 @@ describe("AgentSession retry fallback", () => {
 			session: { thinkingLevel: Effort.High },
 			respond: { [SONNET]: [RATE_LIMITED] },
 		});
-		const advance = frozenClock();
+		const { advance } = installTestClock();
 
 		await turn(session, "First prompt triggers bare-selector fallback");
 		expect(requested).toEqual([SONNET, MINI]);
@@ -2989,7 +2643,7 @@ describe("AgentSession retry fallback", () => {
 			settings: { ...COOLDOWN_REVERT, "retry.maxRetries": 2 },
 			respond: { [SONNET]: RATE_LIMITED },
 		});
-		const advance = frozenClock();
+		const { advance } = installTestClock();
 
 		await turn(session, "Fail over to the fallback");
 		expect(session.servingModel).toEqual(servedBy(MINI, true));
@@ -3032,7 +2686,7 @@ describe("AgentSession retry fallback", () => {
 			settings: { ...COMPACTING, ...COOLDOWN_REVERT },
 			respond: { [MINI]: [RATE_LIMITED], [GPT4O]: [{ content: [BIG_TEXT] }] },
 		});
-		const advance = frozenClock();
+		const { advance } = installTestClock();
 
 		await turn(session, "Trigger fallback and grow context past the primary window");
 		expect(requested).toEqual([MINI, GPT4O]);
@@ -3209,7 +2863,7 @@ describe("AgentSession retry fallback", () => {
 		},
 	])("$name", async ({ primary, suffix, expected, ceiling }) => {
 		const { session, requested } = h.fallback({
-			chains: [`${CODEX}${suffix}`],
+			chains: [`${CODEX_SOL}${suffix}`],
 			roles: { default: `${SONNET}:${primary}` },
 			session: { thinkingLevel: primary, thinkingLevelCeiling: ceiling },
 			respond: { [SONNET]: [RATE_LIMITED] },
@@ -3217,7 +2871,7 @@ describe("AgentSession retry fallback", () => {
 
 		await turn(session, "Recover with the configured fallback thinking");
 
-		expect(requested).toEqual([SONNET, CODEX]);
+		expect(requested).toEqual([SONNET, CODEX_SOL]);
 		expect(session.isAutoThinking).toBe(expected === "auto");
 		expect(session.configuredThinkingLevel()).toBe(expected);
 		if (ceiling) expect(session.thinkingLevel).toBe(ceiling);

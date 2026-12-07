@@ -892,7 +892,12 @@ export class SelectorController {
 	 * pick in the alt+p picker. A `speed` sets the main session's tier once the
 	 * switch lands, like `/fast` does. Failures surface as status errors.
 	 */
-	async switchSessionModel(model: Model, thinkingLevel?: ConfiguredThinkingLevel, speed?: ModelSpeed, role?: string): Promise<void> {
+	async switchSessionModel(
+		model: Model,
+		thinkingLevel?: ConfiguredThinkingLevel,
+		speed?: ModelSpeed,
+		role?: string,
+	): Promise<void> {
 		if (speed && this.ctx.focusedAgentId) {
 			this.ctx.showError(`A :${speed} suffix sets the main session's service tier; unfocus the subagent first.`);
 			return;
@@ -901,7 +906,14 @@ export class SelectorController {
 		const contextWindow = model.contextWindow ?? 0;
 		const overContext = contextWindow > 0 && contextTokens > contextWindow;
 		try {
-			await this.#applySessionModel(model, `${model.provider}/${model.id}`, thinkingLevel, overContext, undefined, role);
+			await this.#applySessionModel(
+				model,
+				`${model.provider}/${model.id}`,
+				thinkingLevel,
+				overContext,
+				undefined,
+				role,
+			);
 			// A cancelled compaction keeps the old model, whose tier the speed must not touch.
 			if (speed && modelsAreEqual(this.ctx.session.model, model)) {
 				this.ctx.session.setModelSpeed(speed);
