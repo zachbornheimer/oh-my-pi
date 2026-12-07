@@ -32,3 +32,22 @@ exec env -u SESSIONS_DB_URL -u OMP_SESSION_DB_URL -u OMP_SESSION_PATH_PREFIX_ALI
 [tasks."test:required-assistant-rewrite"]
 description = "Prove required finalized response hooks fail closed and replace in place"
 run = "bun test packages/coding-agent/test/extensions-runner.test.ts packages/coding-agent/test/agent-session-message-pipeline.test.ts packages/coding-agent/test/required-assistant-message-render.test.ts --test-name-pattern 'assistant_message|assistant text|pending rewrite|required assistant rewrite'"
+[tasks."test:archive"]
+description = "Exercise archive callers, cross-host discovery, and maintained projection"
+run = """
+env -u SESSIONS_DB_URL -u OMP_SESSION_DB_URL \
+  PI_CODING_AGENT_DIR=/tmp/omp-archive-tests PI_CONFIG_DIR=.nonexistent \
+  bun --env-file=/dev/null test packages/coding-agent/test/archive-prelude.test.ts packages/coding-agent/test/archive-neon.test.ts packages/coding-agent/test/archive-index.test.ts
+"""
+
+[tasks."archive:index:install"]
+description = "Install durable archive projection and append/rewrite/delete triggers"
+run = "bun packages/coding-agent/src/archive/archive-index.ts install"
+
+[tasks."archive:index:backfill"]
+description = "Backfill explicitly named stored transcript paths"
+run = "bun packages/coding-agent/src/archive/archive-index.ts backfill {{arg(name='paths',var=true)}}"
+
+[tasks."archive:index:tick"]
+description = "Backfill at most eight uncovered sessions since an explicit date"
+run = "bun packages/coding-agent/src/archive/archive-index.ts tick {{arg(name='since')}}"
