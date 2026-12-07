@@ -717,6 +717,111 @@ describe("AgentSession retry fallback", () => {
 		},
 	);
 
+	it("skips a fallback entry inside its usage reserve and takes the next healthy one", async () => {
+		vi.spyOn(h.registry.authStorage.health, "model").mockImplementation(async provider =>
+			provider === "openai" ? subscriptionAtReserve : { state: "healthy", accounts: [] },
+		);
+		const { session, requested, events } = h.fallback({
+			chains: [MINI, FLASH],
+			settings: { ...USAGE_AWARE, "retry.usageReservePct": 10 },
+			respond: { [SONNET]: { throw: OVERLOADED_503 } },
+		});
+
+		await turn(session, "Recover from the overload without spending a reserved quota");
+
+		expect(events("retry_fallback_applied").map(event => event.to)).toEqual([FLASH]);
+		expect(requested).toEqual([SONNET, FLASH]);
+		expect(session.model?.provider).toBe("google");
+	});
+
+	/** Runs one overload recovery over `chain`, answering each provider's usage health from `healthOf`. */
+	async function recoverOverBudgetChain(
+		chain: Model[],
+		healthOf: (provider: string) => ModelUsageHealth,
+	): Promise<string[]> {
+		vi.spyOn(h.registry.authStorage.health, "model").mockImplementation(async provider => healthOf(provider));
+		const { session, requested } = h.fallback({
+			chains: chain.map(sel),
+			settings: { ...USAGE_AWARE, "retry.usageReservePct": 10 },
+			respond: { [SONNET]: { throw: OVERLOADED_503 } },
+		});
+		await turn(session, "Recover from the overload on the subscription with the most room");
+		return requested.filter(requested => !requested.startsWith("anthropic/"));
+	}
+
+	const subscriptionWithRunway = (spareRunwayHours: number): ModelUsageHealth => ({
+		state: "healthy",
+		accounts: [
+			{
+				credentialId: 1,
+				credentialType: "oauth",
+				selected: true,
+				state: "healthy",
+				remainingFraction: 0.5,
+				spareRunwayHours,
+			},
+		],
+	});
+	const subscriptionAtReserve: ModelUsageHealth = {
+		state: "reserve",
+		accounts: [
+			{ credentialId: 1, credentialType: "oauth", selected: true, state: "reserve", remainingFraction: 0.04 },
+		],
+	};
+
+	it("falls back onto the subscription with the most spare runway, not the first in the chain", async () => {
+		const short = bundled(MINI);
+		const long = bundled(FLASH);
+
+		const requested = await recoverOverBudgetChain([short, long], provider =>
+			subscriptionWithRunway(provider === short.provider ? 20 : 300),
+		);
+
+		expect(requested).toEqual([`${long.provider}/${long.id}`]);
+	});
+
+	it("skips a paid route while any subscription still has room", async () => {
+		const paid = bundled("openrouter/google/gemini-2.5-flash");
+		const subscription = bundled(MINI);
+
+		const requested = await recoverOverBudgetChain([paid, subscription], provider =>
+			provider === paid.provider ? { state: "unknown", accounts: [] } : subscriptionWithRunway(1),
+		);
+
+		expect(requested).toEqual([`${subscription.provider}/${subscription.id}`]);
+	});
+
+	it("takes a paid route only once every subscription is at its reserve", async () => {
+		const paid = bundled("openrouter/google/gemini-2.5-flash");
+		const first = bundled(MINI);
+		const second = bundled(FLASH);
+
+		const requested = await recoverOverBudgetChain([first, paid, second], provider =>
+			provider === "anthropic"
+				? subscriptionWithRunway(1)
+				: provider === paid.provider
+					? { state: "unknown", accounts: [] }
+					: subscriptionAtReserve,
+		);
+
+		expect(requested).toEqual([`${paid.provider}/${paid.id}`]);
+	});
+
+	it("still takes a reserved fallback entry when usage-aware fallback is off", async () => {
+		const health = vi
+			.spyOn(h.registry.authStorage.health, "model")
+			.mockResolvedValue({ state: "reserve", accounts: [] });
+		const { session, requested } = h.fallback({
+			chains: [MINI],
+			settings: { "retry.usageAwareFallback": false },
+			respond: { [SONNET]: { throw: OVERLOADED_503 } },
+		});
+
+		await turn(session, "Use the configured chain as written");
+
+		expect(requested).toContain(MINI);
+	});
+
 	it("walks the fallback chain when the primary provider has no credential, then restores it once one returns", async () => {
 		let primaryCredential = false;
 		const getApiKey = h.registry.getApiKey.bind(h.registry);

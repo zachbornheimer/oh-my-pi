@@ -580,6 +580,9 @@ export class LocalProtocolHandler implements ProtocolHandler {
 			throw new Error("No session - local:// unavailable");
 		}
 
+		const sourceDir = context?.session?.seanceSourceArtifactsDir ?? context?.seanceSourceArtifactsDir;
+		const seanceOpts = sourceDir ? { getArtifactsDir: () => sourceDir, getSessionId: () => null } : undefined;
+
 		// A `local://<id>.log` pointer outlives its spill: pruned results keep the
 		// pointer, and a session's root can move out from under one. Resolving a
 		// missing (or never-written) spill to the reclaimed-spill notice keeps the
@@ -592,7 +595,11 @@ export class LocalProtocolHandler implements ProtocolHandler {
 			const bareUrl = parseInternalUrl(`local://${spillId}.log`);
 			// A branch seeds this root in the background; the manager's lookup settles only once it has.
 			await context?.session?.getArtifactManager?.()?.getPath(String(spillId));
-			const present = await locateLocalTarget(bareUrl, opts, false);
+			// A seance consult reads its source session's spills too, so probe the
+			// consulted source root before declaring the region gone.
+			const present =
+				(await locateLocalTarget(bareUrl, opts, false)) ??
+				(seanceOpts ? await locateLocalTarget(bareUrl, seanceOpts, false) : null);
 			const size =
 				present === null
 					? 0
@@ -614,7 +621,20 @@ export class LocalProtocolHandler implements ProtocolHandler {
 			url = bareUrl;
 		}
 
-		const resolved = await resolveLocalTarget(url, opts);
+		let resolved: ResolvedLocalTarget;
+		try {
+			resolved = await resolveLocalTarget(url, opts);
+		} catch (error) {
+			if (
+				!seanceOpts ||
+				!(isEnoent(error) || (error instanceof Error && error.message.startsWith("Local file not found:")))
+			) {
+				throw error;
+			}
+			// The consult's own root holds no bytes for this artifact; read the
+			// consulted source session's copy instead.
+			resolved = await resolveLocalTarget(url, seanceOpts);
+		}
 		if (resolved.kind === "listing") {
 			return buildListing(url, resolved.root);
 		}

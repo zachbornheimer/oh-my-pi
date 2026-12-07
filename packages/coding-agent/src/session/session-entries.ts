@@ -17,6 +17,7 @@ import type { ConfiguredThinkingLevel } from "../utils/render-utils";
 import type { CompactionMethod } from "./compaction-methods";
 import type { WorkPoolYieldItem } from "../task/workpool-yield";
 import type { RetryFallbackRole } from "./retry-fallback-chains";
+import type { HostEventKind, HostEventTrigger } from "./host-events";
 import type { RuntimeIdentity } from "./runtime-identity";
 
 export const CURRENT_SESSION_VERSION = 3;
@@ -121,6 +122,11 @@ export interface SessionHeader {
 	inheritedThroughEntryId?: string;
 	/** Spend this session already held when it was forked: its counters start from zero above it. */
 	forkBaseline?: SessionSpend;
+	/**
+	 * Source session file of a read-only seance fork. Its artifacts stay in the
+	 * source: `history://`, `artifact://`, and `agent://` read them from there.
+	 */
+	seanceSource?: string;
 }
 
 /** A session's spend as the status line bills it: its own calls, its subagent tree's, and their AI credits. */
@@ -406,6 +412,7 @@ declare module "@oh-my-pi/pi-agent-core/compaction/entries" {
 	interface CustomCompactionSessionEntries {
 		titleChange: TitleChangeEntry;
 		credentialPin: CredentialPinEntry;
+		hostEvent: HostEventEntry;
 		modelUsage: ModelUsageEntry;
 		samplingChange: SamplingChangeEntry;
 	}
@@ -434,6 +441,16 @@ export interface CredentialPinEntry extends SessionEntryBase {
 	provider: string;
 	/** `credentialPinHash()` of the serving account's identity + scope tuple. */
 	hash: string;
+}
+
+/**
+ * A change to the omp process around this session: a part of the host reloaded, or the session was
+ * resumed. Read by `/session` to list reloads and resumes. Carries no conversation content.
+ */
+export interface HostEventEntry extends SessionEntryBase {
+	type: "host_event";
+	kind: HostEventKind;
+	trigger: HostEventTrigger;
 }
 
 /**
@@ -564,6 +581,7 @@ export type SessionEntry =
 	| SessionInitEntry
 	| ModeChangeEntry
 	| CredentialPinEntry
+	| HostEventEntry
 	| ResetBoundaryEntry;
 
 /** Leaf selected when replaying one entry; an off-branch entry restores the active leaf captured at append time. */
