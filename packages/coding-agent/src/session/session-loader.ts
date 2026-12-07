@@ -10,6 +10,7 @@ import {
 	isEnotdir,
 	isRecord,
 	parseJsonlLenient,
+	tryParseJson,
 } from "@oh-my-pi/pi-utils";
 import * as snapcompact from "@oh-my-pi/snapcompact";
 import { Semaphore } from "../task/parallel";
@@ -27,6 +28,7 @@ import type { FileEntry, RawFileEntry, SessionEntry, SessionHeader } from "./ses
 import { migrateToCurrentVersion } from "./session-migrations";
 import { isExternalizableImagePosition, isPersistenceTruncatedString } from "./session-persistence";
 import { FileSessionStorage, type SessionStorage } from "./session-storage";
+import { requireResolvedSessionStorage } from "./session-storage-env";
 import { enotdir } from "./session-storage-errors";
 import { readSessionHeaderPrefix } from "./session-header-id";
 import {
@@ -189,9 +191,29 @@ export function parseSessionContent(content: string): SessionLoadResult {
 	};
 }
 
+const SQL_HEADER_PREFIX_BYTES = 1024 * 1024;
+
+/** The session id from a bounded SQL prefix, past the optional title slot. */
+async function readSqlHeaderId(filePath: string, storage: SessionStorage): Promise<string | undefined> {
+	const [prefix] = await storage.readTextSlices(filePath, SQL_HEADER_PREFIX_BYTES, 0);
+	const firstEnd = prefix.indexOf("\n");
+	const tooLarge = () =>
+		new Error(`Session header at "${filePath}" exceeds the ${SQL_HEADER_PREFIX_BYTES}-byte prefix bound.`);
+	if (firstEnd < 0) throw tooLarge();
+	let line = prefix.slice(0, firstEnd);
+	if (parseTitleSlotLine(line)) {
+		const headerEnd = prefix.indexOf("\n", firstEnd + 1);
+		if (headerEnd < 0) throw tooLarge();
+		line = prefix.slice(firstEnd + 1, headerEnd);
+	}
+	const header = tryParseJson<SessionHeader>(line);
+	return header?.type === "session" && typeof header.id === "string" ? header.id : undefined;
+}
+
 /** Read the session id from the header without parsing the rest of the transcript. */
-export async function readSessionHeaderId(filePath: string): Promise<string | undefined> {
+export async function readSessionHeaderId(filePath: string, storage?: SessionStorage): Promise<string | undefined> {
 	try {
+		if (storage && !(storage instanceof FileSessionStorage)) return readSqlHeaderId(filePath, storage);
 		return (await readSessionHeaderPrefix(filePath))?.header.id;
 	} catch (err) {
 		if (isEnoent(err) || isEnotdir(err) || isEisdir(err)) return undefined;
@@ -233,7 +255,7 @@ export async function visitEntriesFromFileStream(
 		}
 		bytesSinceYield = 0;
 		entriesSinceYield = 0;
-		await setImmediate();
+		await Bun.sleep(0);
 	};
 
 	const hasPayload = (bytes: Uint8Array, start: number, end: number): boolean => {
@@ -508,7 +530,7 @@ export async function hasFileAsPathComponent(filePath: string): Promise<boolean>
 /** Load and validate a session while retaining malformed-record diagnostics. */
 export async function loadSessionFile(
 	filePath: string,
-	storage: SessionStorage = new FileSessionStorage(),
+	storage: SessionStorage = requireResolvedSessionStorage(),
 	options: LoadSessionOptions = {},
 ): Promise<SessionLoadResult> {
 	try {
@@ -548,7 +570,7 @@ export async function loadSessionFile(
  */
 export async function loadEntriesFromFile(
 	filePath: string,
-	storage: SessionStorage = new FileSessionStorage(),
+	storage: SessionStorage = requireResolvedSessionStorage(),
 	options?: { throwIfMissing?: boolean },
 ): Promise<FileEntry[]> {
 	return (await loadSessionFile(filePath, storage, options)).entries;
@@ -561,7 +583,7 @@ export async function loadEntriesFromFile(
 export async function visitEntriesFromFile(
 	filePath: string,
 	visit: (entry: FileEntry) => void | boolean,
-	storage: SessionStorage = new FileSessionStorage(),
+	storage: SessionStorage = requireResolvedSessionStorage(),
 ): Promise<void> {
 	const size = storage.statSync(filePath).size;
 	if (shouldStreamEntries(storage, size)) {

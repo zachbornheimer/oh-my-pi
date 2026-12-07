@@ -110,6 +110,7 @@ import { SKILL_PROMPT_MESSAGE_TYPE, usageContextTokens } from "../session/messag
 import type { CompletionJournal } from "../session/model-usage-journal";
 import { canArmPrewalkHandoff } from "../session/prewalk";
 import { hasConversationalHistory, SessionManager } from "../session/session-manager";
+import type { SessionStorage } from "../session/session-storage";
 import { truncateTail } from "../tools/streaming-output";
 import {
 	AUTO_THINKING,
@@ -160,6 +161,7 @@ import {
 	TASK_SUBAGENT_LIFECYCLE_CHANNEL,
 	TASK_SUBAGENT_PROGRESS_CHANNEL,
 } from "./types";
+import type { PreparedSeanceSession } from "./seance";
 import {
 	type AgentProgress,
 	type AgentStreaming,
@@ -209,6 +211,8 @@ import {
 	cfgCompactionThresholdPercent,
 	cfgCompactionThresholdTokens,
 } from "../session/context-settings";
+import { resolveSessionStorage } from "../session/session-storage-env";
+import { seanceIsolationOptions } from "./seance-policy";
 
 export type { YieldItem } from "./task-details";
 
@@ -506,6 +510,7 @@ export interface ExecutorOptions {
 	 */
 	steps?: string[];
 	assignment?: string;
+	preparedSession?: PreparedSeanceSession;
 	/** Shared background from the task call (`task.batch`), rendered into the subagent's system prompt. */
 	context?: string;
 	/**
@@ -693,6 +698,8 @@ export interface ExecutorOptions {
 	 * artifacts directory (no per-subagent subdir).
 	 */
 	parentArtifactManager?: ArtifactManagerApi;
+	/** Storage backend for this subagent's session. Subagents inherit this from their parent. */
+	sessionStorage?: SessionStorage;
 	parentHindsightSessionState?: HindsightSessionStateApi;
 	parentMnemopiSessionState?: MnemopiSessionStateApi;
 	/**
@@ -4952,9 +4959,9 @@ interface SubagentSessionSpec {
 		| "resolveServiceTierByFamily"
 		| "onFirstChatDispatch"
 	>;
+	preparedSession?: Pick<PreparedSeanceSession, "promptSuffix">;
 	prompt: SubagentPromptInputs;
 }
-
 /** Launch-only session inputs: a revived session restores these from its transcript or goes without. */
 interface SubagentLaunchInputs {
 	workPoolYieldItems: readonly WorkPoolYieldItem[];
@@ -5030,7 +5037,8 @@ function buildSubagentSessionOptions(
 			// Per-spawn text (context, worktree, IRC roster) goes after the trailing
 			// `<project-context>` block so spawns of the same agent share the static
 			// prompt prefix as a cache hit.
-			return [...defaultPrompt, subagentPrompt];
+			const seancePrompt = spec.preparedSession?.promptSuffix(inputs.model);
+			return [...defaultPrompt, subagentPrompt, ...(seancePrompt ? [seancePrompt] : [])];
 		},
 	};
 }
@@ -5192,10 +5200,24 @@ function createDispatchModelGuard(inputs: DispatchModelGuardInputs): (model: Mod
  * this path too. Built at module scope and handed nothing but `capture`: JSC keeps an enclosing
  * function's `arguments` reachable from its arrow closures, so any extra parameter would be pinned.
  */
+/** Opens a subagent's session file in the process-wide session store. */
+async function openSubagentSession(
+	sessionFile: string,
+	initialCwd: string,
+	parentSession: string | undefined,
+): Promise<SessionManager> {
+	const storage = await resolveSessionStorage();
+	return SessionManager.open(sessionFile, undefined, storage, {
+		initialCwd,
+		parentSession,
+		suppressBreadcrumb: true,
+	});
+}
+
 function createWarmSubagentReviver(capture: WarmReviveCapture): AgentReviver {
 	return async expectedAgentRef => {
 		const { id } = capture.spec.prompt;
-		const reopened = await SessionManager.open(capture.sessionFile, undefined, undefined, {
+		const reopened = await SessionManager.open(capture.sessionFile, undefined, await resolveSessionStorage(), {
 			suppressBreadcrumb: true,
 			throwIfMissing: true,
 		});
@@ -5239,7 +5261,10 @@ function createWarmSubagentReviver(capture: WarmReviveCapture): AgentReviver {
 		// transcript restores the effort, and the spawn selection only backs the model up when it is
 		// unavailable. The spawn's prewalk stays configured; the coordinator sees it was spent.
 		// A per-call worker never switches models, so its warm revive never prepends a session-local switch.
-		const sessionLocalModel = capture.perCallModel ? undefined : reopened.getSessionLocalModelChange()?.model;
+		const sessionLocalModel =
+			capture.spec.preparedSession || capture.perCallModel
+				? undefined
+				: reopened.getSessionLocalModelChange()?.model;
 		try {
 			try {
 				const options = buildSubagentSessionOptions(
@@ -5395,6 +5420,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 		signal,
 		onProgress,
 	} = options;
+	const preparedSession = options.preparedSession;
 	const cleanupGraceMs = options.cleanupGraceMs ?? TASK_ABORT_CLEANUP_GRACE_MS;
 	const structured = usesYield(outputSchema);
 	const startTime = Date.now();
@@ -5442,10 +5468,12 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 	// spawn's owner is its parent subagent) and lands on the child's
 	// `modelRoles.advisor`. The expanded pattern is also what the session
 	// contract persists, so cold revival under root settings reuses it.
-	const advisorSelection = resolveAgentAdvisorSelection({
-		settingsOverride: cfgTaskAgentAdvisor.get(settings)[agent.name],
-		agentAdvisor: agent.advisor,
-	});
+	const advisorSelection = preparedSession
+		? undefined
+		: resolveAgentAdvisorSelection({
+				settingsOverride: cfgTaskAgentAdvisor.get(settings)[agent.name],
+				agentAdvisor: agent.advisor,
+			});
 	const advisorRolePattern = advisorSelection?.model
 		? resolveAgentAdvisorRolePattern(advisorSelection.model, settings)
 		: undefined;
@@ -5474,7 +5502,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 	const { softRequestBudget, softRequestBudgetNotice } = softRequestBudgetFor(agent.name, settings);
 	const parentDepth = options.taskDepth ?? 0;
 	const childDepth = parentDepth + 1;
-	const restrictToolNames = options.restrictToolNames === true;
+	const restrictToolNames = options.restrictToolNames === true || preparedSession !== undefined;
 	const atMaxDepth = maxRecursionDepth >= 0 && childDepth >= maxRecursionDepth;
 
 	// Add tools if specified. Unstructured runs never get `yield`, even when
@@ -6025,8 +6053,10 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 					// MCP proxies are minted per build as `mcpTools` in buildSubagentSessionOptions.
 					customTools: options.customTools,
 					localProtocolOptions: options.localProtocolOptions,
+					...(preparedSession ? seanceIsolationOptions(effectiveCwd) : {}),
 					telemetry: subagentTelemetry,
 				},
+				preparedSession,
 				prompt: {
 					id,
 					model: progress.resolvedModel,
@@ -6332,6 +6362,10 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 				error = err instanceof Error ? err.stack || err.message : String(err);
 			}
 		} finally {
+			if (preparedSession && sessionFile && readyAt === undefined) {
+				const storage = options.sessionStorage ?? (await resolveSessionStorage());
+				if (await storage.exists(sessionFile)) await storage.unlink(sessionFile);
+			}
 			const cleanupDeadlineAt = Date.now() + cleanupGraceMs;
 			const cleanupChangeStatus =
 				worktree === undefined
@@ -6409,12 +6443,15 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 				if (options.keepAlive !== false) {
 					attachIrcWakeTurnMonitor(session, wakeOptions);
 				}
+				const failedConsult = preparedSession && readyAt === undefined;
+				const failedConsultRef = failedConsult ? AgentRegistry.global().get(id) : undefined;
+				const ownsFailedConsultRef = failedConsultRef?.session === session;
 				await finalizeSubagentLifecycle({
 					id,
 					session,
 					aborted,
 					abortKind: monitor.abortKind(),
-					keepAlive: options.keepAlive !== false,
+					keepAlive: options.keepAlive !== false && !(preparedSession && readyAt === undefined),
 					isolated: worktree !== undefined,
 					agentIdleTtlMs,
 					reviveSession,
@@ -6425,6 +6462,7 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 						deferCleanup(completion);
 					},
 				});
+				if (ownsFailedConsultRef) AgentRegistry.global().unregister(id, failedConsultRef);
 			}
 			if (jobManager) {
 				if (deferredSessionShutdown) {

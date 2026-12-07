@@ -697,7 +697,14 @@ describe("runSubprocess names the main session of its subagent tree", () => {
 
 	describe("through a revive", () => {
 		const MOCK_API_SOURCE = "test/executor-pass-through-root-session";
-		const ENV_KEYS = ["HOME", "PI_CODING_AGENT_DIR", "OMP_PROFILE", "PI_PROFILE"] as const;
+		const ENV_KEYS = [
+			"HOME",
+			"PI_CODING_AGENT_DIR",
+			"OMP_PROFILE",
+			"PI_PROFILE",
+			"ATASK_BIN",
+			"OMP_ATASK_STATE_DIR",
+		] as const;
 		/** The grandchild's assignment: no other prompt holds it, so it marks the grandchild's own requests. */
 		const GRANDCHILD_TASK = `omp-test-grandchild-${Bun.randomUUIDv7("hex")}`;
 		let savedEnv: Record<string, string | undefined> = {};
@@ -757,6 +764,15 @@ describe("runSubprocess names the main session of its subagent tree", () => {
 			const artifactsDir = path.join(scratch, "artifacts");
 			await fs.promises.mkdir(cwd, { recursive: true });
 			await fs.promises.mkdir(artifactsDir, { recursive: true });
+			// This regression exercises provenance, not objective creation: the child edits under its live caller claim.
+			const ataskFixture = path.join(scratch, "atask-fixture");
+			await Bun.write(
+				ataskFixture,
+				`#!${process.execPath}\nconsole.log(JSON.stringify({ok:true,result:{id:"at-provenance",status:"claimed",attempt:{lease_active:true,workspace:process.cwd()}}}));\n`,
+			);
+			await fs.promises.chmod(ataskFixture, 0o700);
+			process.env.ATASK_BIN = ataskFixture;
+			process.env.OMP_ATASK_STATE_DIR = scratch;
 			const authStorage = createInMemoryAuthStorage();
 			authStorage.keys.setRuntime("mock", "test-key");
 			const modelRegistry = new ModelRegistry(authStorage);
@@ -780,7 +796,13 @@ describe("runSubprocess names the main session of its subagent tree", () => {
 							{
 								type: "toolCall",
 								name: "task",
-								arguments: { agent: "task", name: "Grand", task: GRANDCHILD_TASK, solutionSpace: "One line." },
+								arguments: {
+									agent: "task",
+									name: "Grand",
+									task: GRANDCHILD_TASK,
+									solutionSpace: "One line.",
+									ataskId: "at-provenance",
+								},
 							},
 						],
 					};
@@ -883,6 +905,7 @@ describe("runSubprocess names the main session of its subagent tree", () => {
 				revived = localSession(await reviver(ref));
 				await run.wake(revived);
 
+				expect(grandchild(), "the checked grandchild must spawn rather than return a task refusal").toBeDefined();
 				expect(grandchild()?.history?.rootSessionId).toBe(ROOT_SESSION_ID);
 			} finally {
 				await revived?.dispose();
