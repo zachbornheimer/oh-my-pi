@@ -58,3 +58,4 @@ fix/archive-explicit-file-readers
 fix/assembled-release-format
 fix/move-notice-context
 feat/completion-gates
+feat/pasted-image-path-over-ssh
