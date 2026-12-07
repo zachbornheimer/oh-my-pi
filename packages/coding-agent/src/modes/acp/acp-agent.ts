@@ -3409,7 +3409,8 @@ export class AcpAgent implements Agent {
 					if (!apiKey) {
 						return false;
 					}
-					await record.session.setModel(model);
+					const role = record.session.sessionManager.getLastModelChangeRole({ skipEphemeral: true });
+					await record.session.setModel(model, role && role !== "default" ? role : "default");
 					return true;
 				},
 				getThinkingLevel: () => record.session.thinkingLevel,
