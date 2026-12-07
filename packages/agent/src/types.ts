@@ -993,6 +993,12 @@ export type AgentMessage = Message | CustomAgentMessages[keyof CustomAgentMessag
 /**
  * Agent state containing all configuration and conversation data.
  */
+/** A finalized answer withheld by a host hook, not approved conversation history. */
+export interface IncompleteAssistantMessage {
+	kind: "assistant_message_rejected";
+	reason: string;
+	message: AssistantMessage;
+}
 export interface AgentState {
 	systemPrompt: string[];
 	model: Model;
@@ -1004,6 +1010,7 @@ export interface AgentState {
 	streamMessage: AgentMessage | null;
 	pendingToolCalls: Set<string>;
 	error?: string;
+	incomplete?: IncompleteAssistantMessage;
 }
 
 export interface AgentToolResult<T = any, _TInput = unknown> {
@@ -1307,6 +1314,8 @@ export type AgentEvent =
 	| {
 			type: "agent_end";
 			messages: AgentMessage[];
+			/** Host review failed or was cancelled; no approved answer was published. */
+			incomplete?: IncompleteAssistantMessage;
 			/** Present iff `AgentTelemetryConfig` was supplied on this run. */
 			telemetry?: AgentRunSummary;
 			coverage?: AgentRunCoverage;

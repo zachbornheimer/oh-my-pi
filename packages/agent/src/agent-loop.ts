@@ -179,6 +179,16 @@ const MAX_SOFT_TOOL_ESCALATIONS = 3;
  * tool requirement. `Agent` marks the turn's error message `errorFromAgentLoop`
  * so recovery does not report it as a failed request.
  */
+/** A host rewrite rejection must not be classified or retried as a provider failure. */
+export class AssistantMessageRejectedError extends Error {
+	constructor(
+		readonly messageSnapshot: AssistantMessage,
+		reason: string,
+	) {
+		super(reason);
+		this.name = "AssistantMessageRejectedError";
+	}
+}
 export class AgentLoopError extends Error {
 	constructor(message: string) {
 		super(message);
