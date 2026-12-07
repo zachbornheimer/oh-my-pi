@@ -2522,7 +2522,12 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 	// patterns, which can also be raw aggregator IDs or resolve through aliases.
 	const sessionModelStrings =
 		!hasExplicitModel && hasExistingSession
-			? getRestorableSessionModels(existingSession.models, sessionManager.getLastModelChangeRole())
+			? getRestorableSessionModels(
+					existingSession.models,
+					sessionManager.getLastModelChangeRole(),
+					cfgRetryFallbackChains.get(settings),
+					sessionManager.getLastModelChangeRole({ skipEphemeral: true }),
+				)
 			: [];
 	const modelMatchPreferences = getModelMatchPreferences(settings);
 	const defaultRoleValue = settings.getModelRole("default");
