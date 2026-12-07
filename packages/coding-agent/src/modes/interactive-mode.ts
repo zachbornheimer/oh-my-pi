@@ -306,6 +306,7 @@ import { imageLinksForMessage, UiHelpers } from "./utils/ui-helpers";
 
 import {
 	askTimeoutMs,
+	cfgAutostopAfter,
 	cfgAutocompleteMaxVisible,
 	cfgComposerPredictionAlternatives,
 	cfgComposerPredictions,
@@ -1631,6 +1632,12 @@ export class InteractiveMode implements InteractiveModeContext {
 				hardwareCursor: cfgShowHardwareCursor.get(settings),
 				imeSafeCursor: cfgTuiImeSafeCursor.get(settings),
 			});
+		this.#frame.keepAliveOnDisconnect = cfgAutostopAfter.get(this.settings) === "never";
+		this.#eventBusUnsubscribers.push(
+			cfgAutostopAfter.listen(this.settings, value => {
+				this.#frame.keepAliveOnDisconnect = value === "never";
+			}),
+		);
 		this.keybindings = KeybindingsManager.inMemory();
 		this.agent = session.agent;
 		this.#version = version;
