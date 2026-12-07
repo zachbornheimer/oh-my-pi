@@ -77,7 +77,7 @@ describe("search tools with external URL paths", () => {
 			"https://example.com/notes.txt",
 		],
 	])("search %s", async (_name, input, canonical) => {
-		const { tool, request } = await toolWith("grep", canonical, "alpha\nremote needle\nomega\n");
+		const { tool, request } = await toolWith("find", canonical, "alpha\nremote needle\nomega\n");
 		const text = resultText(await tool.execute("search-url", { pattern: "remote needle", path: input }));
 		expect(text).toContain("remote needle");
 		expect(text).not.toContain("Cannot search external URL");
@@ -86,7 +86,7 @@ describe("search tools with external URL paths", () => {
 
 	it("refetches the same URL before each search", async () => {
 		let body = "first needle\n";
-		const { tool, request } = await toolWith("grep", "https://example.com/live.txt", () => body);
+		const { tool, request } = await toolWith("find", "https://example.com/live.txt", () => body);
 		const args = { pattern: "first|second", path: "https://example.com/live.txt" };
 		const first = await tool.execute("search-url-first", args);
 		body = "second needle\n";
@@ -100,7 +100,7 @@ describe("search tools with external URL paths", () => {
 
 	it("search applies URL line-range selectors after materialization", async () => {
 		const { tool } = await toolWith(
-			"grep",
+			"find",
 			"https://example.com/notes.txt",
 			"outside before\nremote needle\noutside after\n",
 		);
@@ -141,7 +141,7 @@ describe("search tools with external URL paths", () => {
 		["an existing local directory named like a www. host", "www.example.com", "notes.txt"],
 		["plain relative paths", "src", "notes.txt"],
 	])("search prefers %s over URL materialization", async (_name, dir, file) => {
-		const { tool, request } = await toolWith("grep", `https://${dir}/`, "remote body\n");
+		const { tool, request } = await toolWith("find", `https://${dir}/`, "remote body\n");
 		await Bun.write(path.join(testDir, dir, file), "local needle\n");
 		const target = dir === "src" ? `${dir}/${file}` : dir;
 		expect(resultText(await tool.execute("search-local", { pattern: "local needle", path: target }))).toContain(
@@ -151,7 +151,7 @@ describe("search tools with external URL paths", () => {
 	});
 
 	it("search rejects unsupported URL schemes explicitly", async () => {
-		const { tool } = await toolWith("grep", "ftp://example.com/notes.txt", "remote body\n");
+		const { tool } = await toolWith("find", "ftp://example.com/notes.txt", "remote body\n");
 		await expect(
 			tool.execute("search-url-ftp", { pattern: "needle", path: "ftp://example.com/notes.txt" }),
 		).rejects.toThrow("Cannot search external URL");
