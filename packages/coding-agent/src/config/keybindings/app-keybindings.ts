@@ -26,6 +26,7 @@ interface AppKeybindings {
 	"app.local.open": true;
 	"app.message.followUp": true;
 	"app.retry": true;
+	"app.draft.stash": true;
 	"app.message.dequeue": true;
 	"app.btw.inject": true;
 	"app.clipboard.pasteImage": true;
@@ -181,6 +182,10 @@ export const KEYBINDINGS = {
 		// fold into plain Enter. The idle "F5 to Retry" status row advertises it.
 		defaultKeys: ["f5", "alt+r"],
 		description: "Retry last failed assistant turn",
+	},
+	"app.draft.stash": {
+		defaultKeys: "alt+s",
+		description: "Stash draft, or restore the newest stash when empty",
 	},
 	"app.message.dequeue": {
 		// Shift+Up is listed alongside Alt+Up because macOS Terminal.app consumes Option
