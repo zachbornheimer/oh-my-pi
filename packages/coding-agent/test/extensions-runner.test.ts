@@ -3224,4 +3224,15 @@ describe("ExtensionRunner", () => {
 			expect(result).toEqual({ preserveData: { shared: "second", onlyA: true } });
 		});
 	});
+
+	it("restarts in place only when the host supplies a restart action", async () => {
+		const { runner } = await setup();
+		init(runner);
+		expect(runner.createContext().restart()).toBe(false);
+
+		const restart = vi.fn();
+		init(runner, { context: { restart } });
+		expect(runner.createContext().restart()).toBe(true);
+		expect(restart).toHaveBeenCalledTimes(1);
+	});
 });
