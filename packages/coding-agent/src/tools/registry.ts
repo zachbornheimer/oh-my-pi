@@ -64,8 +64,6 @@ import { EvalTool } from "./eval";
 import { resolveEvalBackends } from "./eval-backends";
 import { GithubTool } from "./gh";
 import { GitlabTool } from "./gl";
-import { GlobTool } from "./glob";
-import { GrepTool } from "./grep";
 import { isSessionIrcEnabled } from "../irc/messaging";
 import { FindTool, isFindEnabled } from "./jfind";
 import { LearnTool } from "./learn";
@@ -93,11 +91,8 @@ import {
 	cfgAsyncEnabled,
 	cfgCheckpointEnabled,
 	cfgDebugEnabled,
-	cfgFindEnabled,
 	cfgGithubEnabled,
 	cfgGitlabEnabled,
-	cfgGlobEnabled,
-	cfgGrepEnabled,
 	cfgLaunchEnabled,
 	cfgSecurityEnabled,
 	cfgTodoEnabled,
@@ -628,8 +623,6 @@ export const BUILTIN_TOOLS: Record<BuiltinToolName, ToolFactory> = {
 	eval: s => new EvalTool(s),
 	github: GithubTool.createIf,
 	gitlab: GitlabTool.createIf,
-	glob: s => new GlobTool(s, { rootPathAlias: true }),
-	grep: s => new GrepTool(s),
 	find: s => new FindTool(s),
 	lsp: LspTool.createIf,
 	checkpoint: CheckpointTool.createIf,
@@ -705,7 +698,7 @@ export function resolveBuiltinToolPlan(session: ToolSession, toolNames?: string[
 async function buildBuiltinToolPlan(
 	session: ToolSession,
 	toolNames?: string[],
-	resolveAutoFind?: CreateToolsOptions["resolveAutoFind"],
+	_resolveAutoFind?: CreateToolsOptions["resolveAutoFind"],
 ): Promise<BuiltinToolPlan> {
 	const restrictToolNames = session.restrictToolNames === true;
 	const includeYield = session.requireYieldTool === true;
@@ -770,7 +763,7 @@ async function buildBuiltinToolPlan(
 		if (
 			cfgCompactionExperimentalContextManagement.get(session.settings) &&
 			requestedTools.includes("read") &&
-			requestedTools.includes("grep")
+			requestedTools.includes("find")
 		) {
 			if (!requestedTools.includes("context_notes")) requestedTools.push("context_notes");
 			if (!requestedTools.includes("new_context")) requestedTools.push("new_context");
@@ -779,7 +772,7 @@ async function buildBuiltinToolPlan(
 			requestedTools.push("goal");
 		}
 		if (
-			requestedTools.includes("grep") &&
+			requestedTools.includes("find") &&
 			!requestedTools.includes("ast_grep") &&
 			cfgAstGrepEnabled.get(session.settings)
 		) {
@@ -839,8 +832,6 @@ async function buildBuiltinToolPlan(
 		if (name === "debug") return cfgDebugEnabled.get(session.settings);
 		if (name === "todo")
 			return (!includeYield || session.prewalkArmed === true) && cfgTodoEnabled.get(session.settings);
-		if (name === "glob") return cfgGlobEnabled.get(session.settings);
-		if (name === "grep") return cfgGrepEnabled.get(session.settings);
 		if (name === "find") return isFindEnabled(session);
 		if (name === "github") return cfgGithubEnabled.get(session.settings);
 		if (name === "gitlab") return cfgGitlabEnabled.get(session.settings);
@@ -887,17 +878,8 @@ async function buildBuiltinToolPlan(
 		requestedTools.push("yield");
 	}
 
-	const initialAutoFind =
-		resolveAutoFind &&
-		(requestedTools === undefined || requestedTools.includes("find")) &&
-		cfgFindEnabled.get(session.settings) === "auto"
-			? await resolveAutoFind()
-			: undefined;
-	// An initial probe never overrides the live predicate used by reconcile.
-	const isAllowedForCreation =
-		initialAutoFind === undefined || cfgFindEnabled.get(session.settings) !== "auto"
-			? isToolAllowed
-			: (name: string) => (name === "find" ? initialAutoFind : isToolAllowed(name));
+	// Exact modes remain available independently of semantic judge detection.
+	const isAllowedForCreation = isToolAllowed;
 	const names = requestedTools?.filter(
 		name => (name in BUILTIN_TOOLS || name in HIDDEN_TOOLS) && isAllowedForCreation(name),
 	) ?? [
