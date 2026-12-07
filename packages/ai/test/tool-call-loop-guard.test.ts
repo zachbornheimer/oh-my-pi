@@ -49,7 +49,7 @@ describe("ToolCallLoopGuard", () => {
 	test("detects the fifth consecutive identical tool call", () => {
 		const guard = guardOf(5, ["job", "irc"]);
 		const call = { name: "bash", args: { command: "pytest -q", timeout: 120 }, result: "1263 passed, 4 skipped" };
-		const detections = Array.from({ length: 5 }, () => guard.recordTurn(turn([call])));
+		const detections = Array.from({ length: 5 }, () => guard.recordTurn(turn([call], "Running the suite.")));
 		expect(detections.slice(0, 4)).toEqual([null, null, null, null]);
 		expect(detections[4]).toEqual({
 			kind: "repeated_tool_call",
@@ -106,9 +106,11 @@ describe("ToolCallLoopGuard", () => {
 
 	test("canonicalizes argument key order and ignores harness intent fields", () => {
 		const guard = guardOf(2);
-		expect(guard.recordTurn(turn([{ name: "read", args: { path: "a.ts", [INTENT_FIELD]: "first" } }]))).toBeNull();
 		expect(
-			guard.recordTurn(turn([{ name: "read", args: { [INTENT_FIELD]: "second", path: "a.ts" } }])),
+			guard.recordTurn(turn([{ name: "read", args: { path: "a.ts", [INTENT_FIELD]: "first" } }], "Reading.")),
+		).toBeNull();
+		expect(
+			guard.recordTurn(turn([{ name: "read", args: { [INTENT_FIELD]: "second", path: "a.ts" } }], "Reading.")),
 		).toMatchObject({
 			toolName: "read",
 			count: 2,
@@ -127,8 +129,55 @@ describe("ToolCallLoopGuard", () => {
 
 	test("re-detects continued identical calls past the threshold (issue #12564)", () => {
 		const guard = guardOf(2);
-		const counts = Array.from({ length: 4 }, () => guard.recordTurn(turn([{ name: "todo" }]))?.count ?? null);
+		const counts = Array.from(
+			{ length: 4 },
+			() => guard.recordTurn(turn([{ name: "todo" }], "Updating."))?.count ?? null,
+		);
 		expect(counts).toEqual([null, 2, 3, 4]);
+	});
+
+	test("does not trip identical calls whose assistant text is empty", () => {
+		const guard = guardOf(5);
+		const call = {
+			name: "editor",
+			args: { path: "/tmp/t.ts", edits: [{ op: "replace", to: 63 }] },
+			result: "content is required",
+			isError: true,
+		};
+		const detections = Array.from({ length: 8 }, (_, i) => {
+			const recorded = turn([call]);
+			recorded.message.content.unshift({ type: "thinking", thinking: `Plan ${i}: add the missing content field.` });
+			return guard.recordTurn(recorded);
+		});
+		expect(detections).toEqual([null, null, null, null, null, null, null, null]);
+	});
+
+	test("whitespace-only text does not continue an identical run", () => {
+		const guard = guardOf(2);
+		const call = { name: "editor", args: { path: "/tmp/t.ts" }, result: "content is required", isError: true };
+		expect([turn([call], "   "), turn([call], "\n")].map(t => guard.recordTurn(t))).toEqual([null, null]);
+	});
+
+	test("a non-empty text turn after empty retries starts a fresh count", () => {
+		const guard = guardOf(3);
+		const call = { name: "editor", args: { path: "/tmp/t.ts" }, result: "content is required", isError: true };
+		expect(guard.recordTurn(turn([call]))).toBeNull();
+		expect(guard.recordTurn(turn([call]))).toBeNull();
+		expect(guard.recordTurn(turn([call], "Retrying the edit."))).toBeNull();
+		expect(guard.recordTurn(turn([call], "Retrying the edit."))).toBeNull();
+		expect(guard.recordTurn(turn([call], "Retrying the edit."))).toMatchObject({
+			kind: "repeated_tool_call",
+			toolName: "editor",
+			count: 3,
+		});
+	});
+
+	test("changing assistant text resets an otherwise identical run", () => {
+		const guard = guardOf(2);
+		const call = { name: "bash", args: { command: "pytest -q" }, result: "failed" };
+		expect(guard.recordTurn(turn([call], "First."))).toBeNull();
+		expect(guard.recordTurn(turn([call], "Second."))).toBeNull();
+		expect(guard.recordTurn(turn([call], "Second."))).toMatchObject({ count: 2 });
 	});
 
 	test("ignores exempt polling tools", () => {
@@ -143,8 +192,11 @@ describe("ToolCallLoopGuard multi-call turns", () => {
 
 	test("counts consecutive identical multi-call batches toward the threshold", () => {
 		const guard = guardOf(3);
-		expect([batchA(), batchA()].map(calls => guard.recordTurn(turn(calls)))).toEqual([null, null]);
-		expect(guard.recordTurn(turn(batchA()))).toMatchObject({ toolName: "bash", count: 3 });
+		expect([batchA(), batchA()].map(calls => guard.recordTurn(turn(calls, "Running the batch.")))).toEqual([
+			null,
+			null,
+		]);
+		expect(guard.recordTurn(turn(batchA(), "Running the batch."))).toMatchObject({ toolName: "bash", count: 3 });
 	});
 
 	test("resets on a turn with no tool calls", () => {
@@ -196,7 +248,7 @@ describe("ToolCallLoopGuard multi-call turns", () => {
 			exemptTools: alias ? ["poll"] : ["wait", "grep"],
 			exemptionAlias: alias ? call => (call.name === "dispatch" ? "poll" : undefined) : undefined,
 		});
-		const pytest = () => turn([bash("pytest")]);
+		const pytest = () => turn([bash("pytest")], "Running pytest.");
 		const counts = [pytest(), between(), pytest(), between(), pytest()].map(t => guard.recordTurn(t)?.count ?? null);
 		expect(counts).toEqual(idle ? [null, null, 2, null, 3] : [null, null, null, null, null]);
 	});
@@ -207,8 +259,8 @@ describe("ToolCallLoopGuard multi-call turns", () => {
 			{ name: "read", args: { path: "a.ts" }, result: results ? "file contents" : undefined },
 			bash("echo a", results ? "command output" : undefined),
 		];
-		expect(guard.recordTurn(turn(mixed(false)))).toBeNull();
-		expect(guard.recordTurn(turn(mixed(true)))).toEqual({
+		expect(guard.recordTurn(turn(mixed(false), "Reading and running."))).toBeNull();
+		expect(guard.recordTurn(turn(mixed(true), "Reading and running."))).toEqual({
 			kind: "repeated_tool_call",
 			toolName: "bash",
 			count: 2,
@@ -227,8 +279,8 @@ describe("ToolCallLoopGuard multi-call turns", () => {
 			{ name: "dispatch", args: { target: "poll" } },
 			{ name: "dispatch", args: { target: "edit" } },
 		];
-		expect(guard.recordTurn(turn(calls))).toBeNull();
-		expect(guard.recordTurn(turn(calls))).toMatchObject({
+		expect(guard.recordTurn(turn(calls, "Dispatching."))).toBeNull();
+		expect(guard.recordTurn(turn(calls, "Dispatching."))).toMatchObject({
 			toolName: "dispatch",
 			count: 2,
 			argumentsSummary: '{"target":"edit"}',
@@ -237,8 +289,8 @@ describe("ToolCallLoopGuard multi-call turns", () => {
 
 	test("treats reordered parallel calls as the same batch", () => {
 		const guard = guardOf(2);
-		expect(guard.recordTurn(turn(batchA()))).toBeNull();
-		expect(guard.recordTurn(turn(batchA().reverse()))).toMatchObject({ count: 2 });
+		expect(guard.recordTurn(turn(batchA(), "Same batch."))).toBeNull();
+		expect(guard.recordTurn(turn(batchA().reverse(), "Same batch."))).toMatchObject({ count: 2 });
 	});
 
 	test("does not count alternating distinct batches", () => {
