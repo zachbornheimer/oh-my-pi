@@ -25,7 +25,6 @@ feat/hook-timeout-5m
 fix/paste-recollapse
 feat/native-composer-draft-stash
 fix/tui-autostop-on-disconnect
-fix/notice-merge-01a23934
 test/js-open-handle-return
 relay/zys-13184-cd57c49075
 fix/startup-assembly-import
