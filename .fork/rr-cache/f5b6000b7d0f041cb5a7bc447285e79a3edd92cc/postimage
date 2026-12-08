@@ -2082,7 +2082,7 @@ export function assertSessionIdFormat(sessionId: string): void {
 export async function resolveExplicitSessionId(
 	sessionId: string,
 	options: { sessionDir?: string; resume: "never" | "local" | "global" },
-	storage: SessionStorage = new FileSessionStorage(),
+	storage: SessionStorage = await resolveSessionStorage(),
 ): Promise<"resume" | "create"> {
 	assertSessionIdFormat(sessionId);
 	const { sessionDir, resume } = options;
