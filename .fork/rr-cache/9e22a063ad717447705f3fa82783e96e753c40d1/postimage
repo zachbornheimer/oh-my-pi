@@ -2087,10 +2087,11 @@ export function assertSessionIdFormat(sessionId: string): void {
 export async function resolveExplicitSessionId(
 	sessionId: string,
 	options: { sessionDir?: string; resume: "never" | "local" | "global" },
-	storage: SessionStorage = await resolveSessionStorage(),
+	storage?: SessionStorage,
 ): Promise<"resume" | "create"> {
 	assertSessionIdFormat(sessionId);
 	const { sessionDir, resume } = options;
+	storage ??= await resolveSessionStorage();
 	if (sessionDir !== undefined && storage.listFilesSync(sessionDir, `*_${sessionId}.jsonl`).length > 0) {
 		if (resume !== "never") return "resume";
 	} else if ((await findSessionFiles(sessionId)).some(file => sessionIdFromSessionPath(file) === sessionId)) {
