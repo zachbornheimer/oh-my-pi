@@ -3,7 +3,8 @@
  * call is revived from disk, its cut-off call runs again, the agent answers, and the
  * parent receives the answer as the subagent's job.
  */
-import { expect, it, setSystemTime, vi } from "bun:test";
+import * as ataskRestoreModule from "../../src/task/atask-restore";
+import { beforeEach, expect, it, setSystemTime, vi } from "bun:test";
 import * as path from "node:path";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { Effort } from "@oh-my-pi/pi-ai";
@@ -21,6 +22,13 @@ import { quietWorkerSettings, useMockWorkspace } from "../helpers/Ucodingagen10"
 const AGENT_ID = "Restored";
 const MOCK_API_SOURCE = "test/restore-revive";
 const workspace = useMockWorkspace("@omp-restore-revive-", MOCK_API_SOURCE, { jobs: true });
+
+// These cases exercise transcript revival; task-restore-atask.test.ts covers verification authority.
+beforeEach(() => {
+	vi.spyOn(ataskRestoreModule, "runRestoredAtaskTask").mockImplementation(async (_identity, body) =>
+		body("Restored task", "/tmp", "fixture-restore-objective", new AbortController().signal),
+	);
+});
 
 const SPAWN_MODEL = "mock-model";
 const HANDOFF_MODEL = "mock-handoff";
