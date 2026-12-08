@@ -26,7 +26,6 @@ fix/paste-recollapse
 feat/native-composer-draft-stash
 fix/tui-autostop-on-disconnect
 test/js-open-handle-return
-fix/startup-assembly-import
 fix/explicit-resume-lookup
 fix/hot-reload-live
 relay/zys-13371-1fd4ed04f6
