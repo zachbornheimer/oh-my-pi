@@ -19,6 +19,7 @@ import assignmentPrompt from "./prompts/assignment.md" with { type: "text" };
 import discoveryPrompt from "./prompts/discovery.md" with { type: "text" };
 import followUpPrompt from "./prompts/follow-up.md" with { type: "text" };
 import type { CleanseAgentOutcome, CleanseAssignment, CleanseDiagnostic, CleanseLoopResult } from "./types";
+import { resolveSessionStorage } from "../session/session-storage-env";
 
 const MAX_DIAGNOSTIC_MESSAGE = 4_000;
 
@@ -80,7 +81,7 @@ export async function createCleanseAgentRuntime(options: {
 	}
 	const modelSelector = resolved.selector ?? formatModelStringWithRouting(resolved.model);
 	const modelDisplay = formatModelString(resolved.model);
-	const sessionManager = SessionManager.create(cwd);
+	const sessionManager = SessionManager.create(cwd, undefined, await resolveSessionStorage());
 	await sessionManager.setSessionName("Cleanse", "auto");
 	sessionManager.appendCustomEntry("cleanse", {
 		status: "running",

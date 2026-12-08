@@ -3,6 +3,7 @@ import {
 	type SessionStorageBackend,
 	type SessionStorageIndexEntry,
 } from "./indexed-session-storage";
+import { SessionPathAliasBackend, type SessionPathPrefixAlias } from "./session-path-alias";
 import { SessionWriteConflictError } from "./session-storage";
 import { enoent } from "./session-storage-errors";
 import type { SessionTitleUpdate } from "./session-title-slot";
@@ -59,6 +60,13 @@ export interface SqlSessionStorageOptions {
 	 */
 	table?: string;
 	/**
+	 * Per-machine home-prefix alias (parsed from `OMP_SESSION_PATH_PREFIX_ALIAS`
+	 * by `resolveSessionStorage`): caller paths under `localPrefix` are stored
+	 * under `storagePrefix`, so a machine mirroring the same layout under a
+	 * different absolute root shares row keys. Unset keeps every key verbatim.
+	 */
+	pathAlias?: SessionPathPrefixAlias;
+	/**
 	 * If true, run `CREATE TABLE IF NOT EXISTS` during `create()`.
 	 * Default: true. Disable when the table is owned by an external
 	 * migration.
@@ -90,6 +98,12 @@ interface DialectQueries {
 	readFull: string;
 	/** Read bounded byte windows from the head and tail of the content. */
 	readSlices: string;
+	/**
+	 * Head-window read for a batch of paths: the head slice binds one placeholder
+	 * for the prefix length, then `pathParamCount` placeholders for the paths (one
+	 * array parameter on Postgres). Callers chunk batches before building this.
+	 */
+	readPrefixesHead: (pathParamCount: number) => string;
 }
 
 interface IndexRow {
@@ -108,6 +122,14 @@ interface ContentRow {
 interface SliceRow {
 	head: unknown;
 	tail: unknown;
+}
+
+/** Paths fetched per batched head read; bounds each query's payload. */
+const READ_PREFIX_CHUNK = 256;
+
+interface PrefixRow {
+	path: string;
+	head: unknown;
 }
 
 const DEFAULT_TABLE = "omp_session_files";
@@ -164,6 +186,9 @@ function buildQueries(adapter: SqlSessionStorageAdapter, table: string): Dialect
 				`CASE WHEN ? <= 0 THEN cast('' AS binary) ` +
 				`ELSE substring(cast(content AS binary), greatest(1, length(content) - ? + 1)) END AS tail ` +
 				`FROM ${table} WHERE path = ?`,
+			readPrefixesHead: pathParamCount =>
+				`SELECT path, substring(cast(content AS binary), 1, ?) AS head FROM ${table} ` +
+				`WHERE path IN (${Array.from({ length: pathParamCount }, () => "?").join(", ")})`,
 		};
 	}
 
@@ -217,6 +242,13 @@ function buildQueries(adapter: SqlSessionStorageAdapter, table: string): Dialect
 		loadIndex: `SELECT path, mtime_ms, ${byteLengthExpr} AS byte_len, title, title_source, title_updated_at FROM ${table}`,
 		readFull: `SELECT content AS content FROM ${table} WHERE path = ${placeholder(1)}`,
 		readSlices,
+		readPrefixesHead:
+			adapter === "postgres"
+				? () =>
+						`SELECT path, substring(convert_to(content, 'UTF8') from 1 for $1::int) AS head FROM ${table} WHERE path = ANY($2)`
+				: pathParamCount =>
+						`SELECT path, substr(cast(content AS blob), 1, ?) AS head FROM ${table} ` +
+						`WHERE path IN (${Array.from({ length: pathParamCount }, () => "?").join(", ")})`,
 	};
 }
 
@@ -268,7 +300,11 @@ export class SqlSessionStorage extends IndexedSessionStorage {
 	 */
 	static async create(options: SqlSessionStorageOptions): Promise<SqlSessionStorage> {
 		const backend = new SqlSessionStorageBackend(options);
-		const storage = new SqlSessionStorage(backend, backend.adapter, backend.table);
+		const storage = new SqlSessionStorage(
+			options.pathAlias ? new SessionPathAliasBackend(backend, options.pathAlias) : backend,
+			backend.adapter,
+			backend.table,
+		);
 		await storage.initialize();
 		return storage;
 	}
@@ -349,6 +385,22 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 		const row = rows[0];
 		if (!row) throw enoent(path);
 		return [decodeSqlBytes(row.head), decodeSqlBytes(row.tail)];
+	}
+
+	/**
+	 * Head `prefixBytes` of every `path`, in batches of {@link READ_PREFIX_CHUNK}
+	 * rows: one round trip per batch instead of one per file. Absent paths are
+	 * absent from the map.
+	 */
+	async readPrefixes(paths: readonly string[], prefixBytes: number): Promise<Map<string, string>> {
+		const prefixes = new Map<string, string>();
+		for (let start = 0; start < paths.length; start += READ_PREFIX_CHUNK) {
+			const chunk = paths.slice(start, start + READ_PREFIX_CHUNK);
+			const values = this.#adapter === "postgres" ? [prefixBytes, chunk] : [prefixBytes, ...chunk];
+			const rows = (await this.#client.unsafe(this.#q.readPrefixesHead(chunk.length), values)) as PrefixRow[];
+			for (const row of rows) prefixes.set(row.path, decodeSqlBytes(row.head));
+		}
+		return prefixes;
 	}
 
 	async writeFull(
