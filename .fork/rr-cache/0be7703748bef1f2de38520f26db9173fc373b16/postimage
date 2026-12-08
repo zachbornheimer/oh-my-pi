@@ -213,7 +213,7 @@ type SessionPicker = (
 
 /** Resume/import-only graph boundary; ordinary launches never construct a picker. */
 async function loadSessionPicker(init?: { foreign?: boolean }): Promise<SessionPicker> {
-	const [{ selectSession }, { HistoryStorage }, { loadPinnedSessionIds, setSessionPinned }, { FileSessionStorage }] =
+	const [{ selectSession }, { HistoryStorage }, { loadPinnedSessionIds, setSessionPinned }] =
 		await Promise.all([
 			import("./cli/session-picker"),
 			import("./session/history-storage"),
