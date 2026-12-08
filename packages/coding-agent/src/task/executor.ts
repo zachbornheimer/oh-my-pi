@@ -4997,6 +4997,7 @@ async function openSubagentSession(
 	const storage = await resolveSessionStorage();
 	return SessionManager.open(sessionFile, undefined, storage, {
 		initialCwd,
+		forkTrigger: "task",
 		parentSession,
 		suppressBreadcrumb: true,
 	});

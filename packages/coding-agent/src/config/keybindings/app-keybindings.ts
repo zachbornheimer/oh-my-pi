@@ -65,6 +65,7 @@ interface AppKeybindings {
 	"app.session.deleteNoninvasive": true;
 	"app.session.pin": true;
 	"app.session.unpin": true;
+	"app.session.family": true;
 	"app.tree.previousBranch": true;
 	"app.tree.nextBranch": true;
 	"app.plan.toggle": true;
@@ -339,6 +340,11 @@ export const KEYBINDINGS = {
 	"app.session.unpin": {
 		defaultKeys: "alt+shift+k",
 		description: "Unpin the selected session in the resume picker",
+	},
+	"app.session.family": {
+		defaultKeys: "alt+e",
+		description:
+			"Show or fold the sessions rewinds, edits and retries forked from the selected one in the resume picker",
 	},
 	"app.tree.previousBranch": {
 		defaultKeys: [],

@@ -1,13 +1,50 @@
 import { describe, expect, it } from "bun:test";
 import type { UsageReport } from "@oh-my-pi/pi-ai";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { buildUsageReportText } from "@oh-my-pi/pi-coding-agent/slash-commands/helpers/usage-report";
+import {
+	buildUsageReportText,
+	requestUsageReports,
+} from "@oh-my-pi/pi-coding-agent/slash-commands/helpers/usage-report";
 
 const reportText = (reports: UsageReport[], extra: object = {}) =>
 	buildUsageReportText({
-		session: { model: undefined, fetchUsageReports: async () => reports, getSessionStats: () => ({}), ...extra },
+		session: {
+			model: undefined,
+			settings: Settings.isolated({}),
+			fetchUsageReports: async () => reports,
+			getSessionStats: () => ({}),
+			...extra,
+		},
 		settings: Settings.isolated({}),
 	} as never);
+
+describe("requestUsageReports", () => {
+	it("drops cached reports before a user-requested read only when polling is off", async () => {
+		for (const [interval, expected] of [
+			["5m", ["fetch"]],
+			["off", ["invalidate", "fetch"]],
+		] as const) {
+			const calls: string[] = [];
+			await requestUsageReports({
+				settings: Settings.isolated({ "usage.refreshInterval": interval }),
+				modelRegistry: {
+					authStorage: {
+						usage: {
+							invalidate: async () => {
+								calls.push("invalidate");
+							},
+						},
+					},
+				} as never,
+				fetchUsageReports: async () => {
+					calls.push("fetch");
+					return [];
+				},
+			});
+			expect(calls).toEqual([...expected]);
+		}
+	});
+});
 
 describe("buildUsageReportText", () => {
 	it("falls back to scoped account when metadata identities are empty strings", async () => {
@@ -108,6 +145,7 @@ describe("buildUsageReportText", () => {
 			buildUsageReportText({
 				session: {
 					model: undefined,
+					settings: Settings.isolated({}),
 					fetchUsageReports: async () => [weekly(usedFraction)],
 					getSessionStats: () => ({}),
 				},
@@ -136,6 +174,7 @@ it("names paid-route spend beside the session spend", async () => {
 					],
 				},
 			],
+			settings: Settings.isolated({}),
 			getSessionStats: () => ({
 				paidRoutes: { calls: 2, cost: 0.15, byProvider: { openrouter: { calls: 2, cost: 0.15 } } },
 			}),

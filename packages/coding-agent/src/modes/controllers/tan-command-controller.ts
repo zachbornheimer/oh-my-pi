@@ -227,6 +227,7 @@ export class TanCommandController {
 				sessionDir,
 				await resolveSessionStorage(),
 				{
+					trigger: "tan",
 					copyArtifacts: false,
 					suppressBreadcrumb: true,
 					sessionFile: cloneFile,

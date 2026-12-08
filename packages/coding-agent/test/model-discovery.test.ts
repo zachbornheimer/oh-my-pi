@@ -2182,6 +2182,17 @@ describe("ModelRegistry runtime discovery", () => {
 		},
 	);
 
+	test("openai-models-list discovery keeps MiMo's effort remap on a custom gateway", async () => {
+		// The remap is MiMo lineage, not a borrowed host contract: without it a gateway sends `minimal`/`xhigh`,
+		// which MiMo does not serve, whenever probing is off.
+		// Venice's vendor-prefixed spelling is MiMo too.
+		const rows = await discoverRows([{ id: "XiaomiMiMo/MiMo-V2.5" }, { id: "xiaomi-mimo-v2-6-flash" }]);
+		expect(rows).toHaveLength(2);
+		for (const mimo of rows) {
+			expect(mimo?.compat).toMatchObject({ reasoningEffortMap: { minimal: "low", xhigh: "high" } });
+		}
+	});
+
 	test("openai-models-list discovery marks advertised reasoning ladders reasoning-capable (codex-lb metadata shape)", async () => {
 		// codex-lb nests `supported_reasoning_levels`, `default_reasoning_level`, identity and window under `metadata`;
 		// `acme-think-1` has no bundled reference, so only the advertised levels make it reasoning-capable.
@@ -2918,7 +2929,7 @@ describe("ModelRegistry runtime discovery", () => {
 	});
 
 	function copilotBase() {
-		const base = getBundledModel("github-copilot", "gpt-5.6-terra");
+		const base = getBundledModel("github-copilot", "gpt-5.3-codex");
 		if (!base?.headers) throw new Error("Expected bundled Copilot base to carry transport headers");
 		return base;
 	}
@@ -2927,9 +2938,9 @@ describe("ModelRegistry runtime discovery", () => {
 	function copilotLongContextVariant(base: Model) {
 		return buildModel({
 			...(base as ModelSpec<"openai-responses">),
-			id: "gpt-5.6-terra-1m",
-			name: "GPT-5.6 Terra (1M)",
-			requestModelId: "gpt-5.6-terra",
+			id: "gpt-5.3-codex-1m",
+			name: "GPT-5.3 Codex (1M)",
+			requestModelId: "gpt-5.3-codex",
 			contextWindow: 1_050_000,
 		});
 	}
@@ -2948,7 +2959,7 @@ describe("ModelRegistry runtime discovery", () => {
 		const registry = newRegistry();
 		await registry.hydrateCredentialScopedModelCaches();
 
-		expect(registry.find("github-copilot", "gpt-5.6-terra-1m")?.headers).toEqual(base.headers);
+		expect(registry.find("github-copilot", "gpt-5.3-codex-1m")?.headers).toEqual(base.headers);
 	});
 
 	test("repeated Copilot cache hydration keeps the cached catalog with two signed-in accounts", async () => {
@@ -2969,7 +2980,7 @@ describe("ModelRegistry runtime discovery", () => {
 		await registry.hydrateCredentialScopedModelCaches();
 		await registry.hydrateCredentialScopedModelCaches();
 
-		expect(registry.find("github-copilot", "gpt-5.6-terra-1m")?.headers).toEqual(base.headers);
+		expect(registry.find("github-copilot", "gpt-5.3-codex-1m")?.headers).toEqual(base.headers);
 	});
 
 	test("launch cache hydration shares overlapping scopes and rechecks fresh inputs after settling", async () => {
