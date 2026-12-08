@@ -36,7 +36,7 @@ import { clearThen, subcommands, thenClear } from "./helpers/spec-handlers";
 import { launchSessionStats, parseStatsDashboardArgs } from "./helpers/stats-dashboard";
 import { handleTodoAcp } from "./helpers/todo";
 import { buildUsageReportText } from "./helpers/usage-report";
-import type { ParsedSlashCommand, SlashCommandRuntime, SlashCommandSpec, TuiSlashCommandRuntime } from "./types";
+import type { ParsedSlashCommand, SlashCommandSpec, TuiSlashCommandRuntime } from "./types";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import { StatsNotice } from "../ui/overlays/panels/stats-notice";
 

@@ -758,7 +758,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("still takes a reserved fallback entry when usage-aware fallback is off", async () => {
-		const health = vi
+		const _health = vi
 			.spyOn(h.registry.authStorage.health, "model")
 			.mockResolvedValue({ state: "reserve", accounts: [] });
 		const { session, requested } = h.fallback({
