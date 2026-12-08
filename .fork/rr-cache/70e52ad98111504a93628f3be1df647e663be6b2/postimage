@@ -153,6 +153,8 @@ describe("ExtensionRunner", () => {
 			getContextUsage: () => undefined,
 			compact: async () => {},
 			getSystemPrompt: () => [],
+			getSkills: () => [],
+			setSkillHidden: async () => {},
 		};
 
 		expect(runner.createContext().mode).toBe("print");
@@ -204,6 +206,8 @@ describe("ExtensionRunner", () => {
 				getContextUsage: () => usage,
 				compact,
 				getSystemPrompt: () => [],
+				getSkills: () => [],
+				setSkillHidden: async () => {},
 			},
 		);
 
@@ -245,6 +249,8 @@ describe("ExtensionRunner", () => {
 			getContextUsage: () => undefined,
 			compact: async () => {},
 			getSystemPrompt: () => [],
+			getSkills: () => [],
+			setSkillHidden: async () => {},
 		};
 
 		runner.initialize(actions, contextActions);
@@ -1089,6 +1095,8 @@ describe("ExtensionRunner", () => {
 					getContextUsage: () => undefined,
 					compact: async () => {},
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 
@@ -1304,6 +1312,8 @@ describe("ExtensionRunner", () => {
 					getContextUsage: () => undefined,
 					compact: async () => {},
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 
@@ -1559,6 +1569,8 @@ describe("ExtensionRunner", () => {
 					getContextUsage: () => undefined,
 					compact: async () => {},
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 			vi.useFakeTimers();
@@ -1889,6 +1901,8 @@ describe("ExtensionRunner", () => {
 					getContextUsage: () => undefined,
 					compact: async () => {},
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 				undefined,
 				uiContext,
@@ -2662,6 +2676,8 @@ describe("ExtensionRunner", () => {
 					getContextUsage: () => undefined,
 					compact: async () => {},
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 
@@ -2743,6 +2759,8 @@ describe("ExtensionRunner", () => {
 					getContextUsage: () => undefined,
 					compact: async () => {},
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 
@@ -2810,6 +2828,8 @@ describe("ExtensionRunner", () => {
 					getContextUsage: () => undefined,
 					compact: async () => {},
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 
@@ -2870,6 +2890,8 @@ describe("ExtensionRunner", () => {
 					getContextUsage: () => undefined,
 					compact: async () => {},
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 				undefined,
 				{
@@ -3655,6 +3677,8 @@ describe("ExtensionRunner", () => {
 					getContextUsage: () => undefined,
 					compact: async () => {},
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				} as never,
 				undefined,
 				{ select, notify: () => {} } as never,
@@ -4751,6 +4775,8 @@ describe("ExtensionRunner", () => {
 					getContextUsage: () => undefined,
 					compact: async () => {},
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 
@@ -4826,6 +4852,8 @@ describe("ExtensionRunner", () => {
 					getContextUsage: () => undefined,
 					compact: async () => {},
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 
@@ -4916,6 +4944,8 @@ describe("ExtensionRunner", () => {
 					getContextUsage: () => undefined,
 					compact: async () => {},
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 
