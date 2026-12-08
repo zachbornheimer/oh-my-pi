@@ -14,6 +14,7 @@ import {
 	EMPTY_STOP_OBLIGATION_STATE,
 	parseStopObligationState,
 	type StopObligationState,
+	type HostStopHold,
 } from "@oh-my-pi/pi-coding-agent/session/stop-obligations";
 
 const REVIEW_HOOK = "/ext/review.ts";
@@ -79,6 +80,26 @@ describe("stop obligations", () => {
 		expect(outcomes).toEqual(["held", "held", "paused"]);
 		expect(state().records[0]?.status).toBe("paused");
 		// No hook's clean run clears the host's obligation; only the host reporting it satisfied does.
+		holds = [];
+		expect((await settleStopPass(host)).kind).toBe("settled");
+		expect(state().records).toEqual([]);
+	});
+
+	it("an in-flight host recheck clears the stale failure detail without counting a stop", async () => {
+		let holds: HostStopHold[] = [
+			{ id: "at-510p5x", progress: "verification-failed", detail: "Native task verification failed: 0/2" },
+		];
+		const quiet: HookScript = () => ({ result: undefined, runs: [{ issuer: REVIEW_HOOK }] });
+		const { host, state } = createHost(quiet, noAction);
+		host.openHolds = () => holds;
+		expect((await settleStopPass(host)).kind).toBe("held");
+		expect(state().records[0]?.stops).toBe(1);
+		// The host is re-reading atask: the obligation and its count stay, but the stale failure text must not.
+		holds = [{ id: "at-510p5x", progress: "verification-failed", detail: "", inFlight: true }];
+		expect((await settleStopPass(host)).kind).toBe("held");
+		expect(state().records[0]?.stops).toBe(1);
+		expect(state().records[0]?.detail).toBe("");
+		// A complete board read drops the hold entirely on the next stop.
 		holds = [];
 		expect((await settleStopPass(host)).kind).toBe("settled");
 		expect(state().records).toEqual([]);

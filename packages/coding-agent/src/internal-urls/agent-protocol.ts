@@ -123,6 +123,26 @@ function peersByProject(peers: MeshPeer[], own: string | undefined, now: number)
 		.map(([project, group]) => `## ${project}${project === own ? " (this project)" : ""}\n${peerLines(group, now)}`)
 		.join("\n\n");
 }
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * `agent://<session-uuid>[/<id>...]` naming the top-level session of another omp
+ * instance in this project: the session id is the `_<uuid>.jsonl` suffix of the
+ * transcript that instance advertises on the mesh. Undefined when the id is not
+ * a session UUID, is registered locally, or no peer runs that session.
+ */
+function sessionIdTarget(url: InternalUrl, registry: AgentRegistryApi | undefined): PidTarget | undefined {
+	const host = url.rawHost || url.hostname;
+	if (!SESSION_ID.test(host) || registry?.get(host)) return undefined;
+	const suffix = `_${host.toLowerCase()}.jsonl`;
+	const peer = agentMesh()
+		?.peers()
+		.find(candidate => candidate.sessionFile?.toLowerCase().endsWith(suffix));
+	if (!peer) return undefined;
+	const [id, ...segments] = url.pathname.split("/").filter(Boolean).map(decodeSegment);
+	if (id && /[/\\\0]/.test(id)) throw new Error("Invalid agent ID in session-qualified URL.");
+	return { address: { pid: peer.pid, ...(id ? { id } : {}) }, segments, local: false };
+}
 
 function crossInstanceEnabled(context?: ResolveContext): boolean {
 	const session = context?.session;
@@ -395,7 +415,9 @@ export class AgentProtocolHandler implements ProtocolHandler {
 		if (!registry || !senderId || session.enableIrc === false) {
 			throw new Error("Peer messaging is unavailable in this session.");
 		}
-		const pid = cfgTaskCrossInstance.get(session.settings) ? pidTarget(url) : undefined;
+		const pid = cfgTaskCrossInstance.get(session.settings)
+			? (pidTarget(url) ?? sessionIdTarget(url, registry))
+			: undefined;
 		const named = pid
 			? pid.local
 				? (pid.address.id ?? MAIN_AGENT_ID)
@@ -483,7 +505,7 @@ export class AgentProtocolHandler implements ProtocolHandler {
 		const crossInstance = crossInstanceEnabled(context);
 		if (crossInstance && outputId === "peers") return this.#resolvePeers(url);
 		const registry = context?.agentRegistry ?? AgentRegistry.global();
-		const pid = crossInstance ? pidTarget(url) : undefined;
+		const pid = crossInstance ? (pidTarget(url) ?? sessionIdTarget(url, registry)) : undefined;
 		if (pid && !pid.local) return this.#resolvePeer(url, pid);
 		return this.#resolveOutput(url, {
 			outputId: pid ? (pid.address.id ?? MAIN_AGENT_ID) : outputId,
@@ -735,6 +757,7 @@ export class AgentProtocolHandler implements ProtocolHandler {
 	 * pre-existing global scan untouched.
 	 */
 	async #outputDirs(context: ResolveContext | undefined): Promise<string[]> {
+		if (context?.session?.seanceSourceArtifactsDir) return [context.session.seanceSourceArtifactsDir];
 		const rootSessionFile = context?.sessionFile
 			? await ensurePersistedRoster(AgentRegistry.global(), context.sessionFile)
 			: undefined;

@@ -34,6 +34,15 @@ export const MAIN_CONFIG_FILENAMES = ["config.yml", "config.yaml"] as const;
 /** Version (e.g. "1.0.0") */
 export const VERSION: string = version;
 
+/**
+ * Release build identity (`github.com/<owner>/<repo>@build-<...>`) printed
+ * under the version. Empty for source runs and upstream builds.
+ */
+export const BUILD_IDENTITY: string = process.env.PI_BUILD_IDENTITY ?? "";
+
+/** The version a banner shows: the build identity when a release build names one, else `v<semver>`. */
+export const VERSION_LABEL: string = BUILD_IDENTITY || `v${VERSION}`;
+
 /** Default User-Agent header string (e.g. "omp/17.2.12") */
 export const USER_AGENT = `omp/${VERSION}`;
 

@@ -72,6 +72,7 @@ import {
 	PREWALK_MODEL_CHANGE_ROLE,
 	TEMPORARY_MODEL_CHANGE_ROLE,
 	type FileEntry,
+	type HostEventEntry,
 	type LabelEntry,
 	type ModeChangeEntry,
 	type ModelChangeEntry,
@@ -135,6 +136,7 @@ import {
 	visitEntriesFromFile,
 } from "./session-loader";
 import { generateId, migrateToCurrentVersion } from "./session-migrations";
+import { requireResolvedSessionStorage, resolveSessionStorage } from "./session-storage-env";
 import {
 	computeDefaultSessionDir,
 	computeDefaultSessionDirAsync,
@@ -610,6 +612,7 @@ function isDraftOnlyMetadataEntry(entry: SessionEntry): boolean {
 		case "service_tier_change":
 		case "mode_change":
 		case "credential_pin":
+		case "host_event":
 			return true;
 		case "custom":
 			// A process start or session switch (`--restore` boundary), not conversation state.
@@ -2653,6 +2656,7 @@ export class SessionManager {
 			localRoot,
 			sessionDir,
 			sessionFile && pendingCopy?.sessionFile === sessionFile ? pendingCopy.done : undefined,
+			this.getSeanceSourceArtifactsDir() ? path.join(this.getSeanceSourceArtifactsDir()!, "local") : undefined,
 		);
 		this.#artifactManagerLocalRoot = localRoot;
 		return this.#artifactManager;
@@ -3433,7 +3437,7 @@ export class SessionManager {
 	/** Persist this session's transcript as a newly identified OMP session. */
 	async persistCopy(
 		options?: { sessionDir?: string; suppressBreadcrumb?: boolean },
-		storage: SessionStorage = new FileSessionStorage(),
+		storage: SessionStorage = requireResolvedSessionStorage(),
 	): Promise<SessionManager> {
 		const sessionDir = options?.sessionDir ?? SessionManager.getDefaultSessionDir(this.#cwd, undefined, storage);
 		const manager = new SessionManager(this.#cwd, sessionDir, true, storage, this.#sessionStorageDirs);
@@ -3950,6 +3954,10 @@ export class SessionManager {
 		);
 	}
 
+	/** Shared transcript store; child sessions inherit it instead of creating a local fallback. */
+	getStorage(): SessionStorage {
+		return this.#storage;
+	}
 	getSessionFile(): string | undefined {
 		return this.#sessionFile;
 	}
@@ -3999,6 +4007,11 @@ export class SessionManager {
 	getArtifactsDir(): string | null {
 		if (this.#adoptedArtifactManager) return this.#adoptedArtifactManager.sessionDir;
 		return artifactsDirectoryFor(this.#sessionFile);
+	}
+
+	/** Source artifacts a seance fork reads in place; null for ordinary sessions. */
+	getSeanceSourceArtifactsDir(): string | null {
+		return artifactsDirectoryFor(this.#header?.seanceSource);
 	}
 
 	adoptArtifactManager(manager: ArtifactManagerApi): void {
@@ -4248,13 +4261,15 @@ export class SessionManager {
 		title: string,
 		options?: { cwd?: string },
 	): Promise<string | null> {
-		const storage = new FileSessionStorage();
+		const storage = await resolveSessionStorage();
 		// The header id is what the lease is keyed on; a null claim means
-		// another live process owns the session, so leave it alone.
-		const sessionId = await readSessionHeaderId(sessionPath);
+		// another live process owns the session, so leave it alone. A shared store has no
+		// per-process lease; its writes are serialized by the store itself.
+		const sessionId = await readSessionHeaderId(sessionPath, storage);
 		if (!sessionId) return null;
-		const probe = storage.claimSession(sessionId, sessionPath);
-		if (!probe) return null;
+		const claimed = storage.claimSession ? storage.claimSession(sessionId, sessionPath) : () => {};
+		if (!claimed) return null;
+		const probe = claimed;
 		let manager: SessionManager | undefined;
 		try {
 			manager = await SessionManager.open(sessionPath, undefined, storage, {
@@ -4620,6 +4635,13 @@ export class SessionManager {
 			provider,
 			hash,
 		};
+		this.#recordEntry(entry);
+		return entry.id;
+	}
+
+	/** Append a record that part of the host reloaded or that the session was resumed. */
+	appendHostEvent(kind: HostEventEntry["kind"], trigger: HostEventEntry["trigger"]): string {
+		const entry: HostEventEntry = { type: "host_event", ...this.#freshEntryFields(), kind, trigger };
 		this.#recordEntry(entry);
 		return entry.id;
 	}
@@ -5064,7 +5086,7 @@ export class SessionManager {
 	static getDefaultSessionDir(
 		cwd: string,
 		agentDir?: string,
-		storage: SessionStorage = new FileSessionStorage(),
+		storage: SessionStorage = requireResolvedSessionStorage(),
 	): string {
 		return computeDefaultSessionDir(cwd, storage, getSessionsDir(agentDir));
 	}
@@ -5073,7 +5095,7 @@ export class SessionManager {
 	static getDefaultSessionDirAsync(
 		cwd: string,
 		agentDir?: string,
-		storage: SessionStorage = new FileSessionStorage(),
+		storage: SessionStorage = requireResolvedSessionStorage(),
 	): Promise<string> {
 		return computeDefaultSessionDirAsync(cwd, storage, getSessionsDir(agentDir));
 	}
@@ -5102,7 +5124,7 @@ export class SessionManager {
 	 * `setSessionFile` / `AgentSession.switchSession` when a caller explicitly
 	 * needs a brand-new persisted session at a cwd-derived path.
 	 */
-	static createEmptySessionFile(cwd: string, storage: SessionStorage = new FileSessionStorage()): string {
+	static createEmptySessionFile(cwd: string, storage: SessionStorage = requireResolvedSessionStorage()): string {
 		const sessionDir = SessionManager.getDefaultSessionDir(cwd, undefined, storage);
 		const id = mintSessionId();
 		const timestamp = nowIso();
@@ -5126,12 +5148,18 @@ export class SessionManager {
 	 * auto-named `<timestamp>_<id>.jsonl` in `sessionDir`). Artifacts are copied
 	 * recursively by default; nested agents that deliberately share their parent's
 	 * artifact root may disable this with `copyArtifacts: false`.
+	 *
+	 * `seance` creates a read-only consult fork instead: artifacts stay in the
+	 * source (the header's `seanceSource` points lookups at them), inherited
+	 * workspace roots are dropped, and the source's `session_init` contracts
+	 * become inert `source_session_init` custom entries so revival never
+	 * mistakes them for the fork's own.
 	 */
 	static async forkFrom(
 		sourcePath: string,
 		cwd: string,
 		sessionDir?: string,
-		storage: SessionStorage = new FileSessionStorage(),
+		storage: SessionStorage = requireResolvedSessionStorage(),
 		options?: {
 			/** What made the copy (see {@link SessionHeader.forkTrigger}); default `fork`. */
 			trigger?: SessionForkTrigger;
@@ -5142,6 +5170,7 @@ export class SessionManager {
 			repairInterruptedTail?: boolean;
 			/** Id of the fork in place of a minted one (see {@link NewSessionOptions.sessionId}). */
 			sessionId?: string;
+			seance?: boolean;
 		},
 	): Promise<SessionManager> {
 		const dir = sessionDir ?? SessionManager.getDefaultSessionDir(cwd, undefined, storage);
@@ -5180,9 +5209,15 @@ export class SessionManager {
 		manager.#header.inheritedThroughEntryId = options?.resetInheritedCost
 			? history.at(-1)?.id
 			: inheritedPrefixEnd(sourceHeader?.inheritedThroughEntryId, history);
-		manager.#additionalDirectories = (sourceHeader?.additionalDirectories ?? []).filter(d => d !== path.resolve(cwd));
+		manager.#additionalDirectories = options?.seance
+			? []
+			: (sourceHeader?.additionalDirectories ?? []).filter(d => d !== path.resolve(cwd));
 		manager.#header.additionalDirectories =
 			manager.#additionalDirectories.length > 0 ? manager.#additionalDirectories : undefined;
+		if (options?.seance) {
+			manager.#header.seanceSource = path.resolve(sourcePath);
+			SessionManager.#neutralizeSessionInits(history);
+		}
 		manager.#sessionName = manager.#header.title;
 		manager.#titleSource = manager.#header.titleSource;
 		manager.#titleUpdatedAt = nowIso();
@@ -5196,10 +5231,27 @@ export class SessionManager {
 		}
 		manager.#forceFileCreation = true;
 		await manager.#rewriteAtomically();
-		if (options?.copyArtifacts !== false) {
+		if (!options?.seance && options?.copyArtifacts !== false) {
 			await copySessionArtifacts(sourcePath, manager.#sessionFile!);
 		}
 		return manager;
+	}
+
+	/** Replace inherited `session_init` entries, in place, with inert custom entries keeping the same tree position. */
+	static #neutralizeSessionInits(history: SessionEntry[]): void {
+		for (let index = 0; index < history.length; index++) {
+			const entry = history[index]!;
+			if (entry.type !== "session_init") continue;
+			const neutralized: CustomEntry = {
+				type: "custom",
+				customType: "source_session_init",
+				id: entry.id,
+				parentId: entry.parentId,
+				timestamp: entry.timestamp,
+				data: entry,
+			};
+			history[index] = neutralized;
+		}
 	}
 
 	/**
@@ -5347,12 +5399,13 @@ export class SessionManager {
 		recordedCwd: string,
 		cwd: string,
 		sessionDir?: string,
+		storage: SessionStorage = requireResolvedSessionStorage(),
 	): Promise<SessionManager> {
 		// Anchor at the missing recorded cwd: `open` otherwise falls back to the
 		// launch cwd, which would make the `moveTo` below a no-op whenever the move
 		// target equals it. moveTo never chdirs, so the stale cwd is only the
 		// relocation source, not a directory we enter.
-		const manager = await SessionManager.open(sessionPath, sessionDir, undefined, { initialCwd: recordedCwd });
+		const manager = await SessionManager.open(sessionPath, sessionDir, storage, { initialCwd: recordedCwd });
 		try {
 			await manager.moveTo(cwd, sessionDir);
 		} catch (error) {
@@ -5372,10 +5425,11 @@ export class SessionManager {
 	 */
 	static async peekSessionInit(
 		filePath: string,
-		storage: SessionStorage = new FileSessionStorage(),
+		storage: SessionStorage = requireResolvedSessionStorage(),
 	): Promise<{
 		cwd: string;
 		init: PersistedSessionInit | null;
+		seanceSource?: string;
 	} | null> {
 		let header: SessionHeader | undefined;
 		const initEntries: FileEntry[] = [];
@@ -5397,6 +5451,7 @@ export class SessionManager {
 		return {
 			cwd: header.cwd ?? getProjectDir(),
 			init: extractSessionInit(initEntries),
+			seanceSource: header.seanceSource,
 		};
 	}
 	/**
@@ -5419,7 +5474,7 @@ export class SessionManager {
 	static async continueRecent(
 		cwd: string,
 		sessionDir?: string,
-		storage: SessionStorage = new FileSessionStorage(),
+		storage: SessionStorage = requireResolvedSessionStorage(),
 		options: { onSessionContinuation?: (continuation: SessionContinuation) => void } = {},
 	): Promise<SessionManager> {
 		const dir = sessionDir ?? (await SessionManager.getDefaultSessionDirAsync(cwd, undefined, storage));
@@ -5582,7 +5637,7 @@ export class SessionManager {
 	static async list(
 		cwd: string,
 		sessionDir?: string,
-		storage: SessionStorage = new FileSessionStorage(),
+		storage: SessionStorage = requireResolvedSessionStorage(),
 	): Promise<SessionInfo[]> {
 		const dir = sessionDir ?? (await SessionManager.getDefaultSessionDirAsync(cwd, undefined, storage));
 		const sessions = await listSessions(dir, storage);
@@ -5590,7 +5645,7 @@ export class SessionManager {
 	}
 
 	/** List all sessions across all project directories, pinned sessions first. */
-	static async listAll(storage: SessionStorage = new FileSessionStorage()): Promise<SessionInfo[]> {
+	static async listAll(storage: SessionStorage = requireResolvedSessionStorage()): Promise<SessionInfo[]> {
 		const sessions = await listAllSessions(storage);
 		return sortPinnedFirst(sessions, await loadPinnedSessionIds());
 	}
@@ -5607,7 +5662,7 @@ export class SessionManager {
 	static async listForPicker(
 		cwd: string,
 		sessionDir?: string,
-		storage: SessionStorage = new FileSessionStorage(),
+		storage: SessionStorage = requireResolvedSessionStorage(),
 		worktreeScope: "directory" | "repo" = "repo",
 		settings?: Settings,
 	): Promise<PickerListing> {
@@ -5620,7 +5675,7 @@ export class SessionManager {
 	}
 
 	/** Picker-facing cross-project listing, same rules and passes as {@link listForPicker}. */
-	static async listAllForPicker(storage: SessionStorage = new FileSessionStorage()): Promise<PickerListing> {
+	static async listAllForPicker(storage: SessionStorage = requireResolvedSessionStorage()): Promise<PickerListing> {
 		return listAllSessionsForPicker(storage, await loadPinnedSessionIds());
 	}
 }

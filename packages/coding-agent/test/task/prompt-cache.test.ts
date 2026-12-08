@@ -4,7 +4,12 @@ const ROUTING_TASK_ID = "at-carry-routing-fixture";
 beforeEach(() => {
 	vi.spyOn(ataskRestoreModule, "recordAtaskTaskRestore").mockResolvedValue(undefined);
 	vi.spyOn(ataskModule, "runAtaskTask").mockImplementation(async (options, body) =>
-		body(options.task, options.cwd, options.taskId ?? ROUTING_TASK_ID, options.signal ?? new AbortController().signal),
+		body(
+			options.task,
+			options.cwd,
+			options.taskId ?? ROUTING_TASK_ID,
+			options.signal ?? new AbortController().signal,
+		),
 	);
 });
 import { beforeEach, afterEach, describe, expect, it, vi } from "bun:test";
@@ -203,7 +208,12 @@ describe("task sibling prompt-cache routing", () => {
 		async function runTask(tool: TaskTool, name: string): Promise<void> {
 			inTask = true;
 			try {
-				const result = await tool.execute(name, { ataskId: ROUTING_TASK_ID, name, task: `Review ${name}.`, outputSchema: {} });
+				const result = await tool.execute(name, {
+					ataskId: ROUTING_TASK_ID,
+					name,
+					task: `Review ${name}.`,
+					outputSchema: {},
+				});
 				expect(result.isError, JSON.stringify(result)).not.toBe(true);
 				expect(result.details?.results[0]?.exitCode, JSON.stringify(result)).toBe(0);
 			} finally {
