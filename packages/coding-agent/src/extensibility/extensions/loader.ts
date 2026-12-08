@@ -64,8 +64,12 @@ import type {
 	ToolInfo,
 	TranscriptPresenter,
 } from "./types";
+<<<<<<< HEAD
 import type { SessionGoalsProvider } from "../../session/host-events";
 import type { AssistantMessageHandlerOptions } from "./types";
+=======
+import { registerCompletionHook, type CompletionHookRegistration } from "./completion-hooks";
+>>>>>>> fa173a060622156c38d9d49314fa8470b88b294f
 
 installLegacyPiSpecifierShim();
 
@@ -317,6 +321,13 @@ class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 		this.extension.handlers.set(event, list);
 	}
 
+<<<<<<< HEAD
+=======
+	register(registration: CompletionHookRegistration): void {
+		registerCompletionHook(this.extension, registration, this.cwd);
+	}
+
+>>>>>>> fa173a060622156c38d9d49314fa8470b88b294f
 	registerStopAction(
 		name: string,
 		execute: (args: Record<string, unknown>, signal: AbortSignal, ctx: ExtensionContext) => Promise<void>,
@@ -325,10 +336,13 @@ class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 		if (actions.has(name)) throw new Error(`Duplicate stop action ${name}`);
 		actions.set(name, execute);
 	}
+<<<<<<< HEAD
 	getLoadedSourceProvenance(moduleIds: readonly string[]): LoadedSourceProvenance {
 		return buildLoadedSourceProvenance(this.sourceSnapshot, moduleIds);
 	}
 
+=======
+>>>>>>> fa173a060622156c38d9d49314fa8470b88b294f
 	registerTool<TParams extends TSchema = TSchema, TDetails = unknown>(tool: ToolDefinition<TParams, TDetails>): void {
 		const registered = {
 			definition: tool,
@@ -799,6 +813,20 @@ export async function bindPreparedExtensions(
 
 		if (error) {
 			errors.push({ path: prepared.path, error });
+			const failed = createExtension(prepared.path, prepared.resolvedPath);
+			registerCompletionHook(
+				failed,
+				{
+					on: "stop",
+					hook: () => ({
+						decision: "block",
+						message: `Required extension unavailable: ${error}`,
+						obligation: { id: "extension-load", unavailable: true },
+					}),
+				},
+				cwd,
+			);
+			extensions.push(failed);
 			continue;
 		}
 

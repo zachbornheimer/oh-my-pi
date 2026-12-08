@@ -92,10 +92,13 @@ export function stopObligationKey(issuer: string, id: string): string {
 	return `${issuer}\u0000${id}`;
 }
 
+<<<<<<< HEAD
 function digest(text: string): string {
 	return Bun.hash(text).toString(36);
 }
 
+=======
+>>>>>>> fa173a060622156c38d9d49314fa8470b88b294f
 function upsert(state: StopObligationState, record: StopObligationRecord): StopObligationState {
 	const key = stopObligationKey(record.issuer, record.id);
 	const others = state.records.filter(existing => stopObligationKey(existing.issuer, existing.id) !== key);
@@ -109,7 +112,11 @@ export function recordStopBlock(
 	claim: StopObligationClaim,
 	reason: string,
 ): { state: StopObligationState; plan: StopObligationPlan } {
+<<<<<<< HEAD
 	const progress = claim.progress ?? digest(reason);
+=======
+	const progress = claim.progress ?? Bun.hash(reason).toString(36);
+>>>>>>> fa173a060622156c38d9d49314fa8470b88b294f
 	const previous = state.records.find(record => record.issuer === issuer && record.id === claim.id);
 	const base: StopObligationRecord = {
 		issuer,
@@ -328,7 +335,11 @@ export function parseStopObligationState(data: unknown): StopObligationState {
 	}
 	const records = data.records.filter(isObligationRecord);
 	const cancelled = data.cancelled.filter(isCancellation);
+<<<<<<< HEAD
 	// Settlements are display-only: an unreadable one is dropped, never reported as corruption.
+=======
+	// Settlements are display-only: unreadable entries are dropped.
+>>>>>>> fa173a060622156c38d9d49314fa8470b88b294f
 	const settled = Array.isArray(data.settled) ? data.settled.filter(isSettlement) : [];
 	const intact = records.length === data.records.length && cancelled.length === data.cancelled.length;
 	return { records: intact ? records : [...records, corrupt], cancelled, settled };

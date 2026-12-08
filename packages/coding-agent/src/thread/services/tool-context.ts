@@ -161,10 +161,18 @@ export class ToolContextSessionView implements ReadonlySessionManager {
 		throw new CrossThreadSessionReadError("getBranch");
 	}
 
+<<<<<<< HEAD
 	getLastModelChangeRole(_options?: { skipEphemeral?: boolean }): string | undefined {
 		throw new CrossThreadSessionReadError("getLastModelChangeRole");
 	}
 
+=======
+	getToolLog(
+		_options: Parameters<ReadonlySessionManager["getToolLog"]>[0],
+	): ReturnType<ReadonlySessionManager["getToolLog"]> {
+		throw new CrossThreadSessionReadError("getToolLog");
+	}
+>>>>>>> fa173a060622156c38d9d49314fa8470b88b294f
 	getEntries(): SessionEntry[] {
 		throw new CrossThreadSessionReadError("getEntries");
 	}

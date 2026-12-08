@@ -200,6 +200,7 @@ export type {
 } from "../../modes/view-model/overlays/ask-dialog";
 
 import type { HtmlFormData, OptionNote } from "../../tools/html-form/data";
+import { type CompletionHookRegistration } from "./completion-hooks";
 export type { HtmlFormData, HtmlFormValue, OptionNote } from "../../tools/html-form/data";
 
 /** A submitted {@link ExtensionUIContext.formDialog}: form values and optional notes on selected options. */
@@ -1399,9 +1400,15 @@ export type {
 	SessionStopEventResult,
 	StopHandlerRun,
 	StopObligationAction,
+<<<<<<< HEAD
 	StopObligationCancellationView,
 	StopObligationClaim,
 	StopObligationView,
+=======
+	StopObligationClaim,
+	StopObligationView,
+	StopObligationCancellationView,
+>>>>>>> fa173a060622156c38d9d49314fa8470b88b294f
 	TurnEndEvent,
 	TurnStartEvent,
 } from "../shared-events";
@@ -2152,6 +2159,13 @@ export interface LoadedSourceProvenanceSnapshot {
 	readonly modules: ReadonlyMap<string, string>;
 }
 export interface ExtensionAPI {
+	/** Register an invisible host-owned completion gate. */
+	register(registration: CompletionHookRegistration): void;
+	/** Host-only required-work execution; never enters a model tool registry. */
+	registerStopAction(
+		name: string,
+		execute: (args: Record<string, unknown>, signal: AbortSignal, ctx: ExtensionContext) => Promise<void>,
+	): void;
 	// =========================================================================
 	// Module Access
 	// =========================================================================

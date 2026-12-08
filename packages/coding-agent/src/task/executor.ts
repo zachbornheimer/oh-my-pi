@@ -2455,7 +2455,7 @@ function createSubagentRunMonitor(args: RunMonitorArgs): SubagentRunMonitor {
 							// the quiescence barrier and the next step instead of
 							// completing it (see requestYieldTurnStop).
 							requestYieldTurnStop();
-						} else {
+						} else if (event.toolName !== "yield" || !activeSession?.hasStopHooks) {
 							requestAbort("terminate");
 						}
 					}
@@ -2919,8 +2919,9 @@ interface DriveOutcome {
  * the caller can mark the registry ref accepted.
  */
 function resultDelivered(outcome: DriveOutcome, monitor: SubagentRunMonitor, structured: boolean): boolean {
+	if (outcome.exitCode !== 0 || outcome.aborted) return false;
 	if (structured) return monitor.yieldCalled();
-	return outcome.exitCode === 0 && !outcome.aborted && monitor.lastReportTurnText() !== undefined;
+	return monitor.lastReportTurnText() !== undefined;
 }
 
 /** Every `yield` the run recorded, in call order. */
@@ -3363,6 +3364,10 @@ async function driveSessionToResult(
 		}
 	}
 
+	if (session.completionAccepted === false) {
+		exitCode = 1;
+		error ??= "Subagent completion was not accepted by its stop hooks.";
+	}
 	return { exitCode, error, aborted, abortReasonText };
 }
 

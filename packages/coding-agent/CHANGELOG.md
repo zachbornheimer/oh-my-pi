@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- Extensions can register a completion gate with `pi.register({ on: "stop", questions, hook })`. The host consults every gate before it accepts a finished answer and only an explicit `allow` lets it through: a throw, a missing or malformed return, a hook that has not answered within 5 minutes, and an extension that failed to load all keep the answer blocked
+- `ctx.sessionManager.getToolLog({ tool, turn })` lists the files the current turn's successful tool calls changed
+
+### Changed
+
+- Stop hooks now run in task/subagent sessions as well as main sessions. A subagent whose stop is refused returns a failed task result in place of its answer, and print and RPC modes report a main session whose completion was not accepted
 ### Fixed
 
 - Extension handlers now share a five-minute default from the registered timeout setting, including configured tool-call handlers and invalid-value fallbacks; explicit positive finite overrides still apply.

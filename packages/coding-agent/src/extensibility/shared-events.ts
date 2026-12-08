@@ -126,7 +126,11 @@ export interface SessionShutdownEvent {
 /** Fired when a main-agent turn is about to settle; handlers may request one continuation turn. */
 export interface SessionStopEvent {
 	type: "session_stop";
+<<<<<<< HEAD
 	/** Main turn is held for owned asynchronous work rather than complete. */
+=======
+	/** Turn is held for owned asynchronous work rather than complete. */
+>>>>>>> fa173a060622156c38d9d49314fa8470b88b294f
 	awaiting_async_work?: boolean;
 	messages: AgentMessage[];
 	turn_id: number;
@@ -134,6 +138,7 @@ export interface SessionStopEvent {
 	session_id: string;
 	session_file?: string;
 	stop_hook_active: boolean;
+<<<<<<< HEAD
 	/**
 	 * Obligations still owed. A handler that raised one MUST re-judge it on this pass instead of skipping
 	 * (`stop_hook_active` is not a reason to skip): it is cleared only by this handler completing without
@@ -141,6 +146,10 @@ export interface SessionStopEvent {
 	 */
 	pending_obligations?: readonly StopObligationView[];
 	/** Obligations the user cancelled since this handler last ran; record them as waived, do not re-raise them. */
+=======
+	/** Only the issuing gate's successful re-evaluation can clear its obligation. */
+	pending_obligations?: readonly StopObligationView[];
+>>>>>>> fa173a060622156c38d9d49314fa8470b88b294f
 	cancelled_obligations?: readonly StopObligationCancellationView[];
 	/** Cancels handler waiting when the active settle pass is aborted. */
 	signal: AbortSignal;
@@ -646,6 +655,7 @@ export interface SessionBeforeShutdownResult {
 	cancel?: boolean;
 }
 
+<<<<<<< HEAD
 /** Host-issued recovery, either a normal permission-wrapped tool or an issuer-private handler. */
 export type StopObligationAction = ({ tool: string; handler?: never } | { handler: string; tool?: never }) & {
 	args: Record<string, unknown>;
@@ -668,6 +678,22 @@ export interface StopObligationClaim {
 /** Read-only view of an obligation, handed back to its issuer. */
 export interface StopObligationView {
 	/** Extension path that raised it; match on this and `id` to find your own. */
+=======
+/** Host-owned work proposed by the gate; action results never prove completion. */
+export type StopObligationAction = ({ tool: string; handler?: never } | { handler: string; tool?: never }) & {
+	args: Record<string, unknown>;
+	basis: string;
+};
+
+export interface StopObligationClaim {
+	id: string;
+	progress?: string;
+	unavailable?: true;
+	action?: StopObligationAction;
+}
+
+export interface StopObligationView {
+>>>>>>> fa173a060622156c38d9d49314fa8470b88b294f
 	issuer: string;
 	id: string;
 	progress: string;
@@ -682,6 +708,16 @@ export interface StopObligationCancellationView {
 	progress: string;
 }
 
+<<<<<<< HEAD
+=======
+export interface StopHandlerRun {
+	issuer: string;
+	/** Persist the registered gate before awaiting its decision. */
+	started?: true;
+	/** An errored run cannot clear the issuer's existing obligations. */
+	error?: string;
+}
+>>>>>>> fa173a060622156c38d9d49314fa8470b88b294f
 /** Return type for `session_stop` handlers */
 export interface SessionStopEventResult {
 	/** Continue the main session with additional context before settling */
@@ -692,6 +728,7 @@ export interface SessionStopEventResult {
 	decision?: "block";
 	/** Claude/Codex-compatible model-visible continuation reason */
 	reason?: string;
+<<<<<<< HEAD
 	/** With `decision: "block"`: the required work this block stands for. A plain block is tracked as an anonymous obligation. */
 	obligation?: StopObligationClaim;
 	/** Set by the host to the extension path of the issuing handler; a handler-supplied value is overwritten. */
@@ -703,6 +740,11 @@ export interface StopHandlerRun {
 	issuer: string;
 	/** Set when the handler threw or timed out: its obligations are never cleared by that run. */
 	error?: string;
+=======
+	obligation?: StopObligationClaim;
+	/** Always overwritten by the host. */
+	readonly issuer?: string;
+>>>>>>> fa173a060622156c38d9d49314fa8470b88b294f
 }
 
 /** Return type for `session_before_tree` handlers */

@@ -67,7 +67,23 @@ export async function settleStopPass(host: StopPassHost): Promise<StopPassOutcom
 				actionAttempted: record.actionAttempted,
 			})),
 			state.cancelled.map(({ issuer, id, progress }) => ({ issuer, id, progress })),
+<<<<<<< HEAD
 			run => runs.push(run),
+=======
+			run => {
+				if (run.started) {
+					if (!state.records.some(record => record.issuer === run.issuer)) {
+						state = recordStopBlock(
+							state,
+							run.issuer,
+							{ id: "completion", progress: "pending" },
+							"Completion judgment is pending",
+						).state;
+						host.writeState(state);
+					}
+				} else runs.push(run);
+			},
+>>>>>>> fa173a060622156c38d9d49314fa8470b88b294f
 		);
 		state = { ...state, cancelled: [] };
 
@@ -78,7 +94,22 @@ export async function settleStopPass(host: StopPassHost): Promise<StopPassOutcom
 			if (error !== undefined) {
 				const paused = pauseIssuerObligations(state, issuer, `hook failed while re-judging: ${error}`);
 				state = paused.state;
+<<<<<<< HEAD
 				if (paused.paused.length > 0) failure = formatStopObligations(paused.paused);
+=======
+				if (paused.paused.length > 0) {
+					failure = formatStopObligations(paused.paused);
+				} else {
+					const unavailable = recordStopBlock(
+						state,
+						issuer,
+						{ id: LEGACY_BLOCK_OBLIGATION_ID, unavailable: true },
+						error,
+					);
+					state = unavailable.state;
+					failure = formatStopObligations(state.records.filter(record => record.issuer === issuer));
+				}
+>>>>>>> fa173a060622156c38d9d49314fa8470b88b294f
 			} else if (issuer !== blockIssuer) {
 				state = clearIssuerObligations(state, issuer);
 			}
