@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import type { AssistantMessage } from "@oh-my-pi/pi-ai";
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 import {
 	abortedToolCallTail,
@@ -8,7 +9,7 @@ import {
 	toolReplayStart,
 } from "./turn-transcript-tail";
 
-function assistant(stopReason: string, content: AgentMessage["content"] = []): AgentMessage {
+function assistant(stopReason: string, content: AssistantMessage["content"] = []): AgentMessage {
 	return { role: "assistant", stopReason, content, timestamp: 1 } as unknown as AgentMessage;
 }
 
@@ -31,7 +32,7 @@ describe("transcript tail facts", () => {
 	});
 
 	it("resolves a failed turn back over the synthetic results paired with its calls", () => {
-		const failed = assistant("error", [{ type: "toolCall", id: "call-1" }]);
+		const failed = assistant("error", [{ type: "toolCall", id: "call-1", name: "read", arguments: {} }]);
 		const synthetic = {
 			role: "toolResult",
 			toolCallId: "call-1",
@@ -44,14 +45,14 @@ describe("transcript tail facts", () => {
 	});
 
 	it("names a replayable failed tool batch and refuses a skipped one", () => {
-		const anchor = assistant("toolUse", [{ type: "toolCall", id: "call-1" }]);
+		const anchor = assistant("toolUse", [{ type: "toolCall", id: "call-1", name: "read", arguments: {} }]);
 		const failed = toolResult("call-1", true);
 		expect(toolReplayStart([anchor, failed])).toBe(1);
 		expect(toolReplayStart([anchor, toolResult("call-1", true, "assistant_stop_skipped")])).toBeUndefined();
 	});
 
 	it("sees an aborted tool-call tail and ignores a settled stop", () => {
-		const failed = assistant("aborted", [{ type: "toolCall", id: "call-1" }]);
+		const failed = assistant("aborted", [{ type: "toolCall", id: "call-1", name: "read", arguments: {} }]);
 		const synthetic = {
 			role: "toolResult",
 			toolCallId: "call-1",

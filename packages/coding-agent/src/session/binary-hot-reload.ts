@@ -84,7 +84,11 @@ export function miseOmpCandidates(home: string = os.homedir()): string[] {
 	} catch {
 		return aliases;
 	}
-	const named: Record<string, true> = { [`${root}/build-latest/omp`]: true, [`${root}/latest/omp`]: true, [`${root}/global/omp`]: true };
+	const named: Record<string, true> = {
+		[`${root}/build-latest/omp`]: true,
+		[`${root}/latest/omp`]: true,
+		[`${root}/global/omp`]: true,
+	};
 	const found = entries.map(entry => `${root}/${entry}/omp`).filter(candidate => named[candidate] !== true);
 	return [...aliases, ...found];
 }
