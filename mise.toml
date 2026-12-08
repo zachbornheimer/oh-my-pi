@@ -3,17 +3,17 @@ description = "Exercise archive callers, cross-host discovery, and maintained pr
 run = """
 env -u SESSIONS_DB_URL -u OMP_SESSION_DB_URL \
   PI_CODING_AGENT_DIR=/tmp/omp-archive-tests PI_CONFIG_DIR=.nonexistent \
-  bun --env-file=/dev/null test packages/coding-agent/test/archive-prelude.test.ts packages/coding-agent/test/archive-neon.test.ts packages/coding-agent/test/archive-index.test.ts
+  bun --env-file=/dev/null test packages/coding-agent/test/archive-prelude.test.ts packages/coding-agent/test/archive-neon.test.ts packages/coding-agent/test/archive-index.test.ts packages/coding-agent/test/archive-index-command.test.ts
 """
 
 [tasks."archive:index:install"]
 description = "Install durable archive projection and append/rewrite/delete triggers"
-run = "bun packages/coding-agent/src/archive/archive-index.ts install"
+run = "bun packages/coding-agent/src/archive/archive-index-command.ts install"
 
 [tasks."archive:index:backfill"]
 description = "Backfill explicitly named stored transcript paths"
-run = "bun packages/coding-agent/src/archive/archive-index.ts backfill {{arg(name='paths',var=true)}}"
+run = "bun packages/coding-agent/src/archive/archive-index-command.ts backfill {{arg(name='paths',var=true)}}"
 
 [tasks."archive:index:tick"]
 description = "Backfill at most eight uncovered sessions since an explicit date"
-run = "bun packages/coding-agent/src/archive/archive-index.ts tick {{arg(name='since')}}"
+run = "bun packages/coding-agent/src/archive/archive-index-command.ts tick {{arg(name='since')}}"
