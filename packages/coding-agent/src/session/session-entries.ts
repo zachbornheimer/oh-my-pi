@@ -119,6 +119,7 @@ export interface SessionHeader {
 	 * readers that see both transcripts leave them to the parent. Kept by sessions derived from the fork.
 	 */
 	inheritedThroughEntryId?: string;
+<<<<<<< HEAD
 	/** Spend this session already held when it was forked: its counters start from zero above it. */
 	forkBaseline?: SessionSpend;
 }
@@ -169,6 +170,13 @@ export function isAutomaticForkTrigger(trigger: SessionForkTrigger | undefined):
 /** A header's `forkTrigger`; undefined when it is absent or names no known trigger. */
 export function parseSessionForkTrigger(value: unknown): SessionForkTrigger | undefined {
 	return SESSION_FORK_TRIGGERS.find(trigger => trigger === value);
+=======
+	/**
+	 * Source session file of a read-only seance fork. Its artifacts stay in the
+	 * source: `history://`, `artifact://`, and `agent://` read them from there.
+	 */
+	seanceSource?: string;
+>>>>>>> 3451211a7a731ea9fc293df42ae554240e7f91c6
 }
 
 export interface NewSessionOptions {

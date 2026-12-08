@@ -36,6 +36,8 @@ export interface Args extends TableFlagFields {
 	thinking?: ConfiguredThinkingLevel;
 	serviceTier?: ServiceTierOpenAISettingValue;
 	resume?: string | true;
+	/** Set by startup when a `--resume <text>` names no session: the picker opens with this text in its search. */
+	resumeQuery?: string;
 	/** `--restore`: resume the session {@link resume} names, then go on with what its last process left unfinished. */
 	restore?: boolean;
 	mode?: Mode;
