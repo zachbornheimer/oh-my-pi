@@ -88,9 +88,9 @@ import {
 } from "../../session/conversation-tree";
 import { conversationGraphShown } from "../../ui/overlays/pickers/conversation-graph";
 import { foldSessionFamilies } from "../view-model/overlays/session-families";
+import { resolveSessionStorage } from "../../session/session-storage-env";
 import { SessionManager } from "../../session/session-manager";
 import { loadPinnedSessionIds, setSessionPinned } from "../../session/session-pins";
-import { FileSessionStorage } from "../../session/session-storage";
 import { listLogoutAccounts, logoutCredential } from "../../slash-commands/helpers/logout";
 import { connectedProviderName } from "../view-model/chrome/format";
 import type { LogoutAccount, LogoutAccountAction } from "../view-model/overlays/logout-account-selector";
@@ -1575,7 +1575,7 @@ export class SelectorController {
 		const sessionFile = this.ctx.sessionManager.getSessionFile();
 		if (!sessionFile) return [];
 		// A fork family lives in its session's own directory (forks keep the cwd): read only that, without repairs.
-		const storage = new FileSessionStorage();
+		const storage = await resolveSessionStorage();
 		const sessions = await listSessionsReadOnly(this.ctx.sessionManager.getSessionDir(), storage);
 		if (closed()) return [];
 		const families = foldSessionFamilies(sessions, new Set(), () => false, sessionFile);
@@ -2195,7 +2195,7 @@ export class SelectorController {
 					if (!(await this.#detachActiveSessionBeforeDeletion(session.path))) {
 						return false;
 					}
-					const storage = new FileSessionStorage();
+					const storage = await resolveSessionStorage();
 					try {
 						await storage.deleteSessionWithArtifacts(session.path);
 						return true;
@@ -2215,7 +2215,7 @@ export class SelectorController {
 						// row here pointing at the old path. Claim the
 						// lease up front and refuse while it is held by
 						// someone else.
-						const claim = new FileSessionStorage().claimSession(session.id, session.path);
+						const claim = (await resolveSessionStorage()).claimSession(session.id, session.path);
 						if (!claim) {
 							throw new Error("Failed to rename session: it is currently in use by another omp process");
 						}
@@ -2449,7 +2449,7 @@ export class SelectorController {
 		}
 
 		// Check if session file exists (may not exist for brand new sessions)
-		const storage = new FileSessionStorage();
+		const storage = await resolveSessionStorage();
 		const fileExists = await storage.exists(sessionFile);
 		if (!fileExists) {
 			this.ctx.showError("Session has not been saved yet");
