@@ -9,7 +9,6 @@ import {
 	isEnotdir,
 	isRecord,
 	parseJsonlLenient,
-	parseJsonlLenient,
 	tryParseJson,
 } from "@oh-my-pi/pi-utils";
 import * as snapcompact from "@oh-my-pi/snapcompact";
