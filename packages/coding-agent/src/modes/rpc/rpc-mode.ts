@@ -1808,6 +1808,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			session.heldQueuedMessages.has(message),
 		sessionSettled: () => settleWatcher.isSettled(),
 		settledWithoutRun: () => void settleWatcher.check(),
+		completionAccepted: () => session.completionAccepted,
 	});
 	const sessionEvents = new RpcSessionEventForwarder(output);
 
