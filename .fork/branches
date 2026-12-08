@@ -18,7 +18,6 @@ reauth-persistent
 feat/fork-release-updates
 landing/hot-reload-4commits
 feat-private-review-actions
-feat/quota-pacing-usage
 feat/port-seance-autolearn
 fix/force-unknown-tool-error
 fix/custom-editor-key-dispatch
