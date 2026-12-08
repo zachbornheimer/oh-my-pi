@@ -296,6 +296,7 @@ function containsNode(root: UiNode, node: UiNode): boolean {
 	return false;
 }
 
+import { DraftStashController } from "./draft-stash-controller";
 export class InputController {
 	constructor(
 		private ctx: InteractiveModeContext,
@@ -312,7 +313,24 @@ export class InputController {
 			readMacFileUrls: readMacFileUrlsFromClipboard,
 			isTerminalLocal: isClipboardTerminalLocal,
 		},
-	) {}
+	) {
+		const host = this.ctx;
+		this.#draftStash = new DraftStashController({
+			get composer() {
+				return host.composer;
+			},
+			appendStashRecord: record => host.sessionManager.appendStashRecord(record),
+			readLeftoverDrafts: () => host.sessionManager.readLeftoverDrafts(),
+			showStatus: message => host.showStatus(message),
+			updateEditorBorderColor: () => host.updateEditorBorderColor(),
+		});
+	}
+
+	readonly #draftStash: DraftStashController;
+
+	async recoverStashedDrafts(): Promise<void> {
+		await this.#draftStash.recoverLeftovers();
+	}
 
 	/** Resolve the current tiny role at use time so project/session reloads cannot leave a stale model. */
 	#resolveTinyTitleLocalModelKey(): string | undefined {
@@ -828,6 +846,10 @@ export class InputController {
 			this.handleCtrlD();
 			return true;
 		}
+		if (km.matches(key, "app.draft.stash")) {
+			this.#draftStash.toggle();
+			return true;
+		}
 		if (km.matches(key, "app.message.dequeue")) {
 			this.handleDequeue();
 			return true;
@@ -1258,7 +1280,8 @@ export class InputController {
 			// No turn whose interrupt would cancel it (an extension command's or `agent_end` handler's ask).
 			this.ctx.lastEscapeTime = 0;
 		} else if (this.ctx.composer.text().trim()) {
-			// Esc must not destroy an in-progress draft.
+			// Esc shelves a draft; the next successful send brings it back.
+			this.#draftStash.stashComposer();
 			this.ctx.lastEscapeTime = 0;
 		} else {
 			// Double-interrupt with an empty editor runs the configured action:
@@ -1924,7 +1947,11 @@ export class InputController {
 		// A queued `/compact` waits for Enter input taken before it to reach the session (skill
 		// expansion, `/queue`, mode commands), the same as for the follow-up key. The returned promise
 		// settles when this submission's dispatch ends.
-		this.ctx.composer.onSubmit = (text, richText) => this.#trackSubmission(text, richText, submit);
+		this.ctx.composer.onSubmit = (text, richText) =>
+			this.#trackSubmission(text, richText, async (submitted, submittedRichText) => {
+				await submit(submitted, submittedRichText);
+				this.#draftStash.restoreAfterSend(submitted);
+			});
 	}
 
 	/**
@@ -2865,6 +2892,8 @@ export class InputController {
 			...(yieldCompaction ? [yieldCompaction] : []),
 			...compactionQueued.filter(e => e.mode === "followUp"),
 		];
+		// A typed draft is separate from the messages Esc returns from the queue.
+		if (options?.abort && allQueued.length > 0 && options.currentText === undefined) this.#draftStash.stashComposer();
 		const restored = this.#restoreEntriesToEditor(allQueued, { currentText: options?.currentText });
 		if (options?.abort) {
 			void this.ctx.session.abort({ reason: USER_INTERRUPT_LABEL, detachTools: allQueued.length > 0 });
