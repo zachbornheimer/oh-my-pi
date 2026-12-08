@@ -5,8 +5,25 @@
  * contract and the model-facing report.
  */
 import * as path from "node:path";
-import { type } from "@oh-my-pi/omptype";
-import type { AgentTool, AgentToolContext, AgentToolResult, AgentToolUpdateCallback } from "@oh-my-pi/pi-agent-core";
+import { GrepTool, type GrepToolOptions } from "../grep";
+import { GlobTool } from "../glob";
+import type { GrepToolDetails } from "../details/grep";
+import type { GlobToolDetails } from "../details/glob";
+import {
+	contentParams,
+	nameParams,
+	findSchema,
+	type FindToolInput,
+	inferFindMode,
+	resolveFindCall,
+	scopeWithGlob,
+} from "./modes";
+import type {
+	AgentTool,
+	AgentToolContext,
+	AgentToolResult,
+	AgentToolUpdateCallback,
+} from "@oh-my-pi/pi-agent-core";
 import type { FindToolDetails } from "../details/find";
 import { earlierCalls, OBSERVED_BY } from "../earlier-calls";
 import { ToolError } from "../tool-errors";
@@ -15,7 +32,6 @@ import { sessionResolveContext } from "../../internal-urls/context";
 import { InternalUrlFilesystem } from "../../internal-urls/url-filesystem";
 import {
 	type JudgeDeps,
-	judgeGateOpen,
 	journalJudgmentUsage,
 	nativeJudgeRejection,
 	resolveJudge,
@@ -39,14 +55,15 @@ import { rankedHeat } from "./passages";
 import { resolveSearchRoot } from "./tree";
 
 import { cfgFindEnabled, cfgFindHitThreshold, cfgFindTimeoutMs } from "../settings";
+import { grep, GrepOutputMode } from "@oh-my-pi/pi-natives";
+import { readdir } from "node:fs/promises";
+const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-const findSchema = type({
-	query: "string",
-	grep_keywords: "string[]",
-	"path?": "string",
-});
-
-export type FindToolInput = typeof findSchema.infer;
+export { findSchema, type FindToolInput };
+export type FindAnyDetails =
+	| FindToolDetails
+	| (GrepToolDetails & { mode: "content" })
+	| (GlobToolDetails & { mode: "names" });
 
 /** Line ranges shown per hit in the model-facing text, strongest first. */
 const RANGES_SHOWN = 3;
@@ -58,12 +75,7 @@ const RANGES_SHOWN = 3;
  * Gates tool creation and the `find` hints in sibling tool prompts.
  */
 export function isFindEnabled(session: ToolSession): boolean {
-	return judgeGateOpen(
-		cfgFindEnabled.get(session.settings),
-		session.settings,
-		session.modelRegistry,
-		session.getActiveModel?.(),
-	);
+	return cfgFindEnabled.get(session.settings) !== "off";
 }
 
 /**
@@ -76,13 +88,18 @@ export function findHintVisible(session: ToolSession): boolean {
 }
 
 /** Semantic search tool: describe a behavior, get files and line ranges that implement it. */
-export class FindTool implements AgentTool<typeof findSchema, FindToolDetails> {
+export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 	readonly name = "find";
-	readonly approval = searchPathTier;
-	/** `always-ask-cached` keys: the tree (or file) it searches, as `grep` reports one. */
+	readonly approval = (args: unknown) => {
+		const params = (args ?? {}) as FindToolInput;
+		return searchPathTier({ path: scopeWithGlob(params.path, params.glob) });
+	};
 	readonly approvalCacheTargets = (args: unknown): readonly string[] | undefined => {
-		const root = (args as { path?: string } | null | undefined)?.path;
-		return searchApprovalCacheTargets(root ? [root] : [], this.session.cwd, entry => entry);
+		const params = (args ?? {}) as FindToolInput;
+		const mode = inferFindMode(params);
+		if (mode === "content") return this.#content.approvalCacheTargets(contentParams(params));
+		if (mode === "names") return this.#names.approvalCacheTargets(nameParams(params));
+		return searchApprovalCacheTargets(params.path ? [params.path] : [], this.session.cwd, entry => entry);
 	};
 	readonly formatApprovalDetails = (args: unknown): string[] => {
 		const a = args as { query?: unknown; path?: unknown } | null | undefined;
@@ -91,14 +108,83 @@ export class FindTool implements AgentTool<typeof findSchema, FindToolDetails> {
 	};
 	readonly loadMode = "essential";
 	readonly label = "Find";
-	readonly summary = "Semantic grep: find files and line ranges by describing what they do";
+	readonly summary = "Search files by description (judged), content regex, or name/glob";
 	readonly description = findDescription;
 	readonly parameters = findSchema;
 	readonly strict = true;
 
-	constructor(private readonly session: ToolSession) {}
+	readonly #content: GrepTool;
+	readonly #names: GlobTool;
+
+	readonly literalGrep: typeof grep;
+
+	constructor(
+		private readonly session: ToolSession,
+		options?: { content?: GrepToolOptions; literalGrep?: typeof grep },
+	) {
+		this.#content = new GrepTool(session, options?.content);
+		this.#names = new GlobTool(session, { rootPathAlias: true });
+		this.literalGrep = options?.literalGrep ?? grep;
+	}
 
 	async execute(
+		toolCallId: string,
+		params: FindToolInput & { query: string; pattern?: never },
+		signal?: AbortSignal,
+		onUpdate?: AgentToolUpdateCallback<FindToolDetails>,
+	): Promise<AgentToolResult<FindToolDetails>>;
+	async execute(
+		toolCallId: string,
+		params: FindToolInput,
+		signal?: AbortSignal,
+		onUpdate?: AgentToolUpdateCallback<FindAnyDetails>,
+	): Promise<AgentToolResult<FindAnyDetails>>;
+	async execute(
+		toolCallId: string,
+		params: FindToolInput,
+		signal?: AbortSignal,
+		onUpdate?: AgentToolUpdateCallback<FindToolDetails> | AgentToolUpdateCallback<FindAnyDetails>,
+	): Promise<AgentToolResult<FindAnyDetails>> {
+		const { mode, notes } = resolveFindCall(params);
+		if (
+			params.path &&
+			!/[;*?[\]{}]/.test(params.path) &&
+			!params.path.includes("://") &&
+			!params.path.includes(":")
+		) {
+			const requested = path.resolve(this.session.cwd, params.path);
+			const root = path.parse(requested).root;
+			let actual = root;
+			let mismatched = false;
+			for (const segment of requested.slice(root.length).split(path.sep)) {
+				const entries = await readdir(actual).catch(() => []);
+				const name =
+					entries.find(entry => entry === segment) ??
+					entries.find(entry => entry.toLowerCase() === segment.toLowerCase());
+				if (!name) break;
+				mismatched ||= name !== segment;
+				actual = path.join(actual, name);
+			}
+			if (mismatched) {
+				throw new ToolError(
+					`Path not found with exact case: ${params.path}. Did you mean \`${formatPathRelativeToCwd(actual, this.session.cwd)}\`? Names are case-sensitive.`,
+				);
+			}
+		}
+		let result: AgentToolResult<FindAnyDetails>;
+		if (mode === "content") {
+			const run = await this.#content.execute(toolCallId, contentParams(params), signal);
+			result = { ...run, details: run.details && { ...run.details, mode } };
+		} else if (mode === "names") {
+			const run = await this.#names.execute(toolCallId, nameParams(params), signal);
+			result = { ...run, details: run.details && { ...run.details, mode } };
+		} else result = await this.#executeSemantic(toolCallId, params, signal, onUpdate);
+		return notes.length
+			? { ...result, content: [...result.content, { type: "text", text: notes.join("\n") }] }
+			: result;
+	}
+
+	async #executeSemantic(
 		toolCallId: string,
 		params: FindToolInput,
 		signal?: AbortSignal,
@@ -107,7 +193,7 @@ export class FindTool implements AgentTool<typeof findSchema, FindToolDetails> {
 	): Promise<AgentToolResult<FindToolDetails>> {
 		const earlier = earlierCalls(context, signal, OBSERVED_BY.read);
 		if (earlier) await earlier;
-		const query = params.query.trim();
+		const query = (params.query ?? "").trim();
 		if (query.length === 0) throw new ToolError("`query` must be a non-empty description");
 		const cwd = this.session.cwd;
 		const rawScopeInput = params.path === undefined ? "" : normalizePathLikeInput(params.path);
@@ -153,7 +239,7 @@ export class FindTool implements AgentTool<typeof findSchema, FindToolDetails> {
 				root,
 				filesystem,
 				query,
-				extraKeywords: params.grep_keywords,
+				extraKeywords: params.grep_keywords ?? [],
 				judge,
 				verifyJudge,
 				spotlight: experiment ? { client: experiment.client, thinking: experiment.thinking } : undefined,
@@ -168,12 +254,42 @@ export class FindTool implements AgentTool<typeof findSchema, FindToolDetails> {
 				},
 			});
 		} catch (error) {
-			if (!deadline.aborted || signal?.aborted) throw error;
+			if (!deadline.aborted && !signal?.aborted) throw error;
 		}
 		if (!result) {
-			throw new ToolError(
-				`find timed out after ${formatDuration(timeoutMs)} at "${phase}", before any file was judged. Narrow \`path\` to a smaller tree, or use grep.`,
+			const cause = signal?.aborted
+				? "find aborted"
+				: `find timed out after ${formatDuration(timeoutMs)} at "${phase}"`;
+			const keywords = (params.grep_keywords ?? []).filter(keyword => keyword.length > 0);
+			if (!keywords.length)
+				return toolResult<FindToolDetails>()
+					.text(`${cause}; no grep_keywords supplied. Use find with pattern/glob for a literal search.`)
+					.done();
+			const literal = await this.literalGrep({
+				pattern: keywords.map(escapeRegex).join("|"),
+				path: root.path,
+				ignoreCase: true,
+				hidden: false,
+				gitignore: true,
+				mode: GrepOutputMode.Content,
+				maxCount: 200,
+				maxColumns: 160,
+				timeoutMs: 30_000,
+				filesystem: filesystem.shellFilesystem(),
+			});
+			const rows = literal.matches.map(
+				match =>
+					`${formatPathRelativeToCwd(resolveSearchResultPath(root.path, match.path), cwd)}:${match.lineNumber}  ${match.line}`,
 			);
+			return toolResult<FindToolDetails>()
+				.text(
+					[
+						`${cause}; showing literal matches for: ${keywords.join(", ")} (not semantically judged).`,
+						...(rows.length ? rows : ["No literal keyword hits."]),
+						...(literal.limitReached ? ["Literal keyword hits truncated at 200 matches."] : []),
+					].join("\n"),
+				)
+				.done();
 		}
 		const elapsedMs = performance.now() - started;
 		const { stats, threshold, keywords, coverage, ranking, timeout } = result;
