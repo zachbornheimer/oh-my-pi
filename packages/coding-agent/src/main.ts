@@ -210,6 +210,7 @@ import {
 	cfgPrewalkEnabled,
 	cfgPrewalkInto,
 	cfgSessionMaxCost,
+	cfgSessionReRootMissingDirectory,
 	cfgSessionWarnCost,
 	cfgSessionWorktreeScope,
 } from "./session/settings";
@@ -1382,6 +1383,11 @@ export async function createSessionManager(
 ): Promise<SessionManager | undefined> {
 	await normalizeSessionIdArg(parsed, cwd);
 	const { sessionDir, sessionId } = parsed;
+	// `session.reRootMissingDirectory` answers the re-root prompt for good, including a non-interactive run.
+	const moveSessionPrompt: SessionPrompt =
+		activeSettings instanceof Settings && cfgSessionReRootMissingDirectory.get(activeSettings)
+			? async () => "accepted"
+			: askToMoveSession;
 	if (parsed.fork) {
 		if (parsed.noSession) throw new SessionResolutionError("--fork requires session persistence");
 		const forkSource = parsed.fork;
@@ -1450,7 +1456,7 @@ return await SessionManager.forkFrom(match?.session.path ?? forkSource, cwd, ses
 			throw sessionNotFound(sessionArg);
 		}
 		if (target.continuation) options.onSessionContinuation?.(target.continuation);
-		const manager = await openResumeTarget(sessionArg, target.session, cwd, sessionDir, askToMoveSession);
+		const manager = await openResumeTarget(sessionArg, target.session, cwd, sessionDir, moveSessionPrompt);
 		return manager && (await forkIfMovedAway(manager, sessionDir));
 	}
 	const continueRecent = async () =>
