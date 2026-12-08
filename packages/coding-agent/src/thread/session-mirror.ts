@@ -378,7 +378,7 @@ export type SessionHostProtocol = {
 	abortRetry: RpcMethod<[], void>;
 	abortCompaction: RpcMethod<[reason?: unknown], void>;
 	setModelTemporary: RpcMethod<
-		[model: Model, thinkingLevel?: ConfiguredThinkingLevel, options?: { ephemeral?: boolean }],
+		[model: Model, thinkingLevel?: ConfiguredThinkingLevel, options?: { ephemeral?: boolean; role?: string }],
 		void
 	>;
 	cycleRoleModels: RpcMethod<

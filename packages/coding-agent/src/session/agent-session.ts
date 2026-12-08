@@ -679,6 +679,7 @@ import {
 	cfgProviderAppendOnlyContext,
 	cfgProvidersCacheWarming,
 	cfgProvidersCacheRetention,
+	cfgRetryFallbackChains,
 	cfgRetryModelFallback,
 	cfgRetryUsageAwareFallback,
 	cfgSampling,
@@ -14961,7 +14962,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	async setModelTemporary(
 		model: Model,
 		thinkingLevel?: ConfiguredThinkingLevel,
-		options?: { ephemeral?: boolean },
+		options?: { ephemeral?: boolean; role?: string },
 	): Promise<void> {
 		await this.#models.setModelTemporary(model, thinkingLevel, options);
 	}
@@ -16787,6 +16788,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			const targetModelStrings = getRestorableSessionModels(
 				sessionContext.models,
 				this.sessionManager.getLastModelChangeRole(),
+				cfgRetryFallbackChains.get(this.settings),
+				this.sessionManager.getLastModelChangeRole({ skipEphemeral: true }),
 			);
 			let targetModel = explicitModel;
 			let modelFallbackWarning: string | undefined;

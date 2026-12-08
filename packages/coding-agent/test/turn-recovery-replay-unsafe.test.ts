@@ -735,6 +735,21 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 		expect(recovery.retryFallbackChainKeys(SONNET, model, { roleHint: "advisor" })).toEqual(["default", "advisor"]);
 	});
 
+	it("keeps a manual slow selection on the slow chain after the first hop", () => {
+		const hop = `${model.provider}/${model.id}`;
+		const recovery = new TurnRecovery(
+			createHost(model, {
+				lastModelChangeRole: "slow",
+				modelRoles: { default: hop, slow: MINI },
+				fallbackChains: { slow: [MINI, hop], default: [hop, MINI] },
+			}),
+		);
+		expect(recovery.resolveRetryFallbackRole(hop, model)).toBe("slow");
+		expect(recovery.findRetryFallbackCandidates("slow", hop, model).map(candidate => candidate.id)).not.toContain(
+			mini.id,
+		);
+	});
+
 	// Gemini reports MALFORMED_FUNCTION_CALL when the model transcribes the call as text; a stream dying after text
 	// rendered cannot be replayed either. Both keep the committed turn and continue with a corrective reminder.
 	const malformedTextTurn = () =>
