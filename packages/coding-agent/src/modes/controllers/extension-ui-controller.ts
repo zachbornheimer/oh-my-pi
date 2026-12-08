@@ -289,7 +289,8 @@ export class ExtensionUiController {
 				),
 			addAutocompleteProvider: factory => this.ctx.addAutocompleteProvider(factory),
 			composer: {
-				addKeyHandler: handler => this.ctx.composer.addKeyHandler(key => handler(key)),
+				addKeyHandler: handler =>
+					this.ctx.composer.addKeyHandler((key, composer) => handler(key, composer), { onDraft: true }),
 				addDecorator: decorator => this.ctx.composer.addDecorator(decorator),
 				setSubmitTransform: transform => this.ctx.composer.setSubmitTransform(transform),
 				setShape: (id, paddingX) => {
