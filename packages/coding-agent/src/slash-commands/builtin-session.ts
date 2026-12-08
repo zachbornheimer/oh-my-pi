@@ -8,10 +8,6 @@ import {
 	resolveScheduleWhen,
 } from "../session/scheduled-prompts";
 import { getOAuthProviders } from "@oh-my-pi/pi-ai/oauth";
-import { journalJudgmentUsage, resolveJudge, sharedJudgmentCache } from "../judgment";
-import type { AgentSession } from "../session/agent-session";
-import type { SessionOAuthAccountList } from "../session/agent-session-types";
-import type { ResetUsageAccount } from "../modes/view-model/overlays/reset-usage-selector";
 import {
 	getChangelogPath,
 	parseChangelog,
@@ -19,28 +15,19 @@ import {
 	renderChangelogEntries,
 	selectChangelogEntries,
 } from "../utils/changelog";
-import { jobDisplayLabel } from "../async/job-label";
 import { buildContextReportText } from "./helpers/context-report";
-import { formatCoarseDuration } from "../modes/view-model/chrome/format";
-import { shortenEmbeddedPaths } from "../utils/render-utils";
-import { truncateToWidth } from "../utils/text-width";
-import { buildJobTree, jobTreeGuide, jobTreeIndent } from "../modes/view-model/overlays/job-tree";
-import { errorMessage, sanitizeText } from "@oh-my-pi/pi-utils";
+import { copyToClipboard } from "../utils/clipboard";
+import { errorMessage } from "@oh-my-pi/pi-utils";
 import { handleMcpAcp } from "./helpers/mcp";
-import { markdownFenceFor } from "@oh-my-pi/pi-utils/template";
 import { openLocalFileInEditor } from "../modes/local-file-editor";
 import { sessionModeRows } from "./helpers/session-modes";
 import { commandConsumed, parseSubcommand, usage } from "./helpers/parse";
-import {
-	describeRedeemOutcome,
-	formatResetUsageAccountLine,
-	oneLine,
-	resolveResetUsageTarget,
-	toResetUsageAccounts,
-} from "./helpers/reset-usage";
-import { matchSessionPinAccounts, toSessionPinAccounts } from "./helpers/session-pin";
+import { jobsKillReply, renderJobsText } from "./helpers/jobs-text";
+import { usageResetReply } from "./helpers/reset-usage";
+import { deleteCurrentSession } from "./helpers/session-delete";
+import { sessionPinReply } from "./helpers/session-pin";
 import { clearThen, subcommands, thenClear } from "./helpers/spec-handlers";
-import { launchStatsDashboard, parseStatsDashboardArgs, type StatsDashboardArgs } from "./helpers/stats-dashboard";
+import { launchSessionStats, parseStatsDashboardArgs } from "./helpers/stats-dashboard";
 import { handleTodoAcp } from "./helpers/todo";
 import { buildUsageReportText } from "./helpers/usage-report";
 import type { ParsedSlashCommand, SlashCommandRuntime, SlashCommandSpec, TuiSlashCommandRuntime } from "./types";
@@ -111,153 +98,6 @@ async function handleScheduleTui(command: ParsedSlashCommand, runtime: TuiSlashC
 	clearSubmittedText(runtime);
 	const prompt = scheduler.add(parsed.text, when.dueAt);
 	ctx.showStatus(formatScheduledConfirmation(prompt, Date.now()));
-}
-
-/** `/usage reset [target]`: list saved rate-limit resets, or spend the one `arg` names. */
-async function usageResetReply(arg: string, session: AgentSession): Promise<string> {
-	let accounts: ResetUsageAccount[];
-	try {
-		accounts = toResetUsageAccounts(await session.listResetCredits());
-	} catch (error) {
-		return `Could not load saved resets: ${oneLine(errorMessage(error))}`;
-	}
-	if (accounts.length === 0) return "No provider accounts found. Use /login to add one.";
-	if (!arg.trim()) {
-		return [
-			"Saved rate-limit resets:",
-			...accounts.map(formatResetUsageAccountLine),
-			"",
-			"Spend one with `/usage reset <provider>/<credential id>` or `/usage reset <provider>/active`.",
-		].join("\n");
-	}
-	const resolved = resolveResetUsageTarget(accounts, arg, "/usage reset");
-	if ("error" in resolved) return resolved.error;
-	const outcome = await session.redeemResetCredit(resolved.account.target);
-	return oneLine(describeRedeemOutcome(outcome, resolved.account.label));
-}
-
-/**
- * `/jobs kill <id>|all`: cancel one running background job this session owns,
- * or every running one. Routes through the same owner-scoped
- * `AgentSession.cancelAsyncJob` the jobs sheet's `x`-to-cancel and
- * `proc://<id>/kill` use, so it can only touch jobs `/jobs` lists.
- */
-function jobsKillReply(arg: string, session: AgentSession): string {
-	const target = arg.trim();
-	if (!target) return "Usage: /jobs kill <id>|all";
-	const snapshot = session.getAsyncJobSnapshot({ recentLimit: 0 });
-	if (!snapshot) return "Async background jobs are unavailable in this session.";
-	if (target === "all") {
-		const cancelled = snapshot.running.filter(job => session.cancelAsyncJob(job.id)).length;
-		return cancelled === 0
-			? "No running background jobs to cancel."
-			: `Cancelled ${cancelled} background job${cancelled === 1 ? "" : "s"}.`;
-	}
-	const safeTarget = truncateToWidth(sanitizeText(target).replace(/\s+/g, " ").trim(), 60);
-	if (!snapshot.running.some(job => job.id === target)) return `No running background job with id "${safeTarget}".`;
-	return session.cancelAsyncJob(target)
-		? `Cancelled background job ${safeTarget}.`
-		: `Could not cancel background job ${safeTarget}.`;
-}
-
-/** `/session pin [account]`: list the current provider's stored OAuth accounts, or pin the one `arg` names. */
-async function sessionPinReply(arg: string, session: AgentSession): Promise<string> {
-	if (session.isStreaming) return "Cannot pin an account while the session is streaming.";
-	let accountList: SessionOAuthAccountList | undefined;
-	try {
-		accountList = await session.listCurrentProviderOAuthAccounts();
-	} catch (error) {
-		return `Could not load provider accounts: ${errorMessage(error)}`;
-	}
-	if (!accountList) return "Select a model before pinning a provider account.";
-	const { provider } = accountList;
-	const providerName = getOAuthProviders().find(candidate => candidate.id === provider)?.name ?? provider;
-	const accounts = toSessionPinAccounts(accountList.accounts);
-	if (accounts.length === 0) {
-		const source = session.modelRegistry.authStorage.keys.describe(provider, session.sessionId);
-		return source
-			? `No stored OAuth accounts for ${providerName}. Current auth comes from ${source}.`
-			: `No stored OAuth accounts for ${providerName}. Use /login to add one.`;
-	}
-	const selector = arg.trim();
-	if (!selector) {
-		return [
-			`OAuth accounts for ${providerName}:`,
-			...accounts.map(account => `${account.position + 1}. ${account.label}${account.active ? " (active)" : ""}`),
-			"",
-			"Pin one with `/session pin <number|email|account id>`.",
-		].join("\n");
-	}
-	const matches = matchSessionPinAccounts(accounts, selector);
-	if (matches.length === 0) return `No ${providerName} account matches "${selector}".`;
-	if (matches.length > 1) {
-		const listed = matches.map(account => `${account.position + 1}. ${account.label}`).join(", ");
-		return `"${selector}" matches multiple ${providerName} accounts: ${listed}. Use the account number.`;
-	}
-	const account = matches[0];
-	if (!account || !session.pinCurrentProviderOAuthAccount(account.credentialId)) {
-		return `${account?.label ?? selector} is no longer available to pin.`;
-	}
-	return `Pinned ${account.label} to this session for ${providerName}.`;
-}
-
-/**
- * Start (or reuse) the stats dashboard for this session. The Frustration page
- * judges through this session's settings and registry; its cost lands on this
- * session's ledger.
- */
-function launchSessionStatsDashboard(
-	args: StatsDashboardArgs,
-	owner: Pick<SlashCommandRuntime, "settings" | "session" | "sessionManager">,
-) {
-	const judge = resolveJudge({
-		settings: owner.settings,
-		registry: owner.session.modelRegistry,
-		sessionModel: owner.session.model,
-		sessionId: owner.session.sessionId,
-		purpose: "stats_frustration",
-		onUsage: journalJudgmentUsage(owner.sessionManager),
-		telemetry: owner.session.agent.telemetry,
-		cache: sharedJudgmentCache(),
-	});
-	return launchStatsDashboard(args, async () => judge);
-}
-
-/** `/jobs [full]` as plain text: one fenced block keeps the tree rails aligned. */
-function renderJobsText(session: AgentSession, full: boolean): string {
-	if (full) session.requestJobCaptions();
-	const tree = session.getAsyncJobTree();
-	if (!tree || (tree.running.length === 0 && tree.recent.length === 0)) {
-		return "No background jobs running. (Background jobs run async tools — e.g. long-running bash, debug, or task subagents that would otherwise tie up a turn. They appear here while alive and briefly after (until their result is delivered; at most ~5 minutes).)";
-	}
-	const now = Date.now();
-	const rows: string[] = [];
-	for (const row of buildJobTree([...tree.running, ...tree.recent], tree.agents, tree.rootId)) {
-		const guide = jobTreeGuide(row, currentTheme().symbols);
-		if (row.kind === "agent") {
-			rows.push(`${guide}${row.agent.id}`);
-			continue;
-		}
-		const { job } = row;
-		// A spawned subagent's task job takes the agent's id as its id and label: name it once.
-		const agent = row.agent && row.agent.id !== job.id ? ` ${row.agent.id}` : "";
-		rows.push(
-			`${guide}[${job.id}] ${job.type} (${job.status}) — ${formatCoarseDuration((job.endTime ?? now) - job.startTime)}${agent}`,
-		);
-		// What the job is for leads; full mode follows it with what the command does and the whole command.
-		const lines = full ? [job.intent, job.caption, job.command ?? job.label] : [jobDisplayLabel(job)];
-		const indent = jobTreeIndent(row, currentTheme().symbols);
-		for (const entry of lines) {
-			if (!entry) continue;
-			const text = shortenEmbeddedPaths(sanitizeText(entry));
-			if (text === job.id) continue;
-			for (const line of text.split("\n")) rows.push(`${indent}${line}`);
-		}
-	}
-	// The fence outgrows any run inside a command.
-	const body = rows.join("\n");
-	const fence = markdownFenceFor(body);
-	return ["Background Jobs", `Running: ${tree.running.length}`, "", `${fence}text`, body, fence].join("\n");
 }
 
 export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
@@ -338,30 +178,9 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				return;
 			}
 			if (verb !== "delete" || rest) return usage(SESSION_USAGE, runtime);
-			if (session.isStreaming) return usage("Cannot delete the session while streaming.", runtime);
-			const sessionFile = sessionManager.getSessionFile();
-			if (!sessionFile) return usage("No session file to delete (in-memory session).", runtime);
-			// Detach the live agent before deleting its file; the next prompt must
-			// belong to a fresh session with a valid header and no old history.
-			// `drop` deletes the old file and keeps the successor lazy, so deleting
-			// never leaves an empty session behind.
-			try {
-				if (!(await session.newSession({ drop: true }))) return usage("Session deletion cancelled.", runtime);
-			} catch (err) {
-				return usage(`Failed to start a new session: ${errorMessage(err)}`, runtime);
-			}
-			try {
-				// `drop` only logs a failed delete; retry here to report it (ENOENT is success).
-				await sessionManager.dropSession(sessionFile);
-			} catch (err) {
-				return usage(
-					`Started new session ${session.sessionId}, but failed to delete ${sessionFile}: ${errorMessage(err)}`,
-					runtime,
-				);
-			}
-			await runtime.output(
-				`Session deleted: ${sessionFile}. New session: ${session.sessionId} (${session.sessionFile}).`,
-			);
+			const outcome = await deleteCurrentSession(session, sessionManager);
+			if (outcome.kind === "error") return usage(outcome.message, runtime);
+			await runtime.output(outcome.message);
 		},
 		handleTui: async (command, runtime) => {
 			const { ctx } = runtime;
@@ -379,6 +198,20 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			else ctx.showStatus(SESSION_USAGE);
 			clearSubmittedText(runtime);
 		},
+	},
+	{
+		name: "omp",
+		icon: "session",
+		description: "Copy this session's ID to the clipboard",
+		acpDescription: "Show the current session ID",
+		handle: async (_command, runtime) => {
+			await runtime.output(runtime.session.sessionId);
+		},
+		handleTui: clearThen(async ctx => {
+			const sessionId = ctx.session.sessionId;
+			await copyToClipboard(sessionId);
+			ctx.showStatus(`Session ID copied: ${sessionId}`);
+		}),
 	},
 	{
 		name: "jobs",
@@ -446,7 +279,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			if ("error" in parsed) return usage(parsed.error, runtime);
 			await runtime.output("Syncing session files...");
 			try {
-				await runtime.output((await launchSessionStatsDashboard(parsed, runtime)).message);
+				await runtime.output((await launchSessionStats(parsed, runtime)).message);
 			} catch (error) {
 				await runtime.output(`Stats dashboard failed: ${errorMessage(error)}`);
 				// Mark the failure like `usage()` does, for hosts that report a
@@ -463,7 +296,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				return;
 			}
 			try {
-				const result = await launchSessionStatsDashboard(parsed, ctx);
+				const result = await launchSessionStats(parsed, ctx);
 				ctx.presentCommandOutput(() => StatsNotice({ message: result.message, url: result.url }));
 			} catch (error) {
 				ctx.showError(`Stats dashboard failed: ${errorMessage(error)}`);
