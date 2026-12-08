@@ -59,3 +59,4 @@ fix/assembled-release-format
 fix/move-notice-context
 feat/completion-gates
 feat/pasted-image-path-over-ssh
+fix/reroot-missing-session-directory
