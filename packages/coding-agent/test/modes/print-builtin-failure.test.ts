@@ -32,6 +32,35 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
+/**
+ * A print-mode session whose prompt emits one `turn_end` reporting that the
+ * model called `calledTools` — the only evidence a `/force` was honored.
+ */
+function forceSession(base: AgentSession, prompts: string[], calledTools: string[]): AgentSession {
+	const baseSession = base as unknown as Record<string, unknown>;
+	let subscriber: ((event: unknown) => void) | undefined;
+	const setForced = (
+		typeof baseSession.setForcedToolChoice === "function"
+			? baseSession.setForcedToolChoice
+			: (toolName: string) => toolName
+	) as (toolName: string) => string;
+	return {
+		...baseSession,
+		subscribe: (handler: (event: unknown) => void) => {
+			subscriber = handler;
+			return () => {};
+		},
+		prompt: async (text: string) => {
+			prompts.push(text);
+			subscriber?.({
+				type: "turn_end",
+				message: { role: "assistant", content: [] },
+				toolResults: calledTools.map(toolName => ({ toolName })),
+			});
+		},
+		setForcedToolChoice: setForced,
+	} as unknown as AgentSession;
+}
 describe("print mode builtin exit codes", () => {
 	const reauth = "/mcp reauth no-such-server-9f3a";
 	const dispatches: { label: string; options: Omit<PrintModeOptions, "mode">; expected: string[]; code: number }[] = [
@@ -74,5 +103,65 @@ describe("print mode builtin exit codes", () => {
 		expect(await runPrintMode(session, { mode: "text", messages: ["/retry"] })).toBe(0);
 		expect(prompts).toEqual([]);
 		expect(stdout.join("")).toContain("retried answer");
+	});
+
+	test("dispatches /force <tool> <prompt> in print mode and forwards the prompt residual", async () => {
+		using dir = TempDir.createSync("@omp-print-force-");
+		const stderr: string[] = [];
+		vi.spyOn(process.stderr, "write").mockImplementation(chunk => {
+			stderr.push(String(chunk));
+			return true;
+		});
+		const forcedTools: string[] = [];
+		const { session, prompts } = printSession(dir.path(), {
+			setForcedToolChoice: (toolName: string) => {
+				if (toolName === "unknown_tool") throw new Error(`Tool "${toolName}" is not currently active.`);
+				forcedTools.push(toolName);
+				return toolName;
+			},
+		});
+
+		// The turn called the forced tool: the force held.
+		const honored = forceSession(session, prompts, ["audit_repo_branches"]);
+		const ok = await runPrintMode(honored, {
+			mode: "text",
+			messages: ["/force audit_repo_branches please audit zachbornheimer/librarian"],
+		});
+		expect(ok).toBe(0);
+		expect(forcedTools).toEqual(["audit_repo_branches"]);
+		expect(prompts).toEqual(["please audit zachbornheimer/librarian"]);
+
+		forcedTools.length = 0;
+		prompts.length = 0;
+		const failed = await runPrintMode(session, {
+			mode: "text",
+			messages: ["/force unknown_tool please audit zachbornheimer/librarian"],
+		});
+		expect(failed).toBe(1);
+		expect(forcedTools).toEqual([]);
+		expect(prompts).toEqual([]);
+	});
+
+	test("exits 1 when the forced tool never runs, so an unhonored force is never success", async () => {
+		// A model or gateway may drop the named tool choice without erroring: the
+		// builtin then prints "Next turn forced to use X." and the turn runs other
+		// tools. Automation must not read that as a forced run.
+		using dir = TempDir.createSync("@omp-print-force-unhonored-");
+		const stderr: string[] = [];
+		vi.spyOn(process.stderr, "write").mockImplementation(chunk => {
+			stderr.push(String(chunk));
+			return true;
+		});
+		const { session, prompts } = printSession(dir.path());
+		const unhonored = forceSession(session, prompts, ["read", "bash"]);
+
+		const exit = await runPrintMode(unhonored, {
+			mode: "text",
+			messages: ["/force checksum compute the blake3 of probe.txt"],
+		});
+		expect(exit).toBe(1);
+		expect(stderr.join("")).toContain(
+			"Error: /force checksum: the model did not call it this turn (called: read, bash).",
+		);
 	});
 });

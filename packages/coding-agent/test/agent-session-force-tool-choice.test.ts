@@ -7,10 +7,11 @@ afterEach(() => vi.restoreAllMocks());
 
 function setup() {
 	const tools = [stubTool("bash"), stubTool("write")];
+	const hiddenAuditTool = { ...stubTool("audit_repo_branches"), hidden: true };
 	const sessionManager = SessionManager.inMemory(h.dir.path());
 	const created: CreatedSession = h.create({
 		tools,
-		toolRegistry: new Map(tools.map(tool => [tool.name, tool])),
+		toolRegistry: new Map([...tools, hiddenAuditTool].map(tool => [tool.name, tool])),
 		sessionManager,
 		mock: { handler: () => ({ content: ["done"] }) },
 		agent: { getToolChoice: () => created.session.nextToolChoiceDirective() },
@@ -47,6 +48,17 @@ it("drops an unavailable forced choice with the rest of its sequence", async () 
 	expect(session.nextToolChoiceDirective()).toBeUndefined();
 });
 
+it("resolves and activates a registered hidden tool when forced (exact or hyphenated)", () => {
+	const { session } = setup();
+	expect(session.getActiveToolNames()).toEqual(["bash", "write"]);
+
+	session.setForcedToolChoice("audit-repo-branches");
+
+	expect(session.getActiveToolNames()).toEqual(["bash", "write", "audit_repo_branches"]);
+	expect(session.nextToolChoiceDirective()).toEqual({ type: "tool", name: "audit_repo_branches" });
+	expect(session.nextToolChoiceDirective()).toBe("none");
+	expect(session.nextToolChoiceDirective()).toBeUndefined();
+});
 it("drops a deferred forced choice when branching", async () => {
 	const { session, sessionManager, mock, deferForcedWrite } = setup();
 	const entryId = sessionManager.appendMessage({
