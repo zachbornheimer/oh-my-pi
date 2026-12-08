@@ -51,3 +51,4 @@ feat/pasted-image-path-over-ssh
 fix/reroot-missing-session-directory
 fix/explicit-resume-lookup-storage-import
 fix/export-tree-filter-mode
+fix/context-actions-skill-stubs
