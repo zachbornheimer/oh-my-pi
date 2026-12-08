@@ -55,6 +55,7 @@ feat/required-assistant-rewrite
 fix/archive-neon-discovery
 fix/archive-explicit-file-readers
 fix/assembled-release-format
+fix/single-stop-action
 fix/move-notice-context
 feat/completion-gates
 feat/pasted-image-path-over-ssh
