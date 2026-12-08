@@ -52,12 +52,7 @@ import type {
 	UsageFallbackConfirmation,
 	UsageFallbackConfirmer,
 } from "./agent-session-types";
-import {
-	assistantTurnProducedOutput,
-	isEmptyAssistantStop,
-	isEmptyErrorTurn,
-	operatorTitleText,
-} from "./messages";
+import { assistantTurnProducedOutput, isEmptyAssistantStop, isEmptyErrorTurn, operatorTitleText } from "./messages";
 import {
 	type ActiveRetryFallbackState,
 	calculateRetryBackoffDelayMs,
@@ -155,7 +150,6 @@ const GENERIC_ABORT_MESSAGES: Record<string, true> = {
 function hasNonWhitespace(value: string): boolean {
 	return NON_WHITESPACE_RE.test(value);
 }
-
 
 /** Result shape shared with automatic maintenance recovery. */
 export interface RecoveryCompactionResult {
