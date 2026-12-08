@@ -99,6 +99,8 @@ const contextActions = (overrides: Partial<ExtensionContextActions> = {}): Exten
 	compact: async () => {},
 	shake: () => Promise.reject(new Error("Unexpected shake")),
 	getSystemPrompt: () => [],
+	getSkills: () => [],
+	setSkillHidden: async () => {},
 	...overrides,
 });
 
