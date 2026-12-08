@@ -21,6 +21,9 @@ function toolResult(toolCallId: string, isError: boolean, source?: string): Agen
 		details: source === undefined ? undefined : { __synthetic: true, source },
 	} as unknown as AgentMessage;
 }
+function toolCall(id: string): AssistantMessage["content"][number] {
+	return { type: "toolCall", id, name: "probe", arguments: {} } as AssistantMessage["content"][number];
+}
 
 describe("transcript tail facts", () => {
 	it("ends the conversation before a trailing excluded row", () => {
@@ -32,7 +35,7 @@ describe("transcript tail facts", () => {
 	});
 
 	it("resolves a failed turn back over the synthetic results paired with its calls", () => {
-		const failed = assistant("error", [{ type: "toolCall", id: "call-1" }]);
+		const failed = assistant("error", [toolCall("call-1")]);
 		const synthetic = {
 			role: "toolResult",
 			toolCallId: "call-1",
@@ -45,14 +48,14 @@ describe("transcript tail facts", () => {
 	});
 
 	it("names a replayable failed tool batch and refuses a skipped one", () => {
-		const anchor = assistant("toolUse", [{ type: "toolCall", id: "call-1" }]);
+		const anchor = assistant("toolUse", [toolCall("call-1")]);
 		const failed = toolResult("call-1", true);
 		expect(toolReplayStart([anchor, failed])).toBe(1);
 		expect(toolReplayStart([anchor, toolResult("call-1", true, "assistant_stop_skipped")])).toBeUndefined();
 	});
 
 	it("sees an aborted tool-call tail and ignores a settled stop", () => {
-		const failed = assistant("aborted", [{ type: "toolCall", id: "call-1" }]);
+		const failed = assistant("aborted", [toolCall("call-1")]);
 		const synthetic = {
 			role: "toolResult",
 			toolCallId: "call-1",
