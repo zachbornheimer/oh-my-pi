@@ -6438,8 +6438,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		const remoteTarget = resolveOmpRemoteTarget(Bun.env);
 		const localEntry = resolveRestartEntryCmd(options.liveExecutable);
 		const cmd = remoteTarget
-			? remoteRestartArgv(remoteTarget.host, buildResumeArgv(sessionFile))
-			: buildResumeArgv(sessionFile, { baseCmd: resolveRestartEntryCmd(options.liveExecutable) });
+			? remoteRestartArgv(remoteTarget.host, buildResumeArgv(sessionFile, cwd))
+			: buildResumeArgv(sessionFile, cwd, { baseCmd: localEntry });
 		const resumeToken = getProgramResumeToken();
 		await postmortem.cleanup();
 		await postmortem.drainStdout();
