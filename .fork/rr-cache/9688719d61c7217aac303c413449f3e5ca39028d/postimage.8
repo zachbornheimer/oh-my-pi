@@ -160,6 +160,8 @@ describe("ExtensionRunner", () => {
 			compact: async () => {},
 			shake: () => Promise.reject(new Error("Unexpected shake")),
 			getSystemPrompt: () => [],
+			getSkills: () => [],
+			setSkillHidden: async () => {},
 		};
 
 		expect(runner.createContext().mode).toBe("print");
@@ -212,6 +214,8 @@ describe("ExtensionRunner", () => {
 				compact,
 				shake: () => Promise.reject(new Error("Unexpected shake")),
 				getSystemPrompt: () => [],
+				getSkills: () => [],
+				setSkillHidden: async () => {},
 			},
 		);
 
@@ -297,6 +301,8 @@ export default function (pi) {
 			compact: async () => {},
 			shake: () => Promise.reject(new Error("Unexpected shake")),
 			getSystemPrompt: () => [],
+			getSkills: () => [],
+			setSkillHidden: async () => {},
 		};
 
 		// A host that cannot say must read as busy: an extension that exits on idle would kill the jobs.
@@ -1150,6 +1156,8 @@ export default function (pi) {
 					compact: async () => {},
 					shake: () => Promise.reject(new Error("Unexpected shake")),
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 
@@ -1366,6 +1374,8 @@ export default function (pi) {
 					compact: async () => {},
 					shake: () => Promise.reject(new Error("Unexpected shake")),
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 
@@ -1627,6 +1637,8 @@ export default function (pi) {
 					compact: async () => {},
 					shake: () => Promise.reject(new Error("Unexpected shake")),
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 			vi.useFakeTimers();
@@ -2029,6 +2041,8 @@ export default function (pi) {
 					compact: async () => {},
 					shake: () => Promise.reject(new Error("Unexpected shake")),
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 				undefined,
 				uiContext,
@@ -2888,6 +2902,8 @@ export default function (pi) {
 					compact: async () => {},
 					shake: () => Promise.reject(new Error("Unexpected shake")),
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 
@@ -2970,6 +2986,8 @@ export default function (pi) {
 					compact: async () => {},
 					shake: () => Promise.reject(new Error("Unexpected shake")),
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 
@@ -3038,6 +3056,8 @@ export default function (pi) {
 					compact: async () => {},
 					shake: () => Promise.reject(new Error("Unexpected shake")),
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 
@@ -3099,6 +3119,8 @@ export default function (pi) {
 					compact: async () => {},
 					shake: () => Promise.reject(new Error("Unexpected shake")),
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 				undefined,
 				{
@@ -3955,6 +3977,8 @@ export default function (pi) {
 					compact: async () => {},
 					shake: () => Promise.reject(new Error("Unexpected shake")),
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				} as never,
 				undefined,
 				{ select, notify: () => {} } as never,
@@ -5155,6 +5179,8 @@ export default function (pi) {
 					compact: async () => {},
 					shake: () => Promise.reject(new Error("Unexpected shake")),
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 
@@ -5231,6 +5257,8 @@ export default function (pi) {
 					compact: async () => {},
 					shake: () => Promise.reject(new Error("Unexpected shake")),
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 
@@ -5322,6 +5350,8 @@ export default function (pi) {
 					compact: async () => {},
 					shake: () => Promise.reject(new Error("Unexpected shake")),
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 
@@ -5866,6 +5896,8 @@ export default function (pi) {
 			compact: async () => {},
 			shake: () => Promise.reject(new Error("Unexpected shake")),
 			getSystemPrompt: () => [],
+			getSkills: () => [],
+			setSkillHidden: async () => {},
 		};
 
 		runner.initialize(actions, contextActions);
