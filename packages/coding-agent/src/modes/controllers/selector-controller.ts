@@ -187,7 +187,12 @@ import {
 import { cfgAdvisorSyncBacklog } from "../../advisor/settings";
 import { cfgBranchSummaryEnabled } from "../../session/context-settings";
 import { cfgCycleOrder, cfgDisabledProviders, cfgModelRoleStorage } from "../../config/model-settings";
-import { cfgDefaultThinkingLevel, cfgRetryFallbackChains, cfgSessionWorktreeScope } from "../../session/settings";
+import {
+	cfgDefaultThinkingLevel,
+	cfgRetryFallbackChains,
+	cfgRetryUsageReservePct,
+	cfgSessionWorktreeScope,
+} from "../../session/settings";
 import { cfgTreeFilterMode } from "../settings";
 import { cfgTaskAgentModelOverrides } from "../../task/settings";
 import { previewTheme } from "../../ui/theme/service";
@@ -558,6 +563,7 @@ export class SelectorController {
 		const dashboard = new UsageDashboardModel({
 			...data,
 			sessionAiu,
+			paidRoutes: this.ctx.session.getSessionStats().paidRoutes,
 			renderDetail: (width, { reports: current, unavailableAccounts }) =>
 				renderUsageReports(
 					current,
@@ -584,6 +590,7 @@ export class SelectorController {
 				return refreshed && dashboardData(refreshed);
 			},
 			terminalRows: () => size().rows,
+			reserveFraction: cfgRetryUsageReservePct.get(settings) / 100,
 			onClose: () => menu.handle?.close(),
 		});
 		// Keep focus on the stable layer when the dashboard rebuilds its body.
