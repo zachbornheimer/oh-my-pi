@@ -154,6 +154,8 @@ describe("ExtensionRunner", () => {
 			compact: async () => {},
 			shake: () => Promise.reject(new Error("Unexpected shake")),
 			getSystemPrompt: () => [],
+			getSkills: () => [],
+			setSkillHidden: async () => {},
 		};
 
 		expect(runner.createContext().mode).toBe("print");
@@ -206,6 +208,8 @@ describe("ExtensionRunner", () => {
 				compact,
 				shake: () => Promise.reject(new Error("Unexpected shake")),
 				getSystemPrompt: () => [],
+				getSkills: () => [],
+				setSkillHidden: async () => {},
 			},
 		);
 
@@ -248,6 +252,8 @@ describe("ExtensionRunner", () => {
 			compact: async () => {},
 			shake: () => Promise.reject(new Error("Unexpected shake")),
 			getSystemPrompt: () => [],
+			getSkills: () => [],
+			setSkillHidden: async () => {},
 		};
 
 		// A host that cannot say must read as busy: an extension that exits on idle would kill the jobs.
@@ -294,6 +300,8 @@ describe("ExtensionRunner", () => {
 			getContextUsage: () => undefined,
 			compact: async () => {},
 			getSystemPrompt: () => [],
+			getSkills: () => [],
+			setSkillHidden: async () => {},
 		};
 
 		runner.initialize(actions, contextActions);
@@ -1145,6 +1153,8 @@ describe("ExtensionRunner", () => {
 					compact: async () => {},
 					shake: () => Promise.reject(new Error("Unexpected shake")),
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 
@@ -1361,6 +1371,8 @@ describe("ExtensionRunner", () => {
 					compact: async () => {},
 					shake: () => Promise.reject(new Error("Unexpected shake")),
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 
@@ -1622,6 +1634,8 @@ describe("ExtensionRunner", () => {
 					compact: async () => {},
 					shake: () => Promise.reject(new Error("Unexpected shake")),
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 			vi.useFakeTimers();
@@ -1955,6 +1969,8 @@ describe("ExtensionRunner", () => {
 					compact: async () => {},
 					shake: () => Promise.reject(new Error("Unexpected shake")),
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 				undefined,
 				uiContext,
@@ -2729,6 +2745,8 @@ describe("ExtensionRunner", () => {
 					compact: async () => {},
 					shake: () => Promise.reject(new Error("Unexpected shake")),
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 
@@ -2811,6 +2829,8 @@ describe("ExtensionRunner", () => {
 					compact: async () => {},
 					shake: () => Promise.reject(new Error("Unexpected shake")),
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 
@@ -2879,6 +2899,8 @@ describe("ExtensionRunner", () => {
 					compact: async () => {},
 					shake: () => Promise.reject(new Error("Unexpected shake")),
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 
@@ -2940,6 +2962,8 @@ describe("ExtensionRunner", () => {
 					compact: async () => {},
 					shake: () => Promise.reject(new Error("Unexpected shake")),
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 				undefined,
 				{
@@ -3726,6 +3750,8 @@ describe("ExtensionRunner", () => {
 					compact: async () => {},
 					shake: () => Promise.reject(new Error("Unexpected shake")),
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				} as never,
 				undefined,
 				{ select, notify: () => {} } as never,
@@ -4909,6 +4935,8 @@ describe("ExtensionRunner", () => {
 					compact: async () => {},
 					shake: () => Promise.reject(new Error("Unexpected shake")),
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 
@@ -4985,6 +5013,8 @@ describe("ExtensionRunner", () => {
 					compact: async () => {},
 					shake: () => Promise.reject(new Error("Unexpected shake")),
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 
@@ -5076,6 +5106,8 @@ describe("ExtensionRunner", () => {
 					compact: async () => {},
 					shake: () => Promise.reject(new Error("Unexpected shake")),
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 
