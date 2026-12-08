@@ -79,7 +79,7 @@ function sshBatchArgv(destination: string, remoteCommand: string, connectTimeout
 }
 
 /** Argv for reading the remote install. The executable is the literal `ssh`. */
-export function sshReadLatestArgv(host: string): readonly string[] {
+export function sshReadLatestArgv(host: string): string[] {
 	return sshBatchArgv(host, REMOTE_LATEST_OMP_COMMAND, REMOTE_READ_CONNECT_TIMEOUT_SECONDS);
 }
 
@@ -95,7 +95,6 @@ export function absoluteRemoteInstallPath(exitCode: number, stdout: string): str
 	return line;
 }
 
-
 function shQuote(value: string): string {
 	return `'${value.replaceAll("'", "'\\''")}'`;
 }
@@ -105,10 +104,10 @@ function shQuote(value: string): string {
  * newest install with `OMP_REMOTE_ACTIVE=1`, so it does not hop again.
  */
 export function remoteRestartArgv(host: string, ompArgs: readonly string[]): string[] {
-	return [...remoteRelaunchArgv(host, ompArgs)];
+	return remoteRelaunchArgv(host, ompArgs);
 }
 
-export function remoteRelaunchArgv(host: string, ompArgs: readonly string[]): readonly string[] {
+export function remoteRelaunchArgv(host: string, ompArgs: readonly string[]): string[] {
 	const quoted = ompArgs.map(shQuote).join(" ");
 	const command = quoted.length > 0 ? `${REMOTE_OMP_EXEC} ${quoted}` : REMOTE_OMP_EXEC;
 	return sshBatchArgv(host, command, REMOTE_RELAUNCH_CONNECT_TIMEOUT_SECONDS);
