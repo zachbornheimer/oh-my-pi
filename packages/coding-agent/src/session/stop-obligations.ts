@@ -95,7 +95,6 @@ export function stopObligationKey(issuer: string, id: string): string {
 function digest(text: string): string {
 	return Bun.hash(text).toString(36);
 }
-
 function upsert(state: StopObligationState, record: StopObligationRecord): StopObligationState {
 	const key = stopObligationKey(record.issuer, record.id);
 	const others = state.records.filter(existing => stopObligationKey(existing.issuer, existing.id) !== key);
@@ -328,7 +327,7 @@ export function parseStopObligationState(data: unknown): StopObligationState {
 	}
 	const records = data.records.filter(isObligationRecord);
 	const cancelled = data.cancelled.filter(isCancellation);
-	// Settlements are display-only: an unreadable one is dropped, never reported as corruption.
+	// Settlements are display-only: an unreadable one is dropped.
 	const settled = Array.isArray(data.settled) ? data.settled.filter(isSettlement) : [];
 	const intact = records.length === data.records.length && cancelled.length === data.cancelled.length;
 	return { records: intact ? records : [...records, corrupt], cancelled, settled };

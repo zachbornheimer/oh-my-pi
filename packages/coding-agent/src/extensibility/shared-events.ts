@@ -682,6 +682,7 @@ export interface StopObligationCancellationView {
 	progress: string;
 }
 
+
 /** Return type for `session_stop` handlers */
 export interface SessionStopEventResult {
 	/** Continue the main session with additional context before settling */
@@ -701,6 +702,8 @@ export interface SessionStopEventResult {
 /** What the host learned about each `session_stop` handler that ran, in order. */
 export interface StopHandlerRun {
 	issuer: string;
+	/** Persist the registered gate before awaiting its decision. */
+	started?: true;
 	/** Set when the handler threw or timed out: its obligations are never cleared by that run. */
 	error?: string;
 }
