@@ -189,6 +189,7 @@ describe("createAgentSession skills option", () => {
 		expect(session.systemPrompt.join("\n")).toContain("live-custom-skill");
 	});
 
+<<<<<<< HEAD
 	/** Asserts `name` is registered live, readable via skill://, and kept out of the cached prompt. */
 	async function expectHotRegistered(session: AgentSession, name: string, heading: string): Promise<void> {
 		expect(hasSkill(session.skills, name)).toBe(true);
@@ -203,6 +204,20 @@ describe("createAgentSession skills option", () => {
 		const session = await createSession({
 			agentDir: useHomeAgentDir(),
 			settings: skillsSettings({ "autolearn.enabled": true }),
+=======
+	it("autolearn_manage_skill hot-registers managed skills in the active session", async () => {
+		const originalAgentDir = getAgentDir();
+		const managedAgentDir = path.join(tempHomeDir, ".omp", "agent");
+		setAgentDir(managedAgentDir);
+		const settings = createIsolatedSkillsSettings();
+		cfgAutolearnEnabled.set(settings, true);
+		const { session } = await createSession({
+			cwd: tempDir,
+			agentDir: managedAgentDir,
+			sessionManager: SessionManager.inMemory(tempDir),
+			modelRegistry: sharedModelRegistry,
+			settings,
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 		});
 		let metadataChanges = 0;
 		session.subscribeCommandMetadataChanged(() => {
@@ -218,6 +233,7 @@ describe("createAgentSession skills option", () => {
 		await expectHotRegistered(session, "runtime-managed-skill", "# Runtime Managed Skill");
 		expect(metadataChanges).toBe(1);
 
+<<<<<<< HEAD
 		await manageSkill.execute("manage-skill-delete", { action: "delete", name: "runtime-managed-skill" });
 		expect(hasSkill(session.skills, "runtime-managed-skill")).toBe(false);
 		expect(hasSkill(getActiveSkills(), "runtime-managed-skill")).toBe(false);
@@ -231,6 +247,61 @@ describe("createAgentSession skills option", () => {
 		const session = await createSession({
 			agentDir: useHomeAgentDir(),
 			settings: skillsSettings({ "autolearn.enabled": true, "memory.backend": "local" }),
+=======
+		try {
+			const manageSkill = session.getToolByName("autolearn_manage_skill");
+			expect(manageSkill).toBeDefined();
+			await manageSkill!.execute("manage-skill-create", {
+				action: "create",
+				name: "runtime-managed-skill",
+				description: "Created by autolearn_manage_skill during the session.",
+				body: "# Runtime Managed Skill\n\nUse this immediately.",
+			});
+
+			expect(session.skills.some(skill => skill.name === "runtime-managed-skill")).toBe(true);
+			expect(commandMetadataChanges).toBe(1);
+			expect(getActiveSkills().some(skill => skill.name === "runtime-managed-skill")).toBe(true);
+			// The prompt keeps its skill list so the cache prefix survives; the next user prompt carries a notice.
+			expect(session.agent.state.systemPrompt.join("\n")).not.toContain("runtime-managed-skill");
+			const readSkill = session.getToolByName("read");
+			expect(readSkill).toBeDefined();
+			const readResult = await readSkill!.execute("read-managed-skill", { path: "skill://runtime-managed-skill" });
+			expect(
+				readResult.content.some(part => part.type === "text" && part.text.includes("# Runtime Managed Skill")),
+			).toBe(true);
+
+			await manageSkill!.execute("manage-skill-delete", {
+				action: "delete",
+				name: "runtime-managed-skill",
+			});
+			expect(session.skills.some(skill => skill.name === "runtime-managed-skill")).toBe(false);
+			expect(getActiveSkills().some(skill => skill.name === "runtime-managed-skill")).toBe(false);
+			expect(session.agent.state.systemPrompt.join("\n")).not.toContain("runtime-managed-skill");
+			expect(commandMetadataChanges).toBe(2);
+			await expect(
+				readSkill!.execute("read-deleted-managed-skill", { path: "skill://runtime-managed-skill" }),
+			).rejects.toThrow(/Unknown skill/);
+		} finally {
+			await session.dispose();
+			unsubscribeCommandMetadata();
+			setAgentDir(originalAgentDir);
+		}
+	});
+
+	it("autolearn_learn hot-registers minted managed skills in the active session", async () => {
+		const originalAgentDir = getAgentDir();
+		const managedAgentDir = path.join(tempHomeDir, ".omp", "agent");
+		setAgentDir(managedAgentDir);
+		const settings = Settings.isolated({
+			"skills.enabled": true,
+			"skills.enableCodexUser": false,
+			"skills.enableClaudeUser": false,
+			"skills.enableClaudeProject": false,
+			"skills.enablePiUser": false,
+			"skills.enablePiProject": true,
+			"autolearn.enabled": true,
+			"memory.backend": "local",
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 		});
 		await session.getToolByName("learn")!.execute("learn-skill-create", {
 			memory: "Use learned-managed-skill immediately in the same session.",
@@ -244,6 +315,7 @@ describe("createAgentSession skills option", () => {
 		await expectHotRegistered(session, "learned-managed-skill", "# Learned Managed Skill");
 	});
 
+<<<<<<< HEAD
 	it.each<[string, Skill[]]>([
 		["empty (--no-skills)", []],
 		[
@@ -255,6 +327,18 @@ describe("createAgentSession skills option", () => {
 					filePath: "/fake/path/SKILL.md",
 					baseDir: "/fake/path",
 					source: "custom",
+=======
+		try {
+			const learn = session.getToolByName("autolearn_learn");
+			expect(learn).toBeDefined();
+			await learn!.execute("learn-skill-create", {
+				memory: "Use learned-managed-skill immediately in the same session.",
+				skill: {
+					action: "create",
+					name: "learned-managed-skill",
+					description: "Minted by learn during the active session.",
+					body: "# Learned Managed Skill\n\nAvailable immediately via skill://.",
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 				},
 			],
 		],

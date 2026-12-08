@@ -33,6 +33,7 @@ The `archive` object exists in JavaScript and Python Eval; it is not a standalon
 - Recaps are short summaries written when an interactive session goes idle; many sessions have none.
 - Older work? You SHOULD `search` instead of paging through `sessions`.
 - A `search` listing ending in "Transcript index is still catching up" may miss messages of recent sessions; search again shortly.
+- Full transcript: `read` the session `file` (raw JSONL) ONLY for a narrow mechanical check. For what a session concluded or verified, spawn the `seance` agent with `sourceSession`; a raw read keeps the JSONL in context.
 </instruction>
 
 <examples>
@@ -63,6 +64,7 @@ await archive.transcript(hits[0]["id"])                                  # overv
 await archive.transcript(hits[0]["id"], turns=[5, 7], budget=20000)      # zoom into turns 5–7
 await archive.transcript(hits[0]["id"], turns=-1, detail={"call": "full", "result": "normal"})
 ```
+
 </examples>
 
 <critical>

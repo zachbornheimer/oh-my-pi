@@ -256,11 +256,159 @@ describe("terminal launch dispatcher", () => {
 	});
 
 	it("allows tmux pane and session targets when TMUX is absent", async () => {
+<<<<<<< HEAD
 		const { calls, launch } = harness({}, ["%21\n", "@8\n"]);
 		expect((await launch({ ...tmux, target: "%7" })).id).toBe("%21");
 		expect((await launch({ ...tmux, placement: "window", target: "session:review" })).id).toBe("@8");
 		expect(calls[0]!.argv).toContain("%7");
 		expect(calls[1]!.argv).toContain("session:review");
+=======
+		const pane = createHarness({}, [{ stdout: "%21\n", exitCode: 0 }]);
+		const paneResult = await pane.launch({
+			multiplexer: "tmux",
+			placement: "pane",
+			command: ["omp"],
+			cwd: "/repo",
+			target: "%7",
+		});
+		expect(pane.calls[0].argv).toContain("%7");
+		expect(paneResult.id).toBe("%21");
+
+		const window = createHarness({}, [{ stdout: "@8\n", exitCode: 0 }]);
+		const windowResult = await window.launch({
+			multiplexer: "tmux",
+			placement: "window",
+			command: ["omp"],
+			cwd: "/repo",
+			target: "session:review",
+		});
+		expect(window.calls[0].argv).toContain("session:review");
+		expect(windowResult.id).toBe("@8");
+	});
+
+	it("splits a Tern pane and opens a Tern tab with exact argv", async () => {
+		const env = {
+			TERN_PANE: "2370821947393",
+			TERN_PANE_SOCKET: "/tmp/tern.sock",
+			TERN_EXE: "/Applications/Tern.app/tern",
+		};
+		const pane = createHarness(env, [{ stdout: '{"session":4,"tab":7,"block":2473901162497}', exitCode: 0 }]);
+		const paneResult = await pane.launch({
+			multiplexer: "tern",
+			placement: "pane",
+			command: ["omp", "--fork", "a b;c.jsonl"],
+			cwd: "/repo",
+			direction: "down",
+		});
+		expect(pane.calls[0].argv).toEqual([
+			"/Applications/Tern.app/tern",
+			"split",
+			"2370821947393",
+			"down",
+			"--json",
+			"--cwd",
+			"/repo",
+			"--",
+			"omp",
+			"--fork",
+			"a b;c.jsonl",
+		]);
+		expect(paneResult).toEqual({
+			multiplexer: "tern",
+			placement: "pane",
+			id: "2473901162497",
+		});
+
+		const tab = createHarness({ TERN_PANE: "1", TERN_PANE_SOCKET: "/tmp/tern.sock" }, [
+			{
+				stdout: '{"session":4,"tab":2478196129793,"block":2478196129794}',
+				exitCode: 0,
+			},
+		]);
+		const tabResult = await tab.launch({
+			multiplexer: "tern",
+			placement: "window",
+			command: ["omp"],
+			cwd: "/repo",
+		});
+		expect(tab.calls[0].argv).toEqual(["tern", "new", "tab", "--json", "--cwd", "/repo", "--", "omp"]);
+		expect(tabResult).toEqual({
+			multiplexer: "tern",
+			placement: "window",
+			id: "2478196129793",
+		});
+	});
+
+	it("requires a Tern pane and refuses option-looking Tern targets before invoking a CLI", async () => {
+		const outside = createHarness({}, []);
+		await expect(
+			outside.launch({
+				multiplexer: "tern",
+				placement: "pane",
+				command: ["omp"],
+				cwd: "/repo",
+			}),
+		).rejects.toThrow("active Tern pane");
+
+		const inside = createHarness({ TERN_PANE: "1", TERN_PANE_SOCKET: "/tmp/tern.sock" }, []);
+		await expect(
+			inside.launch({
+				multiplexer: "tern",
+				placement: "pane",
+				command: ["omp"],
+				cwd: "/repo",
+				target: "--help",
+			}),
+		).rejects.toThrow("cannot start with '-'");
+		expect([...outside.calls, ...inside.calls]).toEqual([]);
+	});
+
+	it("detects a Tern pane for launching without offering a Tern shell-grammar prompt", () => {
+		const placement = getTerminalLaunchPlacement("tern", "window");
+		if ("error" in placement) throw new Error(placement.error);
+		expect(placement.displayName).toBe("Tern");
+		expect(placement.shellGrammar).toBeUndefined();
+	});
+	it("rejects canonical multiplexer kinds without a launcher capability", async () => {
+		for (const multiplexer of ["screen", "wmux"] as const) {
+			const { calls, launch } = createHarness({}, []);
+			const request = {
+				multiplexer,
+				placement: "pane",
+				command: ["omp"],
+				cwd: "/repo",
+			} as unknown as TerminalLaunchRequest;
+
+			await expect(launch(request)).rejects.toThrow(multiplexer);
+			await expect(launch(request)).rejects.toBeInstanceOf(TerminalLaunchError);
+			expect(calls).toEqual([]);
+		}
+	});
+
+	it("rejects malformed requests with TypeError and relative cwd before invoking a CLI", async () => {
+		const { calls, launch } = createHarness({ TMUX: "/tmp/tmux.sock,1,0", TMUX_PANE: "%2" }, []);
+		const unknown = { multiplexer: "kitty", placement: "pane", command: ["omp"], cwd: "/repo" };
+		await expect(launch(unknown as unknown as TerminalLaunchRequest)).rejects.toBeInstanceOf(TypeError);
+
+		const relative = launch({ multiplexer: "tmux", placement: "pane", command: ["omp"], cwd: "sub" });
+		await expect(relative).rejects.toBeInstanceOf(TerminalLaunchError);
+		await expect(relative).rejects.toThrow("must be an absolute path");
+		expect(calls).toEqual([]);
+	});
+
+	it("does not treat CMUX transport or socket overrides as an active surface", async () => {
+		const { calls, launch } = createHarness({ CMUX_REMOTE_TRANSPORT: "ssh", CMUX_SOCKET_PATH: "/tmp/cmux.sock" }, []);
+		await expect(
+			launch({
+				multiplexer: "cmux",
+				placement: "pane",
+				command: ["npm", "run", "dev"],
+				cwd: "/repo",
+				shellGrammar: "posix",
+			}),
+		).rejects.toThrow("CMUX context or explicit target ID");
+		expect(calls).toEqual([]);
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 	});
 
 	it("targets an explicit CMUX surface without inheriting the ambient workspace", async () => {

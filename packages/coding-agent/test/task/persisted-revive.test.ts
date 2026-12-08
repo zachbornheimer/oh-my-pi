@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
+<<<<<<< HEAD
 import * as fs from "node:fs";
 import * as path from "node:path";
+=======
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 import { type } from "@oh-my-pi/omptype";
 import { Agent, type AgentTool } from "@oh-my-pi/pi-agent-core";
 import { resolveThresholdTokens, shouldCompact } from "@oh-my-pi/pi-agent-core/compaction";
@@ -43,6 +46,14 @@ import {
 import type { SessionEntryBase, SessionInitEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { FileSessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-storage";
+<<<<<<< HEAD
+=======
+import { resetSessionStorageForTesting } from "@oh-my-pi/pi-coding-agent/session/session-storage-env";
+import * as executorModule from "@oh-my-pi/pi-coding-agent/task/executor";
+import { createPersistedSubagentReviverFactory } from "@oh-my-pi/pi-coding-agent/task/persisted-revive";
+import { PerCallModelError, PerCallModelUnavailableError } from "@oh-my-pi/pi-coding-agent/task/model-approval";
+import { cfgTaskMaxEffort } from "@oh-my-pi/pi-coding-agent/task/settings";
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 import * as discoveryModule from "@oh-my-pi/pi-coding-agent/task/discovery";
 import * as executorModule from "@oh-my-pi/pi-coding-agent/task/executor";
 import { buildWakeRelayBody } from "@oh-my-pi/pi-coding-agent/task/executor";
@@ -58,6 +69,23 @@ import { createAssistantMessage } from "../helpers/agent-session-setup";
 import { localSession } from "../helpers/local-session";
 import { createSessionDefaults } from "../helpers/session-defaults";
 
+<<<<<<< HEAD
+=======
+import { cfgAdvisorEnabled } from "@oh-my-pi/pi-coding-agent/advisor/settings";
+
+let originalSessionsDbUrl: string | undefined;
+beforeEach(() => {
+	originalSessionsDbUrl = process.env.SESSIONS_DB_URL;
+	delete process.env.SESSIONS_DB_URL;
+	resetSessionStorageForTesting();
+});
+afterEach(() => {
+	if (originalSessionsDbUrl === undefined) delete process.env.SESSIONS_DB_URL;
+	else process.env.SESSIONS_DB_URL = originalSessionsDbUrl;
+	resetSessionStorageForTesting();
+});
+
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 const tempDirs: TempDir[] = [];
 /** Teardown for real sessions and stores, run before the temp dirs go. */
 const cleanups: Array<() => unknown> = [];
@@ -1180,9 +1208,16 @@ describe("cold revival replays the system prompt the last request sent", () => {
 		{ content: ["done"] },
 	];
 
+<<<<<<< HEAD
 	/** Next `createAgentSession` call builds a recording session; `onCreate` sees it first. */
 	function nextRecordingSession(
 		buildPrompt: PromptBuilder,
+=======
+	/** Spawns through runSubprocess on a real session, then returns its live session and requests. */
+	async function spawnSession(
+		cwd: string,
+		buildPrompt: (toolNames: string[], options?: CreateAgentSessionOptions) => string[],
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 		responses: MockResponseSource,
 		hooks?: ExtensionHooks,
 		toolNames?: string[],
@@ -1288,23 +1323,58 @@ describe("cold revival replays the system prompt the last request sent", () => {
 	it("replays the blocks after a first-turn before_agent_start tool change", async () => {
 		const cwd = makeTempDir();
 		const buildPrompt = (toolNames: string[]) => ["base", "rules", `tools: ${toolNames.join(",")}`];
-		const dropRead = {
+		const dropOptional = {
 			beforeAgentStart: async (session: AgentSession) => {
 				await session.setActiveToolsByName(["yield"]);
 				return undefined;
 			},
 		};
-		const spawned = await spawn(cwd, buildPrompt, spawnResponses(), dropRead);
+		// read is now always-on; exercise a genuinely removable tool instead.
+		const spawned = await spawnSession(cwd, buildPrompt, spawnResponses(), dropOptional, ["optional"]);
 		expect(spawned.requests[0]).toEqual(["base", "rules", "tools: yield"]);
 		await spawned.session.dispose();
 
-		expect((await reviveAndFollowUp(cwd, dropRead)).system).toEqual(spawned.requests.at(-1)!);
+		expect((await reviveAndFollowUp(cwd, dropOptional)).system).toEqual(spawned.requests.at(-1)!);
 	});
 
+<<<<<<< HEAD
 	it("replays the blocks after a warm revive rebuilds the base and runs a request, without the finished batch's items", async () => {
 		const cwd = makeTempDir();
 		await spawn(cwd, batchPrompt);
 		const { live, warm } = await parkAndRevive(batchPrompt);
+=======
+	it("replays the blocks after a later work-pool rebuild in the live session", async () => {
+		const cwd = makeTempDir("@pi-revive-explicit-rebuild-");
+		let batch = 1;
+		const buildPrompt = (toolNames: string[]) => ["base", `batch ${batch}`, `tools: ${toolNames.join(",")}`];
+		const spawned = await spawnSession(cwd, buildPrompt, spawnResponses());
+		// The next work-pool batch installs its yield contract, which rebuilds the base prompt.
+		batch = 2;
+		await spawned.session.setWorkPoolYieldItems([{ id: "item", index: 0 }]);
+		await spawned.session.prompt("next batch");
+		await spawned.session.waitForIdle();
+		expect(spawned.requests.at(-1)).toEqual(["base", "batch 2", "tools: read,yield"]);
+		await spawned.session.dispose();
+
+		expect((await reviveAndFollowUp(cwd)).system).toEqual(spawned.requests.at(-1)!);
+	});
+
+	it("replays the blocks after a warm revive rebuilds the base and runs a request, without the finished batch's items", async () => {
+		const cwd = makeTempDir("@pi-revive-warm-rebuild-");
+		let batch = 1;
+		const buildPrompt = (toolNames: string[]) => ["base", `batch ${batch}`, `tools: ${toolNames.join(",")}`];
+		await spawnSession(cwd, buildPrompt, spawnResponses());
+		const lifecycle = AgentLifecycleManager.global();
+		await lifecycle.park("prompt-blocks");
+		let warm: RecordingSession | undefined;
+		vi.spyOn(sdkModule, "createAgentSession").mockImplementationOnce(async options => {
+			warm = createRecordingSession(options!.sessionManager!, buildPrompt, [{ content: ["next"] }]);
+			return { session: warm.session } as CreateAgentSessionResult;
+		});
+		const live = localSession(await lifecycle.ensureLive("prompt-blocks"));
+		if (!warm || live !== warm.session) throw new Error("Expected a warm revive through the lifecycle");
+		// The next work-pool batch installs its yield contract, which rebuilds the base prompt.
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 		batch = 2;
 		await live.setWorkPoolYieldItems([{ id: "item", index: 0 }]);
 		await promptIdle(live, "next batch");
@@ -1322,7 +1392,7 @@ describe("cold revival replays the system prompt the last request sent", () => {
 	it("warm-revives with the tools its spawn enabled, without the parent-owned todo", async () => {
 		const cwd = makeTempDir();
 		const buildPrompt = (toolNames: string[]) => ["base", `tools: ${toolNames.join(",")}`];
-		const spawned = await spawn(cwd, buildPrompt, spawnResponses(), {}, ["read", "todo"]);
+		const spawned = await spawnSession(cwd, buildPrompt, spawnResponses(), {}, ["read", "todo"]);
 		const spawnedTools = spawned.session.getEnabledToolNames();
 		expect(spawnedTools).not.toContain("todo");
 		const { live, warm } = await parkAndRevive(buildPrompt, { toolNames: ["read", "todo"] });
@@ -1332,8 +1402,57 @@ describe("cold revival replays the system prompt the last request sent", () => {
 		expect(warm.toolRequests.at(-1)).toBe(spawned.toolRequests.at(-1)!);
 	});
 
+<<<<<<< HEAD
 	it("warm-revives with the roster it was sent with, not a discarded rebuild's or a joined peer's", async () => {
 		const spawned = await spawn(makeTempDir(), subagentPrompt);
+=======
+	/** The executor's own subagent prompt over a default block listing the active tools. */
+	function subagentPrompt(toolNames: string[], options?: CreateAgentSessionOptions): string[] {
+		const build = options?.systemPrompt;
+		if (typeof build !== "function") throw new Error("Expected a system prompt builder");
+		return [build([`default: ${toolNames.join(",")}`])].flat();
+	}
+
+	function registerPeer(): void {
+		AgentRegistry.global().register({
+			id: "Peer",
+			displayName: "Peer",
+			kind: "sub",
+			session: null,
+			sessionFile: null,
+			status: "running",
+		});
+	}
+
+	/** Parks the spawned subagent, lets `whileParked` change the registry, and warm-revives it. */
+	async function parkAndRevive(
+		whileParked: () => void,
+		hooks?: ExtensionHooks,
+	): Promise<{ live: AgentSession; warm: RecordingSession }> {
+		const lifecycle = AgentLifecycleManager.global();
+		await lifecycle.park("prompt-blocks");
+		whileParked();
+		let warm: RecordingSession | undefined;
+		vi.spyOn(sdkModule, "createAgentSession").mockImplementationOnce(async options => {
+			warm = createRecordingSession(
+				options!.sessionManager!,
+				names => subagentPrompt(names, options),
+				[{ content: ["next"] }],
+				hooks,
+			);
+			return { session: warm.session } as CreateAgentSessionResult;
+		});
+		const live = localSession(await lifecycle.ensureLive("prompt-blocks"));
+		if (!warm || live !== warm.session) throw new Error("Expected a warm revive through the lifecycle");
+		await live.prompt("next");
+		await live.waitForIdle();
+		return { live, warm };
+	}
+
+	it("warm-revives with the system prompt it was sent with after a peer joins, and keeps it on rebuild", async () => {
+		const cwd = makeTempDir("@pi-revive-warm-roster-");
+		const spawned = await spawnSession(cwd, subagentPrompt, spawnResponses());
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 		expect(spawned.requests.at(-1)!.join("\n")).toContain("(no other agents)");
 		registerPeer();
 		await spawned.session.refreshBaseSystemPrompt(() => false);
@@ -1351,8 +1470,22 @@ describe("cold revival replays the system prompt the last request sent", () => {
 	// prompt's bytes and lose the provider's prompt cache. A rebuild whose default blocks change loses
 	// the cached prefix anyway, so the roster catches up there.
 	it("keeps a live subagent's roster across a rebuild until the rest of its prompt changes", async () => {
+<<<<<<< HEAD
 		registerPeer("reading a.ts");
 		const spawned = await spawn(makeTempDir(), subagentPrompt);
+=======
+		const cwd = makeTempDir("@pi-live-rebuild-roster-");
+		AgentRegistry.global().register({
+			id: "Peer",
+			displayName: "Peer",
+			kind: "sub",
+			session: null,
+			sessionFile: null,
+			status: "running",
+			activity: "reading a.ts",
+		});
+		const spawned = await spawnSession(cwd, subagentPrompt, spawnResponses());
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 		const sentPrompt = spawned.requests.at(-1)!;
 		expect(sentPrompt.join("\n")).toContain("`Peer` — Peer (sub, running): reading a.ts");
 
@@ -1365,13 +1498,30 @@ describe("cold revival replays the system prompt the last request sent", () => {
 		expect(spawned.session.systemPrompt.join("\n")).toContain("`Peer` — Peer (sub, running): editing b.ts");
 	});
 
+<<<<<<< HEAD
+=======
+	it("warm-revives with the roster its prompt held, not one a discarded rebuild rendered", async () => {
+		const cwd = makeTempDir("@pi-revive-discarded-roster-");
+		const spawned = await spawnSession(cwd, subagentPrompt, spawnResponses());
+		registerPeer();
+		await spawned.session.refreshBaseSystemPrompt(() => false);
+		expect(spawned.session.systemPrompt.join("\n")).not.toContain("`Peer`");
+		const { warm } = await parkAndRevive(() => AgentRegistry.global().unregister("Peer"));
+		expect(warm.requests[0]).toEqual(spawned.requests.at(-1)!);
+	});
+
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 	it("warm-revives with the roster its base held when a before_agent_start hook rewrites the prompt", async () => {
 		const hooks = {
 			beforeAgentStart: async (_session: AgentSession, systemPrompt: string[]) => [
 				`${systemPrompt.join("\n\n")}\n\nhooked`,
 			],
 		};
+<<<<<<< HEAD
 		const spawned = await spawn(makeTempDir(), subagentPrompt, spawnResponses(), hooks);
+=======
+		const spawned = await spawnSession(cwd, subagentPrompt, spawnResponses(), mergeBlocks);
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 		expect(spawned.requests.at(-1)).toHaveLength(1);
 		registerPeer();
 		const { live, warm } = await parkAndRevive(subagentPrompt, { hooks });
@@ -1383,7 +1533,11 @@ describe("cold revival replays the system prompt the last request sent", () => {
 		const cwd = makeTempDir();
 		const appendPolicy = async (_session: AgentSession, systemPrompt: string[]) => [...systemPrompt, "policy"];
 		let rebuildInWindow = false;
+<<<<<<< HEAD
 		const spawned = await spawn(cwd, batchPrompt, [...spawnResponses(), { content: ["next"] }], {
+=======
+		const spawned = await spawnSession(cwd, buildPrompt, [...spawnResponses(), { content: ["next"] }], {
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 			beforeAgentStart: appendPolicy,
 			// A rebuild between the hook and the request leaves the turn's override on the wire.
 			beforeModelCall: async session => {
@@ -1403,8 +1557,15 @@ describe("cold revival replays the system prompt the last request sent", () => {
 	});
 
 	it("re-reads the contract after a same-path reload restores an older one", async () => {
+<<<<<<< HEAD
 		const cwd = makeTempDir();
 		const spawned = await spawn(cwd, batchPrompt, [
+=======
+		const cwd = makeTempDir("@pi-revive-same-path-reload-");
+		let batch = 1;
+		const buildPrompt = (toolNames: string[]) => ["base", `batch ${batch}`, `tools: ${toolNames.join(",")}`];
+		const spawned = await spawnSession(cwd, buildPrompt, [
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 			...spawnResponses(),
 			{ content: ["next"] },
 			{ content: ["again"] },

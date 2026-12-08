@@ -1,7 +1,13 @@
 import type { MemoryRetainDetails } from "./details/memory";
 import { type } from "@oh-my-pi/omptype";
 import type { AgentTool, AgentToolResult } from "@oh-my-pi/pi-agent-core";
+<<<<<<< HEAD
 import { formatCount, prompt, withLoopPhase } from "@oh-my-pi/pi-utils";
+=======
+import { prompt, withLoopPhase } from "@oh-my-pi/pi-utils";
+import { isHindsightConfigured, loadHindsightConfig } from "../hindsight/config";
+import { archiveBackend } from "../memory-backend/archive/backend";
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 import retainDescription from "../prompts/tools/retain.md" with { type: "text" };
 import type { ToolSession } from ".";
 import { isGlobalMemoryScopeAvailable } from "../memory-backend/global-scope";
@@ -52,6 +58,7 @@ export class MemoryRetainTool implements AgentTool<MemoryRetainSchema, MemoryRet
 	constructor(private readonly session: ToolSession) {}
 
 	static createIf(session: ToolSession): MemoryRetainTool | null {
+<<<<<<< HEAD
 		return hasRecallBackend(session) ? new MemoryRetainTool(session) : null;
 	}
 
@@ -61,6 +68,58 @@ export class MemoryRetainTool implements AgentTool<MemoryRetainSchema, MemoryRet
 		const anyGlobal = items.some(item => item.scope === "global");
 		if (cfgMemoryBackend.get(this.session.settings) === "mnemopi") {
 			const state = requireMnemopi(this.session);
+=======
+		const backend = cfgMemoryBackend.get(session.settings);
+		if (backend !== "hindsight" && backend !== "mnemopi" && backend !== "archive") return null;
+		if (backend === "hindsight" && !isHindsightConfigured(loadHindsightConfig(session.settings))) return null;
+		return new MemoryRetainTool(session);
+	}
+
+	async execute(toolCallId: string, params: MemoryRetainParams): Promise<AgentToolResult<MemoryRetainDetails>> {
+		const backend = cfgMemoryBackend.get(this.session.settings);
+		if (backend === "archive") {
+			const context = { agentDir: this.session.settings.getAgentDir(), cwd: this.session.cwd };
+			const sessionPath = this.session.getSessionFile() ?? undefined;
+			const storedIds: string[] = [];
+			for (const [index, item] of params.items.entries()) {
+				try {
+					const saved = await archiveBackend.save?.(context, {
+						content: item.content,
+						context: item.context ?? sessionPath,
+						scope: item.scope,
+						source: "coding-agent-retain",
+						importance: 0.75,
+					});
+					if (!saved || saved.stored === 0) {
+						throw new Error("Item was empty after sanitization.");
+					}
+					if (saved.ids?.[0]) storedIds.push(saved.ids[0]);
+				} catch (error) {
+					const reason = error instanceof Error ? error.message : String(error);
+					const kept =
+						storedIds.length === 0
+							? "Nothing was stored."
+							: `Stored before the failure and kept: ${storedIds.map((storedId, storedIndex) => `item ${storedIndex + 1} (id ${storedId})`).join(", ")}.`;
+					const untried = index + 1 < params.items.length ? " Later items were not attempted." : "";
+					throw new Error(
+						`Archive did not store item ${index + 1} of ${params.items.length}: ${reason}. ${kept}${untried}`,
+						{ cause: error },
+					);
+				}
+			}
+			const count = params.items.length;
+			const noun = count === 1 ? "memory" : "memories";
+			return {
+				content: [{ type: "text", text: `${count} ${noun} stored.` }],
+				details: { count },
+			};
+		}
+		if (backend === "mnemopi") {
+			const state = this.session.getMnemopiSessionState?.();
+			if (!state) {
+				throw new Error("Mnemopi backend is not initialised for this session.");
+			}
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 			return withLoopPhase("mnemopi.retain", () => {
 				// Resolve the global bank first, so an unsupported scoping mode rejects the batch before any item is stored.
 				const globalTarget = anyGlobal ? state.getGlobalRetainTarget() : undefined;

@@ -104,12 +104,71 @@ describe("runSubprocess parent-discovery pass-through (issue #2190)", () => {
 			{ agent: { ...taskAgent, tools: ["read", "bash"] }, restrictToolNames: true, tools: ["read", "bash"] },
 		];
 
+<<<<<<< HEAD
 		for (const [index, { tools, peers, ...options }] of cases.entries()) {
 			expect((await runSubprocess(executorOptions(options))).exitCode).toBe(0);
 			const forwarded = spy.mock.calls[index]?.[0];
 			expect(forwarded?.toolNames).toEqual(tools);
 			if (peers === undefined) continue;
 			const prompt = forwarded?.systemPrompt;
+=======
+		const emptyResult = await runSubprocess({
+			...baseOptions,
+			id: "empty-tools-child",
+			agent: { ...baseAgent, ...emptyFields },
+		});
+		const absentResult = await runSubprocess({
+			...baseOptions,
+			id: "default-tools-child",
+			agent: { ...baseAgent, ...absentFields },
+		});
+
+		expect(emptyResult.exitCode).toBe(0);
+		expect(absentResult.exitCode).toBe(0);
+		expect(spy.mock.calls[0]?.[0]?.toolNames).toEqual([]);
+		expect(spy.mock.calls[1]?.[0]?.toolNames).toBeUndefined();
+	});
+
+	it("never force-grants the removed built-in wait, and requires write for peers", async () => {
+		const session = yieldEmittingSession();
+		const spy = vi.spyOn(sdkModule, "createAgentSession").mockResolvedValue(createSessionResult(session));
+
+		const readOnlyResult = await runSubprocess({
+			...baseOptions,
+			id: "read-only-child",
+			agent: { ...baseAgent, tools: ["read", "grep", "glob"] },
+		});
+		const writableResult = await runSubprocess({
+			...baseOptions,
+			id: "writable-child",
+			agent: { ...baseAgent, tools: ["read", "write", "bash"] },
+		});
+		const spawningResult = await runSubprocess({
+			...baseOptions,
+			id: "spawning-child",
+			agent: { ...baseAgent, tools: ["read"], spawns: ["scout"] },
+		});
+		const restrictedResult = await runSubprocess({
+			...baseOptions,
+			id: "restricted-child",
+			agent: { ...baseAgent, tools: ["read", "bash"] },
+			restrictToolNames: true,
+		});
+
+		expect(readOnlyResult.exitCode).toBe(0);
+		expect(writableResult.exitCode).toBe(0);
+		expect(spawningResult.exitCode).toBe(0);
+		expect(restrictedResult.exitCode).toBe(0);
+		expect(spy.mock.calls[0]?.[0]?.toolNames).toEqual(["read", "grep", "glob"]);
+		// The removed built-in `wait` is never force-granted: the capability wait
+		// reaches subagents through the parent's MCP manager instead.
+		expect(spy.mock.calls[1]?.[0]?.toolNames).toEqual(["read", "write", "bash"]);
+		expect(spy.mock.calls[2]?.[0]?.toolNames).toEqual(["read", "task"]);
+		expect(spy.mock.calls[3]?.[0]?.toolNames).toEqual(["read", "bash"]);
+
+		const promptText = (index: number): string => {
+			const prompt = spy.mock.calls[index]?.[0]?.systemPrompt;
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 			const resolved = typeof prompt === "function" ? prompt(["default"]) : prompt;
 			const text = Array.isArray(resolved) ? resolved.join("\n") : (resolved ?? "");
 			expect(text.includes("# Peers")).toBe(peers);

@@ -9,7 +9,15 @@ import { InteractiveMode } from "@oh-my-pi/pi-coding-agent/modes/interactive-mod
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { resetSessionStorageForTesting } from "@oh-my-pi/pi-coding-agent/session/session-storage-env";
 import * as natives from "@oh-my-pi/pi-natives";
+<<<<<<< HEAD
+=======
+import { initTheme } from "@oh-my-pi/pi-tui/theme";
+import * as binaryReload from "../src/session/binary-hot-reload";
+import * as remoteTarget from "../src/session/omp-remote-target";
+import * as workerClient from "../src/subprocess/worker-client";
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 import { postmortem, TempDir } from "@oh-my-pi/pi-utils";
 import { initTheme } from "../src/ui/theme/service";
 import { createModeTerminal } from "./helpers/mode-terminal";
@@ -19,11 +27,19 @@ describe("InteractiveMode restart", () => {
 	let authStorage: AuthStorage;
 	let sessionManager: SessionManager;
 	let session: AgentSession | undefined;
+<<<<<<< HEAD
 	const originalArgv = process.argv;
+=======
+	let originalArgv: string[];
+	let originalSessionsDbUrl: string | undefined;
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 
 	beforeEach(async () => {
 		initTheme();
 		resetSettingsForTest();
+		originalSessionsDbUrl = process.env.SESSIONS_DB_URL;
+		delete process.env.SESSIONS_DB_URL;
+		resetSessionStorageForTesting();
 		tempDir = TempDir.createSync("@omp-restart-");
 		await Settings.init({ inMemory: true, cwd: tempDir.path() });
 		authStorage = await AuthStorage.create(path.join(tempDir.path(), "auth.db"));
@@ -38,6 +54,9 @@ describe("InteractiveMode restart", () => {
 		await sessionManager.close();
 		authStorage.close();
 		tempDir.removeSync();
+		if (originalSessionsDbUrl === undefined) delete process.env.SESSIONS_DB_URL;
+		else process.env.SESSIONS_DB_URL = originalSessionsDbUrl;
+		resetSessionStorageForTesting();
 		resetSettingsForTest();
 	});
 
@@ -94,6 +113,21 @@ describe("InteractiveMode restart", () => {
 			await resumed.close();
 		}
 	}
+
+	it("keeps the upstream launcher when no newer live binary is observed", async () => {
+		vi.spyOn(remoteTarget, "resolveOmpRemoteTarget").mockReturnValue(undefined);
+		vi.spyOn(binaryReload, "restartLiveExecutable").mockReturnValue(undefined);
+		vi.spyOn(workerClient, "resolveRestartCmd").mockReturnValue(["/launcher/omp"]);
+		expect((await restart(["--model", "anthropic/claude-sonnet-4-5"])).slice(0, 1)).toEqual(["/launcher/omp"]);
+	});
+
+	it("restarts onto the observed live build rather than the stale launcher", async () => {
+		vi.spyOn(remoteTarget, "resolveOmpRemoteTarget").mockReturnValue(undefined);
+		vi.spyOn(binaryReload, "restartLiveExecutable").mockReturnValue("/new-build/omp");
+		vi.spyOn(workerClient, "resolveRestartEntryCmd").mockImplementation(executable => [executable!]);
+		vi.spyOn(workerClient, "resolveRestartCmd").mockReturnValue(["/stale-launcher/omp"]);
+		expect((await restart(["--model", "anthropic/claude-sonnet-4-5"])).slice(0, 1)).toEqual(["/new-build/omp"]);
+	});
 
 	it("resumes an explicitly opened persona journal without rediscovering its ID", async () => {
 		sessionManager.appendMessage({ role: "user", content: "initial request", timestamp: 1 });

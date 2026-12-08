@@ -122,6 +122,12 @@ The writer (`FrameWriter`):
 3. Normalizes and width-fits rows, writes only changed rows with autowrap off.
 4. Parks the hardware cursor inside the synchronized-output frame.
 
+A prepared row paints exactly one physical row: cursor-moving C0 controls
+(backspace, line feed, vertical tab, form feed, carriage return) are
+quarantined to a space outside escape sequences before fitting, because a row
+that moves the hardware cursor would scroll the screen untracked, desynchronize
+the writer's screen model, and bake an unfinished frame into native scrollback.
+
 History and viewport have different update rules. History is an ordered
 append stream; viewport rows are replaceable. A replay is one write: the clear
 (for `rebuild`/display resets) fused with the replayed ledger and the viewport.

@@ -4,12 +4,34 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { postmortem } from "@oh-my-pi/pi-utils";
 
+<<<<<<< HEAD
 const hang = () => Promise.withResolvers<void>().promise;
 const pipeError = (message: string, props: { code?: string; syscall?: string; errno?: number }) =>
 	Object.assign(new Error(message), props);
 
 /** Child modes: this file re-runs itself with `--child <mode> [marker]`, after installing the process handlers. */
 const CHILDREN: Record<string, (marker: string) => Promise<void> | void> = {
+=======
+const uncaughtIpcChildFlag = "--uncaught-ipc-epipe-child";
+const stdoutDisconnectChildFlag = "--stdout-disconnect-child";
+const attributionChildFlag = "--attribution-write-epipe-child";
+const unrelatedUncaughtChildFlag = "--unrelated-uncaught-child";
+const socketClosedChildFlag = "--socket-closed-child";
+const deferNonEpipeChildFlag = "--defer-non-epipe-stdout-child";
+const stderrDisconnectChildFlag = "--stderr-disconnect-child";
+
+const CHILD_FLAGS = [
+	uncaughtIpcChildFlag,
+	stdoutDisconnectChildFlag,
+	attributionChildFlag,
+	unrelatedUncaughtChildFlag,
+	socketClosedChildFlag,
+	deferNonEpipeChildFlag,
+	stderrDisconnectChildFlag,
+];
+if (CHILD_FLAGS.some(flag => process.argv.includes(flag))) postmortem.installProcessHandlers();
+if (process.argv.includes(unrelatedUncaughtChildFlag)) {
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 	// A synchronous throw with no stdio identity must stay fatal.
 	"unrelated-uncaught": async () => {
 		setImmediate(() => {
@@ -54,6 +76,7 @@ const CHILDREN: Record<string, (marker: string) => Promise<void> | void> = {
 		process.stdout.emit("error", pipeError("EIO", { code: "EIO", syscall: "write" }));
 		await Bun.write(marker, "survived");
 		process.exit(0);
+<<<<<<< HEAD
 	},
 	"socket-closed": () => {
 		const err = pipeError("Socket is closed", { code: "ERR_SOCKET_CLOSED" });
@@ -62,6 +85,63 @@ const CHILDREN: Record<string, (marker: string) => Promise<void> | void> = {
 		process.stdout.write("survived\n");
 	},
 };
+=======
+	});
+	await Promise.withResolvers<void>().promise;
+} else if (process.argv.includes(stdoutDisconnectChildFlag)) {
+	const marker = process.argv[process.argv.indexOf(stdoutDisconnectChildFlag) + 1];
+	if (!marker) throw new Error("Missing cleanup marker path");
+	postmortem.registerStdioDisconnectHandling();
+	postmortem.register("stdio-disconnect-test", async () => {
+		await Bun.write(marker, "cleanup complete");
+	});
+	// A real write to a stdout whose consumer already closed the pipe surfaces on
+	// process.stdout's own `error` event, driving graceful runQuit(0) + cleanup.
+	for (let i = 0; i < 64; i++) process.stdout.write(`${"x".repeat(64 * 1024)}\n`);
+	await Promise.withResolvers<void>().promise;
+} else if (process.argv.includes(stderrDisconnectChildFlag)) {
+	const marker = process.argv[process.argv.indexOf(stderrDisconnectChildFlag) + 1];
+	if (!marker) throw new Error("Missing survival marker path");
+	postmortem.registerStdioDisconnectHandling();
+	// A real write to a stderr whose consumer already closed the pipe (a headless
+	// run whose launcher dropped its stderr reader) surfaces on process.stderr's
+	// own `error` event. Diagnostics are best-effort: the session must outlive it.
+	// The last write's callback settles once the stream has resolved the failure.
+	const settled = Promise.withResolvers<void>();
+	for (let i = 0; i < 64; i++) {
+		process.stderr.write(`${"x".repeat(64 * 1024)}\n`, i === 63 ? () => settled.resolve() : undefined);
+	}
+	await settled.promise;
+	await Bun.write(marker, "survived stderr disconnect");
+	// No explicit process.exit: a fatal path armed by the failed write must be
+	// allowed to run to completion and set the exit code.
+} else if (process.argv.includes(attributionChildFlag)) {
+	postmortem.registerStdioDisconnectHandling();
+	// A write EPIPE that did NOT come from stdout (a closed subprocess stdin or
+	// socket) must stay fatal even while stdout-disconnect handling is active, so
+	// an unrelated failure is never masked as a clean exit.
+	setImmediate(() => {
+		throw Object.assign(new Error("EPIPE: broken pipe, write"), { code: "EPIPE", syscall: "write", errno: -32 });
+	});
+	await Promise.withResolvers<void>().promise;
+} else if (process.argv.includes(deferNonEpipeChildFlag)) {
+	const marker = process.argv[process.argv.indexOf(deferNonEpipeChildFlag) + 1];
+	if (!marker) throw new Error("Missing survival marker path");
+	postmortem.registerStdioDisconnectHandling();
+	// A non-EPIPE stdout error (a revoked PTY reporting EIO) must be deferred, not
+	// turned into a fatal exit — otherwise it would preempt the TUI's own stdout
+	// listener (SIGHUP/exit-129) on an interactive launch. Attaching the listener
+	// already suppresses Node's default throw, so the process survives.
+	process.stdout.emit("error", Object.assign(new Error("EIO"), { code: "EIO", syscall: "write" }));
+	await Bun.write(marker, "survived non-epipe stdout error");
+	process.exit(0);
+} else if (process.argv.includes(socketClosedChildFlag)) {
+	const err = Object.assign(new Error("Socket is closed"), { code: "ERR_SOCKET_CLOSED" });
+	err.stack = "Error: Socket is closed\n    at unknown\n    at close (node:net:686:67)";
+	process.emit("uncaughtException", err);
+	process.stdout.write("survived\n");
+}
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 
 const childIndex = process.argv.indexOf("--child");
 if (childIndex !== -1) {
@@ -150,6 +230,40 @@ if (childIndex !== -1) {
 			},
 		);
 
+<<<<<<< HEAD
+=======
+		// Regression: `omp -p` whose stderr reader vanished (launcher closed its end;
+		// stdout and stdin unaffected) died with `[Uncaught Exception] Error: EPIPE:
+		// broken pipe, write` because nothing listened on process.stderr's `error`
+		// event. A dead diagnostics channel must not take the session down. `2>&1
+		// >/dev/null | true` routes only stderr into a pipe whose read end closes
+		// immediately; PIPESTATUS[0] is the child's exit code.
+		it.skipIf(process.platform === "win32")("survives a stderr consumer that closes early", async () => {
+			const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-postmortem-stderr-"));
+			const marker = path.join(tmpDir, "survived");
+			try {
+				const script = `"${process.execPath}" run "${import.meta.path}" "${stderrDisconnectChildFlag}" "${marker}" 2>&1 >/dev/null | true; echo "\${PIPESTATUS[0]}"`;
+				const proc = Bun.spawn(["bash", "-c", script], {
+					stdout: "pipe",
+					stderr: "pipe",
+					stdin: "ignore",
+				});
+				const [, pipestatusText] = await Promise.all([proc.exited, new Response(proc.stdout).text()]);
+				expect(Number(pipestatusText.trim())).toBe(0);
+				expect(await fs.readFile(marker, "utf8")).toBe("survived stderr disconnect");
+			} finally {
+				await fs.rm(tmpDir, { recursive: true, force: true });
+			}
+		});
+
+		function makeSocketClosedErr(stack: string): Error {
+			const err = new Error("Socket is closed");
+			Object.assign(err, { code: "ERR_SOCKET_CLOSED" });
+			err.stack = stack;
+			return err;
+		}
+
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 		it("keeps the process alive for Bun's async node:net close error", async () => {
 			const result = await runChild("socket-closed");
 			expect(result.exitCode).toBe(0);

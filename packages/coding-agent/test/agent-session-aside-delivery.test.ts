@@ -295,6 +295,99 @@ describe("AgentSession aside delivery", () => {
 			expect(sent(mock, -1)).toContain("deferred wake");
 		},
 	);
+<<<<<<< HEAD
+=======
+	it("sendUserMessage delivered as an aside mid-run injects at the next step boundary without draining agent-core queues", async () => {
+		const model = createMockModel({ provider: "openai", id: "gpt-test" }).model;
+		const modelRegistry = new ModelRegistry(authStorage);
+		const contexts: Context[] = [];
+
+		const started = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+
+		const slowTool: AgentTool = {
+			name: "slow",
+			label: "Slow",
+			description: "Blocks until released",
+			parameters: type({}),
+			execute: async () => {
+				started.resolve();
+				await release.promise;
+				return { content: [{ type: "text", text: "SLOW_DONE" }] };
+			},
+		};
+
+		let callCount = 0;
+		const agent = new Agent({
+			getApiKey: () => "test-key",
+			initialState: { model, systemPrompt: ["Test"], tools: [slowTool], messages: [] },
+			convertToLlm,
+			streamFn: (_model, context) => {
+				contexts.push(context);
+				const isFirstCall = callCount === 0;
+				callCount++;
+				const message: AssistantMessage = isFirstCall
+					? {
+							role: "assistant",
+							content: [{ type: "toolCall", id: "tc-0", name: "slow", arguments: {} }],
+							api: model.api,
+							provider: model.provider,
+							model: model.id,
+							usage: zeroUsage,
+							stopReason: "toolUse",
+							timestamp: Date.now(),
+						}
+					: {
+							role: "assistant",
+							content: [{ type: "text", text: "Done." }],
+							api: model.api,
+							provider: model.provider,
+							model: model.id,
+							usage: zeroUsage,
+							stopReason: "stop",
+							timestamp: Date.now(),
+						};
+				const stream = new AssistantMessageEventStream();
+				queueMicrotask(() => {
+					stream.push({ type: "start", partial: message });
+					stream.push({ type: "done", reason: isFirstCall ? "toolUse" : "stop", message });
+				});
+				return stream;
+			},
+		});
+		const settings = Settings.isolated({ "compaction.enabled": false, "todo.enabled": false });
+		settings.setModelRole("default", `${model.provider}/${model.id}`);
+		session = new AgentSession({
+			agent,
+			sessionManager: SessionManager.inMemory(tempDir.path()),
+			settings,
+			modelRegistry,
+			toolRegistry: new Map([[slowTool.name, slowTool]]),
+		});
+
+		const run = session.prompt("go");
+		await started.promise;
+
+		await session.sendUserMessage("USER_ASIDE_BODY", { deliverAs: "aside" });
+
+		// Not a steer/follow-up: neither agent-core queue drained the aside, so the tool batch
+		// keeps running uninterrupted.
+		expect(session.agent.hasQueuedMessages()).toBe(false);
+		expect(session.agent.peekSteeringQueue()).toHaveLength(0);
+		expect(session.agent.peekFollowUpQueue()).toHaveLength(0);
+
+		release.resolve();
+		await run;
+		await session.waitForIdle();
+
+		expect(JSON.stringify(contexts[1]!.messages)).toContain("SLOW_DONE");
+		expect(JSON.stringify(contexts[1]!.messages)).toContain("USER_ASIDE_BODY");
+		const userAsides = session.agent.state.messages.filter(
+			message => message.role === "user" && JSON.stringify(message.content).includes("USER_ASIDE_BODY"),
+		);
+		expect(userAsides).toHaveLength(1);
+	});
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 
 	it("a user aside stranded past run completion resumes as a wake turn carrying the user text", async () => {
 		const started = Promise.withResolvers<void>();

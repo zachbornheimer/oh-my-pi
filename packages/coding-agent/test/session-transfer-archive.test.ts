@@ -7,8 +7,18 @@ import type { FileEntry, SessionHeader } from "@oh-my-pi/pi-coding-agent/session
 import { findSessionFiles } from "@oh-my-pi/pi-coding-agent/session/session-listing";
 import { loadEntriesFromFile, resolveBlobRefsInEntries } from "@oh-my-pi/pi-coding-agent/session/session-loader";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+<<<<<<< HEAD
 import { lastSessionTransfer, packSession, unpackSession } from "@oh-my-pi/pi-coding-agent/session/session-transfer";
 import { getBlobsDir, setAgentDir } from "@oh-my-pi/pi-utils";
+=======
+import { FileSessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-storage";
+import {
+	packSession,
+	SESSION_TRANSFER_MESSAGE_TYPE,
+	unpackSession,
+} from "@oh-my-pi/pi-coding-agent/session/session-transfer";
+import { getBlobsDir, getConfigRootDir, getSessionsDir, setAgentDir } from "@oh-my-pi/pi-utils";
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 import { readArchiveEntries, writeArchive } from "@oh-my-pi/pi-utils/ar";
 import { useTempAgentDir } from "./helpers/session-dirs-3";
 import { makeAssistantMessage } from "./session-manager/helpers";
@@ -102,8 +112,12 @@ describe("omp session pack/unpack archive", () => {
 			members.set(blobName, bytes);
 		});
 
+<<<<<<< HEAD
 		await expect(unpackSession(tampered, { cwd: cloudCwd() })).rejects.toThrow(/sha256/);
 		expect(await findSessionFiles(id)).toEqual([]);
+=======
+		expect(await findSessionFiles(id, getSessionsDir(), new FileSessionStorage())).toEqual([]);
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 		expect(await new BlobStore(getBlobsDir()).has(blobName.slice("blobs/".length))).toBe(false);
 	});
 
@@ -114,7 +128,13 @@ describe("omp session pack/unpack archive", () => {
 			members.set("manifest.json", new TextEncoder().encode(JSON.stringify({ ...manifest, version: 2 })));
 		});
 
+<<<<<<< HEAD
 		await expect(unpackSession(future, { cwd: cloudCwd() })).rejects.toThrow(/version 2/);
 		expect(await findSessionFiles(id)).toEqual([]);
+=======
+		setAgentDir(agentB);
+		await expect(unpackSession(future, { cwd: cwdB })).rejects.toThrow(/version 2/);
+		expect(await findSessionFiles(manifest.id, getSessionsDir(), new FileSessionStorage())).toEqual([]);
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 	});
 });

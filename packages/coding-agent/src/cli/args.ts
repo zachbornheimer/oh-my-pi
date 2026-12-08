@@ -36,7 +36,19 @@ export interface Args extends TableFlagFields {
 	thinking?: ConfiguredThinkingLevel;
 	serviceTier?: ServiceTierOpenAISettingValue;
 	resume?: string | true;
+<<<<<<< HEAD
 	/** `--restore`: resume the session {@link resume} names, then go on with what its last process left unfinished. */
+=======
+	/**
+	 * Set when a `--resume` text matched no session by id or title and the picker opens in its place:
+	 * the picker starts in all-projects scope with this text typed into its search.
+	 */
+	resumeQuery?: string;
+	/**
+	 * `--restore`: resume the session {@link resume} names, then go on with what its last
+	 * process left unfinished (the turn it was in, the subagents it was running).
+	 */
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 	restore?: boolean;
 	mode?: Mode;
 	/** Collab link to join at startup (set by the `join` subcommand; no CLI flag). */

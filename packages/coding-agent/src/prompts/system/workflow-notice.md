@@ -5,6 +5,7 @@ User message contains **workflowz** → deterministic multi-subagent workflow. D
 Use for broad research, reviews, migrations, adversarial coverage, and open-ended work lists. Quick lookup/single edit: direct; no agents. {% if scoutAvailable %}Scout inline FIRST{% else %}Explore inline FIRST{% endif %} — scope files, call sites, and contracts before creating the pool.
 
 Pool-first phases:
+
 - **Understand**: queue subsystem readers → collect results → synthesize
 - **Review**: queue one item per lens/file → collect results → verify survivors
 - **Migrate**: discover sites → queue file-disjoint transforms → verify once
@@ -38,7 +39,12 @@ State persists across `eval` calls. Every call provides:
 {% if py %}
 {% if js %}
 **Python:**
+<<<<<<< HEAD
 {% endif %}
+=======
+{{/if}}
+
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 ```python
 phase("Review")
 review = workpool({% if scoutAvailable %}"scout", {% endif %}name="review", context="Return evidence with exact paths; do not edit.")
@@ -50,11 +56,21 @@ review.push(*[
 ])
 print(review.name)   # background job id; results auto-deliver
 ```
+<<<<<<< HEAD
 {% endif %}
 {% if js %}
 {% if py %}
 **JavaScript:**
 {% endif %}
+=======
+
+{{/if}}
+{{#if js}}
+{{#if py}}
+**JavaScript:**
+{{/if}}
+
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 ```js
 phase("Review");
 const review = await workpool({% if scoutAvailable %}"scout", {% endif %}{
@@ -69,28 +85,51 @@ await review.push(
 );
 print(review.name); // background job id; results auto-deliver
 ```
+<<<<<<< HEAD
 {% endif %}
 Need a snapshot without consuming/delivering results? `{% if not py %}await {% endif %}review.peek()`. Need activity counts? `{% if not py %}await {% endif %}review.status()`.{% if py and js %} JS: `await` both.{% endif %}
+=======
+
+{{/if}}
+Need a snapshot without consuming/delivering results? `{{#unless py}}await {{/unless}}review.peek()`. Need activity counts? `{{#unless py}}await {{/unless}}review.status()`.{{#ifAll py js}} JS: `await` both.{{/ifAll}}
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 </pool-workflow>
 
 <dependencies>
 Use handles only when work item B requires A's exact output before B can be written:
 
+<<<<<<< HEAD
 {% if py %}
+=======
+{{#if py}}
+
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 ```python
 spec = agent("Extract the protocol", {% if scoutAvailable %}agent="scout", {% endif %}schema=SPEC).wait()
 impl = agent(f"Implement this protocol: {spec}")
 result = impl.wait()
 ```
+<<<<<<< HEAD
 {% endif %}
 {% if js %}
+=======
+
+{{/if}}
+{{#if js}}
+
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 ```js
 const specHandle = await agent("Extract the protocol", { {% if scoutAvailable %}agent: "scout", {% endif %}schema: SPEC });
 const spec = await specHandle.wait();
 const impl = await agent(`Implement this protocol: ${JSON.stringify(spec)}`);
 const result = await impl.wait();
 ```
+<<<<<<< HEAD
 {% endif %}
+=======
+
+{{/if}}
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 Fixed independent handles are acceptable when each result must be returned directly into the kernel as structured data. Otherwise use a pool.
 </dependencies>
 
