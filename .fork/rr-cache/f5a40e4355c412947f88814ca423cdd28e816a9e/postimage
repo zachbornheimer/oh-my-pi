@@ -1451,7 +1451,7 @@ async function findUnlistedSessionContinuation(
  */
 export async function findRecentSessionContinuation(
 	sessionPath: string,
-	storage: SessionStorage = await resolveSessionStorage(),
+	storage?: SessionStorage,
 ): Promise<SessionContinuation | undefined> {
 	const target = path.resolve(sessionPath);
 	const picked = await scanSessionFile(target, storage, false);
