@@ -36,6 +36,7 @@ const failOAuthRefresh = (): void => {
 	});
 };
 
+<<<<<<< HEAD
 const drainDispatch = async (): Promise<void> => {
 	for (let i = 0; i < 5; i++) await Promise.resolve();
 };
@@ -64,6 +65,44 @@ const makeRecordingExtension = () => {
 		return promise;
 	};
 	return { factory, events, next, providers: () => events.map(e => e.provider) };
+=======
+/**
+ * Drives `ExtensionRunner.initialize` with no-op stubs so credential_disabled events flush
+ * out of the runner's pre-init buffer. Mode controllers (interactive/RPC/ACP/print/subagent)
+ * normally do this with mode-specific actions; tests just need any initialize call to flip
+ * the runner's `#initialized` flag and drain the buffer.
+ */
+const initializeRunnerForTest = (runner: ExtensionRunner | undefined): void => {
+	if (!runner) return;
+	runner.initialize(
+		{
+			sendMessage: () => {},
+			sendUserMessage: async () => {},
+			appendEntry: () => {},
+			setLabel: () => {},
+			getActiveTools: () => [],
+			getAllTools: () => [],
+			setActiveTools: async () => {},
+			getCommands: () => [],
+			setModel: async () => false,
+			getThinkingLevel: () => undefined,
+			setThinkingLevel: () => {},
+			getSessionName: () => undefined,
+			setSessionName: async () => {},
+		},
+		{
+			getModel: () => undefined,
+			isIdle: () => true,
+			abort: () => {},
+			hasPendingMessages: () => false,
+			shutdown: () => {},
+			getContextUsage: () => undefined,
+			compact: async () => {},
+			shake: () => Promise.reject(new Error("Unexpected shake")),
+			getSystemPrompt: () => [],
+		},
+	);
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 };
 
 describe("createAgentSession credential_disabled subscription", () => {
@@ -254,11 +293,68 @@ describe("createAgentSession credential_disabled subscription", () => {
 		const receivedError = Promise.withResolvers<ExtensionError>();
 		runner.onError(error => receivedError.resolve(error));
 
+<<<<<<< HEAD
 		expect(await receivedError.promise).toMatchObject({
 			extensionPath,
 			event: "credential_disabled",
 			error: "boom",
 		});
+=======
+			// 1. Buffer the event BEFORE initialize so it lands in #pendingCredentialDisabled.
+			await runner.emitCredentialDisabled({ provider: "anthropic", disabledCause: "test" });
+
+			// 2. initialize(); the flush is queued as a microtask.
+			runner.initialize(
+				{
+					sendMessage: () => {},
+					sendUserMessage: async () => {},
+					appendEntry: () => {},
+					setLabel: () => {},
+					getActiveTools: () => [],
+					getAllTools: () => [],
+					setActiveTools: async () => {},
+					getCommands: () => [],
+					setModel: async () => false,
+					getThinkingLevel: () => undefined,
+					setThinkingLevel: () => {},
+					getSessionName: () => undefined,
+					setSessionName: async () => {},
+				},
+				{
+					getModel: () => undefined,
+					isIdle: () => true,
+					abort: () => {},
+					hasPendingMessages: () => false,
+					shutdown: () => {},
+					getContextUsage: () => undefined,
+					compact: async () => {},
+					shake: () => Promise.reject(new Error("Unexpected shake")),
+					getSystemPrompt: () => [],
+				},
+				undefined,
+				undefined,
+			);
+
+			// 3. Synchronous onError registration — must land before the deferred flush
+			// invokes the throwing handler. This is the contract this test defends.
+			const receivedError = Promise.withResolvers<ExtensionError>();
+			runner.onError(error => {
+				receivedError.resolve(error);
+			});
+
+			// 4. Await the observable callback instead of assuming a fixed number of
+			// microtask turns inside the lifecycle runner.
+			const error = await receivedError.promise;
+
+			expect(error).toMatchObject({
+				extensionPath: "test://throwing-credential-disabled",
+				event: "credential_disabled",
+				error: "boom",
+			});
+		} finally {
+			authStorage.close();
+		}
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 	});
 
 	const recordNotices = async (dirs: { cwd: string; agentDir: string }, authStorage: AuthStorage) => {

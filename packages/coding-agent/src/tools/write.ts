@@ -133,6 +133,35 @@ async function assertNotReadSelectorMisfire(target: string, content: string, cwd
 	await assertNotEmptySelectorWrite(target, content, isMissing);
 }
 
+/**
+ * ZYS-9089 counterpart of {@link assertNotReadSelectorMisfire} for
+ * non-empty writes. A target whose peeled selector is line-range-led and
+ * whose base path names an existing file is a mis-dispatched patch: writing
+ * it would create a stray literal file (`file.ts:393`) while reporting
+ * success. Refuse it, naming `edit` (patch the lines in place) and whole-file
+ * `write` as the two real remedies. `baseExists` decides existence so an
+ * archive-member target can answer from the entry map instead of the
+ * filesystem. A `false` answer (including an ambiguous stat) passes through,
+ * so the escape hatch for a base path that names no real file stays open.
+ */
+async function assertNotExistingBaseSelectorMisfire(
+	target: string,
+	baseExists: (basePath: string) => Promise<boolean> | boolean,
+): Promise<void> {
+	const { path: basePath, sel } = splitPathAndSel(target);
+	if (!isLineRangeSelector(sel)) return;
+	if (sel === undefined || !(await baseExists(basePath))) return;
+	throwExistingBaseSelectorMisfire(target, sel, basePath);
+}
+
+function throwExistingBaseSelectorMisfire(target: string, sel: string, basePath: string): never {
+	throw new ToolError(
+		`write target '${target}' ends with a line-range selector ':${sel}' but '${basePath}' is an existing file — refusing to create a literal file named '${target}'. ` +
+			`To replace lines :${sel} of '${basePath}', use the edit tool. ` +
+			`To replace the whole file, use write({ path: "${basePath}" }) with its full contents.`,
+	);
+}
+
 const writeSchema = type({
 	path: "string",
 	content: "string",
@@ -692,6 +721,10 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 			}
 
 			await assertNotReadSelectorMisfire(path, cleanContent, this.session.cwd);
+			await assertNotExistingBaseSelectorMisfire(
+				path,
+				async basePath => (await probeLiteralPathExists(basePath, this.session.cwd)) === "exists",
+			);
 			await enforcePlanModeWrite(this.session, path, { op: "create", signal });
 			const absolutePath = await resolvePlanPath(this.session, path, signal);
 			// A located URL write keeps its URL identity in progress, results, and the hashline header.

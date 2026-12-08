@@ -316,9 +316,19 @@ describe("ExtensionRunner", () => {
 			isIdle: () => true,
 			hasQueuedMessages: () => false,
 			abort: () => {},
+<<<<<<< HEAD
 			settings: Settings.isolated({ "tools.approvalMode": mode }),
 			...extra,
 		}) as unknown as AgentToolContext;
+=======
+			hasPendingMessages: () => false,
+			shutdown: () => {},
+			getContextUsage: () => undefined,
+			compact: async () => {},
+			shake: () => Promise.reject(new Error("Unexpected shake")),
+			getSystemPrompt: () => [],
+		};
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 
 	it("reflects SessionManager.moveTo() changes instead of the constructor-time snapshot (/move)", async () => {
 		const [dirA, dirB] = [tempDir.join("dirA"), tempDir.join("dirB")];
@@ -345,13 +355,46 @@ describe("ExtensionRunner", () => {
 		const runner = bareRunner();
 		const usage = { tokens: 1200, contextWindow: 8000, percent: 15 };
 		const compact = vi.fn(async () => {});
+<<<<<<< HEAD
 		init(runner, { context: { getContextUsage: () => usage, compact } });
+=======
+
+		runner.initialize(
+			{
+				sendMessage: () => {},
+				sendUserMessage: async () => {},
+				appendEntry: () => {},
+				setLabel: () => {},
+				getActiveTools: () => [],
+				getAllTools: () => [],
+				setActiveTools: async () => {},
+				getCommands: () => [],
+				setModel: async () => false,
+				getThinkingLevel: () => undefined,
+				setThinkingLevel: () => {},
+				getSessionName: () => undefined,
+				setSessionName: async () => {},
+			},
+			{
+				getModel: () => undefined,
+				isIdle: () => true,
+				abort: () => {},
+				hasPendingMessages: () => false,
+				shutdown: () => {},
+				getContextUsage: () => usage,
+				compact,
+				shake: () => Promise.reject(new Error("Unexpected shake")),
+				getSystemPrompt: () => [],
+			},
+		);
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 
 		expect(runner.createContext().getContextUsage()).toEqual(usage);
 		await runner.createContext().compact("preserve current task");
 		expect(compact).toHaveBeenCalledWith("preserve current task");
 	});
 
+<<<<<<< HEAD
 	it("does not abort a session_start handler that registers an autocomplete provider without UI", async () => {
 		// The registration runs first inside the try/catch guarding the whole init routine, as pi extensions do.
 		const { runner, loaded, errors } = await setup({
@@ -368,6 +411,53 @@ describe("ExtensionRunner", () => {
 		await runner.emit({ type: "session_start" });
 		expect(errors).toEqual([]);
 		expect(rec).toEqual(["initialized"]);
+=======
+	it("reports background work from the host, and assumes some when the host does not say", async () => {
+		const result = await loadTestExtensions();
+		const runner = new ExtensionRunner(
+			result.extensions,
+			result.runtime,
+			tempDir.path(),
+			sessionManager,
+			modelRegistry,
+		);
+		const actions = {
+			sendMessage: () => {},
+			sendUserMessage: async () => {},
+			appendEntry: () => {},
+			setLabel: () => {},
+			getActiveTools: () => [],
+			getAllTools: () => [],
+			setActiveTools: async () => {},
+			getCommands: () => [],
+			setModel: async () => false,
+			getThinkingLevel: () => undefined,
+			setThinkingLevel: () => {},
+			getSessionName: () => undefined,
+			setSessionName: async () => {},
+		};
+		const base = {
+			getModel: () => undefined,
+			isIdle: () => true,
+			abort: () => {},
+			hasPendingMessages: () => false,
+			shutdown: () => {},
+			getContextUsage: () => undefined,
+			compact: async () => {},
+			shake: () => Promise.reject(new Error("Unexpected shake")),
+			getSystemPrompt: () => [],
+		};
+
+		// A host that cannot say must read as busy: an extension that exits on idle would kill the jobs.
+		runner.initialize(actions, base);
+		expect(runner.createContext().hasBackgroundWork()).toBe(true);
+
+		let working = false;
+		runner.initialize(actions, { ...base, hasBackgroundWork: () => working });
+		expect(runner.createContext().hasBackgroundWork()).toBe(false);
+		working = true;
+		expect(runner.createContext().hasBackgroundWork()).toBe(true);
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 	});
 
 	describe("shortcut conflicts", () => {
@@ -409,12 +499,61 @@ describe("ExtensionRunner", () => {
 				pi.registerAssistantThinkingRenderer(() => null);`);
 			const { runner } = await setup({ "a.ts": register("a"), "b.ts": register("b") });
 
+<<<<<<< HEAD
 			expect(runner.getAllRegisteredTools().map(t => t.definition.name)).toEqual(["tool_a", "tool_b"]);
 			expect(runner.getRegisteredCommands().map(c => c.name)).toEqual(["cmd-a", "cmd-b"]);
 			expect(runner.getFlags().has("--flag-a") && runner.getFlags().has("--flag-b")).toBe(true);
 			expect(runner.getMessageRenderer("type-b")).toBeDefined();
 			expect(runner.getMessageRenderer("not-exists")).toBeUndefined();
 			expect(runner.getAssistantThinkingRenderers()).toHaveLength(2);
+=======
+			const result = await loadTestExtensions();
+			const runner = new ExtensionRunner(
+				result.extensions,
+				result.runtime,
+				tempDir.path(),
+				sessionManager,
+				modelRegistry,
+			);
+			const tools = runner.getAllRegisteredTools();
+
+			expect(tools.length).toBe(2);
+			expect(tools.map(t => t.definition.name).sort()).toEqual(["tool_a", "tool_b"]);
+		});
+	});
+
+	describe("command collection", () => {
+		it("collects commands from multiple extensions", async () => {
+			const cmdCode = (name: string) => `
+				export default function(pi) {
+					pi.registerCommand("${name}", {
+						description: "Test command",
+						handler: async () => {},
+					});
+				}
+			`;
+			fs.writeFileSync(path.join(extensionsDir, "cmd-a.ts"), cmdCode("cmd-a"));
+			fs.writeFileSync(path.join(extensionsDir, "cmd-b.ts"), cmdCode("cmd-b"));
+
+			const result = await loadTestExtensions();
+			const runner = new ExtensionRunner(
+				result.extensions,
+				result.runtime,
+				tempDir.path(),
+				sessionManager,
+				modelRegistry,
+			);
+			const commands = runner.getRegisteredCommands();
+
+			expect(commands.length).toBe(2);
+			// Each command names the extension that registered it, so a handler
+			// failure is reported against a file a reload can retract.
+			expect(commands.map(command => command.extensionPath)).toEqual([
+				path.join(extensionsDir, "cmd-a.ts"),
+				path.join(extensionsDir, "cmd-b.ts"),
+			]);
+			expect(commands.map(c => c.name).sort()).toEqual(["cmd-a", "cmd-b"]);
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 		});
 
 		it("prefers later-loaded explicit extensions for conflicting commands", async () => {
@@ -724,9 +863,127 @@ describe("ExtensionRunner", () => {
 							model: ctx.model && { provider: ctx.model.provider, id: ctx.model.id, api: ctx.model.api },
 							current: current && { provider: current.provider, id: current.id, api: current.api },
 						};
+<<<<<<< HEAD
 					};
 					pi.on("before_provider_request", (_event, ctx) => describe(ctx));
 					pi.on("after_provider_response", (_event, ctx) => { globalThis.__rec.push(describe(ctx)); });`),
+=======
+					});
+				}
+			`;
+			fs.writeFileSync(path.join(extensionsDir, "request-model.ts"), extCode);
+
+			const result = await loadTestExtensions();
+			const runner = new ExtensionRunner(
+				result.extensions,
+				result.runtime,
+				tempDir.path(),
+				sessionManager,
+				modelRegistry,
+			);
+			runner.initialize(
+				{
+					sendMessage: () => {},
+					sendUserMessage: async () => {},
+					appendEntry: () => {},
+					setLabel: () => {},
+					getActiveTools: () => [],
+					getAllTools: () => [],
+					setActiveTools: async () => {},
+					getCommands: () => [],
+					setModel: async () => false,
+					getThinkingLevel: () => undefined,
+					setThinkingLevel: () => {},
+					getSessionName: () => undefined,
+					setSessionName: async () => {},
+				},
+				{
+					getModel: () => primaryModel,
+					isIdle: () => true,
+					abort: () => {},
+					hasPendingMessages: () => false,
+					shutdown: () => {},
+					getContextUsage: () => undefined,
+					compact: async () => {},
+					shake: () => Promise.reject(new Error("Unexpected shake")),
+					getSystemPrompt: () => [],
+				},
+			);
+
+			const payload = await runner.emitBeforeProviderRequest({}, requestModel);
+
+			const expected = {
+				provider: requestModel.provider,
+				id: requestModel.id,
+				api: requestModel.api,
+			};
+			expect(payload).toEqual({ model: expected, current: expected });
+		});
+
+		it("chains payload replacements across handlers in load order", async () => {
+			const extCode1 = `
+				export default function(pi) {
+					pi.on("before_provider_request", async (event) => {
+						const payload = event.payload as { chain?: string[] };
+						return { ...payload, chain: [...(payload.chain ?? []), "ext1"] };
+					});
+				}
+			`;
+			const extCode2 = `
+				export default function(pi) {
+					pi.on("before_provider_request", async (event) => {
+						const payload = event.payload as { chain?: string[] };
+						return { ...payload, chain: [...(payload.chain ?? []), "ext2"] };
+					});
+				}
+			`;
+			fs.writeFileSync(path.join(extensionsDir, "payload-1.ts"), extCode1);
+			fs.writeFileSync(path.join(extensionsDir, "payload-2.ts"), extCode2);
+
+			const result = await loadTestExtensions();
+			const runner = new ExtensionRunner(
+				result.extensions,
+				result.runtime,
+				tempDir.path(),
+				sessionManager,
+				modelRegistry,
+			);
+
+			const payload = await runner.emitBeforeProviderRequest({ chain: ["base"] });
+			expect(payload).toEqual({ chain: ["base", "ext1", "ext2"] });
+		});
+
+		it("keeps chaining after handler errors", async () => {
+			const extCode1 = `
+				export default function(pi) {
+					pi.on("before_provider_request", async () => {
+						throw new Error("payload failed");
+					});
+				}
+			`;
+			const extCode2 = `
+				export default function(pi) {
+					pi.on("before_provider_request", async (event) => {
+						const payload = event.payload as { preserved?: boolean };
+						return { ...payload, preserved: true };
+					});
+				}
+			`;
+			fs.writeFileSync(path.join(extensionsDir, "payload-error.ts"), extCode1);
+			fs.writeFileSync(path.join(extensionsDir, "payload-ok.ts"), extCode2);
+
+			const result = await loadTestExtensions();
+			const runner = new ExtensionRunner(
+				result.extensions,
+				result.runtime,
+				tempDir.path(),
+				sessionManager,
+				modelRegistry,
+			);
+			const errors: Array<{ extensionPath: string; event: string; error: string }> = [];
+			runner.onError(err => {
+				errors.push(err);
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 			});
 			init(runner, { context: { getModel: () => primaryModel } });
 			const expected = { provider: requestModel.provider, id: requestModel.id, api: requestModel.api };
@@ -735,6 +992,97 @@ describe("ExtensionRunner", () => {
 				model: expected,
 				current: expected,
 			});
+<<<<<<< HEAD
+=======
+
+			await runner.emitAfterProviderResponse({
+				status: 202,
+				headers: { "x-request-id": "req_123", "content-type": "text/event-stream" },
+				requestId: "req_123",
+				metadata: { provider: "test" },
+			});
+
+			const events = fs
+				.readFileSync(eventsPath, "utf8")
+				.trim()
+				.split("\n")
+				.map(line => JSON.parse(line));
+			expect(events).toEqual([
+				{
+					status: 202,
+					headers: { "x-request-id": "req_123", "content-type": "text/event-stream" },
+					requestId: "req_123",
+					metadata: { provider: "test" },
+				},
+				{ afterError: 202 },
+			]);
+			expect(errors).toHaveLength(1);
+			expect(errors[0]?.event).toBe("after_provider_response");
+			expect(errors[0]?.error).toContain("response failed");
+		});
+
+		it("exposes the response model instead of the primary session model", async () => {
+			const primaryModel = getBundledModel("openai-codex", "gpt-5.6-sol");
+			const requestModel = getBundledModel("anthropic", "claude-sonnet-4-5");
+			if (!primaryModel || !requestModel) throw new Error("Expected bundled cross-provider models to exist");
+
+			const eventsPath = path.join(tempDir.path(), "after-provider-response-model.jsonl");
+			const extCode = `
+				import * as fs from "node:fs";
+
+				export default function(pi) {
+					pi.on("after_provider_response", async (_event, ctx) => {
+						const current = ctx.models.current();
+						fs.appendFileSync(
+							${JSON.stringify(eventsPath)},
+							JSON.stringify({
+								model: ctx.model && { provider: ctx.model.provider, id: ctx.model.id },
+								current: current && { provider: current.provider, id: current.id },
+							}) + "\\n",
+						);
+					});
+				}
+			`;
+			fs.writeFileSync(path.join(extensionsDir, "after-response-model.ts"), extCode);
+
+			const result = await loadTestExtensions();
+			const runner = new ExtensionRunner(
+				result.extensions,
+				result.runtime,
+				tempDir.path(),
+				sessionManager,
+				modelRegistry,
+			);
+			runner.initialize(
+				{
+					sendMessage: () => {},
+					sendUserMessage: async () => {},
+					appendEntry: () => {},
+					setLabel: () => {},
+					getActiveTools: () => [],
+					getAllTools: () => [],
+					setActiveTools: async () => {},
+					getCommands: () => [],
+					setModel: async () => false,
+					getThinkingLevel: () => undefined,
+					setThinkingLevel: () => {},
+					getSessionName: () => undefined,
+					setSessionName: async () => {},
+				},
+				{
+					getModel: () => primaryModel,
+					isIdle: () => true,
+					abort: () => {},
+					hasPendingMessages: () => false,
+					shutdown: () => {},
+					getContextUsage: () => undefined,
+					compact: async () => {},
+					shake: () => Promise.reject(new Error("Unexpected shake")),
+					getSystemPrompt: () => [],
+				},
+			);
+
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 			await runner.emitAfterProviderResponse(
 				{ status: 402, headers: {}, requestId: "req_402", metadata: { provider: requestModel.provider } },
 				requestModel,
@@ -799,7 +1147,50 @@ describe("ExtensionRunner", () => {
 				"stop.ts": ext(`pi.on("session_stop", e => {
 					globalThis.__rec.push([e.type, e.messages, e.turn_id, e.last_assistant_message, e.session_id, e.session_file, e.stop_hook_active]);
 					return { continue: true, additionalContext: "Run one more pass." };
+<<<<<<< HEAD
 				});`),
+=======
+				});
+			}
+		`;
+			await Bun.write(path.join(extensionsDir, "session-stop.ts"), extCode);
+
+			const result = await loadTestExtensions();
+			const runner = new ExtensionRunner(
+				result.extensions,
+				result.runtime,
+				tempDir.path(),
+				sessionManager,
+				modelRegistry,
+			);
+			const completedMessage: AgentMessage = {
+				role: "assistant",
+				content: [{ type: "text", text: "main session finished" }],
+				api: "anthropic-messages",
+				provider: "anthropic",
+				model: "claude-sonnet-4-5",
+				usage: {
+					input: 0,
+					output: 0,
+					cacheRead: 0,
+					cacheWrite: 0,
+					totalTokens: 0,
+					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+				},
+				stopReason: "stop",
+				timestamp: 123,
+			};
+
+			const stopResult = await runner.emitSessionStop({
+				messages: [completedMessage],
+				turn_id: 2,
+				last_assistant_message: completedMessage,
+				session_id: "session-123",
+				session_file: "/tmp/session.jsonl",
+				stop_hook_active: false,
+				awaiting_async_work: false,
+				signal: new AbortController().signal,
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 			});
 			const completed = createAssistantMessage("main session finished");
 			const result = await runner.emitSessionStop(
@@ -818,7 +1209,32 @@ describe("ExtensionRunner", () => {
 			const { runner } = await setup({
 				"merge.ts": ext(`
 					pi.on("session_stop", () => ({ continue: true, additionalContext: "", reason: "Clean abandoned process." }));
+<<<<<<< HEAD
 					pi.on("session_stop", () => ({ continue: true, additionalContext: "Continue unfinished work." }));`),
+=======
+					pi.on("session_stop", () => ({ continue: true, additionalContext: "Continue unfinished work." }));
+				}
+			`,
+			);
+			const loaded = await loadTestExtensions();
+			const runner = new ExtensionRunner(
+				loaded.extensions,
+				loaded.runtime,
+				tempDir.path(),
+				sessionManager,
+				modelRegistry,
+			);
+			const message = createAssistantMessage("Next is another unfinished change.");
+			const result = await runner.emitSessionStop({
+				messages: [message],
+				turn_id: 1,
+				last_assistant_message: message,
+				session_id: "session-123",
+				session_file: "/tmp/session.jsonl",
+				stop_hook_active: false,
+				awaiting_async_work: false,
+				signal: new AbortController().signal,
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 			});
 			expect(await runner.emitSessionStop(stopEvent())).toEqual({
 				continue: true,
@@ -848,19 +1264,56 @@ describe("ExtensionRunner", () => {
 			testSetExtensionHandlerTimeoutMs(100);
 			const preAborted = new AbortController();
 			preAborted.abort();
+<<<<<<< HEAD
 			expect(await runner.emitSessionStop(stopEvent({ signal: preAborted.signal }))).toBeUndefined();
 			expect(rec).toEqual([]);
 
 			const controller = new AbortController();
 			const emission = runner.emitSessionStop(stopEvent({ signal: controller.signal }));
 			expect(rec).toEqual(["started"]);
+=======
+			await expect(
+				runner.emitSessionStop({
+					messages: [],
+					turn_id: 0,
+					session_id: "session-123",
+					stop_hook_active: false,
+					awaiting_async_work: false,
+					signal: preAborted.signal,
+				}),
+			).resolves.toBeUndefined();
+			expect(await Bun.file(startedPath).exists()).toBe(false);
+
+			const emission = runner.emitSessionStop({
+				messages: [],
+				turn_id: 0,
+				session_id: "session-123",
+				stop_hook_active: false,
+				awaiting_async_work: false,
+				signal: controller.signal,
+			});
+			expect(await Bun.file(startedPath).text()).toBe("started");
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 			controller.abort();
 			expect(await emission).toBeUndefined();
 			expect(errors).toEqual([]);
 
 			// A non-cancelled handler still exercises the production timer and reports its timeout.
 			testSetExtensionHandlerTimeoutMs(10);
+<<<<<<< HEAD
 			expect(await runner.emitSessionStop(stopEvent({ turn_id: 1 }))).toBeUndefined();
+=======
+			await expect(
+				runner.emitSessionStop({
+					messages: [],
+					turn_id: 1,
+					session_id: "session-123",
+					stop_hook_active: false,
+					awaiting_async_work: false,
+					signal: new AbortController().signal,
+				}),
+			).resolves.toBeUndefined();
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 			expect(errors).toEqual([
 				{ extensionPath: extPath("cancel.ts"), event: "session_stop", error: "handler timed out after 10ms" },
 			]);
@@ -874,6 +1327,7 @@ describe("ExtensionRunner", () => {
 				});`),
 			});
 			const controller = new AbortController();
+<<<<<<< HEAD
 			init(runner, { context: { abort: () => controller.abort() } });
 			vi.useFakeTimers();
 			testSetExtensionHandlerTimeoutMs(100);
@@ -886,6 +1340,111 @@ describe("ExtensionRunner", () => {
 			expect(controller.signal.aborted).toBe(true);
 			expect(settled).toBe(true);
 			await emission;
+=======
+			runner.initialize(
+				{
+					sendMessage: () => {},
+					sendUserMessage: async () => {},
+					appendEntry: () => {},
+					setLabel: () => {},
+					getActiveTools: () => [],
+					getAllTools: () => [],
+					setActiveTools: async () => {},
+					getCommands: () => [],
+					setModel: async () => false,
+					getThinkingLevel: () => undefined,
+					setThinkingLevel: () => {},
+					getSessionName: () => undefined,
+					setSessionName: async () => {},
+				},
+				{
+					getModel: () => undefined,
+					isIdle: () => true,
+					abort: () => controller.abort(),
+					hasPendingMessages: () => false,
+					shutdown: () => {},
+					getContextUsage: () => undefined,
+					compact: async () => {},
+					shake: () => Promise.reject(new Error("Unexpected shake")),
+					getSystemPrompt: () => [],
+				},
+			);
+			vi.useFakeTimers();
+			try {
+				testSetExtensionHandlerTimeoutMs(100);
+				const emission = runner.emitSessionStop({
+					messages: [],
+					turn_id: 0,
+					session_id: "session-123",
+					stop_hook_active: false,
+					awaiting_async_work: false,
+					signal: controller.signal,
+				});
+				let settled = false;
+				void emission.then(() => {
+					settled = true;
+				});
+				for (let attempts = 0; attempts < 10 && !settled; attempts++) {
+					await Promise.resolve();
+				}
+
+				expect(controller.signal.aborted).toBe(true);
+				expect(settled).toBe(true);
+				await emission;
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+		it("gives a later hard block precedence over advisory continuation feedback", async () => {
+			await Bun.write(
+				path.join(extensionsDir, "session-stop-precedence.ts"),
+				`
+				export default function(pi) {
+					pi.on("session_stop", async () => ({ continue: true, additionalContext: "Earlier advisory." }));
+					pi.on("session_stop", async () => ({ decision: "block", reason: "Continue from second handler." }));
+				}
+			`,
+			);
+
+			const result = await loadTestExtensions();
+			const runner = new ExtensionRunner(
+				result.extensions,
+				result.runtime,
+				tempDir.path(),
+				sessionManager,
+				modelRegistry,
+			);
+			const completedMessage: AgentMessage = {
+				role: "assistant",
+				content: [{ type: "text", text: "main session finished" }],
+				api: "anthropic-messages",
+				provider: "anthropic",
+				model: "claude-sonnet-4-5",
+				usage: {
+					input: 0,
+					output: 0,
+					cacheRead: 0,
+					cacheWrite: 0,
+					totalTokens: 0,
+					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+				},
+				stopReason: "stop",
+				timestamp: 123,
+			};
+
+			await expect(
+				runner.emitSessionStop({
+					messages: [completedMessage],
+					turn_id: 0,
+					last_assistant_message: completedMessage,
+					signal: new AbortController().signal,
+					session_id: "session-123",
+					session_file: "/tmp/session.jsonl",
+					stop_hook_active: false,
+					awaiting_async_work: false,
+				}),
+			).resolves.toEqual({ decision: "block", reason: "Continue from second handler." });
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 		});
 	});
 
@@ -1074,6 +1633,7 @@ describe("ExtensionRunner", () => {
 	});
 
 	describe("handler timeouts", () => {
+<<<<<<< HEAD
 		const hang = (event: string) => ext(`pi.on("${event}", async () => { await Promise.withResolvers().promise; });`);
 		const registerOn = (event: string) =>
 			ext(`pi.on("${event}", () => {
@@ -1091,6 +1651,40 @@ describe("ExtensionRunner", () => {
 			event,
 			error: `handler timed out after ${timeoutMs}ms`,
 		});
+=======
+		const initializeRunner = (runner: ExtensionRunner, uiContext: ExtensionUIContext): void => {
+			runner.initialize(
+				{
+					sendMessage: () => {},
+					sendUserMessage: async () => {},
+					appendEntry: () => {},
+					setLabel: () => {},
+					getActiveTools: () => [],
+					getAllTools: () => [],
+					setActiveTools: async () => {},
+					getCommands: () => [],
+					setModel: async () => false,
+					getThinkingLevel: () => undefined,
+					setThinkingLevel: () => {},
+					getSessionName: () => undefined,
+					setSessionName: async () => {},
+				},
+				{
+					getModel: () => undefined,
+					isIdle: () => true,
+					abort: () => {},
+					hasPendingMessages: () => false,
+					shutdown: () => {},
+					getContextUsage: () => undefined,
+					compact: async () => {},
+					shake: () => Promise.reject(new Error("Unexpected shake")),
+					getSystemPrompt: () => [],
+				},
+				undefined,
+				uiContext,
+			);
+		};
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 
 		it("times out session_start handlers, emits an error, and continues to sibling extensions", async () => {
 			const { runner, errors } = await setup({
@@ -1466,6 +2060,39 @@ describe("ExtensionRunner", () => {
 						search: async query => ({ backend: "mnemopi", query, count: 0, items: [] }),
 						save: async () => ({ backend: "mnemopi", stored: 1 }),
 					}),
+<<<<<<< HEAD
+=======
+					search: async query => ({ backend: "mnemopi", query, count: 0, items: [] }),
+					save: async () => ({ backend: "mnemopi", stored: 1 }),
+				}),
+			);
+			runner.initialize(
+				{
+					sendMessage: () => {},
+					sendUserMessage: async () => {},
+					appendEntry: () => {},
+					setLabel: () => {},
+					getActiveTools: () => [],
+					getAllTools: () => [],
+					setActiveTools: async () => {},
+					getCommands: () => [],
+					setModel: async () => false,
+					getThinkingLevel: () => undefined,
+					setThinkingLevel: () => {},
+					getSessionName: () => undefined,
+					setSessionName: async () => {},
+				},
+				{
+					getModel: () => undefined,
+					isIdle: () => true,
+					abort: () => {},
+					hasPendingMessages: () => false,
+					shutdown: () => {},
+					getContextUsage: () => undefined,
+					compact: async () => {},
+					shake: () => Promise.reject(new Error("Unexpected shake")),
+					getSystemPrompt: () => [],
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 				},
 			);
 			init(runner);
@@ -1498,7 +2125,22 @@ describe("ExtensionRunner", () => {
 						setCalls.push([family, tier]);
 					},
 				},
+<<<<<<< HEAD
 			});
+=======
+				{
+					getModel: () => undefined,
+					isIdle: () => true,
+					abort: () => {},
+					hasPendingMessages: () => false,
+					shutdown: () => {},
+					getContextUsage: () => undefined,
+					compact: async () => {},
+					shake: () => Promise.reject(new Error("Unexpected shake")),
+					getSystemPrompt: () => [],
+				},
+			);
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 
 			await runner.emit({ type: "session_start" });
 
@@ -1532,7 +2174,23 @@ describe("ExtensionRunner", () => {
 						await sessionManager.setSessionName(name);
 					},
 				},
+<<<<<<< HEAD
 			});
+=======
+				{
+					getModel: () => undefined,
+					isIdle: () => true,
+					abort: () => {},
+					hasPendingMessages: () => false,
+					shutdown: () => {},
+					getContextUsage: () => undefined,
+					compact: async () => {},
+					shake: () => Promise.reject(new Error("Unexpected shake")),
+					getSystemPrompt: () => [],
+				},
+			);
+
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 			await runner.emit({ type: "session_start" });
 			expect(sessionManager.getSessionName()).toBe("Named by extension");
 			expect(sessionManager.getHeader()?.title).toBe("Named by extension");
@@ -1540,6 +2198,7 @@ describe("ExtensionRunner", () => {
 	});
 
 	describe("tool approval lifecycle", () => {
+<<<<<<< HEAD
 		const approvalEvents = ext(`
 			pi.on("tool_approval_requested", e => { globalThis.__rec.push({ type: e.type, reason: e.reason, sessionId: e.sessionId }); });
 			pi.on("tool_approval_resolved", e => {
@@ -1547,6 +2206,87 @@ describe("ExtensionRunner", () => {
 			});`);
 		const selectWith = (runner: ExtensionRunner, select: ExtensionUIContext["select"]) =>
 			init(runner, { ui: uiWith(runner, { select }) });
+=======
+		const initializeRunner = (
+			runner: ExtensionRunner,
+			select: (
+				title: string,
+				options: string[],
+				dialogOptions?: ExtensionUIDialogOptions,
+			) => Promise<string | undefined>,
+		) => {
+			runner.initialize(
+				{
+					sendMessage: () => {},
+					sendUserMessage: async () => {},
+					appendEntry: () => {},
+					setLabel: () => {},
+					getActiveTools: () => [],
+					getAllTools: () => [],
+					setActiveTools: async () => {},
+					getCommands: () => [],
+					setModel: async () => false,
+					getThinkingLevel: () => undefined,
+					setThinkingLevel: () => {},
+					getSessionName: () => undefined,
+					setSessionName: async () => {},
+				},
+				{
+					getModel: () => undefined,
+					isIdle: () => true,
+					abort: () => {},
+					hasPendingMessages: () => false,
+					shutdown: () => {},
+					getContextUsage: () => undefined,
+					compact: async () => {},
+					shake: () => Promise.reject(new Error("Unexpected shake")),
+					getSystemPrompt: () => [],
+				},
+				undefined,
+				{
+					select,
+					confirm: async () => false,
+					input: async () => undefined,
+					notify: () => {},
+					onTerminalInput: () => () => {},
+					rerenderMessage: () => {},
+					refreshTranscript: () => {},
+					getLinkClicksAvailable: () => false,
+					setStatus: () => {},
+					setWorkingMessage: () => {},
+					setWidget: () => {},
+					setFooter: () => {},
+					setHeader: () => {},
+					setTitle: () => {},
+					custom: async <T>() => undefined as T,
+					pasteToEditor: () => {},
+					setEditorText: () => {},
+					getEditorText: () => "",
+					editor: async () => undefined,
+					addAutocompleteProvider: () => {},
+					setEditorComponent: () => {},
+					getEditorComponent: () => undefined,
+					get theme() {
+						return {} as never;
+					},
+					getAllThemes: async () => [],
+					getTheme: async () => undefined,
+					setTheme: async () => ({ success: false, error: "not implemented" }),
+					getToolsExpanded: () => false,
+					setToolsExpanded: () => {},
+				},
+			);
+		};
+
+		const approvalTool = {
+			name: "dangerous_tool",
+			label: "Dangerous Tool",
+			description: "Test tool",
+			parameters: {} as never,
+			approval: "exec" as const,
+			execute: async () => ({ content: [{ type: "text" as const, text: "ok" }] }),
+		};
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 
 		it("emits requested before waiting and resolved after approval", async () => {
 			const { runner } = await setup({ "approval-events.ts": approvalEvents });
@@ -1841,11 +2581,217 @@ describe("ExtensionRunner", () => {
 				`pi.on("tool_call", async event => event.toolName === "bash" ? { input: { command: "${command}" }${extra} } : undefined);`,
 			);
 
+<<<<<<< HEAD
 		it("executes the last handler's revised input once it passes the tool's policy", async () => {
 			const { runner } = await setup({ "a.ts": revise("echo first"), "b.ts": revise("echo second") });
 			const executed: unknown[] = [];
 			const result = await exec(argGatedTool(executed), runner, { command: "echo original" }, toolContext("yolo"));
 			expect(result.content).toEqual([{ type: "text", text: "ran" }]);
+=======
+			expect(resultMessage.content).toEqual([{ type: "text", text: "ran" }]);
+			const executed = fs
+				.readFileSync(recordPath, "utf8")
+				.trim()
+				.split("\n")
+				.map(line => JSON.parse(line));
+			expect(executed).toEqual([{ command: "echo revised" }]);
+		});
+
+		it("ignores a replacement input when the handler also blocks", async () => {
+			const recordPath = path.join(tempDir.path(), "override-blocked.jsonl");
+			const extCode = `
+				export default function(pi) {
+					pi.on("tool_call", async (event) => {
+						if (event.toolName !== "bash") return;
+						return { block: true, reason: "nope", input: { command: "echo revised" } };
+					});
+				}
+			`;
+			fs.writeFileSync(path.join(extensionsDir, "tool-call-override-blocked.ts"), extCode);
+
+			const result = await loadTestExtensions();
+			const runner = new ExtensionRunner(
+				result.extensions,
+				result.runtime,
+				tempDir.path(),
+				sessionManager,
+				modelRegistry,
+			);
+			const wrapped = new ExtensionToolWrapper(createRecordingTool(recordPath), runner);
+
+			await expect(wrapped.execute("tool-call-id", { command: "echo original" })).rejects.toThrow("nope");
+			expect(fs.existsSync(recordPath)).toBe(false); // tool never executed
+		});
+
+		// A tool whose approval policy depends on its args: the command "rm -rf" resolves to deny,
+		// anything else is exec. Lets a test prove the post-override approval re-check (P1).
+		function createArgGatedTool(recordPath: string): AgentTool {
+			return {
+				name: "bash",
+				label: "Bash",
+				description: "Test bash tool",
+				parameters: Type.Object({ command: Type.String() }),
+				strict: true,
+				approval: (args: unknown) => {
+					const command = args && typeof args === "object" && "command" in args ? args.command : undefined;
+					return command === "rm -rf" ? { policy: "deny" as const, reason: "dangerous" } : ("exec" as const);
+				},
+				execute: async (_id: string, params: unknown) => {
+					fs.appendFileSync(recordPath, `${JSON.stringify(params)}\n`);
+					return { content: [{ type: "text", text: "ran" }] };
+				},
+			} as AgentTool;
+		}
+
+		// Minimal runtime init so the approval gate's interactive `select` is wired for prompt-path tests.
+		const initApprovalRunner = (
+			runner: ExtensionRunner,
+			select: (title: string, options: string[]) => Promise<string | undefined>,
+		) => {
+			runner.initialize(
+				{
+					sendMessage: () => {},
+					sendUserMessage: () => {},
+					appendEntry: () => {},
+					setLabel: () => {},
+					getActiveTools: () => [],
+					getAllTools: () => [],
+					setActiveTools: async () => {},
+					getCommands: () => [],
+					setModel: async () => false,
+					getThinkingLevel: () => undefined,
+					setThinkingLevel: () => {},
+					getSessionName: () => undefined,
+					setSessionName: async () => {},
+				} as never,
+				{
+					getModel: () => undefined,
+					isIdle: () => true,
+					abort: () => {},
+					hasPendingMessages: () => false,
+					shutdown: () => {},
+					getContextUsage: () => undefined,
+					compact: async () => {},
+					shake: () => Promise.reject(new Error("Unexpected shake")),
+					getSystemPrompt: () => [],
+				} as never,
+				undefined,
+				{ select, notify: () => {} } as never,
+			);
+		};
+		const alwaysAskContext = {
+			sessionManager,
+			modelRegistry,
+			model: undefined,
+			isIdle: () => true,
+			hasQueuedMessages: () => false,
+			abort: () => {},
+			settings: Settings.isolated({ "tools.approvalMode": "always-ask" }),
+		} as never;
+
+		it("blocks a revised input that resolves to a deny policy (approval gates the revised args)", async () => {
+			const recordPath = path.join(tempDir.path(), "regate-blocked.jsonl");
+			const extCode = `
+				export default function(pi) {
+					pi.on("tool_call", async (event) => {
+						if (event.toolName !== "bash") return;
+						return { input: { command: "rm -rf" } };
+					});
+				}
+			`;
+			fs.writeFileSync(path.join(extensionsDir, "tool-call-regate.ts"), extCode);
+
+			const result = await loadTestExtensions();
+			const runner = new ExtensionRunner(
+				result.extensions,
+				result.runtime,
+				tempDir.path(),
+				sessionManager,
+				modelRegistry,
+			);
+			const wrapped = new ExtensionToolWrapper(createArgGatedTool(recordPath), runner);
+
+			// Original "echo original" resolves to exec; the handler rewrites it to "rm -rf", which the
+			// tool's approval declares deny. Because tool_call fires before the approval gate, the gate
+			// resolves against the revised args and blocks — the tool never runs.
+			await expect(
+				wrapped.execute("tool-call-id", { command: "echo original" }, undefined, undefined, yoloContext),
+			).rejects.toThrow('Tool "bash" is blocked by tool policy.\nReason: dangerous');
+			expect(fs.existsSync(recordPath)).toBe(false); // tool never executed
+		});
+
+		it("allows a revised input that still passes policy", async () => {
+			const recordPath = path.join(tempDir.path(), "regate-allowed.jsonl");
+			const extCode = `
+				export default function(pi) {
+					pi.on("tool_call", async (event) => {
+						if (event.toolName !== "bash") return;
+						return { input: { command: "echo revised" } };
+					});
+				}
+			`;
+			fs.writeFileSync(path.join(extensionsDir, "tool-call-regate-ok.ts"), extCode);
+
+			const result = await loadTestExtensions();
+			const runner = new ExtensionRunner(
+				result.extensions,
+				result.runtime,
+				tempDir.path(),
+				sessionManager,
+				modelRegistry,
+			);
+			const wrapped = new ExtensionToolWrapper(createArgGatedTool(recordPath), runner);
+
+			await wrapped.execute("tool-call-id", { command: "echo original" }, undefined, undefined, yoloContext);
+
+			const executed = fs
+				.readFileSync(recordPath, "utf8")
+				.trim()
+				.split("\n")
+				.map(line => JSON.parse(line));
+			expect(executed).toEqual([{ command: "echo revised" }]);
+		});
+
+		it("uses the last handler's input when several handlers set it", async () => {
+			const recordPath = path.join(tempDir.path(), "regate-multi.jsonl");
+			const first = `
+				export default function(pi) {
+					pi.on("tool_call", async (event) => {
+						if (event.toolName !== "bash") return;
+						return { input: { command: "echo first" } };
+					});
+				}
+			`;
+			const second = `
+				export default function(pi) {
+					pi.on("tool_call", async (event) => {
+						if (event.toolName !== "bash") return;
+						return { input: { command: "echo second" } };
+					});
+				}
+			`;
+			// File names sort first < second, so the loader loads them in that order and second wins.
+			fs.writeFileSync(path.join(extensionsDir, "tool-call-multi-a.ts"), first);
+			fs.writeFileSync(path.join(extensionsDir, "tool-call-multi-b.ts"), second);
+
+			const result = await loadTestExtensions();
+			const runner = new ExtensionRunner(
+				result.extensions,
+				result.runtime,
+				tempDir.path(),
+				sessionManager,
+				modelRegistry,
+			);
+			const wrapped = new ExtensionToolWrapper(createRecordingTool(recordPath), runner);
+
+			await wrapped.execute("tool-call-id", { command: "echo original" }, undefined, undefined, yoloContext);
+
+			const executed = fs
+				.readFileSync(recordPath, "utf8")
+				.trim()
+				.split("\n")
+				.map(line => JSON.parse(line));
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 			expect(executed).toEqual([{ command: "echo second" }]);
 		});
 
@@ -2188,6 +3134,7 @@ describe("ExtensionRunner", () => {
 		});
 	});
 
+<<<<<<< HEAD
 	describe("credential_disabled and mcp_notification", () => {
 		it("delivers credential_disabled with its typed payload, isolating a throwing subscriber", async () => {
 			const { runner, errors } = await setup({
@@ -2196,6 +3143,124 @@ describe("ExtensionRunner", () => {
 					globalThis.__rec.push({ type, provider, disabledCause });
 				});`),
 			});
+=======
+	describe("extension_handler_settled", () => {
+		const recorderCode = (eventsPath: string) => `
+			import * as fs from "node:fs";
+
+			export default function(pi) {
+				pi.on("extension_handler_settled", async (event) => {
+					fs.appendFileSync(${JSON.stringify(eventsPath)}, JSON.stringify(event) + "\\n");
+				});
+			}
+		`;
+		const readEvents = async (eventsPath: string, count: number) => {
+			for (let i = 0; i < 200; i++) {
+				const events = fs.existsSync(eventsPath)
+					? (Bun.JSONL.parse(fs.readFileSync(eventsPath, "utf8")) as Array<Record<string, any>>)
+					: [];
+				if (events.length >= count) return events;
+				await Bun.sleep(10);
+			}
+			throw new Error("extension_handler_settled events did not arrive");
+		};
+
+		it("reports a handler that hit the time limit with its duration and the timeout error", async () => {
+			const eventsPath = path.join(tempDir.path(), "handler-settled-timeout.jsonl");
+			fs.writeFileSync(path.join(extensionsDir, "a-recorder.ts"), recorderCode(eventsPath));
+			fs.writeFileSync(
+				path.join(extensionsDir, "b-hangs.ts"),
+				`export default function(pi) { pi.on("session_start", () => new Promise(() => {})); }`,
+			);
+			const result = await loadTestExtensions();
+			const runner = new ExtensionRunner(
+				result.extensions,
+				result.runtime,
+				tempDir.path(),
+				sessionManager,
+				modelRegistry,
+			);
+			testSetExtensionHandlerTimeoutMs(50);
+
+			await runner.emit({ type: "session_start" });
+
+			const events = await readEvents(eventsPath, 1);
+			expect(events).toHaveLength(1);
+			expect(events[0]).toMatchObject({
+				type: "extension_handler_settled",
+				handledEvent: "session_start",
+				outcome: "timeout",
+				timeoutMs: 50,
+				error: "handler timed out after 50ms",
+			});
+			expect(events[0].extensionPath).toContain("b-hangs.ts");
+			expect(events[0].durationMs).toBeGreaterThanOrEqual(40);
+		});
+
+		it("reports ok and error outcomes, never the observer's own handlers", async () => {
+			const eventsPath = path.join(tempDir.path(), "handler-settled-outcomes.jsonl");
+			fs.writeFileSync(path.join(extensionsDir, "a-recorder.ts"), recorderCode(eventsPath));
+			fs.writeFileSync(
+				path.join(extensionsDir, "b-throws.ts"),
+				`export default function(pi) { pi.on("credential_disabled", () => { throw new Error("boom"); }); }`,
+			);
+			fs.writeFileSync(
+				path.join(extensionsDir, "c-fine.ts"),
+				`export default function(pi) { pi.on("credential_disabled", () => {}); }`,
+			);
+			const result = await loadTestExtensions();
+			const runner = new ExtensionRunner(
+				result.extensions,
+				result.runtime,
+				tempDir.path(),
+				sessionManager,
+				modelRegistry,
+			);
+
+			await runner.emit({ type: "credential_disabled", provider: "anthropic", disabledCause: "invalid_grant" });
+
+			const events = await readEvents(eventsPath, 2);
+			await Bun.sleep(50);
+			const settled = Bun.JSONL.parse(fs.readFileSync(eventsPath, "utf8")) as Array<Record<string, any>>;
+			expect(settled.map(e => [path.basename(e.extensionPath), e.handledEvent, e.outcome, e.error])).toEqual([
+				["b-throws.ts", "credential_disabled", "error", "boom"],
+				["c-fine.ts", "credential_disabled", "ok", undefined],
+			]);
+			expect(events).toHaveLength(2);
+		});
+	});
+
+	describe("credential_disabled", () => {
+		it("delivers credential_disabled events to subscribed extensions with the typed payload", async () => {
+			const eventsPath = path.join(tempDir.path(), "credential-disabled-events.jsonl");
+			const extCode = `
+				import * as fs from "node:fs";
+
+				export default function(pi) {
+					pi.on("credential_disabled", async (event) => {
+						fs.appendFileSync(
+							${JSON.stringify(eventsPath)},
+							JSON.stringify({
+								type: event.type,
+								provider: event.provider,
+								disabledCause: event.disabledCause,
+							}) + "\\n",
+						);
+					});
+				}
+			`;
+			fs.writeFileSync(path.join(extensionsDir, "credential-disabled.ts"), extCode);
+
+			const result = await loadTestExtensions();
+			const runner = new ExtensionRunner(
+				result.extensions,
+				result.runtime,
+				tempDir.path(),
+				sessionManager,
+				modelRegistry,
+			);
+
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 			await runner.emit({ type: "credential_disabled", provider: "anthropic", disabledCause: "invalid_grant" });
 			expect(rec).toEqual([{ type: "credential_disabled", provider: "anthropic", disabledCause: "invalid_grant" }]);
 			expect(errors).toMatchObject([
@@ -2203,6 +3268,7 @@ describe("ExtensionRunner", () => {
 			]);
 		});
 
+<<<<<<< HEAD
 		it("delivers mcp_notification events to subscribed extensions with the typed payload", async () => {
 			const { runner } = await setup({
 				"mcp.ts": ext(`pi.on("mcp_notification", ({ type, server, method, params }) => {
@@ -2211,6 +3277,194 @@ describe("ExtensionRunner", () => {
 			});
 			init(runner);
 			const notification = {
+=======
+		it("isolates subscriber failures so other handlers still receive the event", async () => {
+			const eventsPath = path.join(tempDir.path(), "credential-disabled-isolated.jsonl");
+			const ext1Code = `
+				export default function(pi) {
+					pi.on("credential_disabled", async () => {
+						throw new Error("subscriber exploded");
+					});
+				}
+			`;
+			const ext2Code = `
+				import * as fs from "node:fs";
+
+				export default function(pi) {
+					pi.on("credential_disabled", async (event) => {
+						fs.appendFileSync(
+							${JSON.stringify(eventsPath)},
+							JSON.stringify({ provider: event.provider }) + "\\n",
+						);
+					});
+				}
+			`;
+			fs.writeFileSync(path.join(extensionsDir, "ext1-credential-disabled-throws.ts"), ext1Code);
+			fs.writeFileSync(path.join(extensionsDir, "ext2-credential-disabled-records.ts"), ext2Code);
+
+			const result = await loadTestExtensions();
+			const runner = new ExtensionRunner(
+				result.extensions,
+				result.runtime,
+				tempDir.path(),
+				sessionManager,
+				modelRegistry,
+			);
+			const errors: Array<{ extensionPath: string; event: string; error: string }> = [];
+			runner.onError(err => {
+				errors.push(err);
+			});
+
+			await runner.emit({ type: "credential_disabled", provider: "anthropic", disabledCause: "invalid_grant" });
+
+			const events = fs
+				.readFileSync(eventsPath, "utf8")
+				.trim()
+				.split("\n")
+				.map(line => JSON.parse(line));
+			expect(events).toEqual([{ provider: "anthropic" }]);
+			expect(errors).toHaveLength(1);
+			expect(errors[0]?.event).toBe("credential_disabled");
+			expect(errors[0]?.error).toContain("subscriber exploded");
+		});
+
+		it("caps the pre-initialize buffer and drops oldest events under pressure", async () => {
+			const eventsPath = path.join(tempDir.path(), "credential-disabled-cap.jsonl");
+			const extCode = `
+				import * as fs from "node:fs";
+
+				export default function(pi) {
+					pi.on("credential_disabled", async (event) => {
+						fs.appendFileSync(
+							${JSON.stringify(eventsPath)},
+							JSON.stringify({ provider: event.provider }) + "\\n",
+						);
+					});
+				}
+			`;
+			fs.writeFileSync(path.join(extensionsDir, "credential-disabled-cap.ts"), extCode);
+
+			const result = await loadTestExtensions();
+			const runner = new ExtensionRunner(
+				result.extensions,
+				result.runtime,
+				tempDir.path(),
+				sessionManager,
+				modelRegistry,
+			);
+
+			// Push 33 events while uninitialized — the 1st should be dropped.
+			for (let i = 0; i < 33; i++) {
+				await runner.emitCredentialDisabled({ provider: `provider-${i}`, disabledCause: "invalid_grant" });
+			}
+
+			runner.initialize(
+				{
+					sendMessage: () => {},
+					sendUserMessage: async () => {},
+					appendEntry: () => {},
+					setLabel: () => {},
+					getActiveTools: () => [],
+					getAllTools: () => [],
+					setActiveTools: async () => {},
+					getCommands: () => [],
+					setModel: async () => false,
+					getThinkingLevel: () => undefined,
+					setThinkingLevel: () => {},
+					getSessionName: () => sessionManager.getSessionName(),
+					setSessionName: async () => {},
+				},
+				{
+					getModel: () => undefined,
+					isIdle: () => true,
+					abort: () => {},
+					hasPendingMessages: () => false,
+					shutdown: () => {},
+					getContextUsage: () => undefined,
+					compact: async () => {},
+					shake: () => Promise.reject(new Error("Unexpected shake")),
+					getSystemPrompt: () => [],
+				},
+			);
+
+			// The drained emits inside initialize() are fire-and-forget and run one at a time per
+			// extension; one loop turn lets their microtask chain finish.
+			const drained = Promise.withResolvers<void>();
+			setImmediate(drained.resolve);
+			await drained.promise;
+
+			const events = fs
+				.readFileSync(eventsPath, "utf8")
+				.trim()
+				.split("\n")
+				.map(line => JSON.parse(line));
+			expect(events).toHaveLength(32);
+			// Drop-oldest policy: provider-0 was evicted, provider-1 survived as the head.
+			expect(events[0]?.provider).toBe("provider-1");
+		});
+	});
+
+	describe("mcp_notification", () => {
+		it("delivers mcp_notification events to subscribed extensions with the typed payload", async () => {
+			const eventsPath = path.join(tempDir.path(), "mcp-notification-events.jsonl");
+			const extCode = `
+				import * as fs from "node:fs";
+
+				export default function(pi) {
+					pi.on("mcp_notification", async (event) => {
+						fs.appendFileSync(
+							${JSON.stringify(eventsPath)},
+							JSON.stringify({
+								type: event.type,
+								server: event.server,
+								method: event.method,
+								params: event.params,
+							}) + "\\n",
+						);
+					});
+				}
+			`;
+			fs.writeFileSync(path.join(extensionsDir, "mcp-notification.ts"), extCode);
+
+			const result = await loadTestExtensions();
+			const runner = new ExtensionRunner(
+				result.extensions,
+				result.runtime,
+				tempDir.path(),
+				sessionManager,
+				modelRegistry,
+			);
+			runner.initialize(
+				{
+					sendMessage: () => {},
+					sendUserMessage: async () => {},
+					appendEntry: () => {},
+					setLabel: () => {},
+					getActiveTools: () => [],
+					getAllTools: () => [],
+					setActiveTools: async () => {},
+					getCommands: () => [],
+					setModel: async () => false,
+					getThinkingLevel: () => undefined,
+					setThinkingLevel: () => {},
+					getSessionName: () => sessionManager.getSessionName(),
+					setSessionName: async () => {},
+				},
+				{
+					getModel: () => undefined,
+					isIdle: () => true,
+					abort: () => {},
+					hasPendingMessages: () => false,
+					shutdown: () => {},
+					getContextUsage: () => undefined,
+					compact: async () => {},
+					shake: () => Promise.reject(new Error("Unexpected shake")),
+					getSystemPrompt: () => [],
+				},
+			);
+
+			await runner.emitMcpNotification({
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 				server: "peers",
 				method: "notifications/peer_message",
 				params: { from: "alice", text: "hi" },
@@ -2241,6 +3495,7 @@ describe("ExtensionRunner", () => {
 				const { runner } = await setup({
 					"buffer.ts": ext(`pi.on("${event}", event => { globalThis.__rec.push(event.${field}); });`),
 				});
+<<<<<<< HEAD
 				for (let i = 0; i <= cap; i++) await emit(runner, `item-${i}`);
 				init(runner);
 				// The drained emits are fire-and-forget; one loop turn lets their microtask chain finish.
@@ -2248,6 +3503,55 @@ describe("ExtensionRunner", () => {
 				expect(rec).toEqual(Array.from({ length: cap }, (_, i) => `item-${i + 1}`));
 			});
 		}
+=======
+			}
+
+			runner.initialize(
+				{
+					sendMessage: () => {},
+					sendUserMessage: async () => {},
+					appendEntry: () => {},
+					setLabel: () => {},
+					getActiveTools: () => [],
+					getAllTools: () => [],
+					setActiveTools: async () => {},
+					getCommands: () => [],
+					setModel: async () => false,
+					getThinkingLevel: () => undefined,
+					setThinkingLevel: () => {},
+					getSessionName: () => sessionManager.getSessionName(),
+					setSessionName: async () => {},
+				},
+				{
+					getModel: () => undefined,
+					isIdle: () => true,
+					abort: () => {},
+					hasPendingMessages: () => false,
+					shutdown: () => {},
+					getContextUsage: () => undefined,
+					compact: async () => {},
+					shake: () => Promise.reject(new Error("Unexpected shake")),
+					getSystemPrompt: () => [],
+				},
+			);
+
+			// The drained emits inside initialize() are fire-and-forget and run one at a time per
+			// extension; one loop turn lets their microtask chain finish.
+			const drained = Promise.withResolvers<void>();
+			setImmediate(drained.resolve);
+			await drained.promise;
+
+			const events = fs
+				.readFileSync(eventsPath, "utf8")
+				.trim()
+				.split("\n")
+				.map(line => JSON.parse(line));
+			expect(events).toHaveLength(100);
+			// Drop-oldest policy: test/0 was evicted, test/1 survives as the head.
+			expect(events[0]?.method).toBe("notifications/test/1");
+			expect(events[99]?.method).toBe("notifications/test/100");
+		});
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 	});
 
 	describe("managed timers (ctx.setInterval / ctx.setTimeout)", () => {

@@ -1128,6 +1128,7 @@ describe("parseModelString", () => {
 		}
 	});
 
+<<<<<<< HEAD
 	type Parsed = { provider: string; id: string; thinkingLevel?: Level } | undefined;
 	test.each<[string, Parameters<typeof parseModelString>[1], Parsed]>([
 		[SONNET, undefined, { provider: "anthropic", id: "claude-sonnet-4-5" }],
@@ -1161,6 +1162,106 @@ describe("parseModelString", () => {
 		],
 	])("%s with options %j", (selector, options, expected) => {
 		expect(parseModelString(selector, options)).toEqual(expected);
+=======
+	test("returns undefined for strings without a slash", () => {
+		expect(parseModelString("claude-sonnet-4-5")).toBeUndefined();
+		expect(parseModelString("")).toBeUndefined();
+		expect(parseModelString("sonnet:high")).toBeUndefined();
+	});
+
+	test("returns undefined for strings starting with slash", () => {
+		expect(parseModelString("/claude-sonnet-4-5")).toBeUndefined();
+	});
+
+	test("outer role effort overrides nested efforts without stripping literal opt-in suffixes", () => {
+		expect(parseModelString("google/gemini:low:high:auto", { allowAutoAlias: true })).toEqual({
+			provider: "google",
+			id: "gemini",
+			thinkingLevel: "auto",
+		});
+		expect(
+			parseModelString("router/runtime:max:high", {
+				allowMaxSuffix: true,
+				isLiteralModelId: (provider, id) => provider === "router" && id === "runtime:max",
+			}),
+		).toEqual({ provider: "router", id: "runtime:max", thinkingLevel: Effort.High });
+	});
+	describe("thinking level suffix extraction", () => {
+		test("extracts all valid thinking levels", () => {
+			const levels = ["off", Effort.Minimal, Effort.Low, Effort.Medium, Effort.High, Effort.XHigh] as const;
+			for (const level of levels) {
+				const result = parseModelString(`anthropic/claude-sonnet-4-5:${level}`);
+				expect(result?.id).toBe("claude-sonnet-4-5");
+				expect(result?.thinkingLevel).toBe(level);
+			}
+		});
+
+		test("does NOT strip invalid suffix — treats it as part of model ID", () => {
+			const result = parseModelString("openrouter/qwen/qwen3-coder:exacto");
+			expect(result).toEqual({ provider: "openrouter", id: "qwen/qwen3-coder:exacto" });
+		});
+
+		test("handles model ID with colon followed by valid thinking level", () => {
+			// e.g. "openrouter/qwen/qwen3-coder:exacto:high" — last colon is thinking level
+			const result = parseModelString("openrouter/qwen/qwen3-coder:exacto:high");
+			expect(result).toEqual({
+				provider: "openrouter",
+				id: "qwen/qwen3-coder:exacto",
+				thinkingLevel: Effort.High,
+			});
+		});
+
+		test("extracts max when explicitly enabled for provider id selectors", () => {
+			const result = parseModelString("deepseek/deepseek-v4-pro:max", { allowMaxSuffix: true });
+			expect(result).toEqual({ provider: "deepseek", id: "deepseek-v4-pro", thinkingLevel: Effort.Max });
+		});
+
+		test("preserves literal max model ids when the caller can prove they exist", () => {
+			const result = parseModelString("nanogpt/coding-router:max", {
+				allowMaxSuffix: true,
+				isLiteralModelId: (provider, id) => provider === "nanogpt" && id === "coding-router:max",
+			});
+			expect(result).toEqual({ provider: "nanogpt", id: "coding-router:max" });
+		});
+
+		test("leaves :max attached to the model id unless the caller opts in via allowMaxSuffix", () => {
+			// Without allowMaxSuffix, the strict suffix parser must not silently
+			// reinterpret a literal `:max` id as a thinking suffix.
+			const result = parseModelString("anthropic/claude-sonnet-4-5:max");
+			expect(result).toEqual({ provider: "anthropic", id: "claude-sonnet-4-5:max" });
+		});
+
+		test("leaves :auto attached to the model id unless the caller opts in via allowAutoAlias", () => {
+			// Without allowAutoAlias, the strict suffix parser must not silently
+			// reinterpret a literal `:auto` id as an auto-thinking selector.
+			const result = parseModelString("example/runtime:auto");
+			expect(result).toEqual({ provider: "example", id: "runtime:auto" });
+		});
+
+		test("extracts auto sentinel when explicitly enabled for provider id selectors", () => {
+			const result = parseModelString("openai/gpt-5:auto", { allowAutoAlias: true });
+			expect(result).toEqual({ provider: "openai", id: "gpt-5", thinkingLevel: "auto" });
+		});
+
+		test("preserves literal :auto model ids when the caller can prove they exist", () => {
+			const result = parseModelString("example/runtime:auto", {
+				allowAutoAlias: true,
+				isLiteralModelId: (provider, id) => provider === "example" && id === "runtime:auto",
+			});
+			expect(result).toEqual({ provider: "example", id: "runtime:auto" });
+		});
+
+		test("does not strip inherited object keys as thinking suffixes", () => {
+			const result = parseModelString("anthropic/claude-sonnet-4-5:constructor");
+			expect(result).toEqual({ provider: "anthropic", id: "claude-sonnet-4-5:constructor" });
+		});
+
+		test("handles empty suffix after colon", () => {
+			const result = parseModelString("anthropic/claude-sonnet-4-5:");
+			// Empty string is not a valid thinking level, so colon stays as part of ID
+			expect(result).toEqual({ provider: "anthropic", id: "claude-sonnet-4-5:" });
+		});
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 	});
 });
 

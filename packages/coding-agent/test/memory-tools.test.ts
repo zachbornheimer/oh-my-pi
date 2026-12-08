@@ -285,9 +285,95 @@ describe("memory tool factories", () => {
 	});
 });
 
+<<<<<<< HEAD
 describe("Hindsight memory tools", () => {
 	it("persists a multi-item call to the outbox without the API, then flushes it as one retainBatch", async () => {
 		const { spy } = spyRetainBatch();
+=======
+describe("Mnemopi tool factories", () => {
+	beforeEach(() => {
+		resetSettingsForTest();
+		registeredMnemopiState = undefined;
+		tempDbPath = undefined;
+		tempDbDir = undefined;
+	});
+
+	afterEach(async () => {
+		vi.restoreAllMocks();
+		await registeredMnemopiState?.dispose();
+		registeredMnemopiState = undefined;
+		await tempDbDir?.remove();
+		tempDbDir = undefined;
+		tempDbPath = undefined;
+	});
+
+	it("memory tool factories gate on supported backends", () => {
+		const offSettings = Settings.isolated({ "memory.backend": "off", "memories.enabled": false });
+		const hindsightSettings = Settings.isolated({ "memory.backend": "hindsight" });
+		const localSession = makeSession(Settings.isolated({ "memory.backend": "local", "memories.enabled": false }));
+		expect(MemoryRetainTool.createIf(localSession)).toBeNull();
+		expect(MemoryRecallTool.createIf(localSession)).toBeNull();
+		expect(MemoryReflectTool.createIf(localSession)).toBeNull();
+		expect(MemoryEditTool.createIf(makeSession(offSettings))).toBeNull();
+		expect(MemoryEditTool.createIf(makeSession(hindsightSettings))).toBeNull();
+	});
+
+	it("retain/recall/reflect/edit factories return tool instances when memory.backend === mnemopi", () => {
+		const settings = Settings.isolated({ "memory.backend": "mnemopi" });
+		const session = makeSession(settings);
+		expect(MemoryRetainTool.createIf(session)).toBeInstanceOf(MemoryRetainTool);
+		expect(MemoryRecallTool.createIf(session)).toBeInstanceOf(MemoryRecallTool);
+		expect(MemoryReflectTool.createIf(session)).toBeInstanceOf(MemoryReflectTool);
+		expect(MemoryEditTool.createIf(session)).toBeInstanceOf(MemoryEditTool);
+	});
+
+	it("retain/recall/learn factories return tool instances when memory.backend === archive, while reflect/edit return null", () => {
+		const settings = Settings.isolated({ "memory.backend": "archive", "autolearn.enabled": true });
+		const session = makeSession(settings);
+		expect(MemoryRetainTool.createIf(session)).toBeInstanceOf(MemoryRetainTool);
+		expect(MemoryRecallTool.createIf(session)).toBeInstanceOf(MemoryRecallTool);
+		expect(LearnTool.createIf(session)).toBeInstanceOf(LearnTool);
+		expect(MemoryReflectTool.createIf(session)).toBeNull();
+		expect(MemoryEditTool.createIf(session)).toBeNull();
+	});
+});
+
+describe("retain.execute", () => {
+	let agentDir: TempDir;
+	let originalAgentDir: string;
+
+	beforeEach(() => {
+		resetSettingsForTest();
+		registeredState = undefined;
+		originalAgentDir = getAgentDir();
+		agentDir = TempDir.createSync("@hindsight-retain-");
+		setAgentDir(agentDir.path());
+	});
+
+	afterEach(async () => {
+		vi.restoreAllMocks();
+		registeredState?.dispose();
+		registeredState = undefined;
+		setAgentDir(originalAgentDir);
+		await agentDir.remove();
+	});
+
+	/** Undelivered outbox events, across destinations. */
+	async function outboxEvents(): Promise<string[]> {
+		try {
+			const names = await fs.readdir(path.join(agentDir.path(), "hindsight-outbox"), { recursive: true });
+			return names.filter(name => !name.startsWith("quarantine") && name.endsWith(".json"));
+		} catch (error) {
+			if (isEnoent(error)) return [];
+			throw error;
+		}
+	}
+
+	it("persists the memory and reports success without calling the API", async () => {
+		const settings = Settings.isolated({ "memory.backend": "hindsight" });
+		const client = new HindsightApi({ baseUrl: "http://localhost:8888" });
+		const retainBatchSpy = vi.spyOn(HindsightApi.prototype, "retainBatch").mockResolvedValue({} as never);
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 		const retainSpy = vi.spyOn(HindsightApi.prototype, "retain").mockResolvedValue({} as never);
 		const state = registerState({ retainTags: ["project:pi"] });
 
@@ -611,6 +697,162 @@ describe("global memory scope exposure", () => {
 	});
 });
 
+<<<<<<< HEAD
+=======
+describe("autolearn_learn.execute (Mnemopi backend)", () => {
+	let originalAgentDir: string;
+
+	beforeEach(() => {
+		resetSettingsForTest();
+		registeredMnemopiState = undefined;
+		tempDbDir = TempDir.createSync("@mnemopi-learn-");
+		tempDbPath = tempDbDir.join("mnemopi.db");
+		originalAgentDir = getAgentDir();
+		setAgentDir(tempDbDir.join("agent"));
+	});
+
+	afterEach(async () => {
+		vi.restoreAllMocks();
+		setAgentDir(originalAgentDir);
+		await registeredMnemopiState?.dispose();
+		registeredMnemopiState = undefined;
+		await tempDbDir?.remove();
+		tempDbDir = undefined;
+		tempDbPath = undefined;
+	});
+
+	it("stores an explicitly global lesson only in the shared bank", async () => {
+		const settings = Settings.isolated({ "memory.backend": "mnemopi", "autolearn.enabled": true });
+		const state = registerMnemopiState(
+			makeMnemopiConfig({
+				scoping: "per-project-tagged",
+				bank: "project-alpha",
+				globalBank: "default",
+				retainBank: "project-alpha",
+				recallBanks: ["project-alpha", "default"],
+			}),
+			{ cwd: "/work/project-alpha" },
+		);
+
+		await LearnTool.createIf(makeSession(settings))!.execute("learn-global", {
+			memory: "Use isolated temporary directories when verifying file writes across projects.",
+			scope: "global",
+		});
+
+		expect(state.memory.beam.db.query("SELECT content FROM working_memory").all()).toEqual([]);
+		expect(state.globalMemory!.beam.db.query("SELECT content FROM working_memory").all()).toEqual([
+			{ content: "Use isolated temporary directories when verifying file writes across projects." },
+		]);
+	});
+
+	it("rejects an unsupported global lesson before storing or minting a skill", async () => {
+		const settings = Settings.isolated({ "memory.backend": "mnemopi", "autolearn.enabled": true });
+		const state = registerMnemopiState(
+			makeMnemopiConfig({
+				scoping: "per-project",
+				bank: "project-alpha",
+				retainBank: "project-alpha",
+				recallBanks: ["project-alpha"],
+			}),
+		);
+
+		const error = await LearnTool.createIf(makeSession(settings))!
+			.execute("learn-unsupported-global", {
+				memory: "A cross-project lesson must not become project-local.",
+				scope: "global",
+				skill: { action: "create", name: "global-lesson", description: "Shared lesson.", body: "# Shared lesson" },
+			})
+			.catch((error: unknown) => error);
+		expect(error).toBeInstanceOf(Error);
+		expect((error as Error).message).toMatch(/requires global or per-project-tagged scoping/i);
+		expect((error as Error).message).not.toContain("Mnemopi did not store the lesson");
+		expect(state.memory.beam.db.query("SELECT content FROM working_memory").all()).toEqual([]);
+		expect(await Bun.file(path.join(getManagedSkillsDir(), "global-lesson", "SKILL.md")).exists()).toBe(false);
+	});
+});
+
+describe("autolearn_learn.execute (Hindsight backend)", () => {
+	let originalAgentDir: string;
+	let agentTempDir: TempDir;
+
+	beforeEach(() => {
+		resetSettingsForTest();
+		registeredState = undefined;
+		agentTempDir = TempDir.createSync("@hindsight-learn-");
+		originalAgentDir = getAgentDir();
+		setAgentDir(agentTempDir.join("agent"));
+	});
+
+	afterEach(async () => {
+		vi.restoreAllMocks();
+		setAgentDir(originalAgentDir);
+		registeredState = undefined;
+		await agentTempDir.remove();
+	});
+
+	const hindsightSettings = () =>
+		Settings.isolated({
+			"memory.backend": "hindsight",
+			"hindsight.apiUrl": "http://localhost:8888",
+			"autolearn.enabled": true,
+		});
+
+	it("retains a global lesson untagged while project lessons keep the project tag", async () => {
+		const settings = hindsightSettings();
+		const retainBatchSpy = vi.spyOn(HindsightApi.prototype, "retainBatch").mockResolvedValue({} as never);
+		vi.spyOn(HindsightApi.prototype, "createBank").mockResolvedValue({} as never);
+		registerState(new HindsightApi({ baseUrl: "http://localhost:8888" }), settings, {
+			retainTags: ["project:alpha"],
+			config: { scoping: "per-project-tagged", globalScope: true },
+		});
+		const learn = LearnTool.createIf(makeSession(settings))!;
+
+		await learn.execute("learn-project", { memory: "alpha pins bun 1.3" });
+		await learn.execute("learn-global", {
+			memory: "Use isolated temporary directories when verifying file writes across projects.",
+			scope: "global",
+		});
+		await registeredState?.flushRetainQueue();
+
+		const retained = retainBatchSpy.mock.calls.flatMap(([, items]) =>
+			items.map(item => ({ content: item.content, tags: item.tags })),
+		);
+		expect(retained).toHaveLength(2);
+		expect(retained).toEqual(
+			expect.arrayContaining([
+				{ content: "alpha pins bun 1.3", tags: ["project:alpha"] },
+				{
+					content: "Use isolated temporary directories when verifying file writes across projects.",
+					tags: undefined,
+				},
+			]),
+		);
+	});
+
+	it.each(HINDSIGHT_GLOBAL_REJECTIONS)(
+		"rejects a global lesson %s before queueing or minting a skill",
+		async (_label, config, error) => {
+			const settings = hindsightSettings();
+			registerState(new HindsightApi({ baseUrl: "http://localhost:8888" }), settings, { config });
+
+			await expect(
+				LearnTool.createIf(makeSession(settings))!.execute("learn-unsupported-global", {
+					memory: "A cross-project lesson must not become project-local.",
+					scope: "global",
+					skill: {
+						action: "create",
+						name: "global-lesson",
+						description: "Shared lesson.",
+						body: "# Shared lesson",
+					},
+				}),
+			).rejects.toThrow(error);
+			expect(await Bun.file(path.join(getManagedSkillsDir(), "global-lesson", "SKILL.md")).exists()).toBe(false);
+		},
+	);
+});
+
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 describe("Mnemopi backend lifecycle", () => {
 	it.each([
 		["turn-end retention", "agent_end", "Cannot use a closed database"],

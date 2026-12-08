@@ -274,7 +274,7 @@ function makeRule(name: string, content: string, extra: Partial<Rule>): Rule {
 }
 
 const testRule = makeRule("no-unwrap", "Do not use .unwrap()", { condition: ["\\.unwrap\\("] });
-const splitRule = makeRule("split-phrase", "Do not say the phrase", { condition: ["FORBIDDEN"], scope: ["text"] });
+const splitRule = makeRule("split-phrase", "Do not say the phrase", { condition: ["FORBIDDEN"], scope: ["text"], interruptMode: "always" });
 
 function ttsr(rule: Rule, settings: Partial<TtsrSettings> = {}): TtsrManager {
 	const manager = new TtsrManager({

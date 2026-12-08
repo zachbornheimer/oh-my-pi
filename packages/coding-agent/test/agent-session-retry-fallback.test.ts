@@ -1322,45 +1322,145 @@ describe("AgentSession retry fallback", () => {
 		expect(session.servingModel).toEqual(servedBy(GPT4O, true));
 	});
 
-	it("keeps advisor fallback recovery on its role chain when another role shares its model", async () => {
-		vi.spyOn(h.authStorage.limits, "markReached").mockResolvedValue({ switched: false });
-		const quota =
-			"Devin stream error failed_precondition: Your daily usage quota has been exhausted. Your quota will reset after 1s.";
-		const { session, advisor, events } = advisorRun(h, {
-			chains: { commit: [GPT4O], advisor: [FLASH] },
-			roles: { commit: `${SONNET}:medium`, advisor: ADVISOR_HIGH },
-			respond: { [SONNET]: [{ throw: quota }] },
-		});
-		const recovered = untilEvent(session, isFallbackSucceeded);
+	it.each(["advisor", "codeQualityAdvisor", "securityAdvisor"])(
+		"keeps advisor fallback recovery on its %s role chain when another role shares its model",
+		async role => {
+			const mainModel = getBundledModel("openai", "gpt-4o-mini");
+			const advisorPrimary = getBundledModel("anthropic", "claude-sonnet-4-5");
+			const unrelatedFallback = getBundledModel("openai", "gpt-4o");
+			const advisorFallback = getBundledModel("google", "gemini-2.5-flash");
+			if (!mainModel || !advisorPrimary || !unrelatedFallback || !advisorFallback) {
+				throw new Error("Expected bundled advisor fallback models to exist");
+			}
 
-		await turn(session, "Complete one primary turn");
-		// The catch-up gate releases immediately while the advisor is mid-failure
-		// (a failing advisor must never park the primary), so waitForIdle can
-		// return before the fallback retry lands — await the success event.
-		await recovered;
+			const mainMock = createMockModel({
+				responses: [{ content: ["Primary complete"] }, { content: ["Primary complete again"] }],
+			});
+			const advisorMock = createMockModel();
+			let advisorPrimaryAttempts = 0;
+			const requestedAdvisorModels: string[] = [];
+			const fallbackAppliedEvents: Array<Extract<AgentSessionEvent, { type: "retry_fallback_applied" }>> = [];
+			const fallbackSucceededEvents: Array<Extract<AgentSessionEvent, { type: "retry_fallback_succeeded" }>> = [];
+			const fallbackSucceeded = Promise.withResolvers<void>();
+			const advisorFailures: string[] = [];
+			const advisorPrimarySelector = `${advisorPrimary.provider}/${advisorPrimary.id}`;
+			const advisorRoleSelector = `${advisorPrimarySelector}:high`;
+			const unrelatedFallbackSelector = `${unrelatedFallback.provider}/${unrelatedFallback.id}`;
+			const advisorFallbackSelector = `${advisorFallback.provider}/${advisorFallback.id}`;
 
-		expect(advisor.requested).toEqual([SONNET, FLASH]);
-		expect(sel(session.getAdvisorAgent()!.state.model)).toBe(FLASH);
-		expect(events("retry_fallback_applied")).toEqual([
-			applied(ADVISOR_HIGH, FLASH, "advisor", "daily usage quota has been exhausted"),
-		]);
-		expect(events("retry_fallback_succeeded")).toEqual([
-			{ type: "retry_fallback_succeeded", model: `${FLASH}:high`, role: "advisor" },
-		]);
-		expect(events("notice").filter(isAdvisorUnavailable)).toEqual([]);
+			const agent = new Agent({
+				getApiKey: model => `${model.provider}-test-key`,
+				initialState: {
+					model: mainModel,
+					systemPrompt: ["Test"],
+					tools: [],
+					messages: [],
+				},
+				streamFn: mainMock.stream,
+			});
+			const settings = Settings.isolated({
+				"compaction.enabled": false,
+				"retry.baseDelayMs": 5,
+				"retry.fallbackChains": {
+					commit: [unrelatedFallbackSelector],
+					advisor: [unrelatedFallbackSelector],
+					[role]: [advisorFallbackSelector],
+				},
+				"advisor.syncBacklog": "1",
+			});
+			settings.setModelRole("commit", `${advisorPrimarySelector}:medium`);
+			settings.setModelRole(role, advisorRoleSelector);
+			vi.spyOn(modelRegistry.authStorage.limits, "markReached").mockResolvedValue({ switched: false });
 
-		const getApiKey = vi.spyOn(h.registry, "getApiKey");
-		vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2_000);
-		await turn(session, "Complete another primary turn after the advisor cooldown");
+			session = new AgentSession({
+				agent,
+				sessionManager: SessionManager.inMemory(),
+				settings,
+				modelRegistry,
+				advisorConfigs: [{ name: "fallback-test", model: `@${role}` }],
+				advisorStreamFn: (model, context, options) => {
+					const selector = `${model.provider}/${model.id}`;
+					requestedAdvisorModels.push(selector);
+					if (selector === advisorPrimarySelector && advisorPrimaryAttempts++ === 0) {
+						advisorMock.push({
+							throw: "Devin stream error failed_precondition: Your daily usage quota has been exhausted. Your quota will reset after 1s.",
+						});
+					} else if (selector === advisorPrimarySelector) {
+						advisorMock.push({ content: ["Advisor primary restored"] });
+					} else if (selector === unrelatedFallbackSelector) {
+						advisorMock.push({ content: ["Unrelated fallback answered"] });
+					} else if (selector === advisorFallbackSelector) {
+						advisorMock.push({ content: ["Advisor recovered"] });
+					} else {
+						throw new Error(`Unexpected advisor model requested: ${selector}`);
+					}
+					return advisorMock.stream(model, context, options);
+				},
+			});
+			session.subscribe(event => {
+				if (event.type === "retry_fallback_applied") fallbackAppliedEvents.push(event);
+				if (event.type === "retry_fallback_succeeded") {
+					fallbackSucceededEvents.push(event);
+					fallbackSucceeded.resolve();
+				}
+				if (event.type === "notice" && event.source === "advisor" && event.message.includes("unavailable")) {
+					advisorFailures.push(event.message);
+				}
+			});
 
-		expect(getApiKey).toHaveBeenCalledWith(
-			expect.objectContaining({ provider: "anthropic", id: "claude-sonnet-4-5" }),
-			expect.any(String),
-			{ signal: expect.any(AbortSignal) },
-		);
-		expect(advisor.requested).toEqual([SONNET, FLASH, SONNET]);
-		expect(sel(session.getAdvisorAgent()!.state.model)).toBe(SONNET);
-	});
+			session.setAdvisorEnabled(true);
+			await session.prompt("Complete one primary turn");
+			await session.waitForIdle();
+			// The catch-up gate releases immediately while the advisor is mid-failure
+			// (a failing advisor must never park the primary), so waitForIdle can
+			// return before the fallback retry lands — await the success event.
+			await fallbackSucceeded.promise;
+
+			expect(requestedAdvisorModels).toEqual([advisorPrimarySelector, advisorFallbackSelector]);
+			expect(session.getAdvisorAgent()?.state.model).toMatchObject({
+				provider: advisorFallback.provider,
+				id: advisorFallback.id,
+			});
+			expect(fallbackAppliedEvents).toEqual([
+				{
+					type: "retry_fallback_applied",
+					from: advisorRoleSelector,
+					to: advisorFallbackSelector,
+					role,
+					reason: expect.stringContaining("daily usage quota has been exhausted"),
+				},
+			]);
+			expect(fallbackSucceededEvents).toEqual([
+				{
+					type: "retry_fallback_succeeded",
+					model: `${advisorFallbackSelector}:high`,
+					role,
+				},
+			]);
+			expect(advisorFailures).toEqual([]);
+
+			const getApiKey = vi.spyOn(modelRegistry, "getApiKey");
+			const afterCooldown = Date.now() + 2_000;
+			vi.spyOn(Date, "now").mockReturnValue(afterCooldown);
+			await session.prompt("Complete another primary turn after the advisor cooldown");
+			await session.waitForIdle();
+			expect(getApiKey).toHaveBeenCalledWith(
+				expect.objectContaining({ provider: advisorPrimary.provider, id: advisorPrimary.id }),
+				expect.any(String),
+				{ signal: expect.any(AbortSignal) },
+			);
+
+			expect(requestedAdvisorModels).toEqual([
+				advisorPrimarySelector,
+				advisorFallbackSelector,
+				advisorPrimarySelector,
+			]);
+			expect(session.getAdvisorAgent()?.state.model).toMatchObject({
+				provider: advisorPrimary.provider,
+				id: advisorPrimary.id,
+			});
+		},
+	);
 
 	it.each(["enabled", "remote-disabled", "model-disabled"])(
 		"skips incompatible advisor retries and replays compatible history with %s compaction",

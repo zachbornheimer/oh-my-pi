@@ -269,7 +269,26 @@ describe("learned-lesson read-back", () => {
 	});
 });
 
+<<<<<<< HEAD
 describe("learn tool (local backend)", () => {
+=======
+describe("autolearn_learn tool (local backend)", () => {
+	let tmp: string;
+	let agentDir: string;
+	let projCwd: string;
+	let learnedFile: string;
+
+	beforeEach(async () => {
+		tmp = await fs.mkdtemp(path.join(os.tmpdir(), "omp-learn-local-"));
+		agentDir = path.join(tmp, "agent");
+		projCwd = path.join(tmp, "proj");
+		learnedFile = path.join(getMemoryRoot(agentDir, projCwd), "learned.md");
+	});
+	afterEach(async () => {
+		await removeWithRetries(tmp);
+	});
+
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 	function localSession(): ToolSession {
 		const settings = Settings.isolated({ "autolearn.enabled": true, "memory.backend": "local" });
 		spyOn(settings, "getAgentDir").mockReturnValue(agentDir);

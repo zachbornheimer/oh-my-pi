@@ -15,22 +15,36 @@ import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { InternalUrlRouter } from "@oh-my-pi/pi-coding-agent/internal-urls";
 import { resetRegisteredArtifactDirsForTests } from "@oh-my-pi/pi-coding-agent/internal-urls/registry-helpers";
 import { IrcBus } from "@oh-my-pi/pi-coding-agent/irc/bus";
+<<<<<<< HEAD
 import type { IrcMessage } from "@oh-my-pi/pi-coding-agent/irc/irc-types";
 import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
 import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { IrcBridge, type IrcBridgeHost } from "@oh-my-pi/pi-coding-agent/session/irc-bridge";
+=======
+import type { LoadExtensionsResult } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
+import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
+import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
+import type { CreateAgentSessionResult } from "@oh-my-pi/pi-coding-agent/sdk";
+import * as sdkModule from "@oh-my-pi/pi-coding-agent/sdk";
+import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
+import type { AgentSession, AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 import {
 	attachIrcWakeTurnMonitor,
 	runSubagentFollowUpTurn,
 	runSubprocess,
 } from "@oh-my-pi/pi-coding-agent/task/executor";
+<<<<<<< HEAD
 import {
 	SessionObserverRegistry,
 	type SubagentLifecyclePayload,
 	TASK_SUBAGENT_LIFECYCLE_CHANNEL,
 } from "@oh-my-pi/pi-coding-agent/task/session-observer-registry";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+=======
+import type { AgentDefinition } from "@oh-my-pi/pi-coding-agent/task/types";
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
 import { WaitTool } from "@oh-my-pi/pi-coding-agent/tools/wait";
 import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
@@ -498,6 +512,7 @@ describe("runSubprocess result acceptance", () => {
 				session: createHarness().session,
 				status: "running",
 			});
+<<<<<<< HEAD
 			const observer = idleChild(harness);
 
 			const finish = observer([ircRecord("Parent", "report your findings")]);
@@ -506,6 +521,53 @@ describe("runSubprocess result acceptance", () => {
 				const receipt = await IrcBus.global().send({ from: AGENT_ID, to: "Parent", body: "Found the cause." });
 				expect(receipt.outcome).not.toBe("failed");
 				expect((await reply)?.body).toBe("Found the cause.");
+=======
+			registry.register({
+				id: AGENT_ID,
+				displayName: AGENT_ID,
+				kind: "sub",
+				parentId: "Parent",
+				session: harness.session,
+				status: "idle",
+			});
+			attachIrcWakeTurnMonitor(harness.session, { id: AGENT_ID, agent: baseAgent });
+			const observer = harness.wakeObserver();
+			if (!observer) throw new Error("wake-turn observer was not registered");
+			try {
+				const finish = observer([
+					{
+						role: "custom",
+						customType: "irc:incoming",
+						content: "report your findings",
+						display: false,
+						details: { id: "msg-report", from: "Parent", message: "report your findings" },
+						attribution: "agent",
+						timestamp: Date.now(),
+					} as unknown as AgentMessage,
+				]);
+				if (alreadyMessaged) {
+					const bus = IrcBus.global();
+					const reply = bus.wait("Parent", { from: AGENT_ID }, 1000);
+					const receipt = await bus.send({ from: AGENT_ID, to: "Parent", body: "Found the cause." });
+					expect(receipt.outcome).not.toBe("failed");
+					expect((await reply)?.body).toBe("Found the cause.");
+				}
+				const settled = manager.getJob(AGENT_ID)?.promise;
+				// No yield or assistant prose: only the optional IRC message above.
+				await finish?.(undefined);
+				await settled;
+				const job = manager.getJob(AGENT_ID);
+				expect(job?.status).toBe("completed");
+				expect(job?.resultText).toContain(`history://${AGENT_ID}`);
+				if (alreadyMessaged) {
+					expect(job?.resultText).not.toContain("produced no output");
+					expect(job?.resultText).toContain(`${AGENT_ID} sent a message during this turn`);
+				} else {
+					expect(job?.resultText).toContain("produced no output");
+				}
+			} finally {
+				await manager.dispose({ timeoutMs: 1000 });
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 			}
 			const waiting = new WaitTool(parentToolSession(jobs)).execute("parent-wait", {});
 			// No yield or assistant prose: only the optional IRC message above.
@@ -519,6 +581,7 @@ describe("runSubprocess result acceptance", () => {
 		},
 	);
 
+<<<<<<< HEAD
 	it("blocks the parent's wait on a turn its message woke and returns the turn's answer once", async () => {
 		const jobs = manager();
 		const harness = createHarness({ asyncJobManager: jobs });
@@ -531,10 +594,17 @@ describe("runSubprocess result acceptance", () => {
 		await finish?.(undefined);
 
 		expect((await waiting).details?.jobs?.[0]).toMatchObject({
+=======
+	it("returns a woken turn's answer as the job result once", async () => {
+		const manager = new AsyncJobManager({});
+		const harness = createHarness({ asyncJobManager: manager });
+		AgentRegistry.global().register({
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 			id: AGENT_ID,
 			status: "completed",
 			resultText: "mask path fixed too",
 		});
+<<<<<<< HEAD
 		// The job carries the answer; a relay message would deliver it twice.
 		expect(IrcBus.global().take("Parent")).toBeUndefined();
 	});
@@ -575,6 +645,41 @@ describe("runSubprocess result acceptance", () => {
 		});
 	});
 
+=======
+		attachIrcWakeTurnMonitor(harness.session, { id: AGENT_ID, agent: baseAgent });
+		const observer = harness.wakeObserver();
+		if (!observer) throw new Error("wake-turn observer was not registered");
+		try {
+			const finish = observer([
+				{
+					role: "custom",
+					customType: "irc:incoming",
+					content: "fix the mask path too",
+					display: false,
+					details: { id: "msg-mask", from: "Parent", message: "fix the mask path too" },
+					attribution: "agent",
+					timestamp: Date.now(),
+				} as unknown as AgentMessage,
+			]);
+			const settled = manager.getJob(AGENT_ID)?.promise;
+			// A conversational answer: the turn ends without a yield.
+			harness.emitAssistantText("mask path fixed too");
+			await finish?.(undefined);
+
+			await settled;
+			expect(manager.getJob(AGENT_ID)).toMatchObject({
+				id: AGENT_ID,
+				status: "completed",
+				resultText: "mask path fixed too",
+			});
+			// The job carries the answer; a relay message would deliver it twice.
+			expect(IrcBus.global().take("Parent")).toBeUndefined();
+		} finally {
+			await manager.dispose({ timeoutMs: 1000 });
+		}
+	});
+
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 	/** Wake an idle agent from a peer, play `turn`, and return the relay body the peer receives. */
 	async function peerWakeRelay(turn: (harness: SessionHarness) => void): Promise<string | undefined> {
 		const harness = createHarness();

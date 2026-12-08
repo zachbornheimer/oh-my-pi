@@ -369,7 +369,7 @@ describe("AgentSession memory backend lifecycle", () => {
 		cfgHindsightMentalModelsEnabled.override(settings, false);
 		cfgAutolearnEnabled.override(settings, true);
 		const current = createSession(builtinMemoryTools(tempDir.path()));
-		const hindsightTools = expect.arrayContaining(["recall", "retain", "reflect", "learn"]);
+		const hindsightTools = expect.arrayContaining(["recall", "retain", "reflect", "autolearn_learn"]);
 		await current.applyMemoryBackend();
 		expect(current.getActiveToolNames()).toEqual(hindsightTools);
 

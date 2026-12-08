@@ -19,7 +19,12 @@ import { cfgTaskAgentModelOverrides, cfgTaskMaxConcurrency } from "@oh-my-pi/pi-
 import type { AgentProgress, SingleResult, TaskParams } from "@oh-my-pi/pi-coding-agent/task/task-details";
 import type { AgentDefinition } from "@oh-my-pi/pi-coding-agent/task/types";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+<<<<<<< HEAD
 import { WaitTool } from "@oh-my-pi/pi-coding-agent/tools/wait";
+=======
+import { snapshotJobs } from "@oh-my-pi/pi-coding-agent/async/job-control";
+import { cfgTaskAgentModelOverrides, cfgTaskMaxConcurrency } from "@oh-my-pi/pi-coding-agent/task/settings";
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 
 const taskAgent: AgentDefinition = {
@@ -194,6 +199,7 @@ describe("task spawn routing", () => {
 		expect(runs.spy.mock.calls.map(([options]) => options.modelOverride)).toEqual([["openai/gpt-4.1-mini"]]);
 	});
 
+<<<<<<< HEAD
 	it("owes the parent no reply once the spawn job of the child it messaged has delivered", async () => {
 		const runs = mockGatedRuns();
 		const registry = AgentRegistry.global();
@@ -221,6 +227,8 @@ describe("task spawn routing", () => {
 		});
 	});
 
+=======
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 	it("uses the persisted /agents model after replacing a session-only task selection", async () => {
 		useAgent({ model: ["@task"] });
 		const runSpy = mockRuns();

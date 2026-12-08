@@ -65,9 +65,35 @@ describe.skipIf(!SYMLINKS_USABLE)("a transcript that is a symlink", () => {
 		const link = await linkIn(path.join(sessionsDir, "-Users-me-real-proj"));
 		await fs.symlink("-Users-me-real-proj", path.join(sessionsDir, "-Users-me-alias-proj"));
 
+<<<<<<< HEAD
 		expect((await listAllSessions(storage, sessionsDir)).map(session => session.id)).toEqual([SESSION_ID]);
 		expect(await findSessionFiles(PREFIX, sessionsDir)).toEqual([link]);
 		expect((await listRecentSessions({ limit: 10, sessionsRoot: sessionsDir })).map(s => s.id)).toEqual([SESSION_ID]);
+=======
+		expect(await findSessionFiles(SESSION_ID.slice(0, 8), sessionsDir, new FileSessionStorage())).toEqual([
+			path.join(bucket, SESSION_NAME),
+		]);
+	});
+
+	it.skipIf(!symlinksAvailable)("is listed once when a project bucket is a symlink to another", async () => {
+		// The layout people build after renaming a project (#5385): one bucket
+		// points at the other, so following symlinks reaches the transcript by
+		// both names. It is one session, not two, and not an ambiguous match.
+		const realBucket = path.join(sessionsDir, "-Users-me-real-proj");
+		const aliasBucket = path.join(sessionsDir, "-Users-me-alias-proj");
+		await fs.promises.mkdir(realBucket, { recursive: true });
+		await fs.promises.symlink(real, path.join(realBucket, SESSION_NAME));
+		await fs.promises.symlink(path.basename(realBucket), aliasBucket);
+
+		const storage = new FileSessionStorage();
+		expect((await listAllSessions(storage, sessionsDir)).map(session => session.id)).toEqual([SESSION_ID]);
+		expect(await findSessionFiles(SESSION_ID.slice(0, 8), sessionsDir, storage)).toEqual([
+			path.join(realBucket, SESSION_NAME),
+		]);
+		expect((await listRecentSessions({ limit: 10, sessionsRoot: sessionsDir }, storage)).map(s => s.id)).toEqual([
+			SESSION_ID,
+		]);
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 	});
 
 	it("keeps distinct hardlinks but collapses symlinks in the all-projects picker", async () => {
@@ -89,8 +115,13 @@ describe.skipIf(!SYMLINKS_USABLE)("a transcript that is a symlink", () => {
 		await fs.symlink(outside, path.join(sessionsDir, "alias"));
 
 		expect(await listAllSessions(storage, sessionsDir)).toEqual([]);
+<<<<<<< HEAD
 		expect(await findSessionFiles(PREFIX, sessionsDir)).toEqual([]);
 		expect(await listRecentSessions({ limit: 10, sessionsRoot: sessionsDir })).toEqual([]);
+=======
+		expect(await findSessionFiles(SESSION_ID.slice(0, 8), sessionsDir, storage)).toEqual([]);
+		expect(await listRecentSessions({ limit: 10, sessionsRoot: sessionsDir }, storage)).toEqual([]);
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 	});
 
 	// A full rewrite renames a staged file over the path; left alone, that would replace the link.

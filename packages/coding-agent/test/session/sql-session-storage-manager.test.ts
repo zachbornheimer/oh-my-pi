@@ -7,6 +7,7 @@
 import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+<<<<<<< HEAD
 import { SessionWriteConflictError } from "@oh-my-pi/pi-coding-agent/session/session-storage";
 import {
 	type SqlSessionStorageAdapter,
@@ -14,6 +15,9 @@ import {
 	type SqlSessionStorageClient,
 	type SqlSessionStorageTransaction,
 } from "@oh-my-pi/pi-coding-agent/session/sql-session-storage";
+=======
+import { SqlSessionStorage, type SqlSessionStorageClient } from "@oh-my-pi/pi-coding-agent/session/sql-session-storage";
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 import { SQL } from "bun";
 import { createAssistantMessage as assistant } from "../helpers/agent-session-setup";
 
@@ -58,7 +62,11 @@ class HeldSqlClient implements SqlSessionStorageClient {
 }
 
 describe("SessionManager + SqlSessionStorage (SQLite)", () => {
+<<<<<<< HEAD
 	it("persists appended messages into SQL, reloads via open(), and lists sessions for the cwd", async () => {
+=======
+	it("persists appended assistant messages as append-only entry rows and reloads via open()", async () => {
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 		const client = new SQL("sqlite::memory:");
 		const storage = await SqlSessionStorage.create({ client });
 		const sessionDir = virtualDir("/sessions/proj");
@@ -73,6 +81,7 @@ describe("SessionManager + SqlSessionStorage (SQLite)", () => {
 		}
 		expect(files[0].startsWith(sessionDir)).toBe(true);
 
+<<<<<<< HEAD
 		const [row] = (await client.unsafe(`SELECT content FROM omp_session_files WHERE path = ?`, [files[0]])) as Array<{
 			content: string;
 		}>;
@@ -83,30 +92,187 @@ describe("SessionManager + SqlSessionStorage (SQLite)", () => {
 		// The fixed-width title slot is always the first physical line; the session header follows.
 		expect(lines.map(line => line.type)).toEqual(["title", "session", "message"]);
 		expect(lines[2].message).toMatchObject({ role: "assistant", content: [{ text: "alpha" }] });
+=======
+		const manager = SessionManager.create("/cwd", sessionDir, storage);
+		manager.appendMessage({
+			role: "assistant",
+			provider: "anthropic",
+			model: "claude-3-7-sonnet",
+			content: [{ type: "text", text: "hi" }],
+			usage: fakeUsage(10, 5),
+			api: "anthropic-messages",
+			stopReason: "stop",
+			timestamp: Date.now(),
+		});
+
+		const sessionFile = manager.getSessionFile();
+		expect(sessionFile).toBeDefined();
+		const sessionFilePath = sessionFile as string;
+		expect(sessionFilePath.startsWith(sessionDir)).toBe(true);
+
+		// `appendMessage` queues the cold-path rewrite onto SessionManager's
+		// internal persist chain via a fire-and-forget call. `flush()` awaits
+		// that chain; `drain()` mops up the storage-level pending tail.
+		await manager.flush();
+		await storage.drain();
+		await manager.close();
+
+		const metaRows = (await client.unsafe(
+			`SELECT content, byte_len, next_seq FROM omp_session_files WHERE path = ?`,
+			[sessionFilePath],
+		)) as Array<{ content: string; byte_len: number; next_seq: number }>;
+		expect(metaRows).toHaveLength(1);
+		expect(metaRows[0]?.content).toBe("");
+
+		const entryRows = (await client.unsafe(
+			`SELECT seq, line FROM omp_session_files_entries WHERE path = ? ORDER BY seq ASC`,
+			[sessionFilePath],
+		)) as Array<{ seq: number; line: string }>;
+		expect(entryRows.length).toBeGreaterThanOrEqual(3);
+		expect(entryRows.map(r => r.seq)).toEqual(entryRows.map((_, index) => index + 1));
+		// The fixed-width title slot is always the first entry row; the session header follows.
+		const slot = JSON.parse(entryRows[0]!.line);
+		expect(slot.type).toBe("title");
+		const header = JSON.parse(entryRows[1]!.line);
+		expect(header.type).toBe("session");
+		const msg = JSON.parse(entryRows[entryRows.length - 1]!.line);
+		expect(msg.type).toBe("message");
+		expect(msg.message.role).toBe("assistant");
+		expect(msg.message.content[0].text).toBe("hi");
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 
 		const reopened = await SessionManager.open(files[0], sessionDir, storage);
 		expect(reopened.getLeafEntry()?.type).toBe("message");
 		await reopened.close();
+<<<<<<< HEAD
+=======
+		await client.end();
+	});
+
+	it("allows three independent SessionManagers to append concurrently into the same session without blob rewrites", async () => {
+		const client = new SQL("sqlite::memory:");
+		const storage1 = await SqlSessionStorage.create({ client });
+		const sessionDir = virtualDir("/sessions/three-peers");
+
+		const m1 = SessionManager.create("/cwd", sessionDir, storage1);
+		m1.appendMessage({
+			role: "assistant",
+			provider: "anthropic",
+			model: "claude-3-7-sonnet",
+			content: [{ type: "text", text: "seed from peer 1" }],
+			usage: fakeUsage(1, 1),
+			api: "anthropic-messages",
+			stopReason: "stop",
+			timestamp: Date.now(),
+		});
+		await m1.flush();
+		await storage1.drain();
+		const sessionFile = m1.getSessionFile()!;
+
+		const storage2 = await SqlSessionStorage.create({ client });
+		const storage3 = await SqlSessionStorage.create({ client });
+		const m2 = await SessionManager.open(sessionFile, sessionDir, storage2);
+		const m3 = await SessionManager.open(sessionFile, sessionDir, storage3);
+
+		m1.appendMessage({ role: "user", content: "turn from peer 1", timestamp: Date.now() });
+		m2.appendMessage({ role: "user", content: "turn from peer 2", timestamp: Date.now() + 1 });
+		m3.appendMessage({ role: "user", content: "turn from peer 3", timestamp: Date.now() + 2 });
+
+		await Promise.all([m1.flush(), m2.flush(), m3.flush()]);
+		await Promise.all([storage1.drain(), storage2.drain(), storage3.drain()]);
+		await Promise.all([m1.close(), m2.close(), m3.close()]);
+
+		const body = await storage1.readText(sessionFile);
+		expect(body).toContain("turn from peer 1");
+		expect(body).toContain("turn from peer 2");
+		expect(body).toContain("turn from peer 3");
+
+		const metaRows = (await client.unsafe(
+			`SELECT content, byte_len, next_seq FROM omp_session_files WHERE path = ?`,
+			[sessionFile],
+		)) as Array<{ content: string; byte_len: number; next_seq: number }>;
+		expect(metaRows[0]?.content).toBe("");
+		expect(metaRows[0]?.byte_len).toBe(Buffer.byteLength(body, "utf8"));
+		await client.end();
+	});
+
+	it("SessionManager.list returns SQL-backed sessions for the cwd", async () => {
+		const client = new SQL("sqlite::memory:");
+		const storage = await SqlSessionStorage.create({ client });
+		const sessionDir = virtualDir("/sessions/list-proj");
+
+		const a = SessionManager.create("/cwd", sessionDir, storage);
+		a.appendMessage({
+			role: "assistant",
+			provider: "anthropic",
+			model: "claude-3-7-sonnet",
+			content: [{ type: "text", text: "alpha" }],
+			usage: fakeUsage(1, 1),
+			api: "anthropic-messages",
+			stopReason: "stop",
+			timestamp: Date.now(),
+		});
+		await a.flush();
+		await storage.drain();
+		await a.close();
+
+		const b = SessionManager.create("/cwd", sessionDir, storage);
+		b.appendMessage({
+			role: "assistant",
+			provider: "anthropic",
+			model: "claude-3-7-sonnet",
+			content: [{ type: "text", text: "beta" }],
+			usage: fakeUsage(1, 1),
+			api: "anthropic-messages",
+			stopReason: "stop",
+			timestamp: Date.now(),
+		});
+		await b.flush();
+		await storage.drain();
+		await b.close();
+
+		const aFile = a.getSessionFile();
+		const bFile = b.getSessionFile();
+		expect(aFile).toBeDefined();
+		expect(bFile).toBeDefined();
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 
 		const sessions = await SessionManager.list("/cwd", sessionDir, storage);
 		expect(sessions.map(s => s.path).sort()).toEqual(files.sort());
 		await client.end();
 	});
 
-	it("rejects a stale rewrite after another SQL storage appends", async () => {
+	it("keeps another SQL storage's appended turns when a stale rewrite conflicts", async () => {
 		const client = new SQL("sqlite::memory:");
 		const sessionDir = virtualDir("/sessions/shared");
+<<<<<<< HEAD
 		const first = SessionManager.create("/cwd", sessionDir, await SqlSessionStorage.create({ client }));
+=======
+		const first = SessionManager.create("/cwd", sessionDir, firstStorage);
+		const errors: Error[] = [];
+		first.onPersistenceError(error => errors.push(error));
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 		await first.ensureOnDisk();
 		const sessionFile = first.getSessionFile() as string;
 
+		// A second omp process (another machine sharing the row) appends.
 		const secondStorage = await SqlSessionStorage.create({ client });
 		const second = await SessionManager.open(sessionFile, sessionDir, secondStorage);
 		second.appendMessage({ role: "user", content: "durable SQL peer turn", timestamp: Date.now() });
 		await second.close();
 
-		await expect(first.rewriteEntries()).rejects.toBeInstanceOf(SessionWriteConflictError);
-		expect(await secondStorage.readText(sessionFile)).toContain("durable SQL peer turn");
+		// The stale rewrite reads the row back, keeps the peer's turn, and publishes both.
+		await first.rewriteEntries();
+		first.appendMessage({ role: "user", content: "own later turn", timestamp: Date.now() });
+		await first.flush();
+		await firstStorage.drain();
+
+		expect(errors).toEqual([]);
+		const body = await secondStorage.readText(sessionFile);
+		expect(body).toContain("durable SQL peer turn");
+		expect(body).toContain("own later turn");
+		expect(first.captureState().expectedDiskSize).toBe(Buffer.byteLength(body, "utf8"));
+		await first.close();
 		await client.end();
 	});
 

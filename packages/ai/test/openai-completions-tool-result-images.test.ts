@@ -3,6 +3,7 @@ import { convertMessages } from "@oh-my-pi/pi-ai/providers/openai-completions";
 import { NON_VISION_IMAGE_PLACEHOLDER } from "@oh-my-pi/pi-ai/providers/vision-guard";
 import type { ImageContent, Message, Model, ToolCall } from "@oh-my-pi/pi-ai/types";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+<<<<<<< HEAD
 import { assistantMessage, completionsModel, genericCompat, gpt4oMini, toolResult } from "./helpers/tai8";
 
 const vision: Model<"openai-completions"> = { ...gpt4oMini, input: ["text", "image"] };
@@ -23,6 +24,25 @@ const callTurn = (...calls: Array<Partial<ToolCall>>) =>
 	);
 const imageResult = (id = "tool-1", image = png()) =>
 	toolResult(id, "Read image file [image/png]", {
+=======
+import { openAICompat } from "./helpers/openai-compat";
+
+const emptyUsage: Usage = {
+	input: 0,
+	output: 0,
+	cacheRead: 0,
+	cacheWrite: 0,
+	totalTokens: 0,
+	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+};
+
+const compat = openAICompat();
+
+function buildToolResult(toolCallId: string, timestamp: number): ToolResultMessage {
+	return {
+		role: "toolResult",
+		toolCallId,
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 		toolName: "read",
 		content: [
 			{ type: "text", text: "Read image file [image/png]" },

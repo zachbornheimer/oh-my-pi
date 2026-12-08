@@ -113,7 +113,71 @@ afterAll(() => {
 
 function runnerWith(sessionManager: SessionManager, select: ExtensionUIContext["select"]): ExtensionRunner {
 	const runner = new ExtensionRunner([], new ExtensionRuntime(), root.path(), sessionManager, modelRegistry);
+<<<<<<< HEAD
 	runner.initialize(noopExtensionActions(), noopContextActions(), undefined, { ...runner.getUIContext(), select });
+=======
+	runner.initialize(
+		{
+			sendMessage: () => {},
+			sendUserMessage: async () => {},
+			appendEntry: () => {},
+			setLabel: () => {},
+			getActiveTools: () => [],
+			getAllTools: () => [],
+			setActiveTools: async () => {},
+			getCommands: () => [],
+			setModel: async () => false,
+			getThinkingLevel: () => undefined,
+			setThinkingLevel: () => {},
+			getSessionName: () => undefined,
+			setSessionName: async () => {},
+		},
+		{
+			getModel: () => undefined,
+			isIdle: () => true,
+			abort: () => {},
+			hasPendingMessages: () => false,
+			shutdown: () => {},
+			getContextUsage: () => undefined,
+			compact: async () => {},
+			getSystemPrompt: () => [],
+			shake: async () => ({ ok: true }) as never,
+		},
+		undefined,
+		{
+			select,
+			confirm: async () => false,
+			input: async () => undefined,
+			notify: () => {},
+			onTerminalInput: () => () => {},
+			rerenderMessage: () => {},
+			refreshTranscript: () => {},
+			getLinkClicksAvailable: () => false,
+			setStatus: () => {},
+			setWorkingMessage: () => {},
+			setWidget: () => {},
+			setFooter: () => {},
+			setHeader: () => {},
+			setTitle: () => {},
+			custom: async <T>() => undefined as T,
+			pasteToEditor: () => {},
+			setEditorText: () => {},
+			getEditorText: () => "",
+			editor: async () => undefined,
+			addAutocompleteProvider: () => {},
+			setEditorComponent: () => {},
+			getEditorComponent: () => undefined,
+			get theme() {
+				return {} as never;
+			},
+			getAllThemes: async () => [],
+			getTheme: async () => undefined,
+			setTheme: async () => ({ success: false, error: "not implemented" }),
+			getToolsExpanded: () => false,
+			setToolsExpanded: () => {},
+		} satisfies ExtensionUIContext,
+	);
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 	return runner;
 }
 

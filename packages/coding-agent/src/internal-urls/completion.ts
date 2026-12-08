@@ -26,6 +26,7 @@ export interface InternalUrlCallerContext {
 	cwd?: string;
 	sessionFile?: string;
 	sessionId?: string;
+	seanceSourceArtifactsDir?: string;
 }
 
 /** Decode a completion `value` for fuzzy matching (the inserted value may be

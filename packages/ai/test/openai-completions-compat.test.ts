@@ -14,26 +14,8 @@ import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
 import { clampThinkingLevelForModel, getSupportedEfforts } from "@oh-my-pi/pi-catalog/model-thinking";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import type { ResolvedOpenAICompat } from "@oh-my-pi/pi-catalog/types";
 import { serializeAlibabaTokenPlanCredential } from "@oh-my-pi/pi-catalog/wire/alibaba-token-plan";
-import { minimaxTokenPlanOpenAIModel } from "./helpers";
-import {
-	assistantMessage,
-	capturePayload,
-	chunk,
-	completionsModel,
-	deltaChunk,
-	deltaStream,
-	expectFields,
-	fromGpt4oMini,
-	genericCompat,
-	gpt4oMiniSpec,
-	recordingFetch,
-	runStream,
-	toolResult,
-	userContext,
-	type WirePayload,
-} from "./helpers/tai8";
+import { openAICompat } from "./helpers/openai-compat";
 
 const gpt4o = fromGpt4oMini({});
 const user = (content: string) => ({ role: "user", content, timestamp: 0 }) as const;
@@ -70,12 +52,15 @@ describe("openai-completions compatibility", () => {
 		expect((await capturePayload(model, undefined, { temperature: 0 })).temperature).toBeUndefined();
 	});
 
-	// Adjacent text blocks keep their byte sequence; the demoted-thinking separator is
-	// only inserted for blocks carrying the kDemotedThinking marker.
-	it.each<[string, AssistantMessage["content"], Partial<ResolvedOpenAICompat>, string]>([
-		[
-			"joins plain text blocks verbatim",
-			[
+	it("serializes assistant text content as a plain string", () => {
+		const model: Model<"openai-completions"> = buildModel({
+			...gpt4oMiniSpec,
+			api: "openai-completions",
+		} as ModelSpec<"openai-completions">);
+		const compat = openAICompat();
+		const assistantMessage: AssistantMessage = {
+			role: "assistant",
+			content: [
 				{ type: "text", text: "hello" },
 				{ type: "text", text: " world" },
 			],

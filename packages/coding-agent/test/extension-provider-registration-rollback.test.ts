@@ -96,7 +96,38 @@ describe("extension provider registration rollback", () => {
 				SessionManager.inMemory(),
 				modelRegistry,
 			);
+<<<<<<< HEAD
 			initializeRunnerForTest(runner);
+=======
+			runner.initialize(
+				{
+					sendMessage: () => {},
+					sendUserMessage: async () => {},
+					appendEntry: () => {},
+					setLabel: () => {},
+					getActiveTools: () => [],
+					getAllTools: () => [],
+					setActiveTools: async () => {},
+					getCommands: () => [],
+					setModel: async () => false,
+					getThinkingLevel: () => undefined,
+					setThinkingLevel: () => {},
+					getSessionName: () => undefined,
+					setSessionName: async () => {},
+				},
+				{
+					getModel: () => undefined,
+					isIdle: () => true,
+					abort: () => {},
+					hasPendingMessages: () => false,
+					shutdown: () => {},
+					getContextUsage: () => undefined,
+					compact: async () => {},
+					shake: () => Promise.reject(new Error("Unexpected shake")),
+					getSystemPrompt: () => [],
+				},
+			);
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 
 			replaceProvider();
 			expect(modelRegistry.authStorage.keys.source("cliproxyapi")).toBeUndefined();

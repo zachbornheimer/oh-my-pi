@@ -3,7 +3,6 @@ import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
 import { RedisSessionStorage } from "@oh-my-pi/pi-coding-agent/session/redis-session-storage";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { SessionWriteConflictError } from "@oh-my-pi/pi-coding-agent/session/session-storage";
 import { createFakeRedis } from "../helpers/session-dirs-2";
 
 // `path.resolve` makes the virtual dirs absolute on every platform: on Windows
@@ -72,17 +71,27 @@ describe("SessionManager + RedisSessionStorage", () => {
 		await reopened.close();
 	});
 
-	it("rejects a stale rewrite after another Redis storage appends", async () => {
-		const { redis, storage, sessionDir } = await setup("shared");
-		const { manager: first, sessionFile } = await createOnDisk(storage, sessionDir);
+	it("keeps another Redis storage's appended turns when a stale rewrite conflicts", async () => {
+		const redis = createFakeRedis();
+		const firstStorage = await RedisSessionStorage.create({ client: redis });
+		const sharedDir = path.join(sessionRoot, "shared");
+		const first = SessionManager.create("/cwd", sharedDir, firstStorage);
+		await first.ensureOnDisk();
+		const sessionFile = first.getSessionFile();
+		if (!sessionFile) throw new Error("Expected session file");
 
 		const secondStorage = await RedisSessionStorage.create({ client: redis });
 		const second = await SessionManager.open(sessionFile, sessionDir, secondStorage);
 		second.appendMessage({ role: "user", content: "durable Redis peer turn", timestamp: Date.now() });
 		await second.close();
 
-		await expect(first.rewriteEntries()).rejects.toBeInstanceOf(SessionWriteConflictError);
-		expect(redis.strings.get(`omp:sessions:file:${sessionFile}`)).toContain("durable Redis peer turn");
+		// The stale rewrite reads the key back, keeps the peer's turn, and publishes both.
+		await first.rewriteEntries();
+		await first.flush();
+		const body = redis.strings.get(`omp:sessions:file:${sessionFile}`) ?? "";
+		expect(body).toContain("durable Redis peer turn");
+		expect(first.captureState().expectedDiskSize).toBe(Buffer.byteLength(body, "utf8"));
+		await first.close();
 	});
 
 	it("does not count a session as resumable while its Redis removal is in flight", async () => {
