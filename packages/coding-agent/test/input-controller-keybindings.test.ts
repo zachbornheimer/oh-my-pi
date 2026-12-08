@@ -18,6 +18,7 @@ import { beginSettingsTest, restoreSettingsTestState, type SettingsTestState } f
 import { createInputContext, fakeNode, gate, type InputContextOptions, nextCall } from "./helpers/tcodingagen16";
 import { key, sendKey } from "./ui/composer/harness";
 
+<<<<<<< HEAD
 const KEYS: KeybindingsConfig = {
 	"app.display.reset": "alt+l",
 	"app.stt.pushToTalk": "space",
@@ -31,6 +32,43 @@ const KEYS: KeybindingsConfig = {
 	"app.clipboard.pasteImage": "ctrl+v",
 	"app.tools.toggleVisibility": "ctrl+shift+o",
 	"app.tools.expand": "ctrl+o",
+=======
+type FakeEditor = {
+	onEscape?: () => void;
+	onClear?: () => void;
+	onExit?: () => void;
+	onDisplayReset?: () => void;
+	onSuspend?: () => void;
+	onCycleThinkingLevel?: () => void;
+	onCycleModelForward?: () => void;
+	onCycleModelBackward?: () => void;
+	onSelectModelTemporary?: () => void;
+	onSelectModel?: () => void;
+	onPasteImage?: () => Promise<boolean>;
+	onCopyPrompt?: () => void;
+	onRetry?: () => void;
+	onChange?: (text: string) => void;
+	onSubmit?: (text: string) => Promise<void>;
+	setText(text: string): void;
+	getText(): string;
+	getExpandedText(): string;
+	setCollapsedText(text: string): void;
+	composerChips(): unknown[];
+	addToHistory(text: string): void;
+	setActionKeys(action: string, keys: string[]): void;
+	setCustomKeyHandler(key: string, handler: () => void): void;
+	clearCustomKeyHandlers(): void;
+	spaceHold: SpaceHoldGesture;
+	pasteText(text: string): void;
+	handleInput?(data: string): void;
+	imageLinks?: (string | undefined)[];
+	insertAtom(label: string, expansion: string): void;
+	pendingImages: ImageContent[];
+	pendingImageLinks: (string | undefined)[];
+	clearDraft(historyText?: string): void;
+	hasPendingAttachments(): boolean;
+	readonly shelvedDraftCount: number;
+>>>>>>> 7c21ee897f6ed8cb4d2dd53550f42501cfca4684
 };
 
 function createContext(options: InputContextOptions = {}) {
@@ -45,7 +83,248 @@ function wired(options: InputContextOptions = {}, clipboard?: ConstructorParamet
 	return { ...t, controller };
 }
 
+<<<<<<< HEAD
 type Target = { ctx: InteractiveModeContext; input: InputHarness };
+=======
+async function createContext() {
+	let editorText = "";
+	const keyMap: Record<string, KeyId[]> = {
+		"app.display.reset": ["alt+l"],
+		"app.stt.pushToTalk": ["space"],
+		"app.thinking.toggle": ["ctrl+t"],
+		"app.history.search": ["ctrl+r"],
+		"app.editor.external": ["ctrl+g"],
+		"app.local.open": ["alt+g"],
+		"app.model.selectTemporary": ["ctrl+y"],
+		"app.model.select": ["alt+m"],
+		"app.retry": ["alt+r"],
+		"app.clipboard.pasteImage": ["ctrl+v"],
+		"app.tools.toggleVisibility": ["ctrl+shift+o"],
+		"app.tools.expand": ["ctrl+o"],
+	};
+	const customHandlers = new Map<string, () => void>();
+	const setActionKeys = vi.fn();
+	const setCustomKeyHandler = vi.fn((key: string, handler: () => void) => {
+		customHandlers.set(key, handler);
+	});
+	const clearCustomKeyHandlers = vi.fn(() => {
+		customHandlers.clear();
+	});
+	const resetDisplay = vi.fn();
+	const clearInlineImages = vi.fn();
+	const showModelSelector = vi.fn();
+	const requestRender = vi.fn();
+	const showError = vi.fn();
+	let focused: unknown;
+	let overlayVisible = false;
+	const addInputListener = vi.fn((listener: InputListener) => {
+		void listener;
+	});
+	const addStartListener = vi.fn();
+	const terminalWrite = vi.fn();
+	const refreshAppearance = vi.fn();
+	const resetDisplayAfterAppearanceRefresh = vi.fn(() => {
+		refreshAppearance();
+		resetDisplay();
+	});
+	const prompt = vi.fn(async () => {});
+	const retry = vi.fn(async () => true);
+	const abort = vi.fn(async () => {});
+	const session = {
+		isStreaming: false,
+		isCompacting: false,
+		isGeneratingHandoff: false,
+		isBashRunning: false,
+		isEvalRunning: false,
+		extensionRunner: undefined,
+		prompt,
+		queuedMessageCount: 0,
+		abort,
+		retry,
+		prewarmModelConnection: vi.fn(),
+	};
+	const updatePendingMessagesDisplay = vi.fn();
+	const handleBtwBranchKey = vi.fn(async () => true);
+	const handleBtwCopyKey = vi.fn(async () => true);
+	const canBranchBtw = vi.fn(() => false);
+	const canCopyBtw = vi.fn(() => false);
+	const canFollowUpBtw = vi.fn(() => false);
+	const handleBtwFollowUpKey = vi.fn(() => true);
+	const hasActiveBtw = vi.fn(() => false);
+	const handlesBtwBranchKey = vi.fn(() => false);
+	const isGuidedGoalInterviewActive = vi.fn(() => false);
+	const editor: FakeEditor = {
+		setText(text: string) {
+			editorText = text;
+		},
+		getText() {
+			return editorText;
+		},
+		getExpandedText() {
+			return editorText;
+		},
+		setCollapsedText(text: string) {
+			editorText = text;
+		},
+		composerChips() {
+			return [];
+		},
+		addToHistory: vi.fn(),
+		pasteText(text: string) {
+			editorText += text;
+		},
+		setActionKeys,
+		setCustomKeyHandler,
+		clearCustomKeyHandlers,
+		spaceHold: new SpaceHoldGesture(() => {}),
+		insertAtom: vi.fn(),
+		pendingImages: [],
+		pendingImageLinks: [],
+		shelvedDraftCount: 0,
+		hasPendingAttachments: () => false,
+		clearDraft(historyText?: string) {
+			if (historyText !== undefined) this.addToHistory(historyText);
+			this.setText("");
+			this.imageLinks = undefined;
+			this.pendingImages = [];
+			this.pendingImageLinks = [];
+		},
+	};
+	focused = editor;
+	const ctx = {
+		editor: editor as unknown as InteractiveModeContext["editor"],
+		syncIdleMaintenanceView: vi.fn(),
+		resetDisplayAfterAppearanceRefresh,
+		ui: {
+			requestRender,
+			resetDisplay,
+			clearInlineImages,
+			addInputListener,
+			addStartListener,
+			getFocused: vi.fn(() => focused),
+			hasOverlay: vi.fn(() => overlayVisible),
+			terminal: { write: terminalWrite, refreshAppearance },
+		} as unknown as InteractiveModeContext["ui"],
+		loadingAnimation: undefined,
+		autoCompactionLoader: undefined,
+		retryLoader: undefined,
+		autoCompactionEscapeHandler: undefined,
+		retryEscapeHandler: undefined,
+		session: session as unknown as InteractiveModeContext["session"],
+		viewSession: session as unknown as InteractiveModeContext["viewSession"],
+		keybindings: {
+			getKeys(action: string) {
+				return keyMap[action] ? [...keyMap[action]] : [];
+			},
+			matches(data: string, action: string) {
+				return keyMap[action]?.some(key => matchesKey(data, key)) ?? false;
+			},
+		} as InteractiveModeContext["keybindings"],
+		locallySubmittedUserSignatures: new Set<string>(),
+		isKnownSlashCommand: () => false,
+		recordLocalSubmission(this: InteractiveModeContext, text: string, imageCount = 0) {
+			if (this.isKnownSlashCommand(text)) return () => {};
+			const sig = `${text}\u0000${imageCount}`;
+			this.locallySubmittedUserSignatures.add(sig);
+			let disposed = false;
+			return () => {
+				if (disposed) return;
+				disposed = true;
+				this.locallySubmittedUserSignatures.delete(sig);
+			};
+		},
+		async withLocalSubmission<T>(
+			this: InteractiveModeContext,
+			text: string,
+			fn: () => Promise<T>,
+			options?: { imageCount?: number },
+		): Promise<T> {
+			const dispose = this.recordLocalSubmission(text, options?.imageCount ?? 0);
+			try {
+				return await fn();
+			} catch (err) {
+				dispose();
+				throw err;
+			}
+		},
+		updatePendingMessagesDisplay,
+		isBashMode: false,
+		isPythonMode: false,
+		isBtwMode: false,
+		hideToolActivity: false,
+		toolOutputExpanded: false,
+		settings: Settings.isolated(),
+		chatContainer: { children: [], setToolActivityVisible: vi.fn() },
+		pendingShellContainer: { children: [] },
+		handleHotkeysCommand: vi.fn(),
+		handlePlanModeCommand: vi.fn(),
+		handleNewCommand: vi.fn(),
+		showTreeSelector: vi.fn(),
+		showUserMessageSelector: vi.fn(),
+		showSessionSelector: vi.fn(),
+		handleSTTToggle: vi.fn(),
+		dictationSpaceHold: vi.fn(),
+		showDebugSelector: vi.fn(),
+		showHistorySearch: vi.fn(),
+		toggleThinkingBlockVisibility: vi.fn(),
+		showModelSelector,
+		updateEditorBorderColor: vi.fn(),
+		hasActiveBtw,
+		handlesBtwBranchKey,
+		handleBtwBranchKey,
+		canBranchBtw,
+		canCopyBtw,
+		handleBtwCopyKey,
+		canFollowUpBtw,
+		handleBtwFollowUpKey,
+		showError,
+		showStatus: vi.fn(),
+		isGuidedGoalInterviewActive,
+		sessionManager: { getSessionId: () => "session", getLeafId: () => null },
+	} as unknown as InteractiveModeContext;
+
+	return {
+		InputController,
+		ctx,
+		editor,
+		customHandlers,
+		setFocused(target: unknown) {
+			focused = target;
+		},
+		setOverlayVisible(visible: boolean) {
+			overlayVisible = visible;
+		},
+		setKeybinding(action: string, keys: KeyId[]) {
+			keyMap[action] = keys;
+		},
+		spies: {
+			setActionKeys,
+			showModelSelector,
+			prompt,
+			updatePendingMessagesDisplay,
+			requestRender,
+			retry,
+			abort,
+			resetDisplay,
+			clearInlineImages,
+			refreshAppearance,
+			resetDisplayAfterAppearanceRefresh,
+			handleBtwBranchKey,
+			addStartListener,
+			addInputListener,
+			canBranchBtw,
+			hasActiveBtw,
+			handlesBtwBranchKey,
+			handleBtwCopyKey,
+			canCopyBtw,
+			canFollowUpBtw,
+			handleBtwFollowUpKey,
+			showError,
+			isGuidedGoalInterviewActive,
+		},
+	};
+}
+>>>>>>> 7c21ee897f6ed8cb4d2dd53550f42501cfca4684
 
 // 1x1 PNG.
 const TINY_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD3sAAAAASUVORK5CYII=";

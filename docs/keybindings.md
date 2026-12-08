@@ -63,6 +63,7 @@ app.history.search: []
 | `app.transcript.search` | `Alt+/` | Find text without replacing the draft. Enter / Shift+Enter step through results; Escape cancels and returns to the original position; Ctrl+Enter closes at the match. |
 | `app.transcript.selectLeft` / `selectRight` / `selectUp` / `selectDown` / `selectLineStart` / `selectLineEnd` / `clearSelection` | Unbound | Adjust or clear the active transcript selection without reaching for the mouse. Bind these explicitly to avoid taking composer selection and dequeue keys. |
 | `app.transcript.copySelection` | `Alt+C`, `Ctrl+Shift+C`, `Super+C` | Copy the selected transcript text, including when automatic copying is disabled. |
+| `app.draft.stash`            | `Alt+S`                                                               | Stash the draft and clear the composer; with an empty composer, bring the last stashed draft back. Esc stashes too. A send restores the newest stash  |
 | `app.clipboard.pasteTextRaw` | `Ctrl+Shift+V`, `Alt+Shift+V`                                         | Paste clipboard text without collapsing it                                                                                                             |
 | `app.clipboard.pasteImage`   | Linux: `Ctrl+V`; macOS: `Ctrl+V`, `Cmd+V`; Windows: `Ctrl+V`, `Alt+V` | Paste from the clipboard (image preferred, text fallback)                                                                                              |
 | `app.stt.pushToTalk`         | `Space`                                                               | Hold to record and release to transcribe. Remap this action or set it to `[]` to disable push-to-talk without disabling speech-to-text.                |
@@ -209,7 +210,7 @@ A selection that would cut through an attachment chip such as `📷 #1` or `📄
 - **Insert mode** → switch to Normal mode (an open autocomplete popup gets the first Escape to dismiss it).
 - **Visual mode**, or a half-typed count or operator → cancel back to a quiet Normal mode.
 - **Replace mode** (`R`) → switch to Normal mode, stepping back onto the last overwritten character.
-- **Normal mode with nothing pending** → falls through to app behavior: dismiss autocomplete, abort active work, or run the configured double-Escape action with an empty editor. An idle main-session draft is preserved; bash/python and focused-agent views have their own Escape behavior.
+- **Normal mode with nothing pending** → falls through to app behavior: dismiss autocomplete, abort active work, or run the configured double-Escape action with an empty editor. On an idle main session a typed draft is stashed instead of discarded (see `app.draft.stash`); bash/python and focused-agent views have their own Escape behavior.
 
 Vim keys never shadow app chords: `Ctrl`-combinations, `Enter`, and `Tab` keep their normal behavior in every mode, so `Enter` still submits from Normal mode. There are two exceptions: `Ctrl+R` is Vim's redo in Normal mode (history search stays on it in Insert mode), and `Ctrl+[` does what `Escape` does inside the Vim modes, whichever keyboard protocol the terminal uses. Such a key also cancels a half-typed command (`d`, `r`, `f`) first, so the command never carries over into the next prompt. In Normal mode `Up`/`Down` are `k`/`j`, history steps included; in Insert mode they browse history as without Vim mode.
 

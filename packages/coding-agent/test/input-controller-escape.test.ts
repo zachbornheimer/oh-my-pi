@@ -6,10 +6,16 @@ import { cfgDoubleEscapeAction } from "@oh-my-pi/pi-coding-agent/modes/settings"
 import { USER_INTERRUPT_LABEL } from "@oh-my-pi/pi-coding-agent/session/messages";
 import { vocalizer } from "@oh-my-pi/pi-coding-agent/tts/vocalizer";
 import * as logger from "@oh-my-pi/pi-utils/logger";
+<<<<<<< HEAD
 import { createInputContext, type InputContextOptions, pngImage } from "./helpers/tcodingagen16";
+=======
+import type { FileSlashCommand } from "@oh-my-pi/pi-coding-agent/extensibility/slash-commands";
+import type { LeftoverDraft } from "@oh-my-pi/pi-coding-agent/session/stash-archive";
+>>>>>>> 7c21ee897f6ed8cb4d2dd53550f42501cfca4684
 
 const INTERRUPT = { reason: USER_INTERRUPT_LABEL };
 
+<<<<<<< HEAD
 /** A context with key and submit handlers installed and an `onInputCallback`; `esc()` interrupts. */
 function setup(options: InputContextOptions = {}) {
 	const onInput = vi.fn();
@@ -17,6 +23,53 @@ function setup(options: InputContextOptions = {}) {
 	const controller = new InputController(t.ctx);
 	controller.setupKeyHandlers();
 	controller.setupEditorSubmitHandler();
+=======
+type Spy = Mock<(...args: unknown[]) => unknown>;
+type StartPendingSubmissionSpy = Mock<InteractiveModeContext["startPendingSubmission"]>;
+type FakeEditor = {
+	onEscape?: () => void;
+	onSubmit?: (text: string) => Promise<void>;
+	onClear?: () => void;
+	onExit?: () => void;
+	onSuspend?: () => void;
+	onCycleThinkingLevel?: () => void;
+	onCycleModelForward?: () => void;
+	onCycleModelBackward?: () => void;
+	onSelectModelTemporary?: () => void;
+	onSelectModel?: () => void;
+	onLeftAtStart?: () => void;
+	onPasteImage?: () => void;
+	onCopyPrompt?: () => void;
+	onDequeue?: () => void;
+	onChange?: (text: string) => void;
+	onStashDraft?: () => void;
+	onDraftShelved?: (shelved: { id: string }) => void;
+	onDraftUnshelved?: (shelved: { id: string }) => void;
+	stashDraft(): { id: string; text: string } | undefined;
+	unstashDraft(): { id: string; text: string } | undefined;
+	readonly shelvedDraftCount: number;
+	hasPendingAttachments(): boolean;
+	shelveRecovered(id: string, text: string): void;
+	setText(text: string): void;
+	setCollapsedText(text: string): void;
+	getText(): string;
+	getExpandedText(): string;
+	clearDraft(historyText?: string): void;
+	addToHistory(text: string): void;
+	setActionKeys(action: string, keys: string[]): void;
+	setCustomKeyHandler(key: string, handler: () => void): void;
+	clearCustomKeyHandlers(): void;
+	spaceHold: SpaceHoldGesture;
+	pendingImages: ImageContent[];
+	pendingImageLinks: (string | undefined)[];
+};
+
+function createSubmission(input: {
+	text: string;
+	images?: ImageContent[];
+	imageLinks?: (string | undefined)[];
+}): SubmittedUserInput {
+>>>>>>> 7c21ee897f6ed8cb4d2dd53550f42501cfca4684
 	return {
 		...t,
 		controller,
@@ -26,6 +79,293 @@ function setup(options: InputContextOptions = {}) {
 	};
 }
 
+<<<<<<< HEAD
+=======
+function createContext(): {
+	ctx: InteractiveModeContext;
+	editor: FakeEditor;
+	spies: {
+		abort: Spy;
+		abortBash: Spy;
+		abortEval: Spy;
+		abortCompaction: Spy;
+		addMessageToChat: Spy;
+		cancelPendingSubmission: Spy;
+		clearEditor: Spy;
+		clearQueue: Spy;
+		flushSync: Spy;
+		getQueuedMessages: Spy;
+		ensureLoadingAnimation: Spy;
+		handleBtwCommand: Spy;
+		handleBtwEscape: Spy;
+		handleOmfgEscape: Spy;
+		hasActiveBtw: Spy;
+		hasActiveOmfg: Spy;
+		onInputCallback: Spy;
+		prompt: Spy;
+		requestRender: Spy;
+		resetDisplay: Spy;
+		shutdown: Spy;
+		showStatus: Spy;
+		startPendingSubmission: StartPendingSubmissionSpy;
+		stopAwaitingAsyncWork: Spy;
+		updatePendingMessagesDisplay: Spy;
+		isAwaitingAsyncWork: Mock<() => boolean>;
+	};
+	inputListeners: Array<(data: string) => { consume?: boolean; data?: string } | undefined>;
+	sessionListeners: Array<(event: { type: string }) => void>;
+} {
+	let editorText = "";
+	const abort = vi.fn();
+	const abortBash = vi.fn();
+	const abortEval = vi.fn();
+	const abortCompaction = vi.fn();
+	const addMessageToChat = vi.fn();
+	const cancelPendingSubmission = vi.fn(() => false);
+	const clearQueue = vi.fn(() => ({ steering: [], followUp: [] }));
+	const getQueuedMessages = vi.fn(() => ({ steering: [], followUp: [] }));
+	const onInputCallback = vi.fn();
+	const requestRender = vi.fn();
+	const resetDisplay = vi.fn();
+	const showStatus = vi.fn();
+	const inputListeners: Array<(data: string) => { consume?: boolean; data?: string } | undefined> = [];
+	const sessionListeners: Array<(event: { type: string }) => void> = [];
+	const handleBtwCommand = vi.fn(async () => true);
+	const handleBtwEscape = vi.fn(() => true);
+	const hasActiveBtw = vi.fn(() => false);
+	const handleOmfgEscape = vi.fn(() => true);
+	const hasActiveOmfg = vi.fn(() => false);
+	const handleCleanseEscape = vi.fn(() => true);
+	const hasActiveCleanse = vi.fn(() => false);
+	const updatePendingMessagesDisplay = vi.fn();
+	const prompt = vi.fn();
+	const isAwaitingAsyncWork = vi.fn(() => false);
+	const stopAwaitingAsyncWork = vi.fn(async () => {});
+	const startPendingSubmission = vi.fn(
+		(input: { text: string; images?: ImageContent[]; imageLinks?: (string | undefined)[] }) => {
+			ensureLoadingAnimation();
+			return createSubmission(input);
+		},
+	);
+	const shelf: Array<{ id: string; text: string }> = [];
+	const editor: FakeEditor = {
+		stashDraft() {
+			if (editorText.trim() === "") return undefined;
+			const shelved = { id: `draft-${shelf.length}`, text: editorText };
+			editorText = "";
+			shelf.push(shelved);
+			return shelved;
+		},
+		unstashDraft() {
+			const shelved = shelf.pop();
+			if (shelved) editorText = shelved.text;
+			return shelved;
+		},
+		get shelvedDraftCount() {
+			return shelf.length;
+		},
+		hasPendingAttachments() {
+			return this.pendingImages.length > 0;
+		},
+		shelveRecovered(id: string, text: string) {
+			shelf.push({ id, text });
+		},
+		setText(text: string) {
+			editorText = text;
+		},
+		setCollapsedText(text: string) {
+			editorText = text;
+		},
+		getText() {
+			return editorText;
+		},
+		getExpandedText() {
+			return editorText;
+		},
+		clearDraft(historyText?: string) {
+			if (historyText !== undefined) this.addToHistory(historyText);
+			editorText = "";
+			this.pendingImages = [];
+			this.pendingImageLinks = [];
+		},
+		addToHistory: vi.fn(),
+		setActionKeys: vi.fn(),
+		setCustomKeyHandler: vi.fn(),
+		clearCustomKeyHandlers: vi.fn(),
+		spaceHold: new SpaceHoldGesture(() => {}),
+		pendingImages: [],
+		pendingImageLinks: [],
+	};
+
+	const ensureLoadingAnimation = vi.fn(() => {
+		ctx.loadingAnimation = {} as InteractiveModeContext["loadingAnimation"];
+	});
+
+	const ctx = {
+		editor: editor as unknown as InteractiveModeContext["editor"],
+		ui: {
+			requestRender,
+			resetDisplay,
+			addInputListener: vi.fn(listener => {
+				inputListeners.push(listener as (data: string) => { consume?: boolean; data?: string } | undefined);
+				return () => {};
+			}),
+			addStartListener: vi.fn(),
+			getFocused: () => editor,
+		} as unknown as InteractiveModeContext["ui"],
+		loadingAnimation: undefined,
+		autoCompactionLoader: undefined,
+		retryLoader: undefined,
+		autoCompactionEscapeHandler: undefined,
+		retryEscapeHandler: undefined,
+		session: {
+			isStreaming: false,
+			isCompacting: false,
+			isBackgroundCompacting: false,
+			isBashRunning: false,
+			isEvalRunning: false,
+			queuedMessageCount: 0,
+			messages: [],
+			extensionRunner: undefined,
+			customCommands: [],
+			promptTemplates: [],
+			abort,
+			abortBash,
+			abortEval,
+			clearQueue,
+			getQueuedMessages,
+			prompt,
+			subscribe: vi.fn((listener: (event: { type: string }) => void) => {
+				sessionListeners.push(listener);
+				return () => {
+					const index = sessionListeners.indexOf(listener);
+					if (index >= 0) sessionListeners.splice(index, 1);
+				};
+			}),
+		} as unknown as InteractiveModeContext["session"],
+		viewSession: {
+			isCompacting: false,
+			isRetrying: false,
+			abortCompaction,
+			abortRetry: vi.fn(),
+		} as unknown as InteractiveModeContext["viewSession"],
+		eventController: {
+			isAwaitingAsyncWork,
+			stopAwaitingAsyncWork,
+		} as unknown as InteractiveModeContext["eventController"],
+		sessionManager: {
+			getSessionName: () => "existing session",
+			getSessionId: () => "session",
+			getLeafId: () => null,
+			flushSync: vi.fn(),
+			appendStashRecord: vi.fn(async () => {}),
+			readLeftoverDrafts: vi.fn(async () => []),
+		} as unknown as InteractiveModeContext["sessionManager"],
+		keybindings: {
+			getKeys: () => [],
+			matches: () => false,
+		} as unknown as InteractiveModeContext["keybindings"],
+		compactionQueuedMessages: [],
+		mcpTestEscapeHandlers: new Set(),
+		skillCommands: new Map(),
+		fileSlashCommands: new Set<string>(),
+		isBashMode: false,
+		isPythonMode: false,
+		optimisticUserMessageSignature: undefined,
+		locallySubmittedUserSignatures: new Set<string>(),
+		onInputCallback,
+		addMessageToChat,
+		cancelPendingSubmission,
+		ensureLoadingAnimation,
+		finishPendingSubmission: vi.fn(),
+		flushPendingBashComponents: vi.fn(),
+		markPendingSubmissionStarted: vi.fn(() => true),
+		startPendingSubmission,
+		updatePendingMessagesDisplay,
+		updateEditorBorderColor: vi.fn(),
+		showDebugSelector: vi.fn(),
+		toggleTodoExpansion: vi.fn(),
+		showAgentHub: vi.fn(),
+		unfocusSession: vi.fn(async () => {}),
+		focusParentSession: vi.fn(async () => {}),
+		handleSTTToggle: vi.fn(),
+		dictationSpaceHold: vi.fn(),
+		handleBtwEscape,
+		handleBtwCommand,
+		hasActiveBtw,
+		handleOmfgEscape,
+		hasActiveOmfg,
+		handleCleanseEscape,
+		hasActiveCleanse,
+		dismissCommandReport: vi.fn(() => false),
+		showTreeSelector: vi.fn(),
+		showUserMessageSelector: vi.fn(),
+		showSessionSelector: vi.fn(),
+		shutdown: vi.fn(async () => {}),
+		clearEditor: vi.fn(),
+		showStatus,
+	} as unknown as InteractiveModeContext;
+
+	return {
+		ctx,
+		editor,
+		spies: {
+			abort,
+			abortBash,
+			abortEval,
+			abortCompaction,
+			addMessageToChat,
+			cancelPendingSubmission,
+			clearQueue,
+			clearEditor: ctx.clearEditor as Spy,
+			getQueuedMessages,
+			ensureLoadingAnimation,
+			flushSync: ctx.sessionManager.flushSync as Spy,
+			handleBtwCommand,
+			handleBtwEscape,
+			hasActiveBtw,
+			handleOmfgEscape,
+			hasActiveOmfg,
+			onInputCallback,
+			prompt,
+			requestRender,
+			resetDisplay,
+			showStatus,
+			shutdown: ctx.shutdown as Spy,
+			startPendingSubmission,
+			stopAwaitingAsyncWork,
+			updatePendingMessagesDisplay,
+			isAwaitingAsyncWork,
+		},
+		inputListeners,
+		sessionListeners,
+	};
+}
+
+type AbortViewSession = {
+	isCompacting: boolean;
+	isRetrying: boolean;
+	abortCompaction: Spy;
+	abortRetry: Spy;
+};
+
+function abortViewSession(ctx: InteractiveModeContext): AbortViewSession {
+	// Test harness installs a mutable fake AgentSession; keep the unchecked cast named
+	// so property access is explicit.
+	return ctx.viewSession as unknown as AbortViewSession;
+}
+
+type MutableSessionState = InteractiveModeContext["session"] & {
+	isStreaming: boolean;
+	isBackgroundCompacting: boolean;
+};
+
+function mutableSessionState(ctx: InteractiveModeContext): MutableSessionState {
+	// Test harness installs a mutable fake AgentSession; keep the unchecked cast named
+	// so state mutations are explicit.
+	return ctx.session as MutableSessionState;
+}
+>>>>>>> 7c21ee897f6ed8cb4d2dd53550f42501cfca4684
 beforeEach(async () => {
 	await Settings.init({ inMemory: true });
 });
@@ -413,7 +753,199 @@ describe("InputController escape behavior", () => {
 		expect(t.session.abort).not.toHaveBeenCalled();
 	});
 
+<<<<<<< HEAD
 	it("silences TTS before aborting an overlapping loop turn (#6118) or arming double-Esc (#4521)", () => {
+=======
+	it("ignores double-Esc when the action is disabled", () => {
+		cfgDoubleEscapeAction.override(Settings.instance, "none");
+		const { ctx, editor, spies } = createContext();
+		const controller = new InputController(ctx);
+
+		controller.setupKeyHandlers();
+		editor.onEscape?.();
+		editor.onEscape?.();
+
+		expect(ctx.showUserMessageSelector).not.toHaveBeenCalled();
+		expect(ctx.showTreeSelector).not.toHaveBeenCalled();
+		expect(spies.resetDisplay).not.toHaveBeenCalled();
+	});
+
+	it("opens the session tree on double-Esc when the action is tree", () => {
+		cfgDoubleEscapeAction.override(Settings.instance, "tree");
+		const { ctx, editor, spies } = createContext();
+		const controller = new InputController(ctx);
+
+		controller.setupKeyHandlers();
+		editor.onEscape?.();
+		editor.onEscape?.();
+
+		expect(ctx.showTreeSelector).toHaveBeenCalledTimes(1);
+		expect(ctx.showUserMessageSelector).not.toHaveBeenCalled();
+		// Same forced viewport repaint as the rewind path: without it the
+		// overlay paint is deferred past the escape input grace and double-Esc
+		// reads as dead on long sessions.
+		expect(spies.requestRender).toHaveBeenCalledWith(true);
+		expect(spies.resetDisplay).not.toHaveBeenCalled();
+	});
+	it("stashes typed editor text on Esc without opening selectors or aborting", () => {
+		const { ctx, editor, spies } = createContext();
+		const controller = new InputController(ctx);
+
+		controller.setupKeyHandlers();
+		editor.setText("draft message");
+		editor.onEscape?.();
+
+		expect(editor.getText()).toBe("");
+		expect(editor.shelvedDraftCount).toBe(1);
+		expect(ctx.showStatus).toHaveBeenCalledWith("Draft stashed (1)");
+		expect(ctx.showTreeSelector).not.toHaveBeenCalled();
+		expect(ctx.showUserMessageSelector).not.toHaveBeenCalled();
+		expect(spies.resetDisplay).not.toHaveBeenCalled();
+		expect(spies.abort).not.toHaveBeenCalled();
+	});
+
+	it("does not treat the Esc after a text-preserving Esc as a double-Esc", () => {
+		const { ctx, editor } = createContext();
+		const controller = new InputController(ctx);
+
+		controller.setupKeyHandlers();
+		editor.onEscape?.(); // empty editor: arms double-Esc timer
+		editor.setText("draft");
+		editor.onEscape?.(); // stashes the text, must also reset the timer
+		editor.setText("");
+		editor.onEscape?.(); // empty again: should only re-arm, not trigger
+
+		expect(ctx.showTreeSelector).not.toHaveBeenCalled();
+		expect(ctx.showUserMessageSelector).not.toHaveBeenCalled();
+	});
+	describe("draft stash", () => {
+		it("brings the stashed draft back after the next message is sent", async () => {
+			const { ctx, editor } = createContext();
+			const controller = new InputController(ctx);
+			controller.setupKeyHandlers();
+			controller.setupEditorSubmitHandler();
+
+			editor.setText("long draft");
+			editor.onEscape?.();
+			expect(editor.getText()).toBe("");
+
+			// The real editor clears itself on Enter before the handler runs.
+			await editor.onSubmit?.("quick question");
+			expect(editor.getText()).toBe("long draft");
+			expect(editor.shelvedDraftCount).toBe(0);
+		});
+
+		it("keeps the stash when text was typed while the message was dispatching", async () => {
+			const { ctx, editor } = createContext();
+			const controller = new InputController(ctx);
+			controller.setupKeyHandlers();
+			controller.setupEditorSubmitHandler();
+
+			editor.setText("long draft");
+			editor.onEscape?.();
+			editor.setText("typed meanwhile");
+			await editor.onSubmit?.("quick question");
+
+			expect(editor.getText()).toBe("typed meanwhile");
+			expect(editor.shelvedDraftCount).toBe(1);
+		});
+
+		it("stays out of the way when nothing is stashed", async () => {
+			const { ctx, editor } = createContext();
+			const controller = new InputController(ctx);
+			controller.setupKeyHandlers();
+			controller.setupEditorSubmitHandler();
+
+			await editor.onSubmit?.("hello");
+			expect(editor.getText()).toBe("");
+		});
+
+		it("still aborts a streaming turn on Esc and leaves the draft in place", () => {
+			const { ctx, editor, spies } = createContext();
+			mutableSessionState(ctx).isStreaming = true;
+			const controller = new InputController(ctx);
+			controller.setupKeyHandlers();
+
+			editor.setText("typing while it streams");
+			editor.onEscape?.();
+
+			expect(spies.abort).toHaveBeenCalledTimes(1);
+			expect(editor.getText()).toBe("typing while it streams");
+			expect(editor.shelvedDraftCount).toBe(0);
+		});
+
+		it("toggles on the stash key: stash with text, restore when empty, say so when none", () => {
+			const { ctx, editor } = createContext();
+			const controller = new InputController(ctx);
+			controller.setupKeyHandlers();
+
+			editor.onStashDraft?.();
+			expect(ctx.showStatus).toHaveBeenLastCalledWith("Nothing stashed");
+
+			editor.setText("first");
+			editor.onStashDraft?.();
+			expect(editor.getText()).toBe("");
+
+			editor.onStashDraft?.();
+			expect(editor.getText()).toBe("first");
+			expect(ctx.showStatus).toHaveBeenLastCalledWith("Draft restored (0 left)");
+		});
+
+		it("archives each stash and each restore", async () => {
+			const { ctx, editor } = createContext();
+			const controller = new InputController(ctx);
+			controller.setupKeyHandlers();
+
+			editor.setText("keep me");
+			const shelved = editor.stashDraft();
+			if (!shelved) throw new Error("Expected a shelved draft");
+			editor.onDraftShelved?.(shelved);
+			editor.onDraftUnshelved?.(shelved);
+
+			const appended = ctx.sessionManager.appendStashRecord as unknown as Spy;
+			expect(appended).toHaveBeenCalledTimes(2);
+			expect(appended.mock.calls.map(([record]) => (record as { event: string }).event)).toEqual([
+				"stashed",
+				"restored",
+			]);
+		});
+
+		it("puts drafts an earlier run stashed back on the shelf", async () => {
+			const { ctx, editor } = createContext();
+			(ctx.sessionManager.readLeftoverDrafts as unknown as Mock<() => Promise<LeftoverDraft[]>>).mockResolvedValue([
+				{ id: "old", at: "2026-11-20T12:00:00.000Z", text: "from last time" },
+			]);
+			const controller = new InputController(ctx);
+			controller.setupKeyHandlers();
+
+			await controller.recoverStashedDrafts();
+
+			expect(editor.shelvedDraftCount).toBe(1);
+			editor.onStashDraft?.();
+			expect(editor.getText()).toBe("from last time");
+		});
+	});
+
+	it("silences TTS before aborting an overlapping agent turn (#6118)", () => {
+		const clear = vi.spyOn(vocalizer, "clear").mockImplementation(() => {});
+		vi.spyOn(vocalizer, "isSpeaking").mockReturnValue(true);
+		const { ctx, editor, spies } = createContext();
+		const pauseLoop = vi.fn();
+		ctx.loopModeEnabled = true;
+		ctx.pauseLoop = pauseLoop;
+		mutableSessionState(ctx).isStreaming = true;
+		const controller = new InputController(ctx);
+
+		controller.setupKeyHandlers();
+		editor.onEscape?.();
+
+		expect(clear).toHaveBeenCalledTimes(1);
+		expect(pauseLoop).not.toHaveBeenCalled();
+		expect(spies.abort).not.toHaveBeenCalled();
+	});
+
+	it("silences a still-audible vocalizer on Esc instead of opening the tree selector (#4521)", () => {
+>>>>>>> 7c21ee897f6ed8cb4d2dd53550f42501cfca4684
 		const clear = vi.spyOn(vocalizer, "clear").mockImplementation(() => {});
 		const isSpeaking = vi.spyOn(vocalizer, "isSpeaking").mockReturnValue(true);
 		const loop = setup({ ctx: { loopModeEnabled: true, pauseLoop: vi.fn() }, session: { isStreaming: true } });
