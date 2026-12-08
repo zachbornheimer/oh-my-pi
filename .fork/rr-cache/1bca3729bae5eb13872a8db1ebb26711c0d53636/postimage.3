@@ -611,9 +611,6 @@ export async function unpackSession(archivePath: string, options: UnpackSessionO
 
 		if (diverged) {
 			const placed = await placeSession(
-				() => SessionManager.forkFrom(stagedFile, cwd, sessionDir, undefined, { trigger: "transfer" }),
-			const storage = await resolveSessionStorage();
-			const placed = await placeSession(
 				() => SessionManager.forkFrom(stagedFile, cwd, sessionDir, storage),
 				arrival,
 			);
