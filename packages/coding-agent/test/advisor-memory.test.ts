@@ -97,9 +97,9 @@ describe("advisor memory context", () => {
 			const unavailableRoot = `active backend: ${backend}`;
 			for (const [name, args] of [
 				["read", { path: "memory://root" }],
-				["grep", { path: "memory://root", pattern: "Advisor project summary marker" }],
-				["glob", { path: "memory://root" }],
-				["glob", { path: "memory://root/*.md" }],
+				["find", { path: "memory://root", pattern: "Advisor project summary marker" }],
+				["find", { path: "memory://root" }],
+				["find", { path: "memory://root/*.md" }],
 			] as const) {
 				await expect(call(name, args)).rejects.toThrow(unavailableRoot);
 			}
@@ -115,7 +115,7 @@ describe("advisor memory context", () => {
 			const marker = "Advisor scoped memory marker";
 			for (const result of [
 				await call("read", { path: `memory://${id}` }),
-				await call("grep", { path: `memory://${id}`, pattern: marker }),
+				await call("find", { path: `memory://${id}`, pattern: marker }),
 			]) {
 				expect(JSON.stringify(result.content)).toContain(`${marker}.`);
 			}
