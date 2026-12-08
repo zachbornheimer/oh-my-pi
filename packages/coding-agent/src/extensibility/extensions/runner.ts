@@ -168,7 +168,7 @@ export interface ToolCallPreflight {
 	judge?: (purpose: string, settings?: Settings) => Judge | undefined;
 }
 
-export const EXTENSION_HANDLER_TIMEOUT_MS = 30_000;
+export const EXTENSION_HANDLER_TIMEOUT_MS = cfgExtensionHandlersToolCallTimeoutMs.default;
 let extensionHandlerTimeoutMs = EXTENSION_HANDLER_TIMEOUT_MS;
 
 function throwUnsupportedServiceTierAction(): never {
@@ -184,7 +184,7 @@ function normalizeHandlerTimeout(timeoutMs: number): number {
 }
 
 /**
- * Dedicated cap for `session_shutdown` handlers. The generic 30s budget is
+ * Dedicated cap for `session_shutdown` handlers. The generic five-minute budget is
  * appropriate for events extensions can observe (e.g. `session_start`,
  * `before_provider_request`), but `session_shutdown` is fire-and-forget
  * teardown — extensions receive no result and the user has already asked to
@@ -2817,7 +2817,7 @@ export class ExtensionRunner {
 	 * Emit a `tool_call` event to every subscribed extension before the tool executes.
 	 *
 	 * Each handler is bounded by `extensionHandlers.toolCallTimeoutMs` (default
-	 * 30s). This matches the timeout policy already applied to `emitToolResult` and every
+	 * five minutes). This matches the timeout policy already applied to `emitToolResult` and every
 	 * other handler routed through `#runHandlerWithTimeout`; without it a single
 	 * hung extension (unresolved `await`, network call with no timeout) would
 	 * park `ExtensionToolWrapper.execute` indefinitely and freeze tool
