@@ -75,4 +75,68 @@ describe("print mode builtin exit codes", () => {
 		expect(prompts).toEqual([]);
 		expect(stdout.join("")).toContain("retried answer");
 	});
+
+	/** A print session whose prompt emits one `turn_end` reporting that the model called `calledTools`. */
+	function forceSession(cwd: string, calledTools: string[], forcedTools: string[]) {
+		let subscriber: ((event: unknown) => void) | undefined;
+		const base = printSession(cwd, {
+			subscribe: ((handler: (event: unknown) => void) => {
+				subscriber = handler;
+				return () => {};
+			}) as unknown as AgentSession["subscribe"],
+			setForcedToolChoice: ((toolName: string) => {
+				if (toolName === "unknown_tool") throw new Error(`Tool "${toolName}" is not currently active.`);
+				forcedTools.push(toolName);
+				return toolName;
+			}) as AgentSession["setForcedToolChoice"],
+		});
+		const basePrompt = base.session.prompt.bind(base.session);
+		base.session.prompt = (async (text: string, promptOptions?: Parameters<AgentSession["prompt"]>[1]) => {
+			const result = await basePrompt(text, promptOptions);
+			subscriber?.({
+				type: "turn_end",
+				message: { role: "assistant", content: [] },
+				toolResults: calledTools.map(toolName => ({ toolName })),
+			});
+			return result;
+		}) as AgentSession["prompt"];
+		return base;
+	}
+
+	test("dispatches /force <tool> <prompt> and forwards the prompt residual", async () => {
+		using dir = TempDir.createSync("@omp-print-force-");
+		vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+		const forcedTools: string[] = [];
+		const honored = forceSession(dir.path(), ["audit_repo_branches"], forcedTools);
+		expect(
+			await runPrintMode(honored.session, {
+				mode: "text",
+				messages: ["/force audit_repo_branches please audit the repo"],
+			}),
+		).toBe(0);
+		expect(forcedTools).toEqual(["audit_repo_branches"]);
+		expect(honored.prompts).toEqual(["please audit the repo"]);
+
+		forcedTools.length = 0;
+		const refused = forceSession(dir.path(), [], forcedTools);
+		expect(
+			await runPrintMode(refused.session, { mode: "text", messages: ["/force unknown_tool please audit the repo"] }),
+		).toBe(1);
+		expect(forcedTools).toEqual([]);
+		expect(refused.prompts).toEqual([]);
+	});
+
+	test("exits 1 when the forced tool never runs, so an unhonored force is never success", async () => {
+		using dir = TempDir.createSync("@omp-print-force-unhonored-");
+		const stderr: string[] = [];
+		vi.spyOn(process.stderr, "write").mockImplementation(chunk => {
+			stderr.push(String(chunk));
+			return true;
+		});
+		const { session } = forceSession(dir.path(), ["read", "bash"], []);
+		expect(await runPrintMode(session, { mode: "text", messages: ["/force checksum compute the blake3"] })).toBe(1);
+		expect(stderr.join("")).toContain(
+			"Error: /force checksum: the model did not call it this turn (called: read, bash).",
+		);
+	});
 });
