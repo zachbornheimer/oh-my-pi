@@ -687,8 +687,6 @@ export async function forkIfMovedAway(manager: SessionManager, sessionDir?: stri
 	if (!source) return manager;
 	const cwd = manager.getCwd();
 	await manager.close();
-	const fork = await SessionManager.forkFrom(source, cwd, sessionDir, undefined, {
-		trigger: "transfer",
 	const fork = await SessionManager.forkFrom(source, cwd, sessionDir, await resolveSessionStorage(), {
 		repairInterruptedTail: true,
 	});
