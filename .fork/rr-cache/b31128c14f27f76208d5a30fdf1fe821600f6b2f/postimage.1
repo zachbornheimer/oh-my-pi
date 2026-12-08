@@ -3356,6 +3356,8 @@ describe("ExtensionRunner", () => {
 			compact: async () => {},
 			shake: () => Promise.reject(new Error("Unexpected shake")),
 			getSystemPrompt: () => [],
+			getSkills: () => [],
+			setSkillHidden: async () => {},
 		};
 
 		runner.initialize(actions, contextActions);
