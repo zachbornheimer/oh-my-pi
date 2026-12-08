@@ -148,6 +148,8 @@ export interface AppFrameStartOptions {
 
 /** See the module docs. */
 export class AppFrame {
+	/** Read at disconnect time, including after interactive mode adopts the prepaint frame. */
+	keepAliveOnDisconnect = true;
 	readonly shell: Shell = new ShellClass();
 	readonly composer: Composer;
 	readonly welcome: WelcomeModel;
@@ -266,7 +268,12 @@ export class AppFrame {
 			role: "omp.session",
 			...(options.title ? { title: options.title } : {}),
 			version: this.welcome.version.peek(),
-			driver: { resizeScrollback: options.resizeScrollback, ...this.#terminal?.driver, ...options.driver },
+			driver: {
+				resizeScrollback: options.resizeScrollback,
+				...this.#terminal?.driver,
+				...options.driver,
+				keepAliveOnDisconnect: () => this.keepAliveOnDisconnect,
+			},
 			...((options.native ?? this.#terminal?.native) === undefined
 				? {}
 				: { native: options.native ?? this.#terminal?.native }),
