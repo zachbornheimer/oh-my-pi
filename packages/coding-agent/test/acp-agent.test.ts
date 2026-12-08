@@ -409,8 +409,9 @@ class FakeAgentSession {
 	setClientBridge(bridge: ClientBridge): void {
 		this.clientBridge = bridge;
 	}
-	setForcedToolChoice(toolName: string): void {
+	setForcedToolChoice(toolName: string): string {
 		this.forcedToolChoice = toolName;
+		return toolName;
 	}
 	setUsageFallbackConfirmer(_confirmer: ((confirmation: UsageFallbackConfirmation) => Promise<boolean>) | undefined) {}
 	setSlashCommands(_commands: unknown[]): void {}
