@@ -4073,6 +4073,25 @@
 				"type"
 			]
 		},
+		"IncompleteAssistantMessage": {
+			"type": "object",
+			"properties": {
+				"kind": {
+					"const": "assistant_message_rejected"
+				},
+				"reason": {
+					"type": "string"
+				},
+				"message": {
+					"$ref": "#/$defs/AssistantMessage"
+				}
+			},
+			"required": [
+				"kind",
+				"reason",
+				"message"
+			]
+		},
 		"AgentEndEvent": {
 			"type": "object",
 			"properties": {
@@ -4101,6 +4120,10 @@
 				"awaitingAsyncWork": {
 					"type": "boolean",
 					"description": "Non-terminal end whose only possible resume is a background-job result."
+				},
+				"incomplete": {
+					"$ref": "#/$defs/IncompleteAssistantMessage",
+					"description": "Required finalized-answer review failed; the answer was not published."
 				},
 				"telemetry": {
 					"type": "object",

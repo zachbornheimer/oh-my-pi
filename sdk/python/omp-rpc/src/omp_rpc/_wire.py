@@ -1131,6 +1131,13 @@ class AgentStartEvent:
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
+class IncompleteAssistantMessage:
+    kind: Literal["assistant_message_rejected"] = "assistant_message_rejected"
+    reason: str
+    message: AssistantMessage
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
 class AgentEndEvent:
     type: Literal["agent_end"] = "agent_end"
     messages: tuple[AgentMessage, ...]
@@ -1143,6 +1150,8 @@ class AgentEndEvent:
     """The agent finished its turn and resumes only for queued input or background-job results."""
     awaiting_async_work: bool | None = None
     """Non-terminal end whose only possible resume is a background-job result."""
+    incomplete: IncompleteAssistantMessage | None = None
+    """Required finalized-answer review failed; the answer was not published."""
     telemetry: JsonObject | None = None
     coverage: JsonObject | None = None
 
@@ -2695,6 +2704,15 @@ def parse_agent_start_event(value: object, path: str = "AgentStartEvent") -> Age
     )
 
 
+def parse_incomplete_assistant_message(value: object, path: str = "IncompleteAssistantMessage") -> IncompleteAssistantMessage:
+    payload = expect_object(value, path)
+    required(payload, "kind", cast('Decoder[Literal["assistant_message_rejected"]]', literal(frozenset({"assistant_message_rejected"}))), path)
+    return IncompleteAssistantMessage(
+        reason=required(payload, "reason", decode_str, path),
+        message=required(payload, "message", parse_assistant_message, path),
+    )
+
+
 def parse_agent_end_event(value: object, path: str = "AgentEndEvent") -> AgentEndEvent:
     payload = expect_object(value, path)
     required(payload, "type", cast('Decoder[Literal["agent_end"]]', literal(frozenset({"agent_end"}))), path)
@@ -2704,6 +2722,7 @@ def parse_agent_end_event(value: object, path: str = "AgentEndEvent") -> AgentEn
         is_terminal=optional(payload, "isTerminal", decode_bool, path),
         yielded=optional(payload, "yielded", decode_bool, path),
         awaiting_async_work=optional(payload, "awaitingAsyncWork", decode_bool, path),
+        incomplete=optional(payload, "incomplete", parse_incomplete_assistant_message, path),
         telemetry=optional(payload, "telemetry", decode_json_object, path),
         coverage=optional(payload, "coverage", decode_json_object, path),
     )
@@ -4455,6 +4474,7 @@ __all__ = [
     "HostToolDefinition",
     "HostUriSchemeDefinition",
     "ImageContent",
+    "IncompleteAssistantMessage",
     "InputUiRequest",
     "InterruptMode",
     "IrcMessageEvent",
@@ -4657,6 +4677,7 @@ __all__ = [
     "parse_host_tool_definition",
     "parse_host_uri_scheme_definition",
     "parse_image_content",
+    "parse_incomplete_assistant_message",
     "parse_input_ui_request",
     "parse_irc_message_event",
     "parse_line_range",

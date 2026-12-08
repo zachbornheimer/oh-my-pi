@@ -1709,6 +1709,7 @@ export class ExtensionRunner {
 		return tools;
 	}
 
+	/** Get the effective registered tool for a name using normal last-extension-wins precedence. */
 	/** Private actions are resolved only within the extension that issued the obligation. */
 	getStopAction(
 		issuer: string,
@@ -1717,7 +1718,6 @@ export class ExtensionRunner {
 		const execute = this.extensions.find(extension => extension.path === issuer)?.stopActions?.get(name);
 		return execute ? (args, signal) => execute(args, signal, this.createContext()) : undefined;
 	}
-	/** Get the effective registered tool for a name using normal last-extension-wins precedence. */
 	getRegisteredTool(name: string): RegisteredTool | undefined {
 		for (let index = this.extensions.length - 1; index >= 0; index -= 1) {
 			const tool = this.extensions[index]?.tools.get(name);

@@ -88,6 +88,10 @@ describe("a session's task tool after another session in its directory discovere
 				name: "ExplicitProbe",
 				task: "Report.",
 				solutionSpace: "one fix: probe only",
+				// The atask preflight requires checks on every spawn; this probe never
+				// starts a worker, it only checks whether the agent name resolves.
+				proof: "run: echo probe-proof",
+				regression: "run: echo probe-regression",
 			});
 			const text = result.content.map(part => (part.type === "text" ? part.text : "")).join("");
 			const unknown = result.isError === true && text.includes(`Unknown agent "${EXPLICIT_AGENT}"`);
