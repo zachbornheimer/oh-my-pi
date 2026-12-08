@@ -97,13 +97,11 @@ test("advisor tool availability follows that advisor's grant, not the primary", 
 		expect(primaryActive).toContain("read");
 		for (const name of ["bash", "wait", "find"]) expect(primaryActive).not.toContain(name);
 		const primaryBash = session.getToolByName("bash")!;
-		const rich = factory!.create(new Set(["bash", "task", "wait", "grep", "find", "lsp"]));
-		const narrow = factory!.create(new Set(["bash", "task", "grep"]));
+		const rich = factory!.create(new Set(["bash", "task", "wait", "find", "lsp"]));
+		const narrow = factory!.create(new Set(["bash", "task"]));
 		expect(rich.tools.map(tool => tool.name)).not.toContain("lsp");
-		const [richBash, richTask, richGrep] = ["bash", "task", "grep"].map(name => requireTool(rich.tools, name));
-		const [narrowBash, narrowTask, narrowGrep] = ["bash", "task", "grep"].map(name =>
-			requireTool(narrow.tools, name),
-		);
+		const [richBash, richTask] = ["bash", "task"].map(name => requireTool(rich.tools, name));
+		const [narrowBash, narrowTask] = ["bash", "task"].map(name => requireTool(narrow.tools, name));
 
 		/** Every tool's grant-dependent surface, whatever the primary currently has active. */
 		const expectGrants = () => {
@@ -114,17 +112,17 @@ test("advisor tool availability follows that advisor's grant, not the primary", 
 				expect(bash.description).toContain("Long-lived services");
 			}
 			expect(richTask!.description).toContain("Call `wait`");
-			expect(richGrep!.description).toContain("Behavior/unknown symbol → `find`");
+			expect(rich.tools.map(tool => tool.name)).toContain("find");
 			expect(narrowTask!.description).not.toContain("Call `wait`");
-			expect(narrowGrep!.description).not.toContain("`find`");
+			expect(narrow.tools.map(tool => tool.name)).not.toContain("find");
 		};
 		expectGrants();
 
 		const launch = await outcomeText(richBash!);
 		expect(launch).toContain("Service name must be");
 		expect(launch).not.toContain("Service launch is disabled");
-		expect(narrow.createGrepTool?.({})?.description).not.toContain("`find`");
-		expect(rich.createGrepTool?.({})?.description).toContain("Behavior/unknown symbol → `find`");
+		// The Cursor `pi_grep` factory builds `find`; SessionAdvisors withholds it from an advisor not granted `find`.
+		expect(rich.createGrepTool?.({})?.name).toBe("find");
 
 		await session.setActiveToolsByName(["read", "wait", "find"]);
 		expect(session.getActiveToolNames()).toEqual(expect.arrayContaining(["wait", "find"]));
