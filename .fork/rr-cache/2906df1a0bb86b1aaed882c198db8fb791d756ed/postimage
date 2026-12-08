@@ -1341,7 +1341,7 @@ async function findUnlistedSessionContinuation(
  */
 export async function findRecentSessionContinuation(
 	sessionPath: string,
-	storage: SessionStorage = new FileSessionStorage(),
+	storage: SessionStorage = await resolveSessionStorage(),
 ): Promise<SessionContinuation | undefined> {
 	const target = path.resolve(sessionPath);
 	const picked = await scanSessionFile(target, storage, false);
@@ -1690,7 +1690,7 @@ export function listStatedSessionFiles(where: {
 	sessionDir?: string;
 	sessionsRoot?: string;
 }): Promise<StatedSessionFile[]> {
-	const storage = new FileSessionStorage();
+	const storage = await resolveSessionStorage();
 	if (where.sessionDir) return newestSessionFiles(where.sessionDir, "*.jsonl", storage);
 	return newestSessionFiles(where.sessionsRoot ?? getSessionsDir(), "*/*.jsonl", storage);
 }
