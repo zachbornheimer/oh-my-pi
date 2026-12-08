@@ -1185,6 +1185,72 @@ export function cutsTurnOff(reason: postmortem.Reason | undefined): boolean {
 	}
 }
 
+/**
+ * Drops the `xd://` / `omp/` prefix a `/force` token may carry.
+ */
+function forcedToolBareName(token: string): string {
+	return token.replace(/^(?:xd:\/\/|omp\/)/, "");
+}
+
+/**
+ * The active tool a `/force` token names, accepting the `xd://` prefix and hyphen/underscore spellings.
+ *
+ * Returns `undefined` when no active tool matches, so the caller can report the name against the active set.
+ */
+function resolveForcedToolName(token: string, activeNames: readonly string[]): string | undefined {
+	const bare = forcedToolBareName(token);
+	const candidates = [token, bare, bare.replaceAll("-", "_"), bare.replaceAll("_", "-")];
+	for (const candidate of candidates) if (activeNames.includes(candidate)) return candidate;
+	const lowered = activeNames.map(name => name.toLowerCase());
+	for (const candidate of candidates) {
+		const index = lowered.indexOf(candidate.toLowerCase());
+		if (index >= 0) return activeNames[index];
+	}
+	return undefined;
+}
+
+/** Active tool names closest to an unknown `/force` token, best first; an unrelated name scores 0. */
+function closestForcedToolNames(token: string, activeNames: readonly string[], limit = 5): string[] {
+	const needle = forcedToolBareName(token).toLowerCase();
+	const needleParts = new Set(needle.split(/[^a-z0-9]+/).filter(Boolean));
+	const scored = activeNames.flatMap(name => {
+		const lower = name.toLowerCase();
+		let score: number;
+		if (lower === needle) score = 1000;
+		else if (lower.includes(needle) || needle.includes(lower)) score = 500 + Math.min(lower.length, needle.length);
+		else {
+			score = 0;
+			for (const part of lower.split(/[^a-z0-9]+/)) if (part && needleParts.has(part)) score += 20;
+			let prefix = 0;
+			while (prefix < lower.length && prefix < needle.length && lower[prefix] === needle[prefix]) prefix++;
+			score += prefix;
+		}
+		return score > 0 ? [{ name, score }] : [];
+	});
+	scored.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+	return scored.slice(0, limit).map(entry => entry.name);
+}
+
+/**
+ * What a `/force` of a name that is not an active tool reports.
+ *
+ * `Tool "<name>" is not currently active.` reads like a transient state, so a name that was never a
+ * tool looks like a tool that is merely switched off. Naming the closest active tools shows the fix.
+ */
+function unknownForcedToolMessage(token: string, activeNames: readonly string[]): string {
+	const quoted = closestForcedToolNames(token, activeNames).map(name => `\`${name}\``);
+	const closest =
+		quoted.length === 0
+			? ""
+			: quoted.length === 1
+				? ` The closest active tool is ${quoted[0]}.`
+				: ` The closest active tools are ${quoted.join(", ")}.`;
+	return (
+		`No tool is registered under the name "${token}", so nothing was forced.${closest}` +
+		" Run /force <tool> with one of those names, or tool_search for a tool by need."
+	);
+}
+
 export class AgentSession implements SettingsScope, AgentViewSession {
 	/**
 	 * Cross-thread identity token (`${homeThreadId}:${snowflake}`), unique per
@@ -4036,10 +4102,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * Returns the canonical registered name the force targets, so a headless
 	 * caller can verify the call happened.
 	 */
-	setForcedToolChoice(toolName: string): string {
-		const resolvedToolName = this.#tools.activateRegisteredToolForForce(toolName);
+	setForcedToolChoice(requestedName: string): string {
+		const activeNames = this.getActiveToolNames();
+		const toolName = resolveForcedToolName(requestedName, [...this.#tools.registry.keys(), ...activeNames]);
+		const resolvedToolName = toolName ? this.#tools.activateRegisteredToolForForce(toolName) : undefined;
 		if (!resolvedToolName) {
-			throw new Error(`Tool "${toolName}" is not currently active.`);
+			throw new Error(unknownForcedToolMessage(requestedName, activeNames));
 		}
 
 		const forced = buildNamedToolChoice(resolvedToolName, this.model);
