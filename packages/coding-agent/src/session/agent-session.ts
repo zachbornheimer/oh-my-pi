@@ -6721,6 +6721,56 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		ended?.resolve();
 	}
 
+<<<<<<< HEAD
+=======
+	/** Obligations `session_stop` hooks raised that no hook has cleared; any of them means the work is not done. */
+	get stopObligations(): readonly StopObligationRecord[] {
+		return this.#readStopObligationState().records;
+	}
+
+	/** `/obligations`: what is still owed plus what settled this session. Display only; no model reads it. */
+	get stopObligationState(): StopObligationState {
+		return this.#readStopObligationState();
+	}
+
+	/**
+	 * Cancel obligations on the user's explicit instruction (the `/obligations cancel` command). The issuing
+	 * hook hears of it on its next stop as `cancelled_obligations`. Never reachable from a model tool call.
+	 */
+	cancelStopObligations(selector: { id?: string; issuer?: string }): StopObligationRecord[] {
+		const cancelled = cancelStopObligations(this.#readStopObligationState(), selector);
+		if (cancelled.removed.length > 0) this.#writeStopObligationState(cancelled.state);
+		return cancelled.removed;
+	}
+
+	/**
+	 * Register a host subsystem's report of required work it knows is unfinished (a failed native task). Each stop
+	 * counts these like a hook's block: unchanged progress pauses the session, never a loop; only the host
+	 * ceasing to report one satisfies it. @returns a function that unregisters the provider.
+	 */
+	addHostStopHolds(provide: () => readonly HostStopHold[]): () => void {
+		this.#hostStopHolds.add(provide);
+		return () => {
+			this.#hostStopHolds.delete(provide);
+		};
+	}
+
+	#readStopObligationState(): StopObligationState {
+		const branch = this.sessionManager.getBranch();
+		for (let index = branch.length - 1; index >= 0; index--) {
+			const entry = branch[index];
+			if (entry?.type === "custom" && entry.customType === STOP_OBLIGATIONS_CUSTOM_TYPE) {
+				return parseStopObligationState(entry.data);
+			}
+		}
+		return EMPTY_STOP_OBLIGATION_STATE;
+	}
+
+	#writeStopObligationState(state: StopObligationState): void {
+		this.sessionManager.appendCustomEntry(STOP_OBLIGATIONS_CUSTOM_TYPE, state);
+	}
+
+>>>>>>> 2ff4a10ed1 (feat(slash-commands): listed stop obligations as settled or outstanding)
 	/** @returns true when a hidden session_stop continuation turn was scheduled. */
 	async #emitSessionStopEvent(
 		messages: AgentMessage[],

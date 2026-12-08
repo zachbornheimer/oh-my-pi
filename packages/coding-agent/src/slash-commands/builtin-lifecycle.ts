@@ -9,7 +9,12 @@ import { memoryStatsUnavailableMessage, resolveMemoryBackend } from "../memory-b
 import type { InteractiveModeContext } from "../modes/types";
 import { continuesConversation } from "../modes/utils/conversation-position";
 import { COMPACT_MODES, findCompactMode, type ParsedCompactArgs, parseCompactArgs } from "../session/compact-modes";
+<<<<<<< HEAD
 import { isInterruptReason, USER_INTERRUPT_LABEL } from "../session/messages";
+=======
+import { isInterruptReason } from "../session/messages";
+import { formatStopObligationListing } from "../session/stop-obligations";
+>>>>>>> 2ff4a10ed1 (feat(slash-commands): listed stop obligations as settled or outstanding)
 import { resolveResumableSession, resolveResumeTarget } from "../session/session-listing";
 import { announceSessionMove } from "../session/session-move-notice";
 import { toggleSessionPin, unpinSession } from "../session/session-pins";
@@ -581,6 +586,34 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 		},
 	},
 	{
+<<<<<<< HEAD
+=======
+		name: "obligations",
+		icon: "todo",
+		description: "Show required work a stop hook is still holding; `cancel [id]` is the user's explicit waiver",
+		inlineHint: "[cancel [id]]",
+		allowArgs: true,
+		handle: async (command, runtime) => {
+			const [verb = "", id] = command.args.trim().split(/\s+/);
+			if (verb === "cancel") {
+				const removed = runtime.session.cancelStopObligations(id ? { id } : {});
+				await runtime.output(
+					removed.length > 0
+						? `Cancelled by you: ${removed.map(record => record.id).join(", ")}.`
+						: "No matching obligation.",
+				);
+				return commandConsumed();
+			}
+			if (verb !== "") return usage("Usage: /obligations [cancel [id]]", runtime);
+			if (verb !== "") return usage("Usage: /obligations [cancel [id]]", runtime);
+			const listing = formatStopObligationListing(runtime.session.stopObligationState);
+			if (runtime.report) runtime.report("Obligations", listing);
+			else await runtime.output(listing);
+			return commandConsumed();
+		},
+	},
+	{
+>>>>>>> 2ff4a10ed1 (feat(slash-commands): listed stop obligations as settled or outstanding)
 		name: "btw",
 		icon: "question",
 		description: "Ask a side question, or browse this session's BTW history",
