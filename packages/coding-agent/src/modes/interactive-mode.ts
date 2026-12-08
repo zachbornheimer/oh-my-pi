@@ -4386,7 +4386,15 @@ export class InteractiveMode implements InteractiveModeContext {
 		const previous = this.#followedDefaultModel;
 		this.#followedDefaultModel = next;
 		if (!resolved.model || next === undefined) return;
-		if (defaultModelFollowAction({ previousDefault: previous, current, nextDefault: next }) !== "switch") return;
+		if (
+			defaultModelFollowAction({
+				previousDefault: previous,
+				current,
+				nextDefault: next,
+				fallbackFrom: this.session.activeRetryFallbackOriginalSelector,
+			}) !== "switch"
+		)
+			return;
 		const thinkingLevel = resolved.explicitThinkingLevel ? resolved.thinkingLevel : undefined;
 		if (this.session.isStreaming) {
 			this.#pendingModelSwitch = { model: resolved.model, thinkingLevel };
