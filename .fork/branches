@@ -6,7 +6,6 @@ feat/extension-ctx-restart-source-88c8dc4
 fix/skip-underscore-extension-files
 relay/zys-10234-3ff86e7ac4
 fix/chat-completions-claude-demoted-reasoning
-fix/session-info-current-ui
 fix/typed-text-import-declarations
 perf/startup-audit
 feat/port-unified-find
