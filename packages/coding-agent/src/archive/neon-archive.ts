@@ -429,7 +429,9 @@ export class NeonArchive {
 export async function withNeonArchive<T>(dsn: string, work: (archive: NeonArchive) => Promise<T>): Promise<T> {
 	const database = new Bun.SQL(dsn, { max: 1, connectionTimeout: 10, idleTimeout: 5 });
 	try {
-		await database.unsafe("SET statement_timeout = 15000");
+		// statement_timeout is a server setting only Postgres accepts; an embedded
+		// SQLite archive connection rejects the statement instead of bounding it.
+		if (/^postgres(?:ql)?:/i.test(dsn)) await database.unsafe("SET statement_timeout = 15000");
 		return await work(new NeonArchive(database));
 	} catch (error) {
 		throw new ToolError(`Reading durable archive failed: ${error instanceof Error ? error.message : String(error)}`);
