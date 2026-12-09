@@ -807,6 +807,7 @@ export class ExtensionRunner {
 	 * pressure. Drained in {@link initialize} once the runtime/UI context is wired.
 	 */
 	#pendingMcpNotifications: Array<Omit<McpNotificationEvent, "type">> = [];
+	/** Receives each `session_stop` handler's outcome during one {@link emitSessionStop} pass. */
 
 	/**
 	 * Timers scheduled by extensions through the sanctioned `ctx.setInterval` /
@@ -1727,6 +1728,7 @@ export class ExtensionRunner {
 		const execute = actionOwner?.stopActions?.get(name);
 		return execute ? (args, signal) => execute(args, signal, this.createContext()) : undefined;
 	}
+
 	getRegisteredTool(name: string): RegisteredTool | undefined {
 		for (let index = this.extensions.length - 1; index >= 0; index -= 1) {
 			const tool = this.extensions[index]?.tools.get(name);
@@ -2858,9 +2860,7 @@ export class ExtensionRunner {
 						event.type === "session_stop"
 							? (_kind, message) => {
 									stopHandlerError = message;
-									return gateIssuer
-										? completionHookFailure(`Completion hook failed: ${message}`)
-										: (undefined as never);
+									return gateIssuer ? completionHookFailure(`Completion hook failed: ${message}`) : undefined;
 								}
 							: undefined,
 						signal,
@@ -2901,7 +2901,6 @@ export class ExtensionRunner {
 					if (event.type === "session_stop" && handlerResult) {
 						const stopResult = handlerResult as SessionStopEventResult;
 						if (stopResult.decision === "block") {
-							// The host, not the handler, says who raised the block: only that extension can clear it.
 							return {
 								...stopResult,
 								...(result && {
