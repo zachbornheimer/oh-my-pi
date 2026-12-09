@@ -1,15 +1,7 @@
 import * as path from "node:path";
 import { expect, vi } from "bun:test";
 import type { Agent } from "@oh-my-pi/pi-agent-core";
-import type {
-	Api,
-	AssistantMessage,
-	Context,
-	FetchImpl,
-	Message,
-	Model,
-	ModelUsageHealth,
-} from "@oh-my-pi/pi-ai";
+import type { Api, AssistantMessage, Context, FetchImpl, Message, Model, ModelUsageHealth } from "@oh-my-pi/pi-ai";
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import type { MockResponse } from "@oh-my-pi/pi-ai/providers/mock";
@@ -441,7 +433,8 @@ export function routedFallback(h: RetryFallbackHarness, model: Model<Api>, role:
 }
 
 export const LITELLM_CHAINS = { "litellm/Qwen3.8-27B": ["litellm/Qwen3.8-27B-hetzner"] };
-export const chainWarning = (selector: string) => `Fallback chain for role 'default' references unknown model: ${selector}`;
+export const chainWarning = (selector: string) =>
+	`Fallback chain for role 'default' references unknown model: ${selector}`;
 
 /** Session on `registry` whose only relevant config is its fallback chains; its agent never runs. */
 export function chainSession(

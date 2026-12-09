@@ -108,7 +108,10 @@ import { type MockResponse, createMockModel } from "@oh-my-pi/pi-ai/providers/mo
 import { mockSchedulerWaitWithClock } from "./helpers/mock-scheduler-clock";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { parseModelPattern, formatModelStringWithRouting } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
-import { validateRetryFallbackChains, type ServingModel } from "@oh-my-pi/pi-coding-agent/session/retry-fallback-chains";
+import {
+	validateRetryFallbackChains,
+	type ServingModel,
+} from "@oh-my-pi/pi-coding-agent/session/retry-fallback-chains";
 import type { ConfiguredThinkingLevel } from "@oh-my-pi/pi-coding-agent/utils/render-utils";
 import { scheduler } from "node:timers/promises";
 import { writeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
@@ -122,8 +125,6 @@ const RESERVE_CONFIRM = { ...USAGE_AWARE, "retry.usageReservePolicy": "confirm" 
 const RESERVE_AUTO = { ...USAGE_AWARE, "retry.usageReservePolicy": "auto" };
 
 const FAIL_CLOSED = { "retry.usageAwareFallback": true, "retry.usageReservePolicy": "fail-closed" };
-
-
 
 const OPUS = "anthropic/claude-opus-4-5";
 const CODEX_SOL = "openai-codex/gpt-5.6-sol";
@@ -142,7 +143,6 @@ const ANTHROPIC_TPM_429: MockResponse = {
 	throw: '429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your organization\'s rate limit of 10,000,000 input tokens per minute (org: test-org, model: claude-sonnet-4-5). Reduce the prompt length or the maximum tokens requested, or try again later."}} retry-after-ms=1',
 };
 
-
 const COOLDOWN_REVERT = { "retry.fallbackRevertPolicy": "cooldown-expiry" };
 const COMPACTING = {
 	"compaction.enabled": true,
@@ -155,11 +155,8 @@ const COMPACTING = {
 const BIG_TEXT = "lorem ipsum ".repeat(5000);
 const GLM = "openrouter/z-ai/glm-4.7";
 
-
-
 const GEMINI_1_5 = "google/gemini-1.5-flash";
 const MALFORMED_FUNCTION_CALL = "Generation failed with finish reason: MALFORMED_FUNCTION_CALL";
-
 
 interface SagaWriteFailure {
 	name: string;
@@ -858,13 +855,17 @@ describe("AgentSession retry fallback", () => {
 		const probeStarted = Promise.withResolvers<void>();
 		const releaseProbe = Promise.withResolvers<void>();
 		let blockNextProbe = false;
-		stubUsageHealth(h.registry, () => healthyUsage(), async () => {
-			if (blockNextProbe) {
-				blockNextProbe = false;
-				probeStarted.resolve();
-				await releaseProbe.promise;
-			}
-		});
+		stubUsageHealth(
+			h.registry,
+			() => healthyUsage(),
+			async () => {
+				if (blockNextProbe) {
+					blockNextProbe = false;
+					probeStarted.resolve();
+					await releaseProbe.promise;
+				}
+			},
+		);
 		const { session, contexts } = h.fallback({
 			settings: USAGE_AWARE,
 			respond: gatedFirstReply(streamStarted, firstReply.promise),
@@ -981,7 +982,9 @@ describe("AgentSession retry fallback", () => {
 
 	it("rechecks fail-closed usage health when prompt setup changes the model", async () => {
 		const setupTarget = bundled("anthropic/claude-sonnet-4-6");
-		const { health, checks } = stubUsageHealth(h.registry, (_provider, modelId) => usageReport(modelId === setupTarget.id));
+		const { health, checks } = stubUsageHealth(h.registry, (_provider, modelId) =>
+			usageReport(modelId === setupTarget.id),
+		);
 		const created = Promise.withResolvers<AgentSession>();
 		const extensionRunner = {
 			emit: vi.fn().mockResolvedValue(undefined),
