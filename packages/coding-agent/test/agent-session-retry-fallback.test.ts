@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "bun:test";
 import {
 	Effort,
 	type ModelUsageHealth,
+	type AssistantMessage,
 	type Api,
 	type Model,
 	type ToolCall,
@@ -60,6 +61,8 @@ import {
 	copilotLongContextPair,
 	cyberRefusal,
 	developerText,
+	depleteUsageOf,
+	healthyUsage,
 	depletedUsage,
 	finalizeAnthropic429,
 	gatedFirstReply,
@@ -86,7 +89,7 @@ import {
 	routedFallback,
 	routedSelector,
 	servedBy,
-	stubAnthropicUsageHealth,
+	stubAnthropicUsageHealth as stubAnthropicUsage,
 	stubUsageHealth,
 	subscriptionAtReserve,
 	subscriptionWithRunway,
@@ -105,7 +108,7 @@ import { type MockResponse, createMockModel } from "@oh-my-pi/pi-ai/providers/mo
 import { mockSchedulerWaitWithClock } from "./helpers/mock-scheduler-clock";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { parseModelPattern, formatModelStringWithRouting } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
-import { validateRetryFallbackChains } from "@oh-my-pi/pi-coding-agent/session/retry-fallback-chains";
+import { validateRetryFallbackChains, type ServingModel } from "@oh-my-pi/pi-coding-agent/session/retry-fallback-chains";
 import type { ConfiguredThinkingLevel } from "@oh-my-pi/pi-coding-agent/utils/render-utils";
 import { scheduler } from "node:timers/promises";
 import { writeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
@@ -1012,6 +1015,8 @@ describe("AgentSession retry fallback", () => {
 				await releaseHealth.promise;
 			},
 		);
+
+		const { session, requested } = h.fallback({ settings: FAIL_CLOSED });
 
 		const prompting = session.prompt("Change models during preflight");
 		await healthStarted.promise;

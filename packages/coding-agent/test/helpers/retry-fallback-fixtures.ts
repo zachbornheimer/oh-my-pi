@@ -122,6 +122,18 @@ export function stubUsageHealth(
 	return { health, checks };
 }
 
+/** Report `depletedId` as depleted and every other model healthy; returns the model ids checked. */
+export function depleteUsageOf(h: RetryFallbackHarness, depletedId: string): string[] {
+	const checks: string[] = [];
+	vi.spyOn(h.registry.authStorage.health, "model").mockImplementation(async (_provider, options) => {
+		checks.push(options.modelId ?? "");
+		return options.modelId === depletedId
+			? { state: "depleted", accounts: [account(1, "depleted")] }
+			: { state: "healthy", accounts: [] };
+	});
+	return checks;
+}
+
 /** Stubs pooled usage health: anthropic reports `anthropic()`; every other provider is healthy. */
 export function stubAnthropicUsageHealth(registry: ModelRegistry, anthropic: () => ModelUsageHealth) {
 	return vi
