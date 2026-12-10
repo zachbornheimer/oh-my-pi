@@ -33,6 +33,7 @@ import type {
 	Extension,
 	ExtensionActions,
 	ExtensionContextActions,
+	ExtensionError,
 	ExtensionCustomFactory,
 	ExtensionCustomOptions,
 	ExtensionMode,
@@ -63,7 +64,6 @@ import { EvalTool } from "@oh-my-pi/pi-coding-agent/tools/eval";
 import { getProjectAgentDir, logger, TempDir } from "@oh-my-pi/pi-utils";
 import { createAssistantMessage } from "./helpers/agent-session-setup";
 import {
-	collectErrors,
 	installRecorder,
 	loadRunnerFixture,
 	loadTestExtensions as loadExtensionsFor,
@@ -2794,7 +2794,8 @@ describe("ExtensionRunner", () => {
 					session_switch: () => seen.push("observer:session_switch"),
 				}),
 			]);
-			const errors = collectErrors(runner);
+			const errors: ExtensionError[] = [];
+			runner.onError(error => errors.push(error));
 
 			await runner.emit({ type: "agent_end", messages: [] });
 			expect(errors).toEqual([]);
@@ -2818,7 +2819,8 @@ describe("ExtensionRunner", () => {
 					},
 				}),
 			]);
-			const errors = collectErrors(runner);
+			const errors: ExtensionError[] = [];
+			runner.onError(error => errors.push(error));
 
 			const emittedAt = performance.now();
 			await Promise.all(
@@ -2924,7 +2926,8 @@ describe("ExtensionRunner", () => {
 		it("contains throwing interval and timeout callbacks instead of letting them escape as uncaughtException", () => {
 			vi.useFakeTimers();
 			const runner = bareRunner();
-			const errors = collectErrors(runner);
+			const errors: ExtensionError[] = [];
+			runner.onError(error => errors.push(error));
 			const ctx = runner.createContext();
 			let ticks = 0;
 			ctx.setInterval(() => {

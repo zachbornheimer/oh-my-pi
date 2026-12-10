@@ -48,32 +48,27 @@ export interface RunnerEnv {
 	modelRegistry: ModelRegistry;
 }
 
-export const collectErrors = (runner: ExtensionRunner): ExtensionError[] => {
-	const errors: ExtensionError[] = [];
-	runner.onError(error => errors.push(error));
-	return errors;
-};
-
-/** Whether a file name is a module the loader imports. */
-const isExtensionSource = (name: string): boolean => name.endsWith(".ts") || name.endsWith(".js");
-
-/** Whether `candidate` is `root` itself or a path inside it. */
-const isInside = (root: string, candidate: string): boolean => {
+/**
+ * Whether `candidate` is `root` itself or a path inside it. Compared by path segment: a `startsWith("..")` test
+ * rejects a legitimate child named `..cache`.
+ */
+const isWithinDirectory = (root: string, candidate: string): boolean => {
 	const relative = path.relative(path.resolve(root), path.resolve(candidate));
-	return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+	const [first] = relative.split(path.sep);
+	return relative === "" || (first !== ".." && !path.isAbsolute(relative));
 };
 
-/** Whether `candidate` sits under any of `roots`. */
-const isScopedToRoots = (roots: readonly string[], candidate: string): boolean =>
-	roots.some(root => isInside(root, candidate));
-/** Loads the extensions in `env.extensionsDir` (name order) plus `configuredPaths`, scoped to those roots. */
+/**
+ * Loads the extensions in `env.extensionsDir` (name order) plus `configuredPaths`. The loader also returns
+ * extensions from the host's own config roots, so the test keeps only what it asked for.
+ */
 export const loadTestExtensions = async (
 	env: RunnerEnv,
 	configuredPaths: string[] = [],
 ): Promise<LoadExtensionsResult> => {
 	const discoveredPaths = fs
 		.readdirSync(env.extensionsDir, { withFileTypes: true })
-		.filter(entry => entry.isFile() && isExtensionSource(entry.name))
+		.filter(entry => entry.isFile() && (entry.name.endsWith(".ts") || entry.name.endsWith(".js")))
 		.map(entry => path.join(env.extensionsDir, entry.name))
 		.sort();
 	const explicitPaths = configuredPaths.map(configuredPath => path.resolve(env.cwd, configuredPath));
@@ -81,8 +76,8 @@ export const loadTestExtensions = async (
 	const roots = [env.extensionsDir, ...explicitPaths];
 	return {
 		...result,
-		extensions: result.extensions.filter(extension => isScopedToRoots(roots, extension.path)),
-		errors: result.errors.filter(error => isScopedToRoots(roots, error.path)),
+		extensions: result.extensions.filter(extension => roots.some(root => isWithinDirectory(root, extension.path))),
+		errors: result.errors.filter(error => roots.some(root => isWithinDirectory(root, error.path))),
 	};
 };
 
@@ -110,5 +105,7 @@ export const loadRunnerFixture = async (
 	for (const name in files) fs.writeFileSync(path.join(env.extensionsDir, name), files[name]);
 	const loaded = await loadTestExtensions(env);
 	const runner = makeRunner(env, loaded, options);
-	return { runner, loaded, errors: collectErrors(runner) };
+	const errors: ExtensionError[] = [];
+	runner.onError(error => errors.push(error));
+	return { runner, loaded, errors };
 };
