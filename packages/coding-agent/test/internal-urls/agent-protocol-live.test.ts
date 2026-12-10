@@ -304,4 +304,18 @@ describe("agent:// JSON-path reads of a published run without JSON", () => {
 		expect(error?.message).toContain("agent://4242/Builder/output");
 		expect(error?.message).toContain("agent://4242/Builder for the text");
 	});
+
+	it("names a numeric agent id without inventing a pid prefix", async () => {
+		registerSub("123", "Main", liveSession([]), "idle");
+		await Bun.write(path.join(artifactsDir, "123.md"), "digits are an id here, not a pid");
+
+		const error = await InternalUrlRouter.instance()
+			.resolve("agent://123/summary", { sessionFile: rootSessionFile })
+			.then(
+				() => undefined,
+				(err: unknown) => err as Error,
+			);
+
+		expect(error?.message).toContain("agent://123/summary is not a field of agent://123:");
+	});
 });
