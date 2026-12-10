@@ -100,8 +100,8 @@ export function resolveImageQuestionModel(session: ToolSession): ResolvedImageQu
 	if (!model && offline) {
 		throw new ToolError(
 			offlineProvider
-				? `Offline mode (models.offline) keeps image questions on the active model's provider (${offlineProvider}), which has no image-capable model.`
-				: "Offline mode (models.offline) keeps image questions on the active model's provider, and there is no active model.",
+				? `Offline mode (models.offline) keeps image questions on the active model's provider (${offlineProvider}), which has no image-capable model. Configure a vision-capable model for modelRoles.vision.`
+				: "Offline mode (models.offline) keeps image questions on the active model's provider, and there is no active model. Configure a vision-capable model for modelRoles.vision.",
 		);
 	}
 	if (!model) {
