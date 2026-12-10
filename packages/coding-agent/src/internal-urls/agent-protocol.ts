@@ -635,9 +635,15 @@ export class AgentProtocolHandler implements ProtocolHandler {
 			if (!parsed) {
 				try {
 					jsonValue = JSON.parse(rawContent);
-				} catch (err) {
-					const message = err instanceof Error ? err.message : String(err);
-					throw new Error(`Output ${outputId} is not valid JSON: ${message}`);
+				} catch {
+					// A JSON-path read of a run that published prose: the selector cannot
+					// resolve, so name it and the reads that serve the text. Blaming the
+					// payload sent readers hunting for a corruption that is not there.
+					const provenance = `agent://${outputId}`;
+					throw new Error(
+						`${provenance}/${decodedSegments.join("/")} is not a field of ${provenance}: the run published no JSON output. ` +
+							`Read ${provenance} for the text, or ${provenance}:1-80 and ${provenance}:raw for lines.`,
+					);
 				}
 			}
 

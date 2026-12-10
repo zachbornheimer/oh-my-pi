@@ -218,3 +218,63 @@ describe("agent:// for agents without a published output", () => {
 		expect(error?.message).not.toContain("Unrelated");
 	});
 });
+
+// Regression (ZYS-13842): a JSON-path read of a markdown-only run answered
+// "Output <id> is not valid JSON", which reads as a corrupted payload rather
+// than a selector that cannot resolve. Name the agent, the requested path, and
+// the reads that serve the published prose.
+describe("agent:// JSON-path reads of a published run without JSON", () => {
+	beforeEach(async () => {
+		reset();
+		tempDir = TempDir.createSync("@omp-agent-live-");
+		rootSessionFile = path.join(tempDir.path(), "session.jsonl");
+		artifactsDir = rootSessionFile.slice(0, -6);
+		await fs.mkdir(artifactsDir, { recursive: true });
+		AgentRegistry.global().register({
+			id: "Main",
+			displayName: "main",
+			kind: "main",
+			session: liveSession([]),
+			sessionFile: rootSessionFile,
+		});
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+		reset();
+		tempDir.removeSync();
+	});
+
+	it("names the agent, the requested path and the reads that serve prose", async () => {
+		registerSub("Builder", "Main", liveSession([assistantText("report attached")]), "idle");
+		await Bun.write(path.join(artifactsDir, "Builder.md"), "The report summarises the run.");
+
+		const error = await InternalUrlRouter.instance()
+			.resolve("agent://Builder/output", { sessionFile: rootSessionFile })
+			.then(
+				() => undefined,
+				(err: unknown) => err as Error,
+			);
+
+		expect(error?.message).toContain("agent://Builder/output");
+		expect(error?.message).toContain("agent://Builder for the text");
+		expect(error?.message).toContain("agent://Builder:1-80");
+		expect(error?.message).toContain("agent://Builder:raw");
+		expect(error?.message).not.toMatch(/not valid JSON/i);
+	});
+
+	it("still extracts a JSON field and still reports a missing key as a JSON path miss", async () => {
+		registerSub("Builder", "Main", liveSession([]), "idle");
+		await Bun.write(path.join(artifactsDir, "Builder.md"), JSON.stringify({ summary: "ok" }));
+
+		const present = await InternalUrlRouter.instance().resolve("agent://Builder/summary", {
+			sessionFile: rootSessionFile,
+		});
+		expect(present.content).toBe("ok");
+
+		const missing = await InternalUrlRouter.instance().resolve("agent://Builder/absent", {
+			sessionFile: rootSessionFile,
+		});
+		expect(missing.notes).toContain("JSON path not found");
+	});
+});
