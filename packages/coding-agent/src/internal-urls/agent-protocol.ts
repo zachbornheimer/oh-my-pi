@@ -636,12 +636,15 @@ export class AgentProtocolHandler implements ProtocolHandler {
 				try {
 					jsonValue = JSON.parse(rawContent);
 				} catch {
-					// A JSON-path read of a run that published prose: the selector cannot
-					// resolve, so name it and the reads that serve the text. Blaming the
-					// payload sent readers hunting for a corruption that is not there.
-					const provenance = `agent://${outputId}`;
+					// A JSON-path read whose payload this instance cannot read as JSON:
+					// the selector cannot resolve, so name it and the reads that serve
+					// the text instead of blaming the payload. A cross-instance URL keeps
+					// its pid, so the guidance points at the peer asked about.
+					const host = url.rawHost || url.hostname;
+					const authority = /^\d+$/.test(host) ? `${host}/${outputId}` : outputId;
+					const provenance = `agent://${authority}`;
 					throw new Error(
-						`${provenance}/${decodedSegments.join("/")} is not a field of ${provenance}: the run published no JSON output. ` +
+						`${provenance}/${decodedSegments.join("/")} is not a field of ${provenance}: the run published no readable JSON output. ` +
 							`Read ${provenance} for the text, or ${provenance}:1-80 and ${provenance}:raw for lines.`,
 					);
 				}

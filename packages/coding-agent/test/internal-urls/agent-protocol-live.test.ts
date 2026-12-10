@@ -277,4 +277,31 @@ describe("agent:// JSON-path reads of a published run without JSON", () => {
 		});
 		expect(missing.notes).toContain("JSON path not found");
 	});
+
+	it("keeps the peer's pid in the reads it names", async () => {
+		registerSub("Builder", "Main", liveSession([]), "idle");
+		const peer = {
+			pid: 4242,
+			status: "running",
+			sessionFile: rootSessionFile,
+			agents: [{ id: "Builder", status: "idle", sessionFile: path.join(artifactsDir, "Builder.jsonl") }],
+		};
+		vi.spyOn(mesh, "agentMesh").mockReturnValue({
+			peer: (pid: number) => (pid === peer.pid ? peer : undefined),
+		} as never);
+		await Bun.write(path.join(artifactsDir, "Builder.md"), "prose from the peer");
+
+		const error = await InternalUrlRouter.instance()
+			.resolve("agent://4242/Builder/output", {
+				sessionFile: rootSessionFile,
+				settings: Settings.isolated({ "task.crossInstance": true }),
+			})
+			.then(
+				() => undefined,
+				(err: unknown) => err as Error,
+			);
+
+		expect(error?.message).toContain("agent://4242/Builder/output");
+		expect(error?.message).toContain("agent://4242/Builder for the text");
+	});
 });
