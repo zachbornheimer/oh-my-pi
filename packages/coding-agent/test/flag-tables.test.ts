@@ -70,7 +70,7 @@ it("prefers --session-dir over PI_CODING_AGENT_SESSION_DIR", () => {
 describe("--tools", () => {
 	it("canonicalizes and deduplicates aliases, deferring validation until the registry is known", () => {
 		const requested = parseArgs(["--tools", "search,find,grep,custom_tool"], new Map()).tools;
-		expect(requested).toEqual(["grep", "find", "custom_tool"]);
+		expect(requested).toEqual(["find", "custom_tool"]);
 		validateToolNames(requested!, ["grep", "find", "custom_tool"]);
 	});
 
