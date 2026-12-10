@@ -1831,7 +1831,7 @@ export interface ContextEventResult {
 /** Required handlers gate publication; undefined approves unchanged content. */
 export interface AssistantMessageHandlerOptions {
 	required?: boolean;
-	/** Positive finite milliseconds, at most 120000; defaults to the host handler budget. */
+	/** Positive finite milliseconds, at most 300000 (five minutes); defaults to the host handler budget. */
 	timeoutMs?: number;
 }
 /**

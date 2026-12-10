@@ -250,9 +250,9 @@ class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 			if (event !== "assistant_message") throw new Error("Handler options are only supported for assistant_message");
 			if (
 				options.timeoutMs !== undefined &&
-				(!Number.isFinite(options.timeoutMs) || options.timeoutMs <= 0 || options.timeoutMs > 120_000)
+				(!Number.isFinite(options.timeoutMs) || options.timeoutMs <= 0 || options.timeoutMs > 300_000)
 			) {
-				throw new Error("assistant_message timeoutMs must be positive, finite, and at most 120000ms");
+				throw new Error("assistant_message timeoutMs must be positive, finite, and at most 300000ms");
 			}
 			this.extension.assistantMessageHandlerOptions ??= new Map();
 			this.extension.assistantMessageHandlerOptions.set(registered, { ...options });

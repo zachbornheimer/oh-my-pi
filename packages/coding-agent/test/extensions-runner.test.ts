@@ -617,6 +617,17 @@ describe("ExtensionRunner", () => {
 			expect((rec[0] as unknown as AbortSignal).aborted).toBe(true);
 		});
 
+		it("assistant_message accepts a five minute handler budget and refuses one above it", async () => {
+			const ok = await setup({
+				"five-minutes.ts": ext(`pi.on("assistant_message", () => {}, { required: true, timeoutMs: 300000 });`),
+			});
+			expect(ok.loaded.errors).toEqual([]);
+			const tooLong = await setup({
+				"too-long.ts": ext(`pi.on("assistant_message", () => {}, { required: true, timeoutMs: 300001 });`),
+			});
+			expect(tooLong.loaded.errors.map(error => error.error)).toEqual([expect.stringContaining("at most 300000ms")]);
+		});
+
 		it("required assistant rewrite accepts clear and chains a valid text replacement", async () => {
 			const { runner } = await setup({
 				"required.ts": ext(`pi.on("assistant_message", () => {}, { required: true });
