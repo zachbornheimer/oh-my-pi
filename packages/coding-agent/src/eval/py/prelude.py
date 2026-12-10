@@ -246,9 +246,18 @@ if "__omp_prelude_loaded__" not in globals():
             if query:
                 try:
                     json_value = json.loads(raw_content)
-                except json.JSONDecodeError as e:
-                    _emit_status("output", id=output_id, error=f"Not valid JSON: {e}")
-                    raise ValueError(f"Output {output_id} is not valid JSON: {e}")
+                except json.JSONDecodeError:
+                    # A prose payload cannot answer a JSON-path query: name the id, the
+                    # requested path and the reads that serve the text.
+                    _emit_status(
+                        "output",
+                        id=output_id,
+                        error=f"Query not applicable: {output_id} holds prose, not JSON",
+                    )
+                    raise ValueError(
+                        f"Output {output_id} holds prose, not JSON, so the query {query!r} cannot resolve. "
+                        f"Read the text with output({output_id!r}) or a line window with output({output_id!r}, offset=1, limit=80)."
+                    )
 
                 # Apply jq-like query
                 result_value = _apply_query(json_value, query)

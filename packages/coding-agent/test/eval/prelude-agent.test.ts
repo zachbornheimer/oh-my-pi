@@ -240,10 +240,19 @@ describe("eval js output() options (issue #17455)", () => {
 		});
 		for (const [code, error] of [
 			[`output("Scout", { offset: 4001 })`, "Offset 4001 is beyond end of output (4000 lines) for Scout"],
-			[`output("Scout", { query: ".x" })`, "Output Scout is not valid JSON"],
+			[`output("Scout", { query: ".x" })`, /Output Scout holds prose, not JSON/],
 			[`output("Report", { query: ".files", limit: 1 })`, "query cannot be combined with offset/limit"],
 		]) {
 			await expect(out(code!)).rejects.toThrow(error);
+
+		const prose = await out(`output("Scout", { query: ".x" })`).then(
+			() => undefined,
+			(error: Error) => error,
+		);
+		expect(prose?.message).toContain("Output Scout");
+		expect(prose?.message).toContain('".x"');
+		expect(prose?.message).toContain('output("Scout", { offset, limit })');
+		expect(prose?.message).not.toMatch(/valid JSON/i);
 		}
 	});
 

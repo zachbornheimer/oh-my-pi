@@ -212,8 +212,12 @@ if (!globalThis.__omp_js_prelude_loaded__) {
 			let value;
 			try {
 				value = JSON.parse(published ?? content);
-			} catch (error) {
-				throw new Error(`Output ${id} is not valid JSON: ${error.message}`);
+			} catch {
+				// A prose payload cannot answer a JSON-path query: name the id, the requested
+				// path and the reads that serve the text rather than calling the output corrupt.
+				throw new Error(
+					`Output ${id} holds prose, not JSON, so the query "${query}" cannot resolve. Read the text with output("${id}") or a line window with output("${id}", { offset, limit }).`,
+				);
 			}
 			selected = JSON.stringify(applyQuery(value, query), null, 2) ?? "null";
 		} else if (!isNil(offset) || !isNil(limit)) {
