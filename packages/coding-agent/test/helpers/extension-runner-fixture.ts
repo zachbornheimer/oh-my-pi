@@ -14,20 +14,18 @@ import type { MemoryRuntimeContext } from "@oh-my-pi/pi-coding-agent/memory-back
 import type { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 
 /**
- * Extensions load into this process from source strings, so they cannot close over test variables. They reach
- * this object as `globalThis.__recorder`; the slot is the only global the suite uses.
+ * The recorder the inline extension sources reach as `globalThis.__recorder`. Extensions load into this process
+ * from source strings, so they cannot close over test variables and this slot is the only return channel. A
+ * scenario adds its own handshake fields at its own call site — `installRecorder<{ gate?: Promise<void> }>()` —
+ * so no scenario name lives in this shared contract.
  */
 export interface Recorder {
 	/** Everything the inline extensions pushed, in order. */
 	log: unknown[];
-	/** Resolved by a test to release a `link_activate` handler waiting on the user. */
-	linkRelease?: Promise<void>;
-	/** Resolved by an extension handler once it is running. */
-	started?: PromiseWithResolvers<void>;
 }
 
-export const installRecorder = (): Recorder => {
-	const recorder: Recorder = { log: [] };
+export const installRecorder = <T extends Record<string, unknown> = {}>(scenario?: T): Recorder & T => {
+	const recorder = { log: [], ...scenario } as Recorder & T;
 	Reflect.set(globalThis, "__recorder", recorder);
 	return recorder;
 };
@@ -56,6 +54,18 @@ export const collectErrors = (runner: ExtensionRunner): ExtensionError[] => {
 	return errors;
 };
 
+/** Whether a file name is a module the loader imports. */
+const isExtensionSource = (name: string): boolean => name.endsWith(".ts") || name.endsWith(".js");
+
+/** Whether `candidate` is `root` itself or a path inside it. */
+const isInside = (root: string, candidate: string): boolean => {
+	const relative = path.relative(path.resolve(root), path.resolve(candidate));
+	return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+};
+
+/** Whether `candidate` sits under any of `roots`. */
+const isScopedToRoots = (roots: readonly string[], candidate: string): boolean =>
+	roots.some(root => isInside(root, candidate));
 /** Loads the extensions in `env.extensionsDir` (name order) plus `configuredPaths`, scoped to those roots. */
 export const loadTestExtensions = async (
 	env: RunnerEnv,
@@ -63,21 +73,16 @@ export const loadTestExtensions = async (
 ): Promise<LoadExtensionsResult> => {
 	const discoveredPaths = fs
 		.readdirSync(env.extensionsDir, { withFileTypes: true })
-		.filter(entry => entry.isFile() && (entry.name.endsWith(".ts") || entry.name.endsWith(".js")))
+		.filter(entry => entry.isFile() && isExtensionSource(entry.name))
 		.map(entry => path.join(env.extensionsDir, entry.name))
 		.sort();
 	const explicitPaths = configuredPaths.map(configuredPath => path.resolve(env.cwd, configuredPath));
 	const result = await loadExtensions([...discoveredPaths, ...explicitPaths], env.cwd);
-	const testRoots = [env.extensionsDir, ...explicitPaths];
-	const isTestScoped = (candidate: string): boolean =>
-		testRoots.some(root => {
-			const relative = path.relative(path.resolve(root), path.resolve(candidate));
-			return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
-		});
+	const roots = [env.extensionsDir, ...explicitPaths];
 	return {
 		...result,
-		extensions: result.extensions.filter(extension => isTestScoped(extension.path)),
-		errors: result.errors.filter(error => isTestScoped(error.path)),
+		extensions: result.extensions.filter(extension => isScopedToRoots(roots, extension.path)),
+		errors: result.errors.filter(error => isScopedToRoots(roots, error.path)),
 	};
 };
 

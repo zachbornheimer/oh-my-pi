@@ -495,7 +495,8 @@ describe("ExtensionRunner", () => {
 
 		it("lets a link_activate handler run past the event-handler timeout, as a command would", async () => {
 			const release = Promise.withResolvers<void>();
-			recorder.linkRelease = release.promise;
+			const gate = recorder as Recorder & { linkRelease?: Promise<void> };
+			gate.linkRelease = release.promise;
 			{
 				const { runner, errors } = await setup(
 					{
@@ -747,7 +748,8 @@ describe("ExtensionRunner", () => {
 
 		it("returns completed rewrites without awaiting or accepting a handler after abort", async () => {
 			const started = Promise.withResolvers<void>();
-			recorder.started = started;
+			const gate = recorder as Recorder & { started?: PromiseWithResolvers<void> };
+			gate.started = started;
 			{
 				const { runner } = await setup({
 					"abort.ts": ext(`
