@@ -1,11 +1,10 @@
 /**
- * Shared plumbing for the ExtensionRunner suite: runner/extension loading, the typed recorder that inline
- * extension sources write to, and fake-timer + microtask helpers.
+ * Shared fixture plumbing for the ExtensionRunner suite: the typed recorder the inline extension sources
+ * write to, extension loading scoped to the test's roots, runner construction and error collection.
  */
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { vi } from "bun:test";
 import type { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { loadExtensions } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
@@ -13,72 +12,6 @@ import { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensi
 import type { ExtensionError, LoadExtensionsResult } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import type { MemoryRuntimeContext } from "@oh-my-pi/pi-coding-agent/memory-backend/types";
 import type { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-
-/** Microtask turns drained after a timer fires: enough for the runner's timeout promise chain to settle. */
-const MICROTASK_TURNS_AFTER_TIMER = 10;
-
-/** Awaits `turns` microtask turns. */
-export const drainMicrotasks = async (turns = MICROTASK_TURNS_AFTER_TIMER): Promise<void> => {
-	for (let turn = 0; turn < turns; turn++) await Promise.resolve();
-};
-
-/**
- * Under fake timers: advances the clock by `ms`, flushes the microtasks and zero-delay timers that follow,
- * and reports whether `promise` has settled (resolved or rejected) by then.
- */
-export const settleWithin = async (promise: Promise<unknown>, ms: number): Promise<boolean> => {
-	let settled = false;
-	void promise.then(
-		() => {
-			settled = true;
-		},
-		() => {
-			settled = true;
-		},
-	);
-	vi.advanceTimersByTime(ms);
-	await drainMicrotasks();
-	vi.advanceTimersByTime(0);
-	await drainMicrotasks();
-	return settled;
-};
-
-/** What the `ext-approval.ts` extension observes and is told to do, shared with the test through the recorder. */
-export interface ApprovalProbe {
-	requested: Array<{
-		approvalId: string;
-		toolCallId: string;
-		prompt: { session?: string };
-		safetyChecks: boolean;
-		answerable: boolean;
-	}>;
-	resolved: Array<{ approved: boolean; by: string; reason?: string }>;
-	ctx?: {
-		resolveToolApproval(id: string, answer: unknown): boolean;
-		getPendingToolApprovals(): Array<{ toolCallId: string }>;
-	};
-	/** Answer given inside the requested handler, if any. */
-	inHandler?: unknown;
-	inHandlerResult?: boolean;
-	/** Runs at the end of the requested handler. */
-	afterHandler?: () => void;
-	/** The requested handler awaits this before returning, like a remote round-trip. */
-	hold?: Promise<void>;
-	/** Runs in the resolved handler. */
-	onResolved?: () => void;
-	/** Runs first in the requested handler, with the event it received. */
-	mutate?: (event: {
-		prompt: { full: string; session?: string; grants?: unknown[] };
-		signal?: AbortSignal;
-	}) => void;
-	/** When set, the handler answers the moment the call's signal aborts, and stores the result. */
-	answerOnAbort?: boolean;
-	abortResult?: boolean;
-	/** A second `tool_approval_requested` handler awaits this, ignoring every signal. */
-	laterHold?: Promise<void>;
-	/** The `tool_approval_resolved` handler awaits this, ignoring every signal. */
-	resolvedHold?: Promise<void>;
-}
 
 /**
  * Extensions load into this process from source strings, so they cannot close over test variables. They reach
@@ -91,19 +24,16 @@ export interface Recorder {
 	linkRelease?: Promise<void>;
 	/** Resolved by an extension handler once it is running. */
 	started?: PromiseWithResolvers<void>;
-	approvalProbe?: ApprovalProbe;
 }
-
-const RECORDER_SLOT = "__recorder";
 
 export const installRecorder = (): Recorder => {
 	const recorder: Recorder = { log: [] };
-	Reflect.set(globalThis, RECORDER_SLOT, recorder);
+	Reflect.set(globalThis, "__recorder", recorder);
 	return recorder;
 };
 
 export const uninstallRecorder = (): void => {
-	Reflect.deleteProperty(globalThis, RECORDER_SLOT);
+	Reflect.deleteProperty(globalThis, "__recorder");
 };
 
 export interface RunnerOptions {

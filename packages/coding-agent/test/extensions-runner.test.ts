@@ -63,16 +63,13 @@ import { EvalTool } from "@oh-my-pi/pi-coding-agent/tools/eval";
 import { getProjectAgentDir, logger, TempDir } from "@oh-my-pi/pi-utils";
 import { createAssistantMessage } from "./helpers/agent-session-setup";
 import {
-	type ApprovalProbe,
 	collectErrors,
-	drainMicrotasks,
 	installRecorder,
 	loadRunnerFixture,
 	loadTestExtensions as loadExtensionsFor,
 	makeRunner as makeRunnerFor,
 	type Recorder,
 	type RunnerOptions,
-	settleWithin,
 	uninstallRecorder,
 } from "./helpers/extension-runner-fixture";
 
@@ -940,11 +937,9 @@ describe("ExtensionRunner", () => {
 			vi.useFakeTimers();
 			testSetExtensionHandlerTimeoutMs(100);
 			const emission = runner.emitSessionStop(stopEvent({ signal: controller.signal }));
-			await drainMicrotasks();
+			await emission;
 
 			expect(controller.signal.aborted).toBe(true);
-			expect(await settleWithin(emission, 0)).toBe(true);
-			await emission;
 		});
 	});
 
@@ -1417,8 +1412,7 @@ describe("ExtensionRunner", () => {
 			customDialog.resolve();
 			await customCompleted.promise;
 			advance(225);
-			await drainMicrotasks();
-			vi.advanceTimersByTime(0);
+			expect(await settleWithin(execution, 5)).toBe(true);
 			await expect(execution).rejects.toThrow(`Extension ${extPath("confirm.ts")} timed out after 25ms`);
 		});
 
@@ -1558,6 +1552,35 @@ describe("ExtensionRunner", () => {
 			expect(executed).toEqual([]);
 		});
 	});
+	/**
+	 * Advances fake timers by `ms` and reports whether `promise` settled within it. The runner's timeout chain
+	 * schedules a zero-delay timer as it unwinds and exposes no settled signal of its own, so one zero-advance is
+	 * fired after the jump and the microtasks are drained around it; repeating the zero-advance would walk the
+	 * clock past the deadline a caller is asserting against. The bounded drains keep a never-settling promise
+	 * from hanging the test.
+	 */
+	const settleWithin = async (promise: Promise<unknown>, ms: number): Promise<boolean> => {
+		let settled = false;
+		void promise.then(
+			() => {
+				settled = true;
+			},
+			() => {
+				settled = true;
+			},
+		);
+		vi.advanceTimersByTime(ms);
+		for (let turn = 0; turn < 20; turn++) {
+			await Promise.resolve();
+			if (settled) return true;
+		}
+		vi.advanceTimersByTime(0);
+		for (let turn = 0; turn < 20; turn++) {
+			await Promise.resolve();
+			if (settled) return true;
+		}
+		return settled;
+	};
 
 	describe("runtime APIs", () => {
 		it("exposes the lazy memory runtime after initialization", async () => {
@@ -1789,7 +1812,7 @@ describe("ExtensionRunner", () => {
 					toolCall: { batchId: "batch", index: 0, total: 1, toolCalls: [{ id: "call-preview", name: wireName }] },
 				}),
 			);
-			await drainMicrotasks(1);
+			await Promise.resolve();
 			expect(order).toEqual(["preview_wait:call-preview"]);
 
 			preview.resolve();
@@ -1896,14 +1919,57 @@ describe("ExtensionRunner", () => {
 		});
 
 		describe("answered by an extension", () => {
+			/**
+			 * What the `ext-approval.ts` extension observes and is told to do: this scenario's own channel on the
+			 * recorder the suite installs, reached by the extension source as `globalThis.__recorder.approvalProbe`.
+			 */
+			interface ApprovalProbe {
+				requested: Array<{
+					approvalId: string;
+					toolCallId: string;
+					prompt: { session?: string };
+					safetyChecks: boolean;
+					answerable: boolean;
+				}>;
+				resolved: Array<{ approved: boolean; by: string; reason?: string }>;
+				ctx?: {
+					resolveToolApproval(id: string, answer: unknown): boolean;
+					getPendingToolApprovals(): Array<{ toolCallId: string }>;
+				};
+				/** Answer given inside the requested handler, if any. */
+				inHandler?: unknown;
+				inHandlerResult?: boolean;
+				/** Runs at the end of the requested handler. */
+				afterHandler?: () => void;
+				/** The requested handler awaits this before returning, like a remote round-trip. */
+				hold?: Promise<void>;
+				/** Runs in the resolved handler. */
+				onResolved?: () => void;
+				/** Runs first in the requested handler, with the event it received. */
+				mutate?: (event: {
+					prompt: { full: string; session?: string; grants?: unknown[] };
+					signal?: AbortSignal;
+				}) => void;
+				/** When set, the handler answers the moment the call's signal aborts, and stores the result. */
+				answerOnAbort?: boolean;
+				abortResult?: boolean;
+				/** A second `tool_approval_requested` handler awaits this, ignoring every signal. */
+				laterHold?: Promise<void>;
+				/** The `tool_approval_resolved` handler awaits this, ignoring every signal. */
+				resolvedHold?: Promise<void>;
+			}
+
 			type Seen = ApprovalProbe;
+			/** The scenario's channel on the recorder, typed here rather than in the shared fixture. */
+			type ApprovalRecorder = Recorder & { approvalProbe?: Seen };
+			const approvalRecorder = (): ApprovalRecorder => recorder as ApprovalRecorder;
 			/** The approval id a call's request carried (an unknown id when it was never requested). */
 			const approvalIdOf = (seen: Seen, toolCallId: string): string =>
 				seen.requested.find(request => request.toolCallId === toolCallId)?.approvalId ?? `missing:${toolCallId}`;
 
 			const setup = async (options: { ui?: boolean; select?: ExtensionUIContext["select"] } = {}) => {
 				const seen: Seen = { requested: [], resolved: [] };
-				recorder.approvalProbe = seen;
+				approvalRecorder().approvalProbe = seen;
 				fs.writeFileSync(
 					path.join(extensionsDir, "ext-approval.ts"),
 					`export default function(pi) {
@@ -2054,9 +2120,9 @@ describe("ExtensionRunner", () => {
 				let pendingDuringDialog: unknown;
 				let resolvedDuringDialog: boolean | undefined;
 				const select = vi.fn(async () => {
-					pendingDuringDialog = recorder.approvalProbe!.ctx!.getPendingToolApprovals();
-					resolvedDuringDialog = recorder.approvalProbe!.ctx!.resolveToolApproval(
-						approvalIdOf(recorder.approvalProbe!, "call-safety"),
+					pendingDuringDialog = approvalRecorder().approvalProbe!.ctx!.getPendingToolApprovals();
+					resolvedDuringDialog = approvalRecorder().approvalProbe!.ctx!.resolveToolApproval(
+						approvalIdOf(approvalRecorder().approvalProbe!, "call-safety"),
 						"once",
 					);
 					return "Deny";
@@ -2241,7 +2307,7 @@ describe("ExtensionRunner", () => {
 				let listed: Array<{ signal?: AbortSignal }> = [];
 				const select = vi.fn(async () => {
 					// An extension that connects during the dialog only has the listing to cancel its remote work.
-					listed = recorder.approvalProbe!.ctx!.getPendingToolApprovals() as Array<{ signal?: AbortSignal }>;
+					listed = approvalRecorder().approvalProbe!.ctx!.getPendingToolApprovals() as Array<{ signal?: AbortSignal }>;
 					expect(listed[0]?.signal?.aborted).toBe(false);
 					turn.abort();
 					return "Deny";
