@@ -25,7 +25,7 @@ export interface Recorder {
 }
 
 export const installRecorder = <T extends Record<string, unknown> = {}>(scenario?: T): Recorder & T => {
-	const recorder = { log: [], ...scenario } as Recorder & T;
+	const recorder: Recorder & T = { log: [], ...(scenario as T) };
 	Reflect.set(globalThis, "__recorder", recorder);
 	return recorder;
 };
@@ -86,7 +86,11 @@ export const loadTestExtensions = async (
 	};
 };
 
-export const makeRunner = (env: RunnerEnv, loaded: LoadExtensionsResult, options: RunnerOptions = {}): ExtensionRunner =>
+export const makeRunner = (
+	env: RunnerEnv,
+	loaded: LoadExtensionsResult,
+	options: RunnerOptions = {},
+): ExtensionRunner =>
 	new ExtensionRunner(
 		loaded.extensions,
 		loaded.runtime,
