@@ -526,7 +526,7 @@ function createExtension(extensionPath: string, resolvedPath: string): Extension
  * Restores the complete registration queue when the factory throws because an
  * extension may unregister entries queued by an earlier extension.
  */
-async function runExtensionFactory(
+async function invokeFactoryTransactionally(
 	factory: ExtensionFactory,
 	api: ExtensionAPI,
 	runtime: IExtensionRuntime,
@@ -582,7 +582,7 @@ async function bindExtension(
 	try {
 		const extension = createExtension(extensionPath, imported.resolvedPath);
 		const api = new ConcreteExtensionAPI(extension, runtime, cwd, eventBus);
-		await withHostGuard(() => runExtensionFactory(factory, api, runtime));
+		await withHostGuard(() => invokeFactoryTransactionally(factory, api, runtime));
 
 		return { extension, error: null };
 	} catch (err) {
@@ -603,7 +603,7 @@ export async function loadExtensionFromFactory(
 ): Promise<Extension> {
 	const extension = createExtension(name, name);
 	const api = new ConcreteExtensionAPI(extension, runtime, cwd, eventBus);
-	await runExtensionFactory(factory, api, runtime);
+	await invokeFactoryTransactionally(factory, api, runtime);
 	return extension;
 }
 
@@ -675,7 +675,7 @@ const CONFIGURED_EXTENSION_DIRECTORY_OPTIONS = {
 	},
 };
 
-async function discoverHooksInPackageRoot(root: string): Promise<string[]> {
+async function scanPackageHookFiles(root: string): Promise<string[]> {
 	const hooks: string[] = [];
 	for (const hookType of ["pre", "post"]) {
 		const hookDir = path.join(root, "hooks", hookType);
@@ -757,6 +757,96 @@ export async function listPackageExtensionModules(
 	return modules;
 }
 
+/** The `--disable extension-module:<name>` test, one predicate per discovery pass. */
+function disabledModuleNameFilter(disabledExtensionIds: string[] | undefined): (name: string) => boolean {
+	const disabled = new Set(disabledExtensionIds ?? []);
+	return name => disabled.has(`extension-module:${name}`);
+}
+
+/** The capability-loader options {@link discoverExtensionPaths} passes through unchanged. */
+type DiscoveryLoadOptions = { cwd: string; disabledExtensions?: string[] };
+
+/** Paths collected by one discovery pass; {@link discoverExtensionPaths} returns `paths`. */
+interface PathCollector {
+	readonly paths: string[];
+	/** Add one path unless its real path was already collected. */
+	add(extPath: string): Promise<void>;
+	/** Add candidate hook files, dropping the names the disabled list excludes. */
+	addAll(extPaths: readonly string[]): Promise<void>;
+}
+
+/**
+ * De-duplicating collector for {@link discoverExtensionPaths}. Keys on the real
+ * file so a symlink and its target load once, e.g. an `extensions/` symlink
+ * plus the same file passed with `--extension`; a missing path keeps its
+ * lexical key so the loader still reports it.
+ */
+function createPathCollector(isDisabledName: (name: string) => boolean): PathCollector {
+	const paths: string[] = [];
+	const seen = new Set<string>();
+
+	const add = async (extPath: string): Promise<void> => {
+		const resolved = path.resolve(extPath);
+		const key = await fs.realpath(resolved).catch(() => resolved);
+		if (seen.has(key)) return;
+		seen.add(key);
+		paths.push(extPath);
+	};
+
+	const addAll = async (extPaths: readonly string[]): Promise<void> => {
+		for (const extPath of extPaths) {
+			if (isDisabledName(getExtensionNameFromPath(extPath))) continue;
+			await add(extPath);
+		}
+	};
+
+	return { paths, add, addAll };
+}
+
+/** Native extension modules, from the capability API only (`.omp`/`.pi`). */
+async function addCapabilityExtensionModules(
+	collector: PathCollector,
+	loadOptions: DiscoveryLoadOptions,
+): Promise<void> {
+	// Scope the load to the native provider — the extension-module capability
+	// also has claude/codex/opencode providers, and their items were discarded
+	// here anyway (see #4198). The provider filter skips the walk instead of
+	// running three foreign directory scans and dropping the results.
+	const discovered = await loadCapability<ExtensionModule>(extensionModuleCapability.id, {
+		...loadOptions,
+		providers: ["native"],
+	});
+	for (const extension of discovered.items) {
+		await collector.add(extension.path);
+	}
+}
+
+/** Ambient JS/TS hook factories, through the hook capability's own scan. */
+async function addAmbientHookFactories(collector: PathCollector, loadOptions: DiscoveryLoadOptions): Promise<void> {
+	const hooks = await loadCapability<Hook>(hookCapability.id, loadOptions);
+	const hookFilePaths = hooks.items
+		.map(hook => hook.path)
+		.filter(hookPath => isExtensionFile(path.basename(hookPath)));
+	for (const hookPath of hookFilePaths) {
+		await collector.add(hookPath);
+	}
+}
+
+/**
+ * Non-ambient hook discovery: scan only this invocation's configured package
+ * roots, never settings, installed packages, or process-global CLI injection
+ * state — the non-ambient path exists to stay independent of the process.
+ */
+async function addConfiguredPackageHooks(
+	collector: PathCollector,
+	configuredPaths: readonly string[],
+	cwd: string,
+): Promise<void> {
+	for (const configuredPath of configuredPaths) {
+		await collector.addAll(await scanPackageHookFiles(resolvePath(configuredPath, cwd)));
+	}
+}
+
 /**
  * Discover absolute paths of extensions to load, without importing or
  * binding factories. Hot path on session startup — the scan walks native
@@ -780,76 +870,30 @@ export async function discoverExtensionPaths(
 	disabledExtensionIds?: string[],
 	options: DiscoverExtensionPathOptions = {},
 ): Promise<string[]> {
-	const allPaths: string[] = [];
-	const seen = new Set<string>();
-	const disabled = new Set(disabledExtensionIds ?? []);
-	const loadOptions = disabledExtensionIds ? { cwd, disabledExtensions: disabledExtensionIds } : { cwd };
-
-	const isDisabledName = (name: string): boolean => disabled.has(`extension-module:${name}`);
-
-	// Key on the real file so a symlink and its target load once, e.g. an
-	// extensions/ symlink plus the same file passed with --extension. Missing
-	// paths keep their lexical key so the loader still reports them.
-	const addPath = async (extPath: string): Promise<void> => {
-		const resolved = path.resolve(extPath);
-		const key = await fs.realpath(resolved).catch(() => resolved);
-		if (!seen.has(key)) {
-			seen.add(key);
-			allPaths.push(extPath);
-		}
-	};
-
-	const addPaths = async (paths: string[]): Promise<void> => {
-		for (const extPath of paths) {
-			if (isDisabledName(getExtensionNameFromPath(extPath))) continue;
-			await addPath(extPath);
-		}
-	};
-
+	const isDisabledName = disabledModuleNameFilter(disabledExtensionIds);
+	const collector = createPathCollector(isDisabledName);
+	const loadOptions: DiscoveryLoadOptions = disabledExtensionIds
+		? { cwd, disabledExtensions: disabledExtensionIds }
+		: { cwd };
 	const ambient = options.ambient !== false;
-	if (ambient) {
-		// 1. Discover extension modules via capability API (native .omp/.pi only).
-		// Scope the load to the native provider — the extension-module capability
-		// also has claude/codex/opencode providers, and their items were
-		// discarded here anyway (see #4198). The provider filter skips the walk
-		// entirely instead of running three foreign directory scans and dropping
-		// the results.
-		const discovered = await loadCapability<ExtensionModule>(extensionModuleCapability.id, {
-			...loadOptions,
-			providers: ["native"],
-		});
-		for (const ext of discovered.items) {
-			await addPath(ext.path);
-		}
-	}
 
-	// 2. Discover JS/TS hook factories and bind them through the extension
-	// runner, which owns the current runtime event bus. Non-ambient discovery
-	// scans only this invocation's configured package roots; it must not consult
-	// settings, installed packages, or process-global CLI injection state.
 	if (ambient) {
+		await addCapabilityExtensionModules(collector, loadOptions);
 		if (options.includeAmbientHooks !== false) {
-			const hooks = await loadCapability<Hook>(hookCapability.id, loadOptions);
-			for (const hookPath of hooks.items
-				.map(hook => hook.path)
-				.filter(hookPath => isExtensionFile(path.basename(hookPath)))) {
-				await addPath(hookPath);
-			}
+			await addAmbientHookFactories(collector, loadOptions);
 		}
 	} else {
-		for (const configuredPath of configuredPaths) {
-			await addPaths(await discoverHooksInPackageRoot(resolvePath(configuredPath, cwd)));
-		}
+		await addConfiguredPackageHooks(collector, configuredPaths, cwd);
 	}
 
-	// 3–4. Installed-plugin entries (ambient only), then explicitly configured
-	// paths. Configured file paths bypass the disabled-name filter.
+	// Installed-plugin entries (ambient only), then explicitly configured paths.
+	// A configured file path bypasses the disabled-name filter.
 	for (const module of await listPackageExtensionModules(configuredPaths, cwd, { plugins: ambient })) {
 		if (module.toggleable && isDisabledName(getExtensionNameFromPath(module.path))) continue;
-		await addPath(module.path);
+		await collector.add(module.path);
 	}
 
-	return allPaths;
+	return collector.paths;
 }
 
 /**
