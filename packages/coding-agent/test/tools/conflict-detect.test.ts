@@ -8,6 +8,7 @@ import {
 	ConflictHistory,
 	type ConflictReplacement,
 	expandContentTokens,
+	formatConflictSummary,
 	formatConflictWarning,
 	parseConflictUri,
 	recoverConflictUriPrefix,
@@ -226,6 +227,36 @@ describe("formatConflictWarning", () => {
 	])("shows only the distinct base body: %s", (base, preview) => {
 		const warning = formatConflictWarning([{ ...entry(threeWay), baseLines: [base] }]);
 		expect(warning).toContain(`=== base${preview}>>> theirs`);
+	});
+
+	it("advertises `/base` and `@base` only when a listed conflict has a base section", () => {
+		const twoWayNotice = formatConflictWarning([entry()]);
+		expect(twoWayNotice).not.toContain("/base");
+		expect(twoWayNotice).not.toContain("@base");
+
+		const diff3Notice = formatConflictWarning([entry(threeWay)]);
+		expect(diff3Notice).toContain("`/ours` / `/theirs` / `/base`");
+		expect(diff3Notice).toContain("`@ours` / `@theirs` / `@base` / `@both`");
+	});
+
+	it("advertises `/base` when only some listed conflicts carry a base section", () => {
+		const mixed = formatConflictWarning([entry(), { ...entry(threeWay, 20), id: 2 }]);
+		expect(mixed).toContain("`/ours` / `/theirs` / `/base`");
+		expect(mixed).toContain("`@ours` / `@theirs` / `@base` / `@both`");
+	});
+});
+
+describe("formatConflictSummary", () => {
+	it("advertises `/base` and `@base` only when a listed conflict has a base section", () => {
+		const twoWaySummary = formatConflictSummary([entry()], { displayPath: "a.ts" });
+		expect(twoWaySummary).not.toContain("/base");
+		expect(twoWaySummary).not.toContain("@base");
+		expect(twoWaySummary).toContain("`/ours` / `/theirs`");
+
+		const diff3Summary = formatConflictSummary([entry(threeWay)], { displayPath: "a.ts" });
+		expect(diff3Summary).toContain("`/ours` / `/theirs` / `/base`");
+		expect(diff3Summary).toContain("`@ours` / `@theirs` / `@base` / `@both`");
+		expect(diff3Summary).toContain("#1  L1-7  (3-way)");
 	});
 });
 
