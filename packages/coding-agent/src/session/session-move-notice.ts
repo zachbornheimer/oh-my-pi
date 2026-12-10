@@ -24,7 +24,7 @@ export interface SessionMoveDetails {
 
 /** Render the model-facing notice text for a move. */
 export function renderSessionMoveNotice(details: SessionMoveDetails): string {
-	const context: Record<string, unknown> = { fromCwd: details.fromCwd, cwd: details.cwd };
+	const context = { fromCwd: details.fromCwd, cwd: details.cwd };
 	return prompt.render(moveNoticeTemplate, context).trim();
 }
 
