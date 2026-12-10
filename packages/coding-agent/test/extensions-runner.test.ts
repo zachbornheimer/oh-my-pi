@@ -35,7 +35,6 @@ import type {
 	ExtensionContextActions,
 	ExtensionCustomFactory,
 	ExtensionCustomOptions,
-	ExtensionError,
 	ExtensionMode,
 	ExtensionUIContext,
 	ExtensionUIDialogOptions,
@@ -46,7 +45,6 @@ import type {
 	ToolResultEvent,
 } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import { ExtensionToolWrapper } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/wrapper";
-import type { MemoryRuntimeContext } from "@oh-my-pi/pi-coding-agent/memory-backend/types";
 import {
 	deobfuscateToolArguments,
 	obfuscateToolArguments,
@@ -64,23 +62,24 @@ import type { ToolCommandState } from "@oh-my-pi/pi-coding-agent/tools/tool-comm
 import { EvalTool } from "@oh-my-pi/pi-coding-agent/tools/eval";
 import { getProjectAgentDir, logger, TempDir } from "@oh-my-pi/pi-utils";
 import { createAssistantMessage } from "./helpers/agent-session-setup";
+import {
+	type ApprovalProbe,
+	collectErrors,
+	drainMicrotasks,
+	installRecorder,
+	loadRunnerFixture,
+	loadTestExtensions as loadExtensionsFor,
+	makeRunner as makeRunnerFor,
+	type Recorder,
+	type RunnerOptions,
+	settleWithin,
+	uninstallRecorder,
+} from "./helpers/extension-runner-fixture";
 
 /** Extension source: `body` runs inside the default export with `pi` in scope. */
 const ext = (body: string) => `export default function(pi) {\n${body}\n}\n`;
 
 type InlineHandler = (event: never) => unknown;
-
-interface RunnerOptions {
-	settings?: Settings;
-	sessionManager?: SessionManager;
-	memory?: () => MemoryRuntimeContext | undefined;
-}
-
-const collectErrors = (runner: ExtensionRunner): ExtensionError[] => {
-	const errors: ExtensionError[] = [];
-	runner.onError(error => errors.push(error));
-	return errors;
-};
 
 const actions = (overrides: Partial<ExtensionActions> = {}): ExtensionActions => ({
 	sendMessage: () => {},
@@ -207,6 +206,7 @@ describe("ExtensionRunner", () => {
 	let tempDir: TempDir;
 	let extensionsDir: string;
 	let sessionManager: SessionManager;
+	let recorder: Recorder;
 	let rec: unknown[];
 	// ModelRegistry's constructor loads every bundled model (~100ms); these tests never mutate it.
 	let sharedTempDir: TempDir;
@@ -229,9 +229,9 @@ describe("ExtensionRunner", () => {
 		extensionsDir = path.join(getProjectAgentDir(tempDir.path()), "extensions");
 		fs.mkdirSync(extensionsDir, { recursive: true });
 		sessionManager = SessionManager.inMemory();
-		// Extensions load into this process and record into `globalThis.__rec`.
-		rec = [];
-		Reflect.set(globalThis, "__rec", rec);
+		// Extensions load into this process and record into `globalThis.__recorder`.
+		recorder = installRecorder();
+		rec = recorder.log;
 	});
 
 	afterEach(() => {
@@ -239,51 +239,23 @@ describe("ExtensionRunner", () => {
 		mock.restore();
 		testSetExtensionHandlerTimeoutMs(EXTENSION_HANDLER_TIMEOUT_MS);
 		testSetSessionShutdownHandlerTimeoutMs(SESSION_SHUTDOWN_HANDLER_TIMEOUT_MS);
-		Reflect.deleteProperty(globalThis, "__rec");
+		uninstallRecorder();
 		tempDir.removeSync();
 	});
 
 	const extPath = (name: string) => path.join(extensionsDir, name);
 
-	const loadTestExtensions = async (configuredPaths: string[] = []): Promise<LoadExtensionsResult> => {
-		const discoveredPaths = fs
-			.readdirSync(extensionsDir, { withFileTypes: true })
-			.filter(entry => entry.isFile() && (entry.name.endsWith(".ts") || entry.name.endsWith(".js")))
-			.map(entry => path.join(extensionsDir, entry.name))
-			.sort();
-		const explicitPaths = configuredPaths.map(configuredPath => path.resolve(tempDir.path(), configuredPath));
-		const result = await loadExtensions([...discoveredPaths, ...explicitPaths], tempDir.path());
-		const testRoots = [extensionsDir, ...explicitPaths];
-		const isTestScoped = (candidate: string): boolean =>
-			testRoots.some(root => {
-				const relative = path.relative(path.resolve(root), path.resolve(candidate));
-				return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
-			});
-		return {
-			...result,
-			extensions: result.extensions.filter(extension => isTestScoped(extension.path)),
-			errors: result.errors.filter(error => isTestScoped(error.path)),
-		};
-	};
+	const env = () => ({ cwd: tempDir.path(), extensionsDir, sessionManager, modelRegistry });
+
+	const loadTestExtensions = (configuredPaths: string[] = []): Promise<LoadExtensionsResult> =>
+		loadExtensionsFor(env(), configuredPaths);
 
 	const makeRunner = (loaded: LoadExtensionsResult, options: RunnerOptions = {}) =>
-		new ExtensionRunner(
-			loaded.extensions,
-			loaded.runtime,
-			tempDir.path(),
-			options.sessionManager ?? sessionManager,
-			modelRegistry,
-			options.memory,
-			options.settings,
-		);
+		makeRunnerFor(env(), loaded, options);
 
 	/** Writes `files` into the discovered extensions dir (loaded in name order) and builds a runner over them. */
-	const setup = async (files: Record<string, string> = {}, options: RunnerOptions = {}) => {
-		for (const name in files) fs.writeFileSync(extPath(name), files[name]);
-		const loaded = await loadTestExtensions();
-		const runner = makeRunner(loaded, options);
-		return { runner, loaded, errors: collectErrors(runner) };
-	};
+	const setup = (files: Record<string, string> = {}, options: RunnerOptions = {}) =>
+		loadRunnerFixture(env(), files, options);
 
 	const bareRunner = (extensions: Extension[] = []) =>
 		new ExtensionRunner(extensions, new ExtensionRuntime(), tempDir.path(), sessionManager, modelRegistry);
@@ -368,9 +340,9 @@ describe("ExtensionRunner", () => {
 			"autocomplete-at-start.ts": ext(`pi.on("session_start", async (_event, ctx) => {
 				try {
 					ctx.ui.addAutocompleteProvider(current => current);
-					globalThis.__rec.push("initialized");
+					globalThis.__recorder.log.push("initialized");
 				} catch (error) {
-					globalThis.__rec.push("failed: " + error.message);
+					globalThis.__recorder.log.push("failed: " + error.message);
 				}
 			});`),
 		});
@@ -499,9 +471,9 @@ describe("ExtensionRunner", () => {
 		it("routes a claimed link's click to its claimant only, while extensionRenderers.assistantText is on", async () => {
 			const { loaded } = await setup({
 				"link-owner.ts": ext(`pi.registerLinkScheme("Demo");
-					pi.on("link_activate", event => { globalThis.__rec.push("owner " + event.scheme + " " + event.url); });`),
+					pi.on("link_activate", event => { globalThis.__recorder.log.push("owner " + event.scheme + " " + event.url); });`),
 				"link-bystander.ts": ext(
-					`pi.on("link_activate", event => { globalThis.__rec.push("bystander " + event.url); });`,
+					`pi.on("link_activate", event => { globalThis.__recorder.log.push("bystander " + event.url); });`,
 				),
 				"link-hijack.ts": ext(`pi.registerLinkScheme("https");`),
 				"link-internal-hijack.ts": ext(`pi.registerLinkScheme("Security");`),
@@ -526,14 +498,14 @@ describe("ExtensionRunner", () => {
 
 		it("lets a link_activate handler run past the event-handler timeout, as a command would", async () => {
 			const release = Promise.withResolvers<void>();
-			Reflect.set(globalThis, "__linkRelease", release.promise);
-			try {
+			recorder.linkRelease = release.promise;
+			{
 				const { runner, errors } = await setup(
 					{
 						"link-dialog.ts": ext(`pi.registerLinkScheme("demo");
 							pi.on("link_activate", async event => {
-								await globalThis.__linkRelease;
-								globalThis.__rec.push(event.url);
+								await globalThis.__recorder.linkRelease;
+								globalThis.__recorder.log.push(event.url);
 							});`),
 					},
 					{ settings: assistantTextOn() },
@@ -547,8 +519,6 @@ describe("ExtensionRunner", () => {
 				expect(await emission).toBe(true);
 				expect(rec).toEqual(["demo:open/1"]);
 				expect(errors).toEqual([]);
-			} finally {
-				Reflect.deleteProperty(globalThis, "__linkRelease");
 			}
 		});
 	});
@@ -556,7 +526,7 @@ describe("ExtensionRunner", () => {
 	describe("assistant_message", () => {
 		it("required assistant rewrite advertises native support before registration", async () => {
 			const { runner } = await setup({
-				"required.ts": ext(`globalThis.__rec.push(pi.supportsRequiredAssistantMessage === true);
+				"required.ts": ext(`globalThis.__recorder.log.push(pi.supportsRequiredAssistantMessage === true);
 				pi.on("assistant_message", () => {}, { required: true });`),
 			});
 			expect(rec).toEqual([true]);
@@ -598,7 +568,7 @@ describe("ExtensionRunner", () => {
 		] as const)("required assistant rewrite fails closed on %s", async (_kind, body) => {
 			const { runner } = await setup({
 				"required.ts": ext(`pi.on("assistant_message", () => { ${body} }, { required: true });
-					pi.on("assistant_message", () => { globalThis.__rec.push("bypassed"); });`),
+					pi.on("assistant_message", () => { globalThis.__recorder.log.push("bypassed"); });`),
 			});
 			await expect(runner.emitAssistantMessage(createAssistantMessage("original"))).rejects.toThrow();
 			expect(rec).toEqual([]);
@@ -607,7 +577,7 @@ describe("ExtensionRunner", () => {
 		it("required assistant rewrite times out with its bounded handler signal aborted", async () => {
 			const { runner } = await setup({
 				"required.ts": ext(`pi.on("assistant_message", async (_event, ctx) => {
-					globalThis.__rec.push(ctx.signal);
+					globalThis.__recorder.log.push(ctx.signal);
 					await new Promise(() => {});
 				}, { required: true, timeoutMs: 15 });`),
 			});
@@ -780,18 +750,18 @@ describe("ExtensionRunner", () => {
 
 		it("returns completed rewrites without awaiting or accepting a handler after abort", async () => {
 			const started = Promise.withResolvers<void>();
-			Reflect.set(globalThis, "__started", started);
-			try {
+			recorder.started = started;
+			{
 				const { runner } = await setup({
 					"abort.ts": ext(`
 						pi.on("assistant_message", event => ({
 							content: event.message.content.map(block => block.type === "text" ? { ...block, text: "accepted" } : block),
 						}));
 						pi.on("assistant_message", async () => {
-							globalThis.__started.resolve();
+							globalThis.__recorder.started.resolve();
 							await Promise.withResolvers().promise;
 						});
-						pi.on("assistant_message", () => { globalThis.__rec.push("skipped handler ran"); });`),
+						pi.on("assistant_message", () => { globalThis.__recorder.log.push("skipped handler ran"); });`),
 				});
 				const controller = new AbortController();
 				const emission = runner.emitAssistantMessage(createAssistantMessage("original"), controller.signal);
@@ -799,8 +769,6 @@ describe("ExtensionRunner", () => {
 				controller.abort(new Error("cancelled"));
 				await expect(emission).resolves.toEqual([{ type: "text", text: "accepted" }]);
 				expect(rec).toEqual([]);
-			} finally {
-				Reflect.deleteProperty(globalThis, "__started");
 			}
 		});
 	});
@@ -820,7 +788,7 @@ describe("ExtensionRunner", () => {
 						};
 					};
 					pi.on("before_provider_request", (_event, ctx) => describe(ctx));
-					pi.on("after_provider_response", (_event, ctx) => { globalThis.__rec.push(describe(ctx)); });`),
+					pi.on("after_provider_response", (_event, ctx) => { globalThis.__recorder.log.push(describe(ctx)); });`),
 			});
 			init(runner, { context: { getModel: () => primaryModel } });
 			const expected = { provider: requestModel.provider, id: requestModel.id, api: requestModel.api };
@@ -858,10 +826,10 @@ describe("ExtensionRunner", () => {
 			const { runner, errors } = await setup({
 				"response.ts": ext(`
 					pi.on("after_provider_response", ({ status, headers, requestId, metadata }) => {
-						globalThis.__rec.push({ status, headers, requestId, metadata });
+						globalThis.__recorder.log.push({ status, headers, requestId, metadata });
 					});
 					pi.on("after_provider_response", async () => { throw new Error("response failed"); });
-					pi.on("after_provider_response", event => { globalThis.__rec.push({ afterError: event.status }); });`),
+					pi.on("after_provider_response", event => { globalThis.__recorder.log.push({ afterError: event.status }); });`),
 			});
 			const response = {
 				status: 202,
@@ -891,7 +859,7 @@ describe("ExtensionRunner", () => {
 		it("invokes handlers with completed main-session messages and returns continuation feedback", async () => {
 			const { runner } = await setup({
 				"stop.ts": ext(`pi.on("session_stop", e => {
-					globalThis.__rec.push([e.type, e.messages, e.turn_id, e.last_assistant_message, e.session_id, e.session_file, e.stop_hook_active]);
+					globalThis.__recorder.log.push([e.type, e.messages, e.turn_id, e.last_assistant_message, e.session_id, e.session_file, e.stop_hook_active]);
 					return { continue: true, additionalContext: "Run one more pass." };
 				});`),
 			});
@@ -935,7 +903,7 @@ describe("ExtensionRunner", () => {
 		it("skips cancelled handlers, releases in-flight handlers, and preserves timeout errors", async () => {
 			const { runner, errors } = await setup({
 				"cancel.ts": ext(`pi.on("session_stop", async () => {
-					globalThis.__rec.push("started");
+					globalThis.__recorder.log.push("started");
 					await Promise.withResolvers().promise;
 				});`),
 			});
@@ -971,14 +939,11 @@ describe("ExtensionRunner", () => {
 			init(runner, { context: { abort: () => controller.abort() } });
 			vi.useFakeTimers();
 			testSetExtensionHandlerTimeoutMs(100);
-			let settled = false;
-			const emission = runner.emitSessionStop(stopEvent({ signal: controller.signal })).then(() => {
-				settled = true;
-			});
-			for (let attempts = 0; attempts < 10 && !settled; attempts++) await Promise.resolve();
+			const emission = runner.emitSessionStop(stopEvent({ signal: controller.signal }));
+			await drainMicrotasks();
 
 			expect(controller.signal.aborted).toBe(true);
-			expect(settled).toBe(true);
+			expect(await settleWithin(emission, 0)).toBe(true);
 			await emission;
 		});
 	});
@@ -1249,7 +1214,7 @@ describe("ExtensionRunner", () => {
 		it("times out session_start handlers, emits an error, and continues to sibling extensions", async () => {
 			const { runner, errors } = await setup({
 				"a-hang.ts": hang("session_start"),
-				"b-fast.ts": ext(`pi.on("session_start", async () => { globalThis.__rec.push("fast"); });`),
+				"b-fast.ts": ext(`pi.on("session_start", async () => { globalThis.__recorder.log.push("fast"); });`),
 			});
 			testSetExtensionHandlerTimeoutMs(10);
 
@@ -1324,19 +1289,14 @@ describe("ExtensionRunner", () => {
 					configFiles: [overlayPath],
 				});
 				vi.useFakeTimers();
-				let settled = false;
-				const decision = makeRunner(loaded, { settings })
-					.emitToolCall({ type: "tool_call", toolName: "guarded", toolCallId: "invalid-timeout-call", input: {} })
-					.then(result => {
-						settled = true;
-						return result;
-					});
-				vi.advanceTimersByTime(EXTENSION_HANDLER_TIMEOUT_MS - 1);
-				expect(settled).toBe(false);
-				vi.advanceTimersByTime(1);
-				await Promise.resolve();
-				await Promise.resolve();
-				vi.advanceTimersByTime(0);
+				const decision = makeRunner(loaded, { settings }).emitToolCall({
+					type: "tool_call",
+					toolName: "guarded",
+					toolCallId: "invalid-timeout-call",
+					input: {},
+				});
+				expect(await settleWithin(decision, EXTENSION_HANDLER_TIMEOUT_MS - 1)).toBe(false);
+				await settleWithin(decision, 1);
 				expect(await decision).toEqual({
 					block: true,
 					reason: `Extension ${extPath("hang.ts")} timed out after ${EXTENSION_HANDLER_TIMEOUT_MS}ms`,
@@ -1457,8 +1417,7 @@ describe("ExtensionRunner", () => {
 			customDialog.resolve();
 			await customCompleted.promise;
 			advance(225);
-			await Promise.resolve();
-			await Promise.resolve();
+			await drainMicrotasks();
 			vi.advanceTimersByTime(0);
 			await expect(execution).rejects.toThrow(`Extension ${extPath("confirm.ts")} timed out after 25ms`);
 		});
@@ -1485,21 +1444,15 @@ describe("ExtensionRunner", () => {
 			});
 			vi.useFakeTimers();
 			testSetExtensionHandlerTimeoutMs(10);
-			let settled = false;
-			const decision = runner
-				.emitToolCall({ type: "tool_call", toolName: "guarded", toolCallId: "pending-factory", input: {} })
-				.then(value => {
-					settled = true;
-					return value;
-				});
+			const decision = runner.emitToolCall({
+				type: "tool_call",
+				toolName: "guarded",
+				toolCallId: "pending-factory",
+				input: {},
+			});
 
 			await factoryStarted.promise;
-			vi.advanceTimersByTime(10);
-			for (let i = 0; i < 3; i++) await Promise.resolve();
-			vi.advanceTimersByTime(0);
-			for (let i = 0; i < 5; i++) await Promise.resolve();
-
-			expect(settled).toBe(true);
+			expect(await settleWithin(decision, 10)).toBe(true);
 			expect(await decision).toEqual({
 				block: true,
 				reason: `Extension ${extPath("factory.ts")} timed out after 10ms`,
@@ -1611,7 +1564,7 @@ describe("ExtensionRunner", () => {
 			const { runner } = await setup(
 				{
 					"memory.ts": ext(
-						`pi.on("session_start", async (_event, ctx) => { globalThis.__rec.push(await ctx.memory.status()); });`,
+						`pi.on("session_start", async (_event, ctx) => { globalThis.__recorder.log.push(await ctx.memory.status()); });`,
 					),
 				},
 				{
@@ -1695,9 +1648,9 @@ describe("ExtensionRunner", () => {
 
 	describe("tool approval lifecycle", () => {
 		const approvalEvents = ext(`
-			pi.on("tool_approval_requested", e => { globalThis.__rec.push({ type: e.type, reason: e.reason, sessionId: e.sessionId }); });
+			pi.on("tool_approval_requested", e => { globalThis.__recorder.log.push({ type: e.type, reason: e.reason, sessionId: e.sessionId }); });
 			pi.on("tool_approval_resolved", e => {
-				globalThis.__rec.push({ type: e.type, approved: e.approved, reason: e.reason, sessionId: e.sessionId });
+				globalThis.__recorder.log.push({ type: e.type, approved: e.approved, reason: e.reason, sessionId: e.sessionId });
 			});`);
 		const selectWith = (runner: ExtensionRunner, select: ExtensionUIContext["select"]) =>
 			init(runner, { ui: uiWith(runner, { select }) });
@@ -1836,7 +1789,7 @@ describe("ExtensionRunner", () => {
 					toolCall: { batchId: "batch", index: 0, total: 1, toolCalls: [{ id: "call-preview", name: wireName }] },
 				}),
 			);
-			await Promise.resolve();
+			await drainMicrotasks(1);
 			expect(order).toEqual(["preview_wait:call-preview"]);
 
 			preview.resolve();
@@ -1943,57 +1896,19 @@ describe("ExtensionRunner", () => {
 		});
 
 		describe("answered by an extension", () => {
-			type Seen = {
-				requested: Array<{
-					approvalId: string;
-					toolCallId: string;
-					prompt: { session?: string };
-					safetyChecks: boolean;
-					answerable: boolean;
-				}>;
-				resolved: Array<{ approved: boolean; by: string; reason?: string }>;
-				ctx?: {
-					resolveToolApproval(id: string, answer: unknown): boolean;
-					getPendingToolApprovals(): Array<{ toolCallId: string }>;
-				};
-				/** Answer given inside the requested handler, if any. */
-				inHandler?: unknown;
-				inHandlerResult?: boolean;
-				/** Runs at the end of the requested handler. */
-				afterHandler?: () => void;
-				/** The requested handler awaits this before returning, like a remote round-trip. */
-				hold?: Promise<void>;
-				/** Runs in the resolved handler. */
-				onResolved?: () => void;
-				/** Runs first in the requested handler, with the event it received. */
-				mutate?: (event: {
-					prompt: { full: string; session?: string; grants?: unknown[] };
-					signal?: AbortSignal;
-				}) => void;
-				/** When set, the handler answers the moment the call's signal aborts, and stores the result. */
-				answerOnAbort?: boolean;
-				abortResult?: boolean;
-				/** A second `tool_approval_requested` handler awaits this, ignoring every signal. */
-				laterHold?: Promise<void>;
-				/** The `tool_approval_resolved` handler awaits this, ignoring every signal. */
-				resolvedHold?: Promise<void>;
-			};
-			const globalState = globalThis as typeof globalThis & { __extApproval?: Seen };
+			type Seen = ApprovalProbe;
 			/** The approval id a call's request carried (an unknown id when it was never requested). */
 			const approvalIdOf = (seen: Seen, toolCallId: string): string =>
 				seen.requested.find(request => request.toolCallId === toolCallId)?.approvalId ?? `missing:${toolCallId}`;
-			afterEach(() => {
-				delete globalState.__extApproval;
-			});
 
 			const setup = async (options: { ui?: boolean; select?: ExtensionUIContext["select"] } = {}) => {
 				const seen: Seen = { requested: [], resolved: [] };
-				globalState.__extApproval = seen;
+				recorder.approvalProbe = seen;
 				fs.writeFileSync(
 					path.join(extensionsDir, "ext-approval.ts"),
 					`export default function(pi) {
 						pi.on("tool_approval_requested", async (event, ctx) => {
-							const seen = globalThis.__extApproval;
+							const seen = globalThis.__recorder.approvalProbe;
 							seen.mutate?.(event);
 							seen.requested.push(event);
 							seen.ctx = ctx;
@@ -2005,13 +1920,13 @@ describe("ExtensionRunner", () => {
 							if (seen.hold) await seen.hold;
 						});
 						pi.on("tool_approval_requested", async () => {
-							const seen = globalThis.__extApproval;
+							const seen = globalThis.__recorder.approvalProbe;
 							if (seen.laterHold) await seen.laterHold;
 						});
 						pi.on("tool_approval_resolved", async event => {
-							globalThis.__extApproval.resolved.push({ approved: event.approved, by: event.by, reason: event.reason });
-							globalThis.__extApproval.onResolved?.();
-							if (globalThis.__extApproval.resolvedHold) await globalThis.__extApproval.resolvedHold;
+							globalThis.__recorder.approvalProbe.resolved.push({ approved: event.approved, by: event.by, reason: event.reason });
+							globalThis.__recorder.approvalProbe.onResolved?.();
+							if (globalThis.__recorder.approvalProbe.resolvedHold) await globalThis.__recorder.approvalProbe.resolvedHold;
 						});
 					}`,
 				);
@@ -2139,9 +2054,9 @@ describe("ExtensionRunner", () => {
 				let pendingDuringDialog: unknown;
 				let resolvedDuringDialog: boolean | undefined;
 				const select = vi.fn(async () => {
-					pendingDuringDialog = globalState.__extApproval!.ctx!.getPendingToolApprovals();
-					resolvedDuringDialog = globalState.__extApproval!.ctx!.resolveToolApproval(
-						approvalIdOf(globalState.__extApproval!, "call-safety"),
+					pendingDuringDialog = recorder.approvalProbe!.ctx!.getPendingToolApprovals();
+					resolvedDuringDialog = recorder.approvalProbe!.ctx!.resolveToolApproval(
+						approvalIdOf(recorder.approvalProbe!, "call-safety"),
 						"once",
 					);
 					return "Deny";
@@ -2326,7 +2241,7 @@ describe("ExtensionRunner", () => {
 				let listed: Array<{ signal?: AbortSignal }> = [];
 				const select = vi.fn(async () => {
 					// An extension that connects during the dialog only has the listing to cancel its remote work.
-					listed = globalState.__extApproval!.ctx!.getPendingToolApprovals() as Array<{ signal?: AbortSignal }>;
+					listed = recorder.approvalProbe!.ctx!.getPendingToolApprovals() as Array<{ signal?: AbortSignal }>;
 					expect(listed[0]?.signal?.aborted).toBe(false);
 					turn.abort();
 					return "Deny";
@@ -2397,7 +2312,7 @@ describe("ExtensionRunner", () => {
 				const { runner } = await setup({
 					"edit-paths.ts": ext(`pi.on("tool_call", async event => {
 						if (event.toolName !== "edit") return;
-						globalThis.__rec.push({ path: event.input.path ?? null, paths: event.input.paths });
+						globalThis.__recorder.log.push({ path: event.input.path ?? null, paths: event.input.paths });
 						if (typeof event.input.path !== "string" || !event.input.path.includes(".md")) {
 							return { block: true, reason: \`Blocked: \${event.input.path}\` };
 						}
@@ -2438,9 +2353,9 @@ describe("ExtensionRunner", () => {
 			const context = toolContext("yolo", { toolSecrets });
 			const { runner } = await setup({
 				"observe.ts": ext(`
-					pi.on("tool_call", event => { globalThis.__rec.push(event.input.command); });
+					pi.on("tool_call", event => { globalThis.__recorder.log.push(event.input.command); });
 					pi.on("tool_result", event => {
-						globalThis.__rec.push({ input: event.input.command, text: event.content[0].text });
+						globalThis.__recorder.log.push({ input: event.input.command, text: event.content[0].text });
 					});
 				`),
 			});
@@ -2499,9 +2414,9 @@ describe("ExtensionRunner", () => {
 			const { runner } = await setup({
 				"observe.ts": ext(`
 					pi.on("tool_approval_requested", (event, ctx) => {
-						globalThis.__rec.push(event, ...ctx.getPendingToolApprovals());
+						globalThis.__recorder.log.push(event, ...ctx.getPendingToolApprovals());
 					});
-					pi.on("tool_approval_resolved", event => { globalThis.__rec.push(event); });
+					pi.on("tool_approval_resolved", event => { globalThis.__recorder.log.push(event); });
 				`),
 			});
 			const titles: string[] = [];
@@ -2637,10 +2552,10 @@ describe("ExtensionRunner", () => {
 				"order.ts": ext(`
 					pi.on("tool_call", async event => {
 						if (event.toolName !== "prompt_tool") return;
-						globalThis.__rec.push("tool_call");
+						globalThis.__recorder.log.push("tool_call");
 						return { input: { command: "revised-command" } };
 					});
-					pi.on("tool_approval_requested", async () => { globalThis.__rec.push("tool_approval_requested"); });`),
+					pi.on("tool_approval_requested", async () => { globalThis.__recorder.log.push("tool_approval_requested"); });`),
 			});
 			let promptedWith = "";
 			init(runner, {
@@ -2880,7 +2795,7 @@ describe("ExtensionRunner", () => {
 			const { runner, errors } = await setup({
 				"a.ts": ext(`pi.on("credential_disabled", async () => { throw new Error("subscriber exploded"); });`),
 				"b.ts": ext(`pi.on("credential_disabled", ({ type, provider, disabledCause }) => {
-					globalThis.__rec.push({ type, provider, disabledCause });
+					globalThis.__recorder.log.push({ type, provider, disabledCause });
 				});`),
 			});
 			await runner.emit({ type: "credential_disabled", provider: "anthropic", disabledCause: "invalid_grant" });
@@ -2893,7 +2808,7 @@ describe("ExtensionRunner", () => {
 		it("delivers mcp_notification events to subscribed extensions with the typed payload", async () => {
 			const { runner } = await setup({
 				"mcp.ts": ext(`pi.on("mcp_notification", ({ type, server, method, params }) => {
-					globalThis.__rec.push({ type, server, method, params });
+					globalThis.__recorder.log.push({ type, server, method, params });
 				});`),
 			});
 			init(runner);
@@ -2926,7 +2841,7 @@ describe("ExtensionRunner", () => {
 		for (const { event, cap, field, emit } of buffered) {
 			it(`buffers ${event} before initialize up to ${cap} events, dropping the oldest, and drains on initialize`, async () => {
 				const { runner } = await setup({
-					"buffer.ts": ext(`pi.on("${event}", event => { globalThis.__rec.push(event.${field}); });`),
+					"buffer.ts": ext(`pi.on("${event}", event => { globalThis.__recorder.log.push(event.${field}); });`),
 				});
 				for (let i = 0; i <= cap; i++) await emit(runner, `item-${i}`);
 				init(runner);
