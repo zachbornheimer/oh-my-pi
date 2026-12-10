@@ -122,9 +122,15 @@ export class ExtensionRuntimeNotInitializedError extends Error {
 	}
 }
 
+/** One guard for every action of a runtime whose live actions the session has not attached yet. */
+function notReady(): never {
+	throw new ExtensionRuntimeNotInitializedError();
+}
+
 /**
- * Extension runtime with throwing stubs for action methods.
- * These are replaced with real implementations during initialization.
+ * Extension runtime state before initialization: the loader owns the flag values
+ * and the queued provider registrations, and every action refuses until the
+ * session attaches its live implementations.
  */
 export class ExtensionRuntime implements IExtensionRuntime {
 	flagValues = new Map<string, boolean | string>();
@@ -139,69 +145,22 @@ export class ExtensionRuntime implements IExtensionRuntime {
 		this.pendingProviderRegistrations.splice(0, this.pendingProviderRegistrations.length, ...remaining);
 	}
 
-	getShortcutConflict(): ShortcutConflict | undefined {
-		throw new ExtensionRuntimeNotInitializedError();
-	}
-
-	sendMessage(): void {
-		throw new ExtensionRuntimeNotInitializedError();
-	}
-
-	sendUserMessage(): Promise<void> {
-		throw new ExtensionRuntimeNotInitializedError();
-	}
-
-	appendEntry(): void {
-		throw new ExtensionRuntimeNotInitializedError();
-	}
-
-	setLabel(): void {
-		throw new ExtensionRuntimeNotInitializedError();
-	}
-
-	getActiveTools(): string[] {
-		throw new ExtensionRuntimeNotInitializedError();
-	}
-
-	getAllTools(): ToolInfo[] {
-		throw new ExtensionRuntimeNotInitializedError();
-	}
-
-	setActiveTools(): Promise<void> {
-		throw new ExtensionRuntimeNotInitializedError();
-	}
-
-	getCommands(): never {
-		throw new ExtensionRuntimeNotInitializedError();
-	}
-
-	setModel(): Promise<boolean> {
-		throw new ExtensionRuntimeNotInitializedError();
-	}
-
-	getThinkingLevel(): ThinkingLevel {
-		throw new ExtensionRuntimeNotInitializedError();
-	}
-
-	setThinkingLevel(): void {
-		throw new ExtensionRuntimeNotInitializedError();
-	}
-
-	getServiceTiers(): ServiceTierByFamily {
-		throw new ExtensionRuntimeNotInitializedError();
-	}
-
-	setServiceTier(): void {
-		throw new ExtensionRuntimeNotInitializedError();
-	}
-
-	getSessionName(): string | undefined {
-		throw new ExtensionRuntimeNotInitializedError();
-	}
-
-	setSessionName(): Promise<void> {
-		throw new ExtensionRuntimeNotInitializedError();
-	}
+	getShortcutConflict: IExtensionRuntime["getShortcutConflict"] = notReady;
+	sendMessage: IExtensionRuntime["sendMessage"] = notReady;
+	sendUserMessage: IExtensionRuntime["sendUserMessage"] = notReady;
+	appendEntry: IExtensionRuntime["appendEntry"] = notReady;
+	setLabel: IExtensionRuntime["setLabel"] = notReady;
+	getActiveTools: IExtensionRuntime["getActiveTools"] = notReady;
+	getAllTools: IExtensionRuntime["getAllTools"] = notReady;
+	setActiveTools: IExtensionRuntime["setActiveTools"] = notReady;
+	getCommands: IExtensionRuntime["getCommands"] = notReady;
+	setModel: IExtensionRuntime["setModel"] = notReady;
+	getThinkingLevel: IExtensionRuntime["getThinkingLevel"] = notReady;
+	setThinkingLevel: IExtensionRuntime["setThinkingLevel"] = notReady;
+	getServiceTiers: IExtensionRuntime["getServiceTiers"] = notReady;
+	setServiceTier: IExtensionRuntime["setServiceTier"] = notReady;
+	getSessionName: IExtensionRuntime["getSessionName"] = notReady;
+	setSessionName: IExtensionRuntime["setSessionName"] = notReady;
 }
 
 /**
