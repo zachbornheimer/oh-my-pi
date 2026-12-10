@@ -166,6 +166,8 @@ interface OutputTarget {
 	registry?: AgentRegistryApi;
 	/** Last status published by the peer that owns this subagent. */
 	remoteStatus?: string;
+	/** `pid/id` authority a peer read came in as, so guidance resolves there. */
+	peerAddress?: string;
 	/** Transcript-backed progress source for a peer, including retained agents. */
 	remoteProgress?: () => Promise<ProgressSource | undefined>;
 }
@@ -553,6 +555,7 @@ export class AgentProtocolHandler implements ProtocolHandler {
 				: path.join(dir, `${id}.jsonl`);
 		return this.#resolveOutput(url, {
 			outputId: id,
+			peerAddress: formatPeerAddress(target.address),
 			segments: target.segments,
 			dirs: [dir],
 			remoteStatus: agent?.status,
@@ -635,9 +638,19 @@ export class AgentProtocolHandler implements ProtocolHandler {
 			if (!parsed) {
 				try {
 					jsonValue = JSON.parse(rawContent);
-				} catch (err) {
-					const message = err instanceof Error ? err.message : String(err);
-					throw new Error(`Output ${outputId} is not valid JSON: ${message}`);
+				} catch {
+					// A JSON-path read whose payload this instance cannot read as JSON:
+					// the selector cannot resolve, so name it and the reads that serve
+					// the text instead of blaming the payload. A cross-instance URL keeps
+					// its pid, so the guidance points at the peer asked about.
+					// A cross-instance read keeps the peer's `pid/id` authority, which this
+					// branch is told rather than guessed from digits: a local agent may be
+					// named numerically.
+					const provenance = `agent://${target.peerAddress ?? outputId}`;
+					throw new Error(
+						`${provenance}/${decodedSegments.join("/")} is not a field of ${provenance}: the run published no readable JSON output. ` +
+							`Read ${provenance} for the text, or ${provenance}:1-80 and ${provenance}:raw for lines.`,
+					);
 				}
 			}
 
