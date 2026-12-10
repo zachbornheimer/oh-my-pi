@@ -84,6 +84,17 @@ describe("resolveImageQuestionModel offline mode", () => {
 		empty.getActiveModel = () => undefined;
 		expect(() => resolveImageQuestionModel(empty)).toThrow(/models\.offline/);
 	});
+
+	it("names modelRoles.vision when the offline provider holds only text-only models", () => {
+		const settings = Settings.isolated({ "models.offline": true });
+		const resolver = () => resolveImageQuestionModel(makeSession(textOnly, [textOnly], settings));
+		expect(resolver).toThrow(/myproxy/);
+		expect(resolver).toThrow(/modelRoles\.vision/);
+		// No active model and an empty provider catalog: the refusal still names the setting.
+		const empty = makeSession(textOnly, [], settings);
+		empty.getActiveModel = () => undefined;
+		expect(() => resolveImageQuestionModel(empty)).toThrow(/modelRoles\.vision/);
+	});
 });
 
 describe("askImageQuestion", () => {
