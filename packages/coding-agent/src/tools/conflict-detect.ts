@@ -791,6 +791,19 @@ export interface FormatConflictWarningOptions {
 	truncatedAtLine?: number;
 }
 
+/**
+ * The read-side menu a notice offers: `/base` exists only for a diff3 conflict, and a
+ * 2-way block rejects `conflict://<N>/base`, so naming it invites a failed read.
+ */
+function sideScopes(anyBase: boolean): string {
+	return anyBase ? "`/ours` / `/theirs` / `/base`" : "`/ours` / `/theirs`";
+}
+
+/** The `content` shorthand menu, gated by the same rule as {@link sideScopes}. */
+function sideTokens(anyBase: boolean): string {
+	return anyBase ? "`@ours` / `@theirs` / `@base` / `@both`" : "`@ours` / `@theirs` / `@both`";
+}
+
 export function formatConflictWarning(
 	entries: readonly ConflictEntry[],
 	options: FormatConflictWarningOptions = {},
@@ -821,10 +834,10 @@ export function formatConflictWarning(
 	if (theirsLabel) out.push(`- theirs = ${theirsLabel}`);
 	if (anyBase) out.push(`- base = ${baseLabel ?? "(no label)"}`);
 	out.push(
-		'NOTICE: Inspect a block by reading `conflict://<N>` (add `/ours` / `/theirs` / `/base` to render a single side). Resolve with `write({ path: "conflict://<N>", content })`, or bulk-resolve every registered conflict with `write({ path: "conflict://*", content })`. Writes replace ONLY the marker block (markers + all sides) — never repeat the lines before/after it; they stay in place.',
+		`NOTICE: Inspect a block by reading \`conflict://<N>\` (add ${sideScopes(anyBase)} to render a single side). Resolve with \`write({ path: "conflict://<N>", content })\`, or bulk-resolve every registered conflict with \`write({ path: "conflict://*", content })\`. Writes replace ONLY the marker block (markers + all sides) — never repeat the lines before/after it; they stay in place.`,
 	);
 	out.push(
-		'`content` shorthand: a line that is exactly `@ours` / `@theirs` / `@base` / `@both` expands to that recorded section. `@both` is ours-then-theirs with no separator — only for additive conflicts where each side adds something different; NEVER for competing edits of the same lines (pick a side or write the combined text). Lines that are not a token pass through verbatim, so `"// keep both\\n@ours\\n@theirs"` literally writes the comment, then ours, then theirs.',
+		`\`content\` shorthand: a line that is exactly ${sideTokens(anyBase)} expands to that recorded section. \`@both\` is ours-then-theirs with no separator — only for additive conflicts where each side adds something different; NEVER for competing edits of the same lines (pick a side or write the combined text). Lines that are not a token pass through verbatim, so \`"// keep both\\n@ours\\n@theirs"\` literally writes the comment, then ours, then theirs.`,
 	);
 	out.push(
 		'Per-id bulk: `write({ path: "conflict://*", content: "1: @ours\\n2: @theirs\\n…" })` resolves each listed id with that side in ONE call — the cheapest way through many pick-one conflicts; unlisted ids stay registered.',
@@ -890,10 +903,10 @@ export function formatConflictSummary(
 	if (theirsLabel) lines.push(`- theirs = ${theirsLabel}`);
 	if (anyBase) lines.push(`- base = ${baseLabel ?? "(no label)"}`);
 	lines.push(
-		'NOTICE: Bulk-resolve with `write({ path: "conflict://*", content })`, or address a single block with `write({ path: "conflict://<N>", content })`. Inspect a block by reading `conflict://<N>` (add `/ours` / `/theirs` / `/base` for a single side).',
+		`NOTICE: Bulk-resolve with \`write({ path: "conflict://*", content })\`, or address a single block with \`write({ path: "conflict://<N>", content })\`. Inspect a block by reading \`conflict://<N>\` (add ${sideScopes(anyBase)} for a single side).`,
 	);
 	lines.push(
-		'`content` shorthand: `@ours` / `@theirs` / `@base` / `@both` lines expand to the recorded sections; `@both` = ours-then-theirs (additive conflicts only — never for competing edits of the same lines). Per-id bulk: content of `<id>: @side` lines (e.g. "1: @ours\\n2: @theirs") resolves each listed id in one call. Non-token lines pass through verbatim. Writes replace ONLY the marker block — never repeat the surrounding lines. Keep one side or combine faithfully; never invent content beyond the recorded sides.',
+		`\`content\` shorthand: ${sideTokens(anyBase)} lines expand to the recorded sections; \`@both\` = ours-then-theirs (additive conflicts only — never for competing edits of the same lines). Per-id bulk: content of \`<id>: @side\` lines (e.g. "1: @ours\\n2: @theirs") resolves each listed id in one call. Non-token lines pass through verbatim. Writes replace ONLY the marker block — never repeat the surrounding lines. Keep one side or combine faithfully; never invent content beyond the recorded sides.`,
 	);
 	lines.push("");
 	const idWidth = String(entries[entries.length - 1]?.id ?? 1).length;
