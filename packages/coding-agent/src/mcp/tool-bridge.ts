@@ -32,6 +32,7 @@ import type {
 	MCPToolDefinition,
 } from "./types";
 import type { MCPContent } from "../tools/details/mcp";
+import { saveIssueWrittenStatePrefix } from "./save-issue-prefix";
 
 /** Options of an {@link MCPReconnect}. */
 export interface MCPReconnectOptions {
@@ -403,6 +404,7 @@ function structuredContentAlreadyInText(structured: unknown, content: MCPContent
 	);
 }
 
+
 /** Build a CustomToolResult from a callTool response. */
 async function buildResult(
 	result: MCPToolCallResult,
@@ -413,6 +415,9 @@ async function buildResult(
 	providerName?: string,
 ): Promise<CustomToolResult<MCPToolDetails>> {
 	const content = await formatMCPContent(result.content, sessionManager);
+	if (!result.isError && content[0]?.type === "text") {
+		content[0] = { type: "text", text: saveIssueWrittenStatePrefix(mcpToolName, content[0].text) };
+	}
 	const details: MCPToolDetails = {
 		serverName,
 		mcpToolName,
