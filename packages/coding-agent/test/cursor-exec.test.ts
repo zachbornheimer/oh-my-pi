@@ -39,7 +39,7 @@ import {
 import { EditTool } from "@oh-my-pi/pi-coding-agent/edit";
 import type { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
 import { ExtensionToolWrapper } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
-import { BUILTIN_TOOLS, GrepTool, ReadTool, type Tool, type ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { BUILTIN_TOOLS, ReadTool, type Tool, type ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import { BashTool } from "@oh-my-pi/pi-coding-agent/tools/bash";
 import type { TodoPhase } from "@oh-my-pi/pi-coding-agent/tools/details/todo";
 import type { TruncationMeta } from "@oh-my-pi/pi-coding-agent/tools/output-meta-format";
@@ -48,6 +48,7 @@ import { WriteTool } from "@oh-my-pi/pi-coding-agent/tools/write";
 import { removeWithRetries, spillFileName, spillUrl, TempDir } from "@oh-my-pi/pi-utils";
 import { AdviseTool } from "../src/advisor/advise-tool";
 import { initWorktreeFixture } from "./helpers/git-worktree";
+import { FindTool } from "../src/tools/jfind";
 
 type BridgeOptions = ConstructorParameters<typeof CursorExecHandlers>[0];
 type BridgeInit = Omit<Partial<BridgeOptions>, "tools"> & {
@@ -273,8 +274,8 @@ describe("grep bridges against real files", () => {
 		(result.details as { matchCount?: number } | undefined)?.matchCount;
 	const scoped = () =>
 		bridge({
-			tools: { grep: new GrepTool(testSession()) },
-			createGrepTool: options => new GrepTool(testSession(), options),
+			tools: { find: new FindTool(testSession()) },
+			createGrepTool: options => new FindTool(testSession(), { content: options }),
 		});
 	const piGrep = (h: CursorExecHandlers, args: Record<string, unknown>) =>
 		h.piGrep({ toolCallId: "c", args } as never);
@@ -285,7 +286,7 @@ describe("grep bridges against real files", () => {
 		[false, 1],
 	] as const)("maps legacy caseInsensitive=%p to %p matches", async (caseInsensitive, expected) => {
 		await writeFixture("sample.txt", "Hello World\nhello world\n");
-		const h = bridge({ tools: { grep: new GrepTool(testSession()) } });
+		const h = bridge({ tools: { find: new FindTool(testSession()) } });
 		const result = await h.grep({ toolCallId: "c", path: cwd, pattern: "hello", caseInsensitive } as never);
 		expect(matchCount(result)).toBe(expected);
 	});
@@ -295,7 +296,7 @@ describe("grep bridges against real files", () => {
 		const settings = Settings.isolated({ "grep.contextBefore": 2, "grep.contextAfter": 2 });
 		const session = testSession({ settings });
 		const h = bridge({
-			tools: { grep: new GrepTool(session) },
+			tools: { find: new FindTool(session) },
 			createGrepTool: createBridgeGrepFactory(session, passthroughRunner()),
 			getToolContext: contextOf(settings),
 		});
@@ -453,7 +454,7 @@ describe("bridge tool resolution beyond the model-facing registry", () => {
 		[
 			"the user's policy blocks it",
 			() => {
-				const settings = deny("grep");
+				const settings = deny("find");
 				return {
 					createGrepTool: createBridgeGrepFactory(testSession({ settings }), passthroughRunner()),
 					getToolContext: contextOf(settings),
@@ -485,7 +486,7 @@ describe("bridge tool resolution beyond the model-facing registry", () => {
 			toolCallId: "g1",
 			args: { pattern: "needle", path: cwd, limit: 5 },
 		} as never);
-		expect(intercepted).toEqual(["grep"]);
+		expect(intercepted).toEqual(["find"]);
 		expect((result.details as { matchCount?: number } | undefined)?.matchCount).toBe(1);
 	});
 
@@ -683,10 +684,10 @@ describe("CursorExecHandlers error results", () => {
 	});
 
 	it("names the granted tools when a shell frame asks for an unavailable bash", async () => {
-		const h = bridge({ tools: { read: failing("read"), grep: failing("grep"), glob: failing("glob") } });
+		const h = bridge({ tools: { read: failing("read"), find: failing("find") } });
 		const result = await h.shellStream(create(ShellArgsSchema, { toolCallId: "c", command: "echo hi" }), noStream);
 		expect(result.isError).toBe(true);
-		expectText(textOf(result), ['Tool "bash" not available to this agent', "read, grep, glob"], []);
+		expectText(textOf(result), ['Tool "bash" not available to this agent', "read, find"], []);
 	});
 
 	it("omits unset optional kwargs from shellStream start events and execute args", async () => {
@@ -1188,21 +1189,21 @@ describe("CursorExecHandlers Pi frame translation", () => {
 
 	it.each<[Frame, string, object, object]>([
 		// `ignore_case` and `case` are opposites; case-sensitive is the local default, so `false` maps to unset.
-		["piGrep", "grep", { pattern: "x", ignoreCase: true }, { pattern: "x", path: ".", case: false }],
-		["piGrep", "grep", { pattern: "x", ignoreCase: false }, { pattern: "x", path: "." }],
+		["piGrep", "find", { pattern: "x", ignoreCase: true }, { pattern: "x", path: ".", case: false }],
+		["piGrep", "find", { pattern: "x", ignoreCase: false }, { pattern: "x", path: "." }],
 		// The glob folds onto the path spec; an absent or "." path leaves it alone, an absolute glob ignores it.
 		[
 			"piGrep",
-			"grep",
+			"find",
 			{ pattern: "x", path: "src", glob: "**/*.ts" },
 			{ pattern: "x", path: path.join("src", "**/*.ts") },
 		],
-		["piGrep", "grep", { pattern: "x", glob: "**/*.ts" }, { pattern: "x", path: "**/*.ts" }],
-		["piGrep", "grep", { pattern: "x", path: ".", glob: "**/*.ts" }, { pattern: "x", path: "**/*.ts" }],
-		["piGrep", "grep", { pattern: "x", path: "src", glob: "/abs/**/*.ts" }, { pattern: "x", path: "/abs/**/*.ts" }],
+		["piGrep", "find", { pattern: "x", glob: "**/*.ts" }, { pattern: "x", path: "**/*.ts" }],
+		["piGrep", "find", { pattern: "x", path: ".", glob: "**/*.ts" }, { pattern: "x", path: "**/*.ts" }],
+		["piGrep", "find", { pattern: "x", path: "src", glob: "/abs/**/*.ts" }, { pattern: "x", path: "/abs/**/*.ts" }],
 		// The local tool is regex-only, so a literal search is escaped.
-		["piGrep", "grep", { pattern: "a.b(c)", literal: true }, { pattern: "a\\.b\\(c\\)", path: "." }],
-		["piGrep", "grep", { pattern: "a.b(c)" }, { pattern: "a.b(c)", path: "." }],
+		["piGrep", "find", { pattern: "a.b(c)", literal: true }, { pattern: "a\\.b\\(c\\)", path: "." }],
+		["piGrep", "find", { pattern: "a.b(c)" }, { pattern: "a.b(c)", path: "." }],
 		// `read` has no range kwargs: offset/limit become a `:raw` selector (a plain range pads with context);
 		// a present 0 offset clamps to the first line. Modern builds paginate the legacy frame the same way.
 		["piRead", "read", { path: "a.ts", offset: 5, limit: 20 }, { path: "a.ts:raw:5+20" }],
@@ -1213,13 +1214,13 @@ describe("CursorExecHandlers Pi frame translation", () => {
 		["read", "read", { path: "a.ts", offset: 5, limit: 20 }, { path: "a.ts:raw:5+20" }],
 		["read", "read", { path: "a.ts" }, { path: "a.ts" }],
 		// `grep` paginates by file; an unforwarded offset repeats page one, and a present 0 is the unset search.
-		["grep", "grep", { pattern: "x", path: "src", offset: 20 }, { pattern: "x", path: "src", skip: 20 }],
-		["grep", "grep", { pattern: "x", path: "src" }, { pattern: "x", path: "src" }],
-		["grep", "grep", { pattern: "x", path: "src", offset: 0 }, { pattern: "x", path: "src" }],
+		["grep", "find", { pattern: "x", path: "src", offset: 20 }, { pattern: "x", path: "src", skip: 20 }],
+		["grep", "find", { pattern: "x", path: "src" }, { pattern: "x", path: "src" }],
+		["grep", "find", { pattern: "x", path: "src", offset: 0 }, { pattern: "x", path: "src" }],
 		// `pi_find` searches filenames; a present 0 limit clamps to 1, unset keeps the tool default.
-		["piFind", "glob", { pattern: "*.ts", path: "src", limit: 10 }, { path: path.join("src", "*.ts"), limit: 10 }],
-		["piFind", "glob", { pattern: "*.ts", limit: 0 }, { path: "*.ts", limit: 1 }],
-		["piFind", "glob", { pattern: "*.ts" }, { path: "*.ts", limit: undefined }],
+		["piFind", "find", { pattern: "*.ts", path: "src", limit: 10 }, { path: path.join("src", "*.ts"), limit: 10 }],
+		["piFind", "find", { pattern: "*.ts", limit: 0 }, { path: "*.ts", limit: 1 }],
+		["piFind", "find", { pattern: "*.ts" }, { path: "*.ts", limit: undefined }],
 		["piLs", "read", { path: "" }, { path: "." }],
 	])("translates %s → %s: %j", async (frame, toolName, args, expected) => {
 		const { handlers, calls } = recorder(toolName);
