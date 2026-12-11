@@ -11,6 +11,9 @@ describe("shell subprocess capability", () => {
 		expect(shellCapability(["bash", "-c", "ssh nas tail -f log"])).toBe("ssh");
 		expect(shellCapability(["/usr/bin/bash", "-lc", "sleep 270"])).toBe("bash");
 		expect(shellCapability("git status")).toBe("bash");
+		expect(shellCapability({ cmd: ["bash", "-c", "git status"] })).toBe("bash");
+		expect(shellCapability("git status", { shell: true })).toBe("bash");
+		expect(shellCapability(["status"], { shell: "/bin/bash" })).toBe("bash");
 	});
 
 	it("does not classify in-process work as a shell subprocess", () => {
