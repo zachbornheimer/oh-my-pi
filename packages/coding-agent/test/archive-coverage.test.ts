@@ -8,8 +8,8 @@ const uncovered =
 it("returns covered hits when incomplete coverage leaves one file uncovered", () => {
 	const notice = coverageNotice([uncovered]);
 	expect(notice).toContain(uncovered);
-	expect(notice).toContain(`bun tools/archive_index/archive-index.ts backfill ${uncovered}`);
-	expect(notice).not.toContain("archive:index");
+	expect(notice).toContain(`mise run archive:index:backfill '${uncovered}'`);
+	expect(notice).not.toContain("archive:index backfill");
 	expect(notice).not.toContain(covered);
 });
 

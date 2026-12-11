@@ -251,7 +251,6 @@ export class NeonArchive {
 					loaded.records.push({ kind: row.role, at: row.at ? Date.parse(row.at) : 0, text: row.text });
 			}
 		}
-		return [...sessions.values()].sort((a, b) => Date.parse(b.session.modified) - Date.parse(a.session.modified));
 		return {
 			sessions: [...sessions.values()].sort(
 				(a, b) => Date.parse(b.session.modified) - Date.parse(a.session.modified),
