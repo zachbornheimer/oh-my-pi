@@ -129,3 +129,68 @@ describe("task spawn under the caller's claim", () => {
 		expect(taskText(result)).toContain("pass that claim's ataskId");
 	});
 });
+
+// ZYS-13880: a batch's top-level ataskId/proof/regression apply to every item that omits its own.
+describe("batch top-level atask fields", () => {
+	const agent = testAgent();
+
+	async function spawnBatch(params: Record<string, unknown>) {
+		mockDiscovery([agent]);
+		const spawns: { taskId?: string }[] = [];
+		vi.spyOn(executorModule, "runSubprocess").mockImplementation(async options => {
+			spawns.push(options as { taskId?: string });
+			return taskResult(options.id ?? "?", agent.name);
+		});
+		const tool = await TaskTool.create(
+			taskSession({ "task.isolation.enabled": false, "task.batch": true }, { cwd: worktree }),
+		);
+		const result = await tool.execute("tc", params);
+		return { result, spawns };
+	}
+
+	const item = { name: "Slice", agent: agent.name, task: "Append a line.", solutionSpace: "one edit" };
+
+	it("carries a top-level ataskId into every item's preflight", async () => {
+		const { result, spawns } = await spawnBatch({
+			context: "Shared context.",
+			ataskId: "at-parent",
+			tasks: [item, { ...item, name: "SliceB" }],
+		});
+		expect(result.isError).not.toBe(true);
+		expect(spawns).toHaveLength(2);
+	});
+
+	it("carries top-level proof and regression into every item's preflight", async () => {
+		const { result, spawns } = await spawnBatch({
+			context: "Shared context.",
+			proof: "run: test -f scratch.txt",
+			regression: "run: test -d .",
+			tasks: [item],
+		});
+		expect(result.isError).not.toBe(true);
+		expect(spawns).toHaveLength(1);
+	});
+
+	it("keeps an item's own atask fields over the top-level value", async () => {
+		// The caller's claim is at-parent. An item naming a different objective keeps its own value, so the
+		// top-level ataskId must not satisfy preflight for it and the spawn is refused.
+		const { result, spawns } = await spawnBatch({
+			context: "Shared context.",
+			ataskId: "at-parent",
+			tasks: [{ ...item, ataskId: "at-other" }],
+		});
+		expect(result.isError).toBe(true);
+		expect(spawns).toEqual([]);
+		expect(taskText(result)).toContain("pass that claim's ataskId");
+	});
+
+	it("refuses a batch with none of the three anywhere, unchanged", async () => {
+		process.env.ATASK_HAS_CLAIM = "0";
+		const { result, spawns } = await spawnBatch({ context: "Shared context.", tasks: [item] });
+		expect(result.isError).toBe(true);
+		expect(spawns).toEqual([]);
+		expect(taskText(result)).toBe(
+			"Task requires an existing ataskId or both proof and regression check specifications. To edit the worktree this session already claims, pass that claim's ataskId (or omit all three while the claim is live) so the worker reuses it; do not invent checks",
+		);
+	});
+});

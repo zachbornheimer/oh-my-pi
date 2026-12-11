@@ -388,9 +388,14 @@ function resolveSpawnItems(params: TaskParams): TaskItem[] {
  */
 function spawnParamsFor(params: TaskParams, item: TaskItem, defaultAgent: string): TaskParams {
 	const spawn: TaskParams = { agent: item.agent?.trim() || defaultAgent };
+	// A batch's top-level ataskId/proof/regression apply to every item that omits its own (ZYS-13880).
+	// The item's own value wins, matching the `isolated` fallback below.
 	if (item.ataskId !== undefined) spawn.ataskId = item.ataskId;
+	else if (params.ataskId !== undefined) spawn.ataskId = params.ataskId;
 	if (item.proof !== undefined) spawn.proof = item.proof;
+	else if (params.proof !== undefined) spawn.proof = params.proof;
 	if (item.regression !== undefined) spawn.regression = item.regression;
+	else if (params.regression !== undefined) spawn.regression = params.regression;
 	if (item.name !== undefined) spawn.name = item.name;
 	if (item.task !== undefined) spawn.task = item.task;
 	if (item.steps !== undefined) spawn.steps = item.steps;

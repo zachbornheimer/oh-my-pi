@@ -117,8 +117,11 @@ function guardBatchAgent(schema: BaseType): BaseType {
 		.pipe(schema);
 }
 
+// A batch's top-level ataskId/proof/regression apply to every item that omits its own
+// (ZYS-13880). Declared here so `"+": "delete"` keeps them; an item's own value still wins.
 const taskSchemaBatch = guardBatchAgent(
 	type.raw({
+		...ataskFields,
 		context: "string",
 		tasks: keepItemModelKey(taskItemSchemaIsolated).array(),
 		"+": "delete",
@@ -126,6 +129,7 @@ const taskSchemaBatch = guardBatchAgent(
 );
 const taskSchemaBatchNoIsolation = guardBatchAgent(
 	type.raw({
+		...ataskFields,
 		context: "string",
 		tasks: keepItemModelKey(taskItemSchema).array(),
 		"+": "delete",
@@ -185,8 +189,9 @@ function createTaskSchema(options: {
 				"isolated?": "boolean",
 				"+": "delete",
 			});
-			return guardBatchAgent(
+return guardBatchAgent(
 				type.raw({
+					...ataskFields,
 					context: "string",
 					tasks: keepItemModelKey(item).array(),
 					"+": "delete",
@@ -204,13 +209,14 @@ function createTaskSchema(options: {
 			...gatedFields,
 			"+": "delete",
 		});
-		return guardBatchAgent(
-			type.raw({
-				context: "string",
-				tasks: keepItemModelKey(item).array(),
-				"+": "delete",
-			}),
-		);
+return guardBatchAgent(
+				type.raw({
+					...ataskFields,
+					context: "string",
+					tasks: keepItemModelKey(item).array(),
+					"+": "delete",
+				}),
+			);
 	}
 	if (options.isolationEnabled) {
 		return type.raw({
