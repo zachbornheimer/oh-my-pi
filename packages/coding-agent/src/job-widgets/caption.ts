@@ -9,7 +9,8 @@ import { prompt, sanitizeText, truncate } from "@oh-my-pi/pi-utils";
 import { extractTextContent } from "../commit/utils";
 import systemPrompt from "../prompts/system/job-caption-system.md" with { type: "text" };
 import userPrompt from "../prompts/system/job-caption-user.md" with { type: "text" };
-import { completeWidgetRequest, type ModelJobWidgetAuthorOptions, redactWidgetSample } from "./author";
+import { redactWidgetSample } from "./author";
+import { completeWidgetRequest, type ModelJobWidgetAuthorOptions } from "./widget-completion";
 import type { JobWidgetBrief } from "./types";
 
 /**
