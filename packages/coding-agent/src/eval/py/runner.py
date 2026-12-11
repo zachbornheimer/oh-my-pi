@@ -3286,6 +3286,9 @@ async def _main_async() -> None:
 
 
 def main() -> None:
+    # Installed before the serve loop: the kernel runs this file as a script,
+    # and main() blocks until shutdown, so a hook registered after it never fires.
+    sys.addaudithook(_shell_subprocess_guard)
     asyncio.run(_main_async())
 
 
@@ -3322,6 +3325,8 @@ _SHELL_CAPABILITIES = {
 
 def _shell_capability(command) -> str | None:
     """The mounted capability covering ``command``, or None when none does."""
+    if isinstance(command, (str, bytes)):
+        command = str(command).split()
     if not command:
         return None
     head = os.path.basename(str(command[0])).lower()
@@ -3338,7 +3343,8 @@ def _shell_capability(command) -> str | None:
 def _shell_subprocess_guard(event: str, args) -> None:
     if event != "subprocess.Popen" or _STATE.active_executions == 0:
         return
-    capability = _shell_capability(args[0] if args else None)
+    # The audit event is (executable, args, cwd, env); args[1] is the argv.
+    capability = _shell_capability(args[1] if len(args) > 1 else None)
     if capability is None:
         return
     raise PermissionError(
@@ -3348,4 +3354,3 @@ def _shell_subprocess_guard(event: str, args) -> None:
     )
 
 
-sys.addaudithook(_shell_subprocess_guard)

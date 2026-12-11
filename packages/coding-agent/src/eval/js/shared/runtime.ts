@@ -21,7 +21,7 @@ import { LocalModuleLoader } from "./local-module-loader";
 import { JAVASCRIPT_PRELUDE_SOURCE } from "./prelude";
 import { diagnoseCellSyntaxError, wrapCode } from "./rewrite-imports";
 import type { JsStatusEvent } from "./types";
-import { refuseCoveredShell } from "../shell-subprocess-guard";
+import { refuseCoveredShell } from "../../shell-subprocess-guard";
 
 export interface RuntimeCallIdentity {
 	siteId: string;
@@ -791,7 +791,7 @@ function installShellSpawnGuard(): void {
 	if (bun?.spawn) {
 		const spawn = bun.spawn;
 		bun.spawn = (command: unknown, ...rest: unknown[]) => {
-			refuseCoveredShell(command);
+			if (activeRunHooks()) refuseCoveredShell(command);
 			return spawn.call(bun, command, ...rest);
 		};
 	}
