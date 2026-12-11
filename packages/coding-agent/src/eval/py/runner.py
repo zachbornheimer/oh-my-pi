@@ -216,6 +216,9 @@ class _RunnerState:
         self.last_install_marker: int = 0
         self.loop: asyncio.AbstractEventLoop | None = None
         self.active_executions: int = 0
+        # Set while the kernel's own shell helpers (`!cmd`, `%%bash`) spawn.
+        # Those are the sanctioned shell path; the audit hook must not refuse them.
+        self.kernel_shell_depth: int = 0
         # In-flight cells by request id (``None`` while queued on the control
         # channel, then the running ``asyncio.Task``), the ids the host asked
         # to interrupt, and the tasks cancelled while parked on an ``await``.
@@ -1768,12 +1771,13 @@ def _run_shell_body(body: str, *, shell_arg: str) -> int:
     # channel (a reading child would steal frames, and inheriting the pipe
     # deadlocks nested interpreters on Windows). fd 0 already points at
     # os.devnull; this stays explicit for when that redirect failed.
-    proc = subprocess.Popen(
-        [shell_arg, "-c", body],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-    )
+    with _kernel_shell():
+        proc = subprocess.Popen(
+            [shell_arg, "-c", body],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
     _stream_process_output(proc)
     proc.wait()
     return proc.returncode
@@ -1815,14 +1819,16 @@ class _ShellResult(list):
 
 
 def __omp_shell(cmd: str) -> _ShellResult:
-    # stdin=DEVNULL: see _run_shell_body.
-    proc = subprocess.Popen(
-        cmd,
-        shell=True,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-    )
+    # stdin=DEVNULL: see _run_shell_body. The kernel's own shell path is exempt
+    # from the subprocess guard; cell code's raw Popen is not.
+    with _kernel_shell():
+        proc = subprocess.Popen(
+            cmd,
+            shell=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
     capture = _BoundedTextCapture(
         _SHELL_RESULT_CAPTURE_BYTES, _SHELL_OUTPUT_MAX_LINES, _process_output_encoding()
     )
@@ -3285,9 +3291,141 @@ async def _main_async() -> None:
         await _serve_posix(loop, stdin)
 
 
+
+
+
+# ---------------------------------------------------------------------------
+# Shell-through-subprocess guard (ZYS-13986)
+#
+# Cell code that reaches a shell by spawning a subprocess bypasses every shell
+# rule the bash tool and the eval `sh` bridge enforce. When a mounted capability
+# covers that operation, refuse and name the capability. The hook is installed
+# in the kernel, which cell code cannot replace, and it fires only while a cell
+# is executing, so the kernel's own subprocesses (installers, probes) and
+# in-process work (csv parsing, arithmetic) are untouched. The kernel's own
+# shell helpers raise this depth so their spawns pass.
+#
+# Keep in lockstep with `SHELL_EXECUTABLES` / `SHELL_CAPABILITIES` /
+# `shellCapability` in `shell-subprocess-guard.ts`. The two kernels cannot share a module.
+# ---------------------------------------------------------------------------
+
+_SHELL_EXECUTABLES = frozenset(
+    {
+        "sh", "bash", "dash", "zsh", "ksh", "ash", "fish", "csh", "tcsh",
+        "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "pwsh.exe",
+    }
+)
+
+# First token of a shell invocation, mapped to the mounted capability that
+# covers it. A command no capability covers is not refused: the guard only
+# redirects work a capability already owns.
+_SHELL_CAPABILITIES = {
+    "ssh": "ssh", "scp": "ssh", "sftp": "ssh", "rsync": "ssh",
+    "git": "bash", "gh": "bash", "curl": "bash", "wget": "bash",
+}
+
+
+def _shell_capability(command) -> str | None:
+    """The mounted capability covering ``command``, or None when none does."""
+    if isinstance(command, (bytes, bytearray)):
+        command = command.decode("utf-8", "replace")
+    if isinstance(command, str):
+        command = command.split()
+    if not command:
+        return None
+    head = os.path.basename(str(command[0])).lower()
+    if head in _SHELL_EXECUTABLES:
+        for token in command[1:]:
+            token = str(token).strip().lower()
+            for name, capability in _SHELL_CAPABILITIES.items():
+                if token == name or token.startswith(name + " "):
+                    return capability
+        return "bash"
+    return _SHELL_CAPABILITIES.get(head)
+
+
+def _kernel_shell() -> "_KernelShell":
+    """Mark the kernel's own shell helpers so the audit hook lets them through."""
+    return _KernelShell()
+
+
+class _KernelShell:
+    def __enter__(self) -> None:
+        _STATE.kernel_shell_depth += 1
+
+    def __exit__(self, *_exc: object) -> None:
+        _STATE.kernel_shell_depth -= 1
+
+
+# Audit events a cell can raise to reach a shell without `subprocess.Popen`.
+_SHELL_AUDIT_EVENTS = frozenset(
+    {
+        "subprocess.Popen",
+        "os.system",
+        "os.exec",
+        "os.posix_spawn",
+        "os.spawn",
+    }
+)
+
+
+def _audit_command(event: str, args) -> object:
+    """The command the audit event carried, in the shape `_shell_capability` reads."""
+    if not args:
+        return None
+    if event == "os.system":
+        return args[0]
+    if event == "os.exec":
+        # (path, args, env) — args is the argv tuple.
+        return args[1] if len(args) > 1 else args[0]
+    if event in ("os.posix_spawn", "os.spawn"):
+        return args[1] if len(args) > 1 and args[1] else args[0]
+    # subprocess.Popen: (executable, args, cwd, env_and_shell). `shell=True`
+    # is not visible in the event, so attribute it from the live call.
+    if _popen_shell_active():
+        argv = args[1] if len(args) > 1 else None
+        command = argv[0] if isinstance(argv, (list, tuple)) and argv else argv
+        return ["sh", "-c", "" if command is None else str(command)]
+    return args[1] if len(args) > 1 else None
+
+
+def _popen_shell_active() -> bool:
+    """True when the `subprocess.Popen` raising this event was called with `shell=True`."""
+    frame = sys._getframe(2)
+    for _ in range(8):
+        if frame.f_code.co_name == "__init__" and "shell" in frame.f_code.co_varnames:
+            return bool(frame.f_locals.get("shell"))
+        frame = frame.f_back
+        if frame is None:
+            return False
+    return False
+
+
+def _shell_subprocess_guard(event: str, args) -> None:
+    if (
+        event not in _SHELL_AUDIT_EVENTS
+        or _STATE.active_executions == 0
+        or _STATE.kernel_shell_depth > 0
+    ):
+        return
+    capability = _shell_capability(_audit_command(event, args))
+    if capability is None:
+        return
+    raise PermissionError(
+        f"eval refuses a shell subprocess: this operation is covered by the "
+        f"mounted '{capability}' capability. Call that capability instead of "
+        f"spawning a shell."
+    )
+
+
 def main() -> None:
+    # Installed before the serve loop: the kernel runs this file as a script,
+    # and main() blocks until shutdown, so a hook registered after it never fires.
+    sys.addaudithook(_shell_subprocess_guard)
     asyncio.run(_main_async())
 
 
 if __name__ == "__main__":
     main()
+
+
