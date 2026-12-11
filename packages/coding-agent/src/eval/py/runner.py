@@ -3291,3 +3291,61 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+# ---------------------------------------------------------------------------
+# Shell-through-subprocess guard (ZYS-13986)
+#
+# Cell code that reaches a shell by spawning a subprocess bypasses every shell
+# rule the bash tool and the eval `sh` bridge enforce. When a mounted capability
+# covers that operation, refuse and name the capability. The hook is installed
+# in the kernel, which cell code cannot replace, and it fires only while a cell
+# is executing, so the kernel's own subprocesses (installers, probes) and
+# in-process work (csv parsing, arithmetic) are untouched.
+# ---------------------------------------------------------------------------
+
+_SHELL_EXECUTABLES = frozenset(
+    {
+        "sh", "bash", "dash", "zsh", "ksh", "ash", "fish", "csh", "tcsh",
+        "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "pwsh.exe",
+    }
+)
+
+# First token of a shell invocation, mapped to the mounted capability that
+# covers it. A command no capability covers is not refused: the guard only
+# redirects work a capability already owns.
+_SHELL_CAPABILITIES = {
+    "ssh": "ssh", "scp": "ssh", "sftp": "ssh", "rsync": "ssh",
+    "git": "bash", "gh": "bash", "curl": "bash", "wget": "bash",
+}
+
+
+def _shell_capability(command) -> str | None:
+    """The mounted capability covering ``command``, or None when none does."""
+    if not command:
+        return None
+    head = os.path.basename(str(command[0])).lower()
+    if head in _SHELL_EXECUTABLES:
+        for token in command[1:]:
+            token = str(token).strip().lower()
+            for name, capability in _SHELL_CAPABILITIES.items():
+                if token == name or token.startswith(name + " "):
+                    return capability
+        return "bash"
+    return _SHELL_CAPABILITIES.get(head)
+
+
+def _shell_subprocess_guard(event: str, args) -> None:
+    if event != "subprocess.Popen" or _STATE.active_executions == 0:
+        return
+    capability = _shell_capability(args[0] if args else None)
+    if capability is None:
+        return
+    raise PermissionError(
+        f"eval refuses a shell subprocess: this operation is covered by the "
+        f"mounted '{capability}' capability. Call that capability instead of "
+        f"spawning a shell."
+    )
+
+
+sys.addaudithook(_shell_subprocess_guard)

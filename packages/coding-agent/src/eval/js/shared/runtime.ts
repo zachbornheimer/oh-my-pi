@@ -21,6 +21,7 @@ import { LocalModuleLoader } from "./local-module-loader";
 import { JAVASCRIPT_PRELUDE_SOURCE } from "./prelude";
 import { diagnoseCellSyntaxError, wrapCode } from "./rewrite-imports";
 import type { JsStatusEvent } from "./types";
+import { refuseCoveredShell } from "../shell-subprocess-guard";
 
 export interface RuntimeCallIdentity {
 	siteId: string;
@@ -749,6 +750,7 @@ export class JsRuntime {
 		Object.assign(globalThis, injected, extraGlobals ?? {});
 		// Prelude assigns console bridge + short aliases (`read`, `write`, `tool`, `print`, ...)
 		// onto globalThis. Must run after helpers are in place.
+		installShellSpawnGuard();
 		indirectEval(JAVASCRIPT_PRELUDE_SOURCE);
 		for (const key of allGlobalKeys) recordGlobalValue(key, this.#globalOwner);
 		// Capture the installed bridge dispatcher for the snapshot identity
@@ -776,6 +778,22 @@ export class JsRuntime {
 		this.#ownedGlobalKeys.clear();
 		this.#reservedGlobalKeys.clear();
 		this.#installedPreludes.clear();
+	}
+}
+
+let shellSpawnGuardInstalled = false;
+
+/** Wrap the realm's spawn entry points once, before any cell runs. */
+function installShellSpawnGuard(): void {
+	if (shellSpawnGuardInstalled) return;
+	shellSpawnGuardInstalled = true;
+	const bun = (globalThis as { Bun?: { spawn?: (...args: unknown[]) => unknown } }).Bun;
+	if (bun?.spawn) {
+		const spawn = bun.spawn;
+		bun.spawn = (command: unknown, ...rest: unknown[]) => {
+			refuseCoveredShell(command);
+			return spawn.call(bun, command, ...rest);
+		};
 	}
 }
 
