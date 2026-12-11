@@ -51,6 +51,14 @@ There are no deferred or cached tool handles in the session: a server that has n
 
 `MCPTool` calls through the connection's link. Deadlines, progress-based deadline extension and abort live in the link; on abort or deadline it sends `notifications/cancelled`. A failure the host marks retryable (the request never reached the server) is retried once after a reconnect; a request that may have reached the server is never replayed. A tool-result auth challenge can trigger the auth handler and one retry.
 
+### Request timeout
+
+Each server's `timeout` (milliseconds) is the hard deadline of every request that session sends it, `tools/call` included. It is not a connect-only or handshake-only bound: `HostLink.request` resolves it through `resolveMCPRequestDeadline` and arms that deadline on the request itself. `OMP_MCP_TIMEOUT_MS`, when set, replaces it for every server in the process. `0` disables the client-side deadline.
+
+With no configured value a `tools/call` gets 10 minutes, restarted by progress up to 1 hour; every other method gets 30 seconds. A configured value is a hard cap for every method, and progress does not extend it. The cap is never shorter than a wait the call's own arguments request (`timeout`, `timeout_ms`, `wait_seconds`), plus 30 seconds of headroom. The same deadline governs subagent calls over a borrowed parent connection.
+
+The host uses the same number, as `timeoutMs` on the server spec, to bound its own start, probe and handshake steps. That is a separate clock from the session's request deadline, and neither is the print-mode startup barrier (`OMP_MCP_TIMEOUT_MS` as a wait for tool lists) or the 250 ms discovery window (`mcp.startupTimeoutMs`).
+
 ### Reconnect
 
 There is no reconnect ladder, crash breaker or background retry schedule in the session; restarting servers is the host's job.

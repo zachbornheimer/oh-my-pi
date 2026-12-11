@@ -288,6 +288,17 @@ describe("HostLink request deadlines and cancellation", () => {
 		expect(updates).toEqual([{ progress: 1 }, { progress: 2 }, { progress: 3 }, { progress: 4 }]);
 		expect(cancellations()).toEqual([{ requestId: request.id, reason: "Request timed out after 1000ms" }]);
 	});
+	it("completes a tools/call that outlasts the old 30 second client deadline when the server sets a longer one", async () => {
+		const link = await connected(330_000);
+		const started = Date.now();
+		const pending = link.request("tools/call", { name: "slow", arguments: {} });
+		const request = sent("tools/call");
+		await Bun.sleep(31_000);
+		host.tunnel.push({ id: request.id, result: { content: [{ type: "text", text: "done" }] } });
+		expect(await pending).toEqual({ content: [{ type: "text", text: "done" }] });
+		expect(Date.now() - started).toBeGreaterThan(30_000);
+		expect(cancellations()).toEqual([]);
+	});
 
 	it("restarts the default tool-call deadline on progress", async () => {
 		vi.useFakeTimers();
