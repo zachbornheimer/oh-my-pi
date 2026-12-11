@@ -118,7 +118,14 @@ describe("task spawn under the caller's claim", () => {
 		expect(result.isError).not.toBe(true);
 		expect(workerCwds).toEqual([worktree]);
 		expect(await Bun.file(path.join(worktree, "scratch.txt")).text()).toBe("edited by worker\n");
-		for (const call of await calls()) expect(call.args).toEqual(["show"]);
+		const recorded = await calls();
+		// Both checks already decide the spawn, so neither preflight nor attach shells out.
+		if ("proof" in params && "regression" in params) {
+			expect(recorded).toEqual([]);
+			return;
+		}
+		expect(recorded.length).toBeGreaterThan(0);
+		for (const call of recorded) expect(call.args).toEqual(["show"]);
 	});
 
 	it("without a claim still refuses and names the caller's ataskId remedy", async () => {
