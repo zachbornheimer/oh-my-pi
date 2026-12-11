@@ -9,7 +9,7 @@
  * the watcher retries against, and a stack trace would hide the reason.
  */
 import * as fs from "node:fs";
-import { appendHardKillExit, readSessionTail } from "./hard-kill-record";
+import { appendHardKillExit, causeFromWaitStatus, readSessionTail } from "./hard-kill-record";
 import { isSessionLeaseHeld } from "./session-storage";
 
 const sessionFile = process.argv[2];
@@ -31,8 +31,11 @@ try {
 		const ownerAlive = isSessionLeaseHeld(tail.sessionId);
 		const pidArg = process.argv[3];
 		const pid = pidArg === undefined ? undefined : Number.parseInt(pidArg, 10);
+		const statusArg = process.argv[4];
+		const status = statusArg === undefined ? undefined : Number.parseInt(statusArg, 10);
 		const result = appendHardKillExit(sessionFile, {
 			pid: Number.isSafeInteger(pid) ? pid : undefined,
+			cause: Number.isSafeInteger(status) ? causeFromWaitStatus(status) : { kind: "unknown" },
 			ownerAlive,
 		});
 		report(result.appended ? "appended" : (result.skip ?? "lease-unknown"));

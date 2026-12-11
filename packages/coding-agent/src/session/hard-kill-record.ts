@@ -21,6 +21,31 @@ export const HARD_KILL_EXIT_REASON = "sigkill";
 export const HARD_KILL_EXIT_KIND = "signal";
 export const HARD_KILL_EXIT_CUSTOM_TYPE = "session_exit";
 
+/** What a parent observed, not what the dead process claimed. */
+export type ReapedCause =
+	| { kind: "signal"; signal: number }
+	| { kind: "exit"; code: number }
+	| { kind: "unknown" };
+
+/**
+ * The cause a parent can assert from `waitpid`. `WIFSIGNALED` is the low 7 bits
+ * nonzero and not 0x7f; the signal number is those bits. A normal exit is the
+ * high byte. Anything else is "unknown, process gone, no reaper".
+ */
+export function causeFromWaitStatus(status: number): ReapedCause {
+	const stopped = (status & 0xff) === 0x7f;
+	const signal = status & 0x7f;
+	if (!stopped && signal !== 0) return { kind: "signal", signal };
+	if ((status & 0xff) === 0) return { kind: "exit", code: (status >> 8) & 0xff };
+	return { kind: "unknown" };
+}
+
+export function reasonForCause(cause: ReapedCause): string {
+	if (cause.kind === "signal") return `signal:${cause.signal}`;
+	if (cause.kind === "exit") return `exit:${cause.code}`;
+	return "unknown, process gone, no reaper";
+}
+
 /** One parsed transcript line, kept only when it is a session entry. */
 interface ParsedLine {
 	raw: string;
@@ -34,9 +59,13 @@ export interface HardKillExitRecord {
 	parentId: string | null;
 	timestamp: string;
 	data: {
-		reason: typeof HARD_KILL_EXIT_REASON;
-		kind: typeof HARD_KILL_EXIT_KIND;
+		reason: string;
+		kind: "signal" | "exit" | "unknown";
 		recordedAt: string;
+		/** The signal number from waitpid, when the parent reaped a signal death. */
+		signal?: number;
+		/** The exit code from waitpid, when the parent reaped a normal exit. */
+		code?: number;
 		/** The pid the watcher saw die, when the caller knows it. */
 		pid?: number;
 	};
@@ -103,17 +132,20 @@ export function transcriptEndsWithExit(content: string): boolean {
  */
 export function hardKillExitRecord(
 	tail: { leafId: string | null; taken: ReadonlySet<string> },
-	options?: { now?: Date; pid?: number },
+	options?: { now?: Date; pid?: number; cause?: ReapedCause },
 ): HardKillExitRecord {
 	const recordedAt = (options?.now ?? new Date()).toISOString();
+	const cause = options?.cause ?? { kind: "unknown" as const };
 	const record: HardKillExitRecord = {
 		type: "custom",
 		customType: HARD_KILL_EXIT_CUSTOM_TYPE,
 		id: freshId(tail.taken),
 		parentId: tail.leafId,
 		timestamp: recordedAt,
-		data: { reason: HARD_KILL_EXIT_REASON, kind: HARD_KILL_EXIT_KIND, recordedAt },
+		data: { reason: reasonForCause(cause), kind: cause.kind, recordedAt },
 	};
+	if (cause.kind === "signal") record.data.signal = cause.signal;
+	if (cause.kind === "exit") record.data.code = cause.code;
 	if (options?.pid !== undefined) record.data.pid = options.pid;
 	return record;
 }
@@ -145,6 +177,8 @@ export function appendHardKillExit(
 	options?: {
 		now?: Date;
 		pid?: number;
+		/** What the parent observed. Omitted means nobody reaped the child. */
+		cause?: ReapedCause;
 		/**
 		 * Whether the session's owner is still alive. A launcher passes the
 		 * answer of its own wait; a reaper passes the ownership-lease probe.

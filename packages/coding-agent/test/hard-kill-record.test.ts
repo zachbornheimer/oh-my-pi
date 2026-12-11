@@ -4,9 +4,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import {
 	appendHardKillExit,
+	causeFromWaitStatus,
 	HARD_KILL_EXIT_CUSTOM_TYPE,
-	HARD_KILL_EXIT_KIND,
-	HARD_KILL_EXIT_REASON,
 	hardKillExitRecord,
 	readSessionTail,
 	transcriptEndsWithExit,
@@ -27,13 +26,13 @@ describe("hardKillExitRecord", () => {
 		const tail = readSessionTail(`${HEADER}\n${START}\n`);
 		if (!tail) throw new Error("expected a session tail");
 		const now = new Date("2026-12-11T00:00:02.000Z");
-		const record = hardKillExitRecord(tail, { now, pid: 4242 });
+		const record = hardKillExitRecord(tail, { now, pid: 4242, cause: causeFromWaitStatus(9) });
 		expect(record).toMatchObject({
 			type: "custom",
 			customType: HARD_KILL_EXIT_CUSTOM_TYPE,
 			parentId: "abcd1234",
 			timestamp: now.toISOString(),
-			data: { reason: HARD_KILL_EXIT_REASON, kind: HARD_KILL_EXIT_KIND, recordedAt: now.toISOString(), pid: 4242 },
+			data: { reason: "signal:9", kind: "signal", signal: 9, recordedAt: now.toISOString(), pid: 4242 },
 		});
 		expect(record.id).not.toBe("abcd1234");
 		expect(tail.taken.has(record.id)).toBe(false);
@@ -44,6 +43,13 @@ describe("hardKillExitRecord", () => {
 		expect(transcriptEndsWithExit(`${HEADER}\n${START}\n${exit}\n`)).toBe(true);
 		expect(transcriptEndsWithExit(`${HEADER}\n${START}\n`)).toBe(false);
 	});
+	it("reads the signal number from a waitpid status, not from the dead process", () => {
+		expect(causeFromWaitStatus(9)).toEqual({ kind: "signal", signal: 9 });
+		expect(causeFromWaitStatus(15)).toEqual({ kind: "signal", signal: 15 });
+		expect(causeFromWaitStatus(0)).toEqual({ kind: "exit", code: 0 });
+		expect(causeFromWaitStatus(1 << 8)).toEqual({ kind: "exit", code: 1 });
+		expect(causeFromWaitStatus(0x7f)).toEqual({ kind: "unknown" });
+	});
 });
 
 describe("appendHardKillExit", () => {
@@ -52,13 +58,13 @@ describe("appendHardKillExit", () => {
 		const now = new Date("2026-12-11T00:00:03.000Z");
 		const result = appendHardKillExit(file, { now, pid: 7, ownerAlive: false });
 		expect(result.appended).toBe(true);
-		expect(result.record?.data).toMatchObject({ reason: "sigkill", kind: "signal", pid: 7 });
+		expect(result.record?.data).toMatchObject({ reason: "unknown, process gone, no reaper", kind: "unknown", pid: 7 });
 
 		const lines = fs.readFileSync(file, "utf8").trim().split("\n");
 		const written = JSON.parse(lines[lines.length - 1]) as { customType: string; parentId: string; data: { reason: string } };
 		expect(written.customType).toBe("session_exit");
 		expect(written.parentId).toBe("abcd1234");
-		expect(written.data.reason).toBe("sigkill");
+		expect(written.data.reason).toBe("unknown, process gone, no reaper");
 	});
 
 	it("writes nothing unless the caller says the owner is gone", () => {
@@ -93,7 +99,7 @@ describe("appendHardKillExit", () => {
 		expect(result.appended).toBe(true);
 		const lines = fs.readFileSync(file, "utf8").split("\n").filter(line => line.length > 0);
 		const written = JSON.parse(lines[lines.length - 1]) as { data: { reason: string } };
-		expect(written.data.reason).toBe("sigkill");
+		expect(written.data.reason).toBe("unknown, process gone, no reaper");
 	});
 
 	it("chains onto the branch an off-branch last line names", () => {
