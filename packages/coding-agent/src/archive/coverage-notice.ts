@@ -9,7 +9,7 @@ function shellArg(value: string): string {
 export function coverageNotice(paths: readonly string[]): string {
 	if (!paths.length) return "";
 	return [
-		"Durable archive coverage is incomplete for this window. Rows below come from covered files only; uncovered files were left out, not reported as empty.",
+		"Durable archive coverage is incomplete for this window. Rows above come from covered files only; uncovered files were left out, not reported as empty.",
 		...paths.map(file => `${BACKFILL_COMMAND} ${shellArg(file)}`),
 	].join("\n");
 }

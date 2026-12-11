@@ -115,8 +115,8 @@ it("returns covered hits when incomplete coverage leaves one file uncovered", as
 	const view = await archive.search("rewrite", { cwd: undefined, limit: 8 });
 	expect(view.records.map(hit => hit.id)).toEqual([id]);
 	expect(view.text).toContain(uncovered);
-	expect(view.text).toContain(`bun tools/archive_index/archive-index.ts backfill ${uncovered}`);
-	expect(view.text).not.toContain("archive:index");
+	expect(view.text).toContain(`mise run archive:index:backfill '${uncovered}'`);
+	expect(view.text).not.toContain("archive:index backfill");
 });
 it("does not hide a configured database outage behind local history", async () => {
 	const session = { cwd: "/work", settings: Settings.isolated() } as unknown as ToolSession;
