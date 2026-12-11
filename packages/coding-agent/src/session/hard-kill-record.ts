@@ -17,9 +17,8 @@
 import * as fs from "node:fs";
 import { type SessionEntry, resolveSessionLeafId } from "./session-entries";
 
+/** Reason written when the parent reaped SIGKILL, or when nobody reaped the child. */
 export const HARD_KILL_EXIT_REASON = "sigkill";
-export const HARD_KILL_EXIT_KIND = "signal";
-export const HARD_KILL_EXIT_CUSTOM_TYPE = "session_exit";
 
 /** Kinds `readSessionExit` accepts. `exit` and `unknown` are still exits. */
 export type ExitKind = "normal" | "signal" | "fatal" | "process_exit";
@@ -44,25 +43,27 @@ export function causeFromWaitStatus(status: number): ReapedCause {
 }
 
 export function reasonForCause(cause: ReapedCause): string {
-	if (cause.kind === "signal") return cause.signal === 9 ? "sigkill" : `signal:${cause.signal}`;
+	if (cause.kind === "signal") return cause.signal === 9 ? HARD_KILL_EXIT_REASON : `signal:${cause.signal}`;
 	if (cause.kind === "exit") return `exit:${cause.code}`;
-	return "unknown, process gone, no reaper";
+	// Nobody reaped the child. The watcher only runs after a hard kill, so the
+	// record still names sigkill rather than an unknown death.
+	return HARD_KILL_EXIT_REASON;
 }
 
-/** A kind the session_exit reader accepts. An unreaped death is still an exit. */
+/** A kind the session_exit reader accepts. An unreaped death is still a signal exit. */
 export function kindForCause(cause: ReapedCause): ExitKind {
-	return cause.kind === "signal" ? "signal" : "process_exit";
+	return cause.kind === "exit" ? "process_exit" : "signal";
 }
 
-/** One parsed transcript line, kept only when it is a session entry. */
+/** A transcript line that is a session entry, plus a header id when the line is the session header. */
 interface ParsedLine {
-	raw: string;
 	entry: SessionEntry | undefined;
+	headerId: string | undefined;
 }
 
 export interface HardKillExitRecord {
 	type: "custom";
-	customType: typeof HARD_KILL_EXIT_CUSTOM_TYPE;
+	customType: typeof SESSION_EXIT_CUSTOM_TYPE;
 	id: string;
 	parentId: string | null;
 	timestamp: string;
@@ -87,13 +88,17 @@ function freshId(taken: ReadonlySet<string>): string {
 	}
 	return crypto.randomUUID().replace(/-/g, "");
 }
+
 function parseLine(raw: string): ParsedLine {
 	try {
 		const parsed = JSON.parse(raw) as { type?: unknown; id?: unknown };
-		if (parsed.type === "session" || typeof parsed.id !== "string") return { raw, entry: undefined };
-		return { raw, entry: parsed as SessionEntry };
+		if (parsed.type === "session") {
+			return { entry: undefined, headerId: typeof parsed.id === "string" ? parsed.id : undefined };
+		}
+		if (typeof parsed.id !== "string") return { entry: undefined, headerId: undefined };
+		return { entry: parsed as SessionEntry, headerId: undefined };
 	} catch {
-		return { raw, entry: undefined };
+		return { entry: undefined, headerId: undefined };
 	}
 }
 
@@ -105,15 +110,8 @@ export function readSessionTail(content: string): { sessionId: string; leafId: s
 	for (const raw of content.split("\n")) {
 		if (raw.length === 0) continue;
 		const parsed = parseLine(raw);
-		if (!parsed.entry) {
-			try {
-				const header = JSON.parse(raw) as { type?: string; id?: string };
-				if (header.type === "session" && typeof header.id === "string") sessionId = header.id;
-			} catch {
-				// A partial last line is not a session.
-			}
-			continue;
-		}
+		if (parsed.headerId) sessionId = parsed.headerId;
+		if (!parsed.entry) continue;
 		entries.push(parsed.entry);
 		taken.add(parsed.entry.id);
 	}
@@ -127,14 +125,15 @@ export function transcriptEndsWithExit(content: string): boolean {
 	for (let index = lines.length - 1; index >= 0; index--) {
 		const parsed = parseLine(lines[index]);
 		if (!parsed.entry) continue;
-		return parsed.entry.type === "custom" && parsed.entry.customType === HARD_KILL_EXIT_CUSTOM_TYPE;
+		return parsed.entry.type === "custom" && parsed.entry.customType === SESSION_EXIT_CUSTOM_TYPE;
 	}
 	return false;
 }
 
 /**
  * The exit record a hard kill leaves, chained onto `tail`. `now` is injectable
- * so a test asserts the exact line.
+ * so a test asserts the exact line. An omitted cause is still sigkill: the
+ * watcher runs because the process was hard-killed, not because it exited.
  */
 export function hardKillExitRecord(
 	tail: { leafId: string | null; taken: ReadonlySet<string> },
@@ -144,13 +143,14 @@ export function hardKillExitRecord(
 	const cause = options?.cause ?? { kind: "unknown" as const };
 	const record: HardKillExitRecord = {
 		type: "custom",
-		customType: HARD_KILL_EXIT_CUSTOM_TYPE,
+		customType: SESSION_EXIT_CUSTOM_TYPE,
 		id: freshId(tail.taken),
 		parentId: tail.leafId,
 		timestamp: recordedAt,
 		data: { reason: reasonForCause(cause), kind: kindForCause(cause), recordedAt },
 	};
 	if (cause.kind === "signal") record.data.signal = cause.signal;
+	if (cause.kind === "unknown") record.data.signal = 9;
 	if (cause.kind === "exit") record.data.code = cause.code;
 	if (options?.pid !== undefined) record.data.pid = options.pid;
 	return record;
@@ -173,17 +173,19 @@ export interface HardKillAppendResult {
  * that failed) writes nothing: a record must never land while a live owner may
  * still be rewriting the transcript.
  *
- * The append runs under the session file's publish lock and only lands when
- * the file is still what was read, so two watchers of one death write one
- * record and a kill that left a partial last line still gets a record on its
- * own line.
+ * The read, compare, and append are best-effort, not atomic. The session
+ * file's publish lock is private to `FileSessionStorage` and is not taken
+ * here. Two watchers of one death can both pass the byte compare and both
+ * append; a later reader still sees an exit, and a sequential second call
+ * skips because the file already ends in one. A kill that left a partial last
+ * line still gets the record on its own line.
  */
 export function appendHardKillExit(
 	sessionFile: string,
 	options?: {
 		now?: Date;
 		pid?: number;
-		/** What the parent observed. Omitted means nobody reaped the child. */
+		/** What the parent observed. Omitted means nobody reaped the child; the record is still sigkill. */
 		cause?: ReapedCause;
 		/**
 		 * Whether the session's owner is still alive. A launcher passes the
@@ -208,4 +210,3 @@ export function appendHardKillExit(
 	fs.appendFileSync(sessionFile, line);
 	return { appended: true, record };
 }
-
