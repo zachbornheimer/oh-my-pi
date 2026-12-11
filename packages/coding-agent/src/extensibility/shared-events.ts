@@ -126,6 +126,8 @@ export interface SessionShutdownEvent {
 /** Fired when a main-agent turn is about to settle; handlers may request one continuation turn. */
 export interface SessionStopEvent {
 	type: "session_stop";
+	/** Turn is held for owned asynchronous work rather than complete. */
+	awaiting_async_work?: boolean;
 	messages: AgentMessage[];
 	turn_id: number;
 	last_assistant_message?: AgentMessage;
@@ -678,6 +680,13 @@ export interface StopObligationCancellationView {
 	progress: string;
 }
 
+export interface StopHandlerRun {
+	issuer: string;
+	/** Persist the registered gate before awaiting its decision. */
+	started?: true;
+	/** An errored run cannot clear the issuer's existing obligations. */
+	error?: string;
+}
 /** Return type for `session_stop` handlers */
 export interface SessionStopEventResult {
 	/** Continue the main session with additional context before settling */
@@ -690,15 +699,8 @@ export interface SessionStopEventResult {
 	reason?: string;
 	/** With `decision: "block"`: the required work this block stands for. A plain block is tracked as an anonymous obligation. */
 	obligation?: StopObligationClaim;
-	/** Set by the host to the extension path of the issuing handler; a handler-supplied value is overwritten. */
+	/** Set by the host to the extension path or registered gate identity; a handler-supplied value is overwritten. */
 	readonly issuer?: string;
-}
-
-/** What the host learned about each `session_stop` handler that ran, in order. */
-export interface StopHandlerRun {
-	issuer: string;
-	/** Set when the handler threw or timed out: its obligations are never cleared by that run. */
-	error?: string;
 }
 
 /** Return type for `session_before_tree` handlers */

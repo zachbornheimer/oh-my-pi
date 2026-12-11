@@ -202,6 +202,7 @@ export type {
 	ExtensionAskDialogResult,
 } from "../../modes/view-model/overlays/ask-dialog";
 
+import type { CompletionHookRegistration } from "./completion-hooks";
 import type { HtmlFormResult } from "../../tools/html-form/data";
 export type { FormImages, HtmlFormData, HtmlFormResult, HtmlFormValue, OptionNote } from "../../tools/html-form/data";
 
@@ -2260,6 +2261,13 @@ export interface LoadedSourceProvenanceSnapshot {
 	readonly modules: ReadonlyMap<string, string>;
 }
 export interface ExtensionAPI {
+	/** Register an invisible host-owned completion gate. */
+	register(registration: CompletionHookRegistration): void;
+	/** Host-only required-work execution; never enters a model tool registry. */
+	registerStopAction(
+		name: string,
+		execute: (args: Record<string, unknown>, signal: AbortSignal, ctx: ExtensionContext) => Promise<void>,
+	): void;
 	// =========================================================================
 	// Module Access
 	// =========================================================================
@@ -2976,7 +2984,10 @@ export interface Extension {
 	handlers: Map<string, HandlerFn[]>;
 	assistantMessageHandlerOptions?: Map<HandlerFn, AssistantMessageHandlerOptions>;
 	tools: Map<string, RegisteredTool<any, any>>;
-	stopActions?: Map<string, (args: Record<string, unknown>, signal: AbortSignal, ctx: ExtensionContext) => Promise<void>>;
+	stopActions?: Map<
+		string,
+		(args: Record<string, unknown>, signal: AbortSignal, ctx: ExtensionContext) => Promise<void>
+	>;
 	toolRegistrationListeners?: Set<ToolRegistrationListener>;
 	assistantThinkingRenderers: AssistantThinkingRenderer[];
 	assistantTextRenderers: AssistantTextRenderer[];
