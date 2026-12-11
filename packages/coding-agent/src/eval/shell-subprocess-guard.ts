@@ -42,12 +42,15 @@ const SHELL_CAPABILITIES: Record<string, string> = {
  * The mounted capability covering `command`, or undefined when none does.
  * `command` is an argv array or a single command string.
  */
+function commandTokens(command: unknown): unknown[] {
+	if (Array.isArray(command)) return command;
+	if (typeof command === "string") return command.split(/\s+/).filter(Boolean);
+	const cmd = (command as { cmd?: unknown } | null | undefined)?.cmd;
+	return Array.isArray(cmd) ? cmd : [];
+}
+
 export function shellCapability(command: unknown): string | undefined {
-	const tokens = Array.isArray(command)
-		? command
-		: typeof command === "string"
-			? command.split(/\s+/).filter(Boolean)
-			: [];
+	const tokens = commandTokens(command);
 	if (tokens.length === 0) return undefined;
 	const head = String(tokens[0]).split(/[\\/]/).pop()?.toLowerCase() ?? "";
 	if (SHELL_EXECUTABLES[head]) {

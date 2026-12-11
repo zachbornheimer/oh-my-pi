@@ -3285,15 +3285,7 @@ async def _main_async() -> None:
         await _serve_posix(loop, stdin)
 
 
-def main() -> None:
-    # Installed before the serve loop: the kernel runs this file as a script,
-    # and main() blocks until shutdown, so a hook registered after it never fires.
-    sys.addaudithook(_shell_subprocess_guard)
-    asyncio.run(_main_async())
 
-
-if __name__ == "__main__":
-    main()
 
 
 # ---------------------------------------------------------------------------
@@ -3352,5 +3344,16 @@ def _shell_subprocess_guard(event: str, args) -> None:
         f"mounted '{capability}' capability. Call that capability instead of "
         f"spawning a shell."
     )
+
+
+def main() -> None:
+    # Installed before the serve loop: the kernel runs this file as a script,
+    # and main() blocks until shutdown, so a hook registered after it never fires.
+    sys.addaudithook(_shell_subprocess_guard)
+    asyncio.run(_main_async())
+
+
+if __name__ == "__main__":
+    main()
 
 
