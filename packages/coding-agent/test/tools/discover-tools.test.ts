@@ -1,44 +1,64 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentTool } from "@oh-my-pi/pi-agent-core";
 
-import type { ToolSession } from "@oh-my-pi/pi-coding-agent/sdk";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import { DiscoverToolsTool } from "@oh-my-pi/pi-coding-agent/tools/discover-tools";
 
 function tool(name: string, summary: string): AgentTool {
-	return { name, summary, description: `${summary}\nlonger`, parameters: {}, execute: async () => ({ content: [] }) };
+	return {
+		name,
+		summary,
+		description: `${summary}\nlonger text`,
+		parameters: {},
+		execute: async () => ({ content: [] }),
+	} as unknown as AgentTool;
 }
 
-function session(registry: Map<string, AgentTool>, enabled: string[], mounted: string[] = []): ToolSession {
+function session(registry: Map<string, AgentTool>, active: string[], mounted: string[] = []): ToolSession {
 	return {
 		cwd: "/tmp",
 		hasUI: false,
-		getSessionFile: () => null,
-		getSessionSpawns: () => "*",
 		toolRegistry: registry,
-		getEnabledToolNames: () => enabled,
-		xdev: { tools: registry, mountedNames: new Set(mounted), builtInNames: new Set(), isActive: () => true },
+		isToolActive: (name: string) => active.includes(name),
+		xdev: { mountedNames: new Set(mounted) },
 	} as unknown as ToolSession;
 }
 
+async function textOf(tool: DiscoverToolsTool): Promise<string> {
+	const result = await tool.execute("call-1", {});
+	return result.content.map(part => ("text" in part ? part.text : "")).join("");
+}
+
 describe("discover_tools", () => {
-	test("lists every enabled tool, marking mounted devices, in one call", async () => {
+	test("lists every callable tool, naming where each lives", async () => {
 		const registry = new Map<string, AgentTool>([
 			["read", tool("read", "Read files")],
 			["bash", tool("bash", "Run shell commands")],
 			["github", tool("github", "Query GitHub")],
 		]);
-		const result = await new DiscoverToolsTool(session(registry, ["read", "bash", "github"], ["github"])).execute();
-		const text = result.content.map(part => ("text" in part ? part.text : "")).join("");
+		const text = await textOf(new DiscoverToolsTool(session(registry, ["read", "bash"], ["github"])));
 		expect(text).toContain("3 callable tools:");
 		expect(text).toContain("read [top-level] Read files");
-		expect(text).toContain("github [xd://] Query GitHub");
-		expect(text).not.toContain("longer");
+		expect(text).toContain("github [device xd://] Query GitHub");
+		expect(text).not.toContain("longer text");
+		// Sorted by name so a caller can diff two runs.
+		expect(text.indexOf("bash [")).toBeLessThan(text.indexOf("github ["));
 	});
 
-	test("reports an empty registry instead of inventing tools", async () => {
-		const result = await new DiscoverToolsTool(session(new Map(), [])).execute();
-		expect(result.content.map(part => ("text" in part ? part.text : "")).join("")).toBe(
-			"No tools are registered in this session.",
+	test("omits a registered tool that is neither active nor mounted", async () => {
+		const registry = new Map<string, AgentTool>([
+			["read", tool("read", "Read files")],
+			["debug", tool("debug", "Debug a process")],
+		]);
+		const text = await textOf(new DiscoverToolsTool(session(registry, ["read"])));
+		expect(text).toContain("1 callable tool:");
+		expect(text).toContain("read [top-level]");
+		expect(text).not.toContain("debug");
+	});
+
+	test("reports an empty session instead of inventing tools", async () => {
+		expect(await textOf(new DiscoverToolsTool(session(new Map(), [])))).toBe(
+			"No callable tools are enabled in this session.",
 		);
 	});
 });
