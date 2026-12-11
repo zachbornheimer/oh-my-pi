@@ -29,7 +29,7 @@ function setup() {
 
 it("forces a specific tool, then none, then clears; rejects non-active tools", () => {
 	const { session } = setup();
-	expect(() => session.setForcedToolChoice("read")).toThrow('Tool "read" is not currently active.');
+	expect(() => session.setForcedToolChoice("read")).toThrow('No tool is registered under the name "read"');
 	session.setForcedToolChoice("write");
 	expect(session.nextToolChoiceDirective()).toEqual({ type: "tool", name: "write" });
 	expect(session.nextToolChoiceDirective()).toBe("none");
