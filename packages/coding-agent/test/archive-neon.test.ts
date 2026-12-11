@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { createArchivePrelude } from "../src/archive/prelude-definition";
+import { NeonArchive } from "../src/archive/neon-archive";
 import { Settings } from "../src/config/settings";
 import { HistoryStorage } from "../src/session/history-storage";
 import { closeSessionIndex } from "../src/session/session-index";
@@ -102,17 +103,20 @@ it("counts messages rather than text blocks in cross-host session listings", asy
 	const sessions = await call<ArchiveSession[]>({ action: "sessions", project: "*" });
 	expect(sessions.map(x => [x.id, x.messages, x.file])).toEqual([[id, 3, file]]);
 });
-it("reports missing projection coverage instead of returning a false empty search", async () => {
-	const session = { cwd: "/work", settings: Settings.isolated() } as unknown as ToolSession;
-	const prelude = createArchivePrelude(session, {
+it("returns covered hits when incomplete coverage leaves one file uncovered", async () => {
+	const uncovered =
+		"/Users/other/.omp/agent/sessions/-work/2026-12-04T09-00-00-000Z_01a24325-5942-7634-b939-df5e79bd0999.jsonl";
+	const archive = new NeonArchive({
 		async unsafe(sql, values) {
-			if (sql.includes("omp_archive_coverage")) return [{ path: file }];
+			if (sql.includes("omp_archive_coverage")) return [{ path: uncovered }];
 			return fixture.unsafe(sql, values);
 		},
 	});
-	await expect(
-		prelude.invoke({ action: "search", query: "rewrite", project: "*" }, { session, toolCallId: "missing" }),
-	).rejects.toThrow("coverage is incomplete");
+	const view = await archive.search("rewrite", { cwd: undefined, limit: 8 });
+	expect(view.records.map(hit => hit.id)).toEqual([id]);
+	expect(view.text).toContain(uncovered);
+	expect(view.text).toContain(`mise run archive:index:backfill '${uncovered}'`);
+	expect(view.text).not.toContain("archive:index backfill");
 });
 it("does not hide a configured database outage behind local history", async () => {
 	const session = { cwd: "/work", settings: Settings.isolated() } as unknown as ToolSession;
