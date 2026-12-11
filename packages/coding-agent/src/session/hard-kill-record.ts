@@ -15,11 +15,14 @@
  * is the transcript the store holds, local or SQL.
  */
 import * as fs from "node:fs";
-import { type SessionEntry, sessionEntryLeafId } from "./session-entries";
+import { type SessionEntry, resolveSessionLeafId } from "./session-entries";
 
 export const HARD_KILL_EXIT_REASON = "sigkill";
 export const HARD_KILL_EXIT_KIND = "signal";
 export const HARD_KILL_EXIT_CUSTOM_TYPE = "session_exit";
+
+/** Kinds `readSessionExit` accepts. `exit` and `unknown` are still exits. */
+export type ExitKind = "normal" | "signal" | "fatal" | "process_exit";
 
 /** What a parent observed, not what the dead process claimed. */
 export type ReapedCause =
@@ -41,9 +44,14 @@ export function causeFromWaitStatus(status: number): ReapedCause {
 }
 
 export function reasonForCause(cause: ReapedCause): string {
-	if (cause.kind === "signal") return `signal:${cause.signal}`;
+	if (cause.kind === "signal") return cause.signal === 9 ? "sigkill" : `signal:${cause.signal}`;
 	if (cause.kind === "exit") return `exit:${cause.code}`;
 	return "unknown, process gone, no reaper";
+}
+
+/** A kind the session_exit reader accepts. An unreaped death is still an exit. */
+export function kindForCause(cause: ReapedCause): ExitKind {
+	return cause.kind === "signal" ? "signal" : "process_exit";
 }
 
 /** One parsed transcript line, kept only when it is a session entry. */
@@ -60,7 +68,7 @@ export interface HardKillExitRecord {
 	timestamp: string;
 	data: {
 		reason: string;
-		kind: "signal" | "exit" | "unknown";
+		kind: ExitKind;
 		recordedAt: string;
 		/** The signal number from waitpid, when the parent reaped a signal death. */
 		signal?: number;
@@ -110,9 +118,7 @@ export function readSessionTail(content: string): { sessionId: string; leafId: s
 		taken.add(parsed.entry.id);
 	}
 	if (!sessionId) return undefined;
-	const last = entries.at(-1);
-	const leafId = last ? sessionEntryLeafId(last) : null;
-	return { sessionId, leafId, taken };
+	return { sessionId, leafId: resolveSessionLeafId(entries), taken };
 }
 
 /** Whether the transcript's last complete line is already an exit record. */
@@ -142,7 +148,7 @@ export function hardKillExitRecord(
 		id: freshId(tail.taken),
 		parentId: tail.leafId,
 		timestamp: recordedAt,
-		data: { reason: reasonForCause(cause), kind: cause.kind, recordedAt },
+		data: { reason: reasonForCause(cause), kind: kindForCause(cause), recordedAt },
 	};
 	if (cause.kind === "signal") record.data.signal = cause.signal;
 	if (cause.kind === "exit") record.data.code = cause.code;
