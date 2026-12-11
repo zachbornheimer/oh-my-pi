@@ -130,6 +130,7 @@ export * from "./computer";
 export * from "./computer/supervisor";
 export * from "./context-notes";
 export * from "./debug";
+export * from "./discover-tools";
 export * from "./essential-tools";
 export * from "./eval";
 export * from "./eval-backends";
@@ -626,7 +627,7 @@ export const BUILTIN_TOOLS: Record<BuiltinToolName, ToolFactory> = {
 	ast_edit: s => new AstEditTool(s),
 	ask: AskTool.createIf,
 	debug: DebugTool.createIf,
-	discover_tools: s => new DiscoverToolsTool(s),
+	discover_tools: DiscoverToolsTool.createIf,
 	eval: s => new EvalTool(s),
 	github: GithubTool.createIf,
 	find: s => new FindTool(s),
