@@ -419,7 +419,7 @@ export class NeonArchive {
 	}
 	view<T>(records: T[], label: string, notice = ""): ArchiveView<T[]> {
 		const text = listing(records, `No stored ${label}.`, `Stored ${label}:`, record => [JSON.stringify(record)]);
-		return { records, text: notice ? `${text}\n${notice}` : text };
+		return { records, text: notice ? (records.length ? `${text}\n${notice}` : notice) : text };
 	}
 	async transcript(
 		id: string,
