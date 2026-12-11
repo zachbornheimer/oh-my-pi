@@ -50,7 +50,7 @@ describe("appendHardKillExit", () => {
 	it("records sigkill on a transcript whose owner is gone", () => {
 		const file = sessionFile(`${HEADER}\n${START}\n`);
 		const now = new Date("2026-12-11T00:00:03.000Z");
-		const result = appendHardKillExit(file, { now, pid: 7 });
+		const result = appendHardKillExit(file, { now, pid: 7, ownerAlive: false });
 		expect(result.appended).toBe(true);
 		expect(result.record?.data).toMatchObject({ reason: "sigkill", kind: "signal", pid: 7 });
 
@@ -61,14 +61,11 @@ describe("appendHardKillExit", () => {
 		expect(written.data.reason).toBe("sigkill");
 	});
 
-	it("writes nothing while the caller says the owner is still alive", () => {
+	it("writes nothing unless the caller says the owner is gone", () => {
 		const file = sessionFile(`${HEADER}\n${START}\n`);
-		const held = appendHardKillExit(file, { ownerAlive: true });
-		expect(held).toEqual({ appended: false, skip: "owner-alive" });
-		expect(fs.readFileSync(file, "utf8")).toBe(`${HEADER}\n${START}\n`);
-
-		const unknown = appendHardKillExit(file, { ownerAlive: null });
-		expect(unknown).toEqual({ appended: false, skip: "lease-unknown" });
+		expect(appendHardKillExit(file)).toEqual({ appended: false, skip: "lease-unknown" });
+		expect(appendHardKillExit(file, { ownerAlive: null })).toEqual({ appended: false, skip: "lease-unknown" });
+		expect(appendHardKillExit(file, { ownerAlive: true })).toEqual({ appended: false, skip: "owner-alive" });
 		expect(fs.readFileSync(file, "utf8")).toBe(`${HEADER}\n${START}\n`);
 
 		const freed = appendHardKillExit(file, { ownerAlive: false, now: new Date("2026-12-11T00:00:04.000Z") });
@@ -77,8 +74,8 @@ describe("appendHardKillExit", () => {
 
 	it("writes one record when two watchers see the same death", () => {
 		const file = sessionFile(`${HEADER}\n${START}\n`);
-		expect(appendHardKillExit(file).appended).toBe(true);
-		expect(appendHardKillExit(file)).toEqual({ appended: false, skip: "already-recorded" });
+		expect(appendHardKillExit(file, { ownerAlive: false }).appended).toBe(true);
+		expect(appendHardKillExit(file, { ownerAlive: false })).toEqual({ appended: false, skip: "already-recorded" });
 		const exits = fs
 			.readFileSync(file, "utf8")
 			.split("\n")
@@ -88,6 +85,27 @@ describe("appendHardKillExit", () => {
 
 	it("writes nothing for a file that holds no session", () => {
 		const file = sessionFile('{"type":"message"}\n');
-		expect(appendHardKillExit(file)).toEqual({ appended: false, skip: "no-session" });
+		expect(appendHardKillExit(file, { ownerAlive: false })).toEqual({ appended: false, skip: "no-session" });
+	});
+	it("keeps the record on its own line when the kill cut a line short", () => {
+		const file = sessionFile(`${HEADER}\n${START.slice(0, 20)}`);
+		const result = appendHardKillExit(file, { ownerAlive: false });
+		expect(result.appended).toBe(true);
+		const lines = fs.readFileSync(file, "utf8").split("\n").filter(line => line.length > 0);
+		const written = JSON.parse(lines[lines.length - 1]) as { data: { reason: string } };
+		expect(written.data.reason).toBe("sigkill");
+	});
+
+	it("chains onto the branch an off-branch last line names", () => {
+		const offBranch = JSON.stringify({
+			type: "custom",
+			customType: "model_usage",
+			id: "late9999",
+			parentId: "abcd1234",
+			activeLeafId: "abcd1234",
+			timestamp: "2026-12-11T00:00:02.000Z",
+		});
+		const tail = readSessionTail(`${HEADER}\n${START}\n${offBranch}\n`);
+		expect(tail?.leafId).toBe("abcd1234");
 	});
 });

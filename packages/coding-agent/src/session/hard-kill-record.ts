@@ -5,9 +5,9 @@
  * `session_exit` (see `#recordSessionExit`, which covers SIGTERM, SIGHUP,
  * SIGINT and fatal errors). A process that outlives the victim — the launcher
  * that spawned it, the reaper that notices the lease is gone — appends the
- * same record afterwards, once the session's ownership lease is free. The
- * lease is an OS lock the kernel drops when the owner exits, so a free lease
- * means the owner is gone and no live writer races this append.
+ * same record afterwards, once it knows the owner is gone. The ownership lease
+ * is an OS lock the kernel drops when the owner exits, so a free lease means
+ * the owner is gone and no live writer races this append.
  *
  * The record is one JSONL line of the same shape `#recordSessionExit` writes,
  * so a reader that already understands `session_exit` sees the cause without a
@@ -15,15 +15,16 @@
  * is the transcript the store holds, local or SQL.
  */
 import * as fs from "node:fs";
+import { type SessionEntry, sessionEntryLeafId } from "./session-entries";
 
 export const HARD_KILL_EXIT_REASON = "sigkill";
 export const HARD_KILL_EXIT_KIND = "signal";
 export const HARD_KILL_EXIT_CUSTOM_TYPE = "session_exit";
 
-/** One line of a session JSONL file, parsed only far enough to chain an exit record. */
-interface SessionLine {
-	type?: string;
-	id?: string;
+/** One parsed transcript line, kept only when it is a session entry. */
+interface ParsedLine {
+	raw: string;
+	entry: SessionEntry | undefined;
 }
 
 export interface HardKillExitRecord {
@@ -49,41 +50,51 @@ function freshId(taken: ReadonlySet<string>): string {
 	}
 	return crypto.randomUUID().replace(/-/g, "");
 }
+function parseLine(raw: string): ParsedLine {
+	try {
+		const parsed = JSON.parse(raw) as { type?: unknown; id?: unknown };
+		if (parsed.type === "session" || typeof parsed.id !== "string") return { raw, entry: undefined };
+		return { raw, entry: parsed as SessionEntry };
+	} catch {
+		return { raw, entry: undefined };
+	}
+}
 
-/** The session id and the leaf entry id of a JSONL transcript, or undefined when it holds no session. */
+/** The session id, the active leaf, and every entry id of a JSONL transcript. */
 export function readSessionTail(content: string): { sessionId: string; leafId: string | null; taken: Set<string> } | undefined {
 	let sessionId: string | undefined;
-	let leafId: string | null = null;
+	const entries: SessionEntry[] = [];
 	const taken = new Set<string>();
 	for (const raw of content.split("\n")) {
 		if (raw.length === 0) continue;
-		let parsed: SessionLine;
-		try {
-			parsed = JSON.parse(raw) as SessionLine;
-		} catch {
+		const parsed = parseLine(raw);
+		if (!parsed.entry) {
+			try {
+				const header = JSON.parse(raw) as { type?: string; id?: string };
+				if (header.type === "session" && typeof header.id === "string") sessionId = header.id;
+			} catch {
+				// A partial last line is not a session.
+			}
 			continue;
 		}
-		if (typeof parsed.id === "string") {
-			taken.add(parsed.id);
-			leafId = parsed.id;
-		}
-		if (parsed.type === "session" && typeof parsed.id === "string") sessionId = parsed.id;
+		entries.push(parsed.entry);
+		taken.add(parsed.entry.id);
 	}
 	if (!sessionId) return undefined;
+	const last = entries.at(-1);
+	const leafId = last ? sessionEntryLeafId(last) : null;
 	return { sessionId, leafId, taken };
 }
 
-/** Whether the transcript already ends in an exit record, so a second watcher does not write another. */
+/** Whether the transcript's last complete line is already an exit record. */
 export function transcriptEndsWithExit(content: string): boolean {
 	const lines = content.split("\n").filter(line => line.length > 0);
-	const last = lines[lines.length - 1];
-	if (!last) return false;
-	try {
-		const parsed = JSON.parse(last) as { type?: string; customType?: string };
-		return parsed.type === "custom" && parsed.customType === HARD_KILL_EXIT_CUSTOM_TYPE;
-	} catch {
-		return false;
+	for (let index = lines.length - 1; index >= 0; index--) {
+		const parsed = parseLine(lines[index]);
+		if (!parsed.entry) continue;
+		return parsed.entry.type === "custom" && parsed.entry.customType === HARD_KILL_EXIT_CUSTOM_TYPE;
 	}
+	return false;
 }
 
 /**
@@ -108,7 +119,7 @@ export function hardKillExitRecord(
 }
 
 /** Why {@link appendHardKillExit} wrote nothing. */
-export type HardKillSkip = "no-session" | "already-recorded" | "owner-alive" | "lease-unknown";
+export type HardKillSkip = "no-session" | "already-recorded" | "owner-alive" | "lease-unknown" | "changed";
 
 export interface HardKillAppendResult {
 	appended: boolean;
@@ -120,10 +131,14 @@ export interface HardKillAppendResult {
  * Append a `session_exit` record with cause `sigkill` to `sessionFile`, once
  * its owner is gone.
  *
- * Refuses while the ownership lease is held or cannot be probed: a live owner
- * is still writing, and a record appended under it would race that writer's
- * full rewrite. A transcript that already ends in an exit record is left
- * alone, so two watchers of one death write one record.
+ * `ownerAlive` must be `false`. An omitted answer, `true`, or `null` (a probe
+ * that failed) writes nothing: a record must never land while a live owner may
+ * still be rewriting the transcript.
+ *
+ * The append runs under the session file's publish lock and only lands when
+ * the file is still what was read, so two watchers of one death write one
+ * record and a kill that left a partial last line still gets a record on its
+ * own line.
  */
 export function appendHardKillExit(
 	sessionFile: string,
@@ -133,19 +148,24 @@ export function appendHardKillExit(
 		/**
 		 * Whether the session's owner is still alive. A launcher passes the
 		 * answer of its own wait; a reaper passes the ownership-lease probe.
-		 * `null` means the probe failed, and nothing is written: a record must
-		 * never land while a live owner may still be rewriting the transcript.
+		 * Anything but `false` writes nothing.
 		 */
 		ownerAlive?: boolean | null;
 	},
 ): HardKillAppendResult {
+	if (options?.ownerAlive !== false) {
+		return { appended: false, skip: options?.ownerAlive ? "owner-alive" : "lease-unknown" };
+	}
 	const content = fs.readFileSync(sessionFile, "utf8");
 	const tail = readSessionTail(content);
 	if (!tail) return { appended: false, skip: "no-session" };
 	if (transcriptEndsWithExit(content)) return { appended: false, skip: "already-recorded" };
-	if (options?.ownerAlive === null) return { appended: false, skip: "lease-unknown" };
-	if (options?.ownerAlive) return { appended: false, skip: "owner-alive" };
 	const record = hardKillExitRecord(tail, options);
-	fs.appendFileSync(sessionFile, `${JSON.stringify(record)}\n`);
+	const separator = content.length > 0 && !content.endsWith("\n") ? "\n" : "";
+	const line = `${separator}${JSON.stringify(record)}\n`;
+	const current = fs.readFileSync(sessionFile, "utf8");
+	if (current !== content) return { appended: false, skip: "changed" };
+	fs.appendFileSync(sessionFile, line);
 	return { appended: true, record };
 }
+
