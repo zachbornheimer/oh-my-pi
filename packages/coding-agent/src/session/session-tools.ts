@@ -38,7 +38,7 @@ import evalPreludeNoticePrompt from "../prompts/system/eval-prelude-notice.md" w
 import evalPreludeGuidePrompt from "../prompts/tools/eval-prelude-first-call.md" with { type: "text" };
 import sessionAgentNoticePrompt from "../prompts/system/session-agent-notice.md" with { type: "text" };
 import skillNoticePrompt from "../prompts/system/skill-notice.md" with { type: "text" };
-import toolRosterNoticePrompt from "../prompts/system/tool-roster-notice.md" with { type: "text" };
+import { formatToolRosterNotice } from "./tool-roster-notice";
 import xdevMountNoticePrompt from "../prompts/system/xdev-mount-notice.md" with { type: "text" };
 import { isMCPToolName, normalizeToolNames } from "../tools/builtin-names";
 import {
@@ -2069,13 +2069,12 @@ export class SessionTools {
 		if (!pending) return undefined;
 		const added = [...pending.added];
 		const removed = [...pending.removed];
+		const content = formatToolRosterNotice(added, removed);
+		if (content === undefined) return undefined;
 		return {
 			role: "custom",
 			customType: TOOL_ROSTER_NOTICE_MESSAGE_TYPE,
-			content: prompt.render(toolRosterNoticePrompt, {
-				added: added.length > 0 ? added.join(", ") : undefined,
-				removed: removed.length > 0 ? removed.join(", ") : undefined,
-			}),
+			content,
 			details: { added, removed },
 			attribution: "agent",
 			display: false,
