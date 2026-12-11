@@ -6,6 +6,7 @@ import type { SessionEntry } from "./session-entries";
 import type { SessionManager } from "./session-manager";
 
 export const TOOL_EXECUTION_START_CUSTOM_TYPE = "tool_execution_start";
+export const TOOL_EXECUTION_END_CUSTOM_TYPE = "tool_execution_end";
 export const SESSION_EXIT_CUSTOM_TYPE = "session_exit";
 /** Persisted boundary between activations of a top-level session. */
 export const SESSION_ACTIVATION_CUSTOM_TYPE = "session_activation";
@@ -33,6 +34,14 @@ export interface ToolExecutionStartData {
 	args?: ToolArgumentSummary;
 	intent?: string;
 	startedAt: string;
+}
+
+/** Persisted marker written when a tool implementation returns. */
+export interface ToolExecutionEndData {
+	toolCallId: string;
+	toolName: string;
+	isError: boolean;
+	endedAt: string;
 }
 
 /** Tool call left without a matching toolResult at the end of a branch. */

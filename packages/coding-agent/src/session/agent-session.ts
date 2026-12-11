@@ -477,7 +477,9 @@ import {
 	SESSION_EXIT_CUSTOM_TYPE,
 	type SessionExitData,
 	summarizeToolArguments,
+	TOOL_EXECUTION_END_CUSTOM_TYPE,
 	TOOL_EXECUTION_START_CUSTOM_TYPE,
+	type ToolExecutionEndData,
 	type ToolExecutionStartData,
 } from "./exit-diagnostics";
 import { IdleMaintenance, type IdleMaintenanceOptions } from "./idle-maintenance";
@@ -5042,6 +5044,16 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.sessionManager.appendCustomEntry(TOOL_EXECUTION_START_CUSTOM_TYPE, data);
 	}
 
+	#recordToolExecutionEnd(event: Extract<AgentEvent, { type: "tool_execution_end" }>): void {
+		const data: ToolExecutionEndData = {
+			toolCallId: event.toolCallId,
+			toolName: event.toolName,
+			isError: event.isError,
+			endedAt: new Date().toISOString(),
+		};
+		this.sessionManager.appendCustomEntry(TOOL_EXECUTION_END_CUSTOM_TYPE, data);
+	}
+
 	/**
 	 * Persist a returned call's background job's settled frame. The call's own result predates the job's
 	 * end, so transcripts rebuilt from the session take the call's output and changed files from this entry.
@@ -5934,6 +5946,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 		if (event.type === "tool_execution_start") {
 			this.#recordToolExecutionStart(event);
+		}
+
+		if (event.type === "tool_execution_end") {
+			this.#recordToolExecutionEnd(event);
 		}
 
 		// Both buffer resets run before the awaited fan-out: event handlers run
