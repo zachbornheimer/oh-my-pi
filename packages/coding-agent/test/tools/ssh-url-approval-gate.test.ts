@@ -99,7 +99,7 @@ describe("ssh:// tools are exec-gated through the production approval wrapper", 
 		).rejects.toThrow(APPROVAL_RE);
 		const ok = await tool("find").execute(
 			"s-local",
-			{ pattern: "hello", path: "." },
+			{ pattern: "hello", path: "local.txt" },
 			undefined,
 			undefined,
 			ctx("always-ask"),

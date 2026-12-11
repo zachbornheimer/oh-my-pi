@@ -969,7 +969,6 @@ describe("ContentSearch internal URL resolution", () => {
 
 		const result = await tool.execute("test-call", {
 			pattern: "needle",
-			path: ".",
 			skip: 5,
 		});
 

@@ -18,6 +18,11 @@ describe("assertScopedSearch", () => {
 		expect(() => assertScopedSearch(["~/"], cwd)).toThrow(/unscoped tree/);
 	});
 
+	test("refuses every spelling of the working directory", () => {
+		expect(() => assertScopedSearch([cwd], cwd)).toThrow(/unscoped tree/);
+		expect(() => assertScopedSearch(["src/.."], cwd)).toThrow(/unscoped tree/);
+	});
+
 	test("allows a subdirectory, a scoped glob, and an omitted path", () => {
 		expect(() => assertScopedSearch(["src"], cwd)).not.toThrow();
 		expect(() => assertScopedSearch(["packages/name/*.ts"], cwd)).not.toThrow();
