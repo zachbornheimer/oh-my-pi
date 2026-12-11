@@ -8,6 +8,8 @@ import type { AssistantMessage, Model, Tool, ToolChoice, UserMessage } from "@oh
 import { markPerCallContextMessage } from "@oh-my-pi/pi-ai/utils/block-symbols";
 import { formatBytes, prompt, truncate } from "@oh-my-pi/pi-utils";
 import { cfgOffline } from "../config/auxiliary-model-policy";
+import { cfgPinWidgetModel } from "../config/pinned-run-model";
+import { cfgRetryFallbackChains } from "../session/settings";
 import type { ModelRegistry } from "../config/model-registry";
 import { resolveRoleChain } from "../config/model-resolver";
 import { providerRoleCandidatePool, roleCandidatePool } from "../config/model-roles";
@@ -225,7 +227,13 @@ export async function completeWidgetRequest(
 		const provider = options.getSessionProvider?.();
 		if (provider) pool = providerRoleCandidatePool("widget", settings, modelRegistry, provider);
 	}
-	for (const { model } of resolveRoleChain("widget", settings, pool)) {
+	const chain = resolveRoleChain("widget", settings, pool);
+	// One model for the whole run unless `retry.fallbackChains.widget` is configured.
+	// Walking the built-in chain (or a router id such as `auto`) logs zero-usage
+	// errors and drops the provider's prompt cache between requests.
+	const configuredWidgetChain = Array.isArray(cfgRetryFallbackChains.get(settings).widget);
+	const attempts = cfgPinWidgetModel.get(settings) && !configuredWidgetChain ? chain.slice(0, 1) : chain;
+	for (const { model } of attempts) {
 		if (!(await modelRegistry.getApiKey(model, sessionId, { signal }))) continue;
 		costGate?.admit();
 		const response = await instrumentedCompleteSimple(

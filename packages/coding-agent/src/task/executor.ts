@@ -203,6 +203,7 @@ import { type AutoPrewalkDecision, classifyAutoPrewalk } from "../auto-prewalk/c
 import { type JudgmentUsage, journalJudgmentUsage, type NativeJudgmentDeps } from "../judgment";
 import { cfgDisabledProviders } from "../config/model-settings";
 import { cfgOffline } from "../config/auxiliary-model-policy";
+import { cfgPinTaskModel } from "../config/pinned-run-model";
 import { getRetryFallbackRole, installRetryFallbackRole } from "../session/retry-fallback-chains";
 import {
 	cfgCompactionModelThresholdsEnabled,
@@ -383,7 +384,7 @@ function resolveSubagentRetryFallbackCandidates(
  * unexpanded alias through `modelOverride` or `agent.model`; retain that
  * existing path by deriving the role only when no preserved role was supplied.
  */
-function resolveSubagentInheritedRetryFallbackChain(
+export function resolveSubagentInheritedRetryFallbackChain(
 	settings: Settings,
 	modelRegistry: ModelRegistry,
 	role: string | undefined,
@@ -391,7 +392,13 @@ function resolveSubagentInheritedRetryFallbackChain(
 	const configuredChains = cfgRetryFallbackChains.get(settings);
 	// An explicitly emptied role chain means "no fallbacks", not "inherit
 	// default" — mirrors expandDefaultRetryFallbackChains.
-	const fallbackChain = (role !== undefined ? configuredChains?.[role] : undefined) ?? configuredChains?.default;
+	const ownChain = role !== undefined ? configuredChains?.[role] : undefined;
+	// A task run stays on the one model it resolved unless that role (or
+	// `default`) has its own configured chain. Inheriting `default` otherwise
+	// walks a router chain mid-run and breaks prompt-cache reuse.
+	const fallbackChain = cfgPinTaskModel.get(settings)
+		? ownChain
+		: (ownChain ?? configuredChains?.default);
 	if (!Array.isArray(fallbackChain) || !fallbackChain.every(entry => typeof entry === "string")) {
 		return undefined;
 	}

@@ -115,4 +115,13 @@ describe("job widget model chain", () => {
 		expect(await author(request, signal)).toEqual({ rules: [] });
 		expect(sent).toEqual([primary.id, backup.id]);
 	});
+
+	it("pins the run to the first model when no widget fallback chain is configured", async () => {
+		const { options, sent } = setup(completion('{"rules":[]}'));
+		options.settings = Settings.isolated({ modelRoles: { widget: "llama.cpp/widget-primary" } });
+		const author = createModelJobWidgetAuthor(options);
+
+		expect(await rejectionOf(author(request, signal))).toMatchObject({ message: "primary route down" });
+		expect(sent).toEqual([primary.id]);
+	});
 });
