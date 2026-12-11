@@ -275,6 +275,7 @@ export class RemoteAsyncJobManager
 		setForegroundWindowSpent: "callSync",
 		getDeliveryState: "callSync",
 		hasPendingDeliveries: "callSync",
+		isJobWatched: "callSync",
 		watchJobs: "callSync",
 		unwatchJobs: "callSync",
 		acknowledgeDeliveries: "callSync",
