@@ -1034,10 +1034,15 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 	}
 
 	async #resolveSpawnPreflight(params: TaskParams) {
-		if (!isReadOnlySessionConsult(params, this.#discoveredAgents.find(agent => agent.name === params.agent)) && !params.ataskId?.trim() && (!params.proof?.trim() || !params.regression?.trim()) && !(await this.#callerClaim(params))) {
-			throw new Error(
-				"Task requires an existing ataskId or both proof and regression check specifications. To edit the worktree this session already claims, pass that claim's ataskId (or omit all three while the claim is live) so the worker reuses it; do not invent checks",
-			);
+		const agent = this.#discoveredAgents.find(candidate => candidate.name === params.agent);
+		if (!isReadOnlySessionConsult(params, agent)) {
+			const claim = await callerAtaskClaim(this.session.cwd);
+			const named = params.ataskId?.trim();
+			if ((claim && named && named !== claim.taskId) || (!named && (!params.proof?.trim() || !params.regression?.trim()) && !claim)) {
+				throw new Error(
+					"Task requires an existing ataskId or both proof and regression check specifications. To edit the worktree this session already claims, pass that claim's ataskId (or omit all three while the claim is live) so the worker reuses it; do not invent checks",
+				);
+			}
 		}
 		return resolveEffectiveSubagentPolicy({
 			session: this.session,
@@ -1281,8 +1286,9 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 			.map((preflight, index) => ("error" in preflight ? { index, error: preflight.error } : undefined))
 			.filter((failure): failure is { index: number; error: string } => failure !== undefined);
 		if (preflightFailures.length > 0) {
-			if (!batchEnabled) {
-				return createTaskModeError(`Task execution failed: ${preflightFailures[0]!.error}`);
+			if (!batchEnabled || preflightFailures.length === 1) {
+				const failure = preflightFailures[0]!.error.replace(/^Error: /, "");
+				return createTaskModeError(failure.includes("pass that claim's ataskId") ? failure : `Task execution failed: ${failure}`);
 			}
 			return createTaskModeError(
 				preflightFailures
@@ -2190,7 +2196,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 					}
 				: undefined;
 			return {
-				content: [{ type: "text", text: `Task execution failed: ${message}` }],
+				content: [{ type: "text", text: message.includes("pass that claim's ataskId") ? message : `Task execution failed: ${message}` }],
 				isError: true,
 				details: {
 					projectAgentsDir: null,
