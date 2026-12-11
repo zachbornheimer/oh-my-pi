@@ -1,6 +1,16 @@
-import type { Api, Model } from "../types";
+import type { Api, AssistantMessage, Model } from "../types";
 
-export function createProviderErrorMessage(model: Model<Api>, err: unknown) {
+/**
+ * An error turn that still records what the provider billed.
+ * `usage` is the usage already reported for the failed attempt; without it the
+ * turn records zero usage, which is what a request that never reached the
+ * provider actually cost.
+ */
+export function createProviderErrorMessage(
+	model: Model<Api>,
+	err: unknown,
+	usage?: AssistantMessage["usage"],
+) {
 	const errorMessage = err instanceof Error ? err.message : String(err);
 	return {
 		role: "assistant" as const,
@@ -9,7 +19,7 @@ export function createProviderErrorMessage(model: Model<Api>, err: unknown) {
 		api: model.api,
 		provider: model.provider,
 		model: model.id,
-		usage: {
+		usage: usage ?? {
 			input: 0,
 			output: 0,
 			cacheRead: 0,

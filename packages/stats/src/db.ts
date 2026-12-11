@@ -718,7 +718,9 @@ function normalizeUsageCost(cost: Partial<UsageCost>): UsageCost {
 	const output = cost.output ?? 0;
 	const cacheRead = cost.cacheRead ?? 0;
 	const cacheWrite = cost.cacheWrite ?? 0;
-	const total = cost.total ?? input + output + cacheRead + cacheWrite;
+	// The total is the sum of the parts, never a separately stored figure: a
+	// recorded total that disagrees with its own token prices cannot be reconciled.
+	const total = input + output + cacheRead + cacheWrite;
 	return { input, output, cacheRead, cacheWrite, total };
 }
 

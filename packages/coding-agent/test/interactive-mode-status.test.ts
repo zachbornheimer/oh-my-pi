@@ -135,8 +135,11 @@ describe("InteractiveMode.showStatus", () => {
 			eventController: {
 				resetTranscriptAnchors: () => {},
 				takeDisplaceableComponents: () => [],
+				inheritTurnUsage: () => {},
 				dispatchMainEvent: async () => {},
 				reconcileMainRun: () => {},
+				reconcileHostViewActivity: async () => {},
+				resetMainRun: () => {},
 			},
 			resetObserverRegistry: () => {},
 			syncRunningSubagentBadge: () => {},
