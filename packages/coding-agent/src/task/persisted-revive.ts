@@ -51,6 +51,7 @@ import {
 	usesYield,
 } from "./executor";
 import { isCompletionProbeEnabled } from "./completion-probe";
+import { capSubagentToolNames } from "./tool-cap";
 import { discoverAgents, getAgent } from "./discovery";
 import {
 	assertPerCallModelApproved,
@@ -580,7 +581,10 @@ export async function revivePersistedSubagent(spec: PersistedReviveSpec, expecte
 	// Clamp the active set to the persisted list: createAgentSession's
 	// `alwaysInclude` can re-add non-defaultInactive extension/custom tools
 	// the original run didn't carry. Unknown/missing names are ignored.
-	await session.setActiveToolsByName([...init.tools, ...session.getMountedToolCommandNames()]);
+await session.setActiveToolsByName([
+		...capSubagentToolNames({ enabled: init.tools, declared: init.tools }),
+		...session.getMountedToolCommandNames(),
+	]);
 	// The yield tool's schema carries the last batch's items; the replayed prefix must match it.
 	if (init.workPoolYieldItems) await session.setWorkPoolYieldItems(init.workPoolYieldItems);
 	// Wire the extension runtime exactly as the live executor does. Without

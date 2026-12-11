@@ -139,6 +139,7 @@ import { existingSubagentWorkerPool, subagentWorkerPool } from "../thread/subage
 import { buildNamedToolChoice } from "../utils/tool-choice";
 import type { WorkspaceTree } from "../workspace-tree";
 import { isCompletionProbeEnabled, startCompletionProbe } from "./completion-probe";
+import { capSubagentToolNames } from "./tool-cap";
 import { appendToolResult, createTaskWidgetInputs, TOOLS_SOURCE_LABEL } from "./widget-inputs";
 import { TextTap } from "../job-widgets/text-tap";
 import { TOOLS_SOURCE_ID } from "../job-widgets/types";
@@ -5283,8 +5284,14 @@ function createWarmSubagentReviver(capture: WarmReviveCapture): AgentReviver {
 				capture.keepTodo ? toolNames : toolNames.filter(name => name !== "todo");
 			// Strip what the spawn stripped, before extensions start: the rebuilt session enables its defaults again.
 			const revivedToolNames = revived.getEnabledToolNames();
-			const subagentToolNames = withoutParentOwnedTools(revivedToolNames);
-			if (subagentToolNames.length !== revivedToolNames.length) {
+const subagentToolNames = capSubagentToolNames({
+				enabled: withoutParentOwnedTools(revivedToolNames),
+				declared: capture.spec.options.toolNames,
+			});
+if (
+				subagentToolNames.length !== revivedToolNames.length ||
+				subagentToolNames.some((name, index) => name !== revivedToolNames[index])
+			) {
 				await revived.setActiveToolsByName(subagentToolNames);
 			}
 			// Re-run the executor's extension wiring on the rebuilt session. Skipping it leaves the
@@ -6194,8 +6201,14 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 			});
 
 			const subagentToolNames = session.getEnabledToolNames();
-			const filteredSubagentTools = subagentToolNames.filter(name => !isParentOwnedTool(name));
-			if (filteredSubagentTools.length !== subagentToolNames.length) {
+const filteredSubagentTools = capSubagentToolNames({
+				enabled: subagentToolNames.filter(name => !isParentOwnedTool(name)),
+				declared: toolNames,
+			});
+if (
+				filteredSubagentTools.length !== subagentToolNames.length ||
+				filteredSubagentTools.some((name, index) => name !== subagentToolNames[index])
+			) {
 				await awaitAbortable(session.setActiveToolsByName(filteredSubagentTools));
 			}
 			if (options.workPoolYieldItems) {
