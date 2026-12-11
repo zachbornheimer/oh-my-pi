@@ -38,7 +38,7 @@ import evalPreludeNoticePrompt from "../prompts/system/eval-prelude-notice.md" w
 import evalPreludeGuidePrompt from "../prompts/tools/eval-prelude-first-call.md" with { type: "text" };
 import sessionAgentNoticePrompt from "../prompts/system/session-agent-notice.md" with { type: "text" };
 import skillNoticePrompt from "../prompts/system/skill-notice.md" with { type: "text" };
-import toolRosterNoticePrompt from "../prompts/system/tool-roster-notice.md" with { type: "text" };
+import { formatToolRosterNotice } from "./tool-roster-notice";
 import xdevMountNoticePrompt from "../prompts/system/xdev-mount-notice.md" with { type: "text" };
 import { isMCPToolName, normalizeToolNames } from "../tools/builtin-names";
 import {
@@ -1900,6 +1900,11 @@ export class SessionTools {
 		};
 	}
 
+	/** Names a mid-session roster change in the session so the model sees it without waiting for the next prompt rebuild. */
+	#announceRosterChange(addedNames: readonly string[], removedNames: readonly string[]): void {
+		const text = formatToolRosterNotice(addedNames, removedNames);
+		if (text) this.#host.emitNotice("info", text, "tools");
+	}
 	#notifyToolRosterDelta(previousActiveToolNames: readonly string[], appliedNames: readonly string[]): void {
 		const previous = new Set(previousActiveToolNames);
 		const current = new Set(appliedNames);
@@ -1911,6 +1916,7 @@ export class SessionTools {
 			addedNames,
 			removedNames,
 		);
+		this.#announceRosterChange(addedNames, removedNames);
 		if (this.#basePromptReflectsRosterDelta) {
 			this.#pendingToolRosterDeltaAfterBase = this.#coalesceToolRosterDelta(
 				this.#pendingToolRosterDeltaAfterBase,
@@ -1965,6 +1971,7 @@ export class SessionTools {
 		if (addedNames.length > 0) parts.push(`mounted ${addedNames.join(", ")}`);
 		if (removedNames.length > 0) parts.push(`unmounted ${removedNames.join(", ")}`);
 		this.#host.emitNotice("info", `xd://: ${parts.join("; ")}`, "xdev");
+		this.#announceRosterChange(addedNames, removedNames);
 	}
 
 	/**
@@ -2072,10 +2079,7 @@ export class SessionTools {
 		return {
 			role: "custom",
 			customType: TOOL_ROSTER_NOTICE_MESSAGE_TYPE,
-			content: prompt.render(toolRosterNoticePrompt, {
-				added: added.length > 0 ? added.join(", ") : undefined,
-				removed: removed.length > 0 ? removed.join(", ") : undefined,
-			}),
+			content: formatToolRosterNotice(added, removed) ?? "",
 			details: { added, removed },
 			attribution: "agent",
 			display: false,
