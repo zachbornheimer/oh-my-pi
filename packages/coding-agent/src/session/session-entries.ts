@@ -22,6 +22,9 @@ export const SESSION_TITLE_SLOT_ENTRY_TYPE = "title";
 
 export const TITLE_CHANGE_ENTRY_TYPE = "title_change";
 
+/** Custom-entry type a reader treats as the session's exit record. */
+export const SESSION_EXIT_CUSTOM_TYPE = "session_exit";
+
 export type SessionTitleSource = "auto" | "user";
 
 /** Fixed-width first-line slot carrying the mutable current session title. */

@@ -5,7 +5,7 @@ import * as path from "node:path";
 import {
 	appendHardKillExit,
 	causeFromWaitStatus,
-	HARD_KILL_EXIT_CUSTOM_TYPE,
+	HARD_KILL_EXIT_REASON,
 	hardKillExitRecord,
 	readSessionTail,
 	transcriptEndsWithExit,
@@ -29,7 +29,7 @@ describe("hardKillExitRecord", () => {
 		const record = hardKillExitRecord(tail, { now, pid: 4242, cause: causeFromWaitStatus(9) });
 		expect(record).toMatchObject({
 			type: "custom",
-			customType: HARD_KILL_EXIT_CUSTOM_TYPE,
+			customType: "session_exit",
 			parentId: "abcd1234",
 			timestamp: now.toISOString(),
 			data: { reason: "sigkill", kind: "signal", signal: 9, recordedAt: now.toISOString(), pid: 4242 },
@@ -58,13 +58,13 @@ describe("appendHardKillExit", () => {
 		const now = new Date("2026-12-11T00:00:03.000Z");
 		const result = appendHardKillExit(file, { now, pid: 7, ownerAlive: false });
 		expect(result.appended).toBe(true);
-		expect(result.record?.data).toMatchObject({ reason: "unknown, process gone, no reaper", kind: "process_exit", pid: 7 });
+		expect(result.record?.data).toMatchObject({ reason: HARD_KILL_EXIT_REASON, kind: "signal", signal: 9, pid: 7 });
 
 		const lines = fs.readFileSync(file, "utf8").trim().split("\n");
 		const written = JSON.parse(lines[lines.length - 1]) as { customType: string; parentId: string; data: { reason: string } };
 		expect(written.customType).toBe("session_exit");
 		expect(written.parentId).toBe("abcd1234");
-		expect(written.data.reason).toBe("unknown, process gone, no reaper");
+		expect(written.data.reason).toBe(HARD_KILL_EXIT_REASON);
 	});
 
 	it("writes nothing unless the caller says the owner is gone", () => {
@@ -99,7 +99,7 @@ describe("appendHardKillExit", () => {
 		expect(result.appended).toBe(true);
 		const lines = fs.readFileSync(file, "utf8").split("\n").filter(line => line.length > 0);
 		const written = JSON.parse(lines[lines.length - 1]) as { data: { reason: string } };
-		expect(written.data).toMatchObject({ reason: "unknown, process gone, no reaper", kind: "process_exit" });
+		expect(written.data).toMatchObject({ reason: HARD_KILL_EXIT_REASON, kind: "signal", signal: 9 });
 	});
 
 	it("chains onto the branch an off-branch last line names", () => {
