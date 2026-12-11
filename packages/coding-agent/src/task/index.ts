@@ -2198,7 +2198,8 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 				details: { ...payload.details!, verification },
 			};
 		} catch (error) {
-			const message = error instanceof StructuredSubagentError ? error.message : String(error);
+			const raw = error instanceof StructuredSubagentError ? error.message : String(error);
+			const message = raw.replace(/^Error: /, "");
 			// A child that finished before the failure keeps its exit status,
 			// usage, and artifact path. `error` is set so nothing reads a zero
 			// exit code as a completed run.
@@ -2211,7 +2212,12 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 					}
 				: undefined;
 			return {
-				content: [{ type: "text", text: `Task execution failed: ${message}` }],
+				content: [
+					{
+						type: "text",
+						text: isClaimRefusal(message) ? message : `Task execution failed: ${message}`,
+					},
+				],
 				isError: true,
 				details: {
 					projectAgentsDir: null,
