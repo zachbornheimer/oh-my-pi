@@ -40,6 +40,7 @@ import { initializeWithSettings, loadCapability } from "../discovery";
 import { buildRuleFromMarkdown, createSourceMeta } from "../discovery/helpers";
 import { ensureGrammar } from "../utils/grammars";
 import type { TtsrManager } from "../export/ttsr";
+import { bashMatcherDigest } from "../tools/bash-matcher-digest";
 
 export type TtsrAction = "test" | "list" | "scan";
 
@@ -420,7 +421,9 @@ async function runTest(args: TtsrTestArgs, json: boolean, cwd: string): Promise<
 		exitWithTtsrError(msg, json);
 	}
 
-	const { triggered, notTriggered } = await evaluate(manager, rules, snippet, context);
+	// Match the same local-command projection as BashTool.matcherDigest.
+	const matched = source === "tool" && tool === "bash" ? bashMatcherDigest(snippet) : snippet;
+	const { triggered, notTriggered } = await evaluate(manager, rules, matched, context);
 
 	const report: TestReport = {
 		source,
