@@ -21,6 +21,7 @@ import {
 	type ArchiveProject,
 	type ArchiveSessionDetail,
 } from "./archive";
+import { coverageNotice } from "./coverage-notice";
 
 /** Read-only query port; no session mutation or index maintenance belongs to an archive read. */
 export interface ArchiveDatabase {
@@ -57,7 +58,7 @@ const CONVERSATION_ROWS_SQL = `SELECT selected.path,
  ORDER BY selected.path,message.at_ms,message.seq,message.part`;
 const COVERAGE_SQL = `SELECT files.path FROM public.omp_session_files files
  LEFT JOIN public.omp_archive_coverage covered ON covered.path=files.path
- WHERE files.path=ANY($1::text[]) AND (covered.path IS NULL OR covered.byte_len<>files.byte_len OR covered.mtime_ms<>files.mtime_ms) LIMIT 1`;
+ WHERE files.path=ANY($1::text[]) AND (covered.path IS NULL OR covered.byte_len<>files.byte_len OR covered.mtime_ms<>files.mtime_ms)`;
 const ALL_RECORDS = 0xffff_ffff;
 const TOP_LEVEL_SESSION = /_[\da-f-]{36}\.jsonl$/i;
 const CATALOG_SQL = `SELECT path, mtime_ms, title, content FROM public.omp_session_files
@@ -91,6 +92,11 @@ function storedFile(value: unknown): StoredFile {
 		content: value.content,
 		title: "title" in value && typeof value.title === "string" ? value.title : null,
 	};
+}
+function coveragePath(value: unknown): string {
+	if (!value || typeof value !== "object" || !("path" in value) || typeof value.path !== "string")
+		throw new ToolError("Archive coverage returned an invalid path");
+	return value.path;
 }
 function storedLine(value: unknown): StoredLine {
 	if (
@@ -205,17 +211,18 @@ export class NeonArchive {
 	async conversations(
 		scope: ArchiveScope,
 		roles: string[],
-	): Promise<{ session: ArchiveSession; records: TranscriptRecord[] }[]> {
+	): Promise<{ sessions: { session: ArchiveSession; records: TranscriptRecord[] }[]; notice: string }> {
 		const files = await this.files(scope);
 		const sessions = new Map<string, { session: ArchiveSession; records: TranscriptRecord[] }>();
 		const fileByPath = new Map(files.map(file => [file.path, file]));
+		const uncovered: string[] = [];
 		for (let offset = 0; offset < files.length; offset += CONVERSATION_BATCH) {
 			const paths = files.slice(offset, offset + CONVERSATION_BATCH).map(file => file.path);
-			if ((await this.database.unsafe(COVERAGE_SQL, [paths])).length)
-				throw new ToolError(
-					"Durable archive coverage is incomplete for this window; run archive:index backfill for the uncovered storage paths. No empty search result was returned.",
-				);
-			const rows = await this.database.unsafe(CONVERSATION_ROWS_SQL, [paths, roles]);
+			const missing = new Set((await this.database.unsafe(COVERAGE_SQL, [paths])).map(coveragePath));
+			for (const file of missing) uncovered.push(file);
+			const covered = paths.filter(file => !missing.has(file));
+			if (!covered.length) continue;
+			const rows = await this.database.unsafe(CONVERSATION_ROWS_SQL, [covered, roles]);
 			for (const value of rows) {
 				const row = ConversationRow(value);
 				if (row instanceof type.errors) throw new ToolError(`Invalid archive conversation: ${row.summary}`);
@@ -245,6 +252,12 @@ export class NeonArchive {
 			}
 		}
 		return [...sessions.values()].sort((a, b) => Date.parse(b.session.modified) - Date.parse(a.session.modified));
+		return {
+			sessions: [...sessions.values()].sort(
+				(a, b) => Date.parse(b.session.modified) - Date.parse(a.session.modified),
+			),
+			notice: coverageNotice(uncovered),
+		};
 	}
 	accepts(session: ArchiveSession, scope: ArchiveScope): boolean {
 		const project = (value: string) => value.replace(/^\/(?:Users|home)\/[^/]+\//, "~/");
@@ -254,16 +267,18 @@ export class NeonArchive {
 		);
 	}
 	async sessions(scope: ArchiveScope): Promise<ArchiveView<ArchiveSession[]>> {
+		const { sessions, notice } = await this.conversations(scope, ["user", "assistant"]);
 		const records: ArchiveSession[] = [];
-		for (const loaded of await this.conversations(scope, ["user", "assistant"])) {
+		for (const loaded of sessions) {
 			if (loaded.records.some(record => record.kind === "assistant")) records.push(loaded.session);
 			if (records.length >= scope.limit) break;
 		}
-		return this.view(records, "sessions");
+		return this.view(records, "sessions", notice);
 	}
 	async projects(scope: ArchiveScope): Promise<ArchiveView<ArchiveProject[]>> {
+		const { sessions, notice } = await this.conversations(scope, ["user", "assistant"]);
 		const groups = new Map<string, ArchiveProject>();
-		for (const loaded of await this.conversations(scope, ["user", "assistant"])) {
+		for (const loaded of sessions) {
 			if (!loaded.records.some(record => record.kind === "assistant")) continue;
 			const previous = groups.get(loaded.session.project);
 			if (previous) previous.sessions++;
@@ -275,14 +290,15 @@ export class NeonArchive {
 					latest: loaded.session,
 				});
 		}
-		return this.view([...groups.values()].slice(0, scope.limit), "projects");
+		return this.view([...groups.values()].slice(0, scope.limit), "projects", notice);
 	}
 	async search(query: string, scope: ArchiveScope): Promise<ArchiveView<ArchiveSearchHit[]>> {
 		const words = wordQuery(query);
 		if (!words) return this.view([], "sessions");
 		const recaps = listSessionRecaps({ cwd: scope.cwd, window: scope.window });
+		const { sessions, notice } = await this.conversations(scope, ["user", "assistant"]);
 		const records: ArchiveSearchHit[] = [];
-		for (const loaded of await this.conversations(scope, ["user", "assistant"])) {
+		for (const loaded of sessions) {
 			const matches: ArchiveSearchHit["matches"] = [];
 			if (words.test(loaded.session.title)) matches.push({ source: "title", text: loaded.session.title, at: null });
 			for (const recap of recaps)
@@ -303,7 +319,7 @@ export class NeonArchive {
 			if (matches.length) records.push({ ...loaded.session, matches });
 			if (records.length >= scope.limit) break;
 		}
-		return this.view(newest(records, scope.limit), "sessions");
+		return this.view(newest(records, scope.limit), "sessions", notice);
 	}
 	async prompts(query: string | undefined, scope: ArchiveScope): Promise<ArchiveView<ArchivePrompt[]>> {
 		const words = query === undefined ? undefined : wordQuery(query);
@@ -322,7 +338,8 @@ export class NeonArchive {
 				session: entry.sessionId ?? null,
 				uses: entry.useCount,
 			});
-		for (const loaded of await this.conversations(scope, ["user"])) {
+		const { sessions, notice } = await this.conversations(scope, ["user"]);
+		for (const loaded of sessions) {
 			for (const record of loaded.records) {
 				if (
 					record.kind !== "user" ||
@@ -343,7 +360,11 @@ export class NeonArchive {
 				prompts.set(record.text, previous && previous.at > at ? previous : current);
 			}
 		}
-		return this.view([...prompts.values()].sort((a, b) => b.at.localeCompare(a.at)).slice(0, scope.limit), "prompts");
+		return this.view(
+			[...prompts.values()].sort((a, b) => b.at.localeCompare(a.at)).slice(0, scope.limit),
+			"prompts",
+			notice,
+		);
 	}
 	async session(id: string, limit: number): Promise<ArchiveView<ArchiveSessionDetail>> {
 		const loaded = await this.records(await this.resolve(id));
@@ -397,11 +418,9 @@ export class NeonArchive {
 			);
 		});
 	}
-	view<T>(records: T[], label: string): ArchiveView<T[]> {
-		return {
-			records,
-			text: listing(records, `No stored ${label}.`, `Stored ${label}:`, record => [JSON.stringify(record)]),
-		};
+	view<T>(records: T[], label: string, notice = ""): ArchiveView<T[]> {
+		const text = listing(records, `No stored ${label}.`, `Stored ${label}:`, record => [JSON.stringify(record)]);
+		return { records, text: notice ? `${text}\n${notice}` : text };
 	}
 	async transcript(
 		id: string,
