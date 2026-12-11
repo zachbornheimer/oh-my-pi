@@ -694,6 +694,13 @@ function formatApprovalSteps(steps: unknown): string[] {
  * item. When `async.enabled` is on, spawns run as AsyncJobManager jobs; when
  * disabled, the tool blocks until every spawn finishes.
  */
+const CLAIM_REFUSAL =
+	"Task requires an existing ataskId or both proof and regression check specifications. To edit the worktree this session already claims, pass that claim's ataskId (or omit all three while the claim is live) so the worker reuses it; do not invent checks";
+
+function isClaimRefusal(text: string): boolean {
+	return text === CLAIM_REFUSAL;
+}
+
 export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetails, Theme> {
 	readonly #hostTasks = new Map<
 		string,
@@ -1026,7 +1033,13 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 	 * their own declaration and are never attached.
 	 */
 	async #callerClaim(params: TaskParams, signal?: AbortSignal): Promise<CallerAtaskClaim | undefined> {
-		if (isReadOnlySessionConsult(params, this.#discoveredAgents.find(agent => agent.name === params.agent))) return undefined;
+		if (
+			isReadOnlySessionConsult(
+				params,
+				this.#discoveredAgents.find(agent => agent.name === params.agent),
+			)
+		)
+			return undefined;
 		const claim = await callerAtaskClaim(this.session.cwd, signal);
 		const named = params.ataskId?.trim();
 		if (!claim || (named && named !== claim.taskId)) return undefined;
@@ -1036,12 +1049,11 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 	async #resolveSpawnPreflight(params: TaskParams) {
 		const agent = this.#discoveredAgents.find(candidate => candidate.name === params.agent);
 		if (!isReadOnlySessionConsult(params, agent)) {
-			const claim = await callerAtaskClaim(this.session.cwd);
 			const named = params.ataskId?.trim();
-			if ((claim && named && named !== claim.taskId) || (!named && (!params.proof?.trim() || !params.regression?.trim()) && !claim)) {
-				throw new Error(
-					"Task requires an existing ataskId or both proof and regression check specifications. To edit the worktree this session already claims, pass that claim's ataskId (or omit all three while the claim is live) so the worker reuses it; do not invent checks",
-				);
+			const needsClaim = Boolean(named) || !params.proof?.trim() || !params.regression?.trim();
+			const claim = needsClaim ? await callerAtaskClaim(this.session.cwd) : undefined;
+			if ((claim && named && named !== claim.taskId) || (!named && !claim && needsClaim)) {
+				throw new Error(CLAIM_REFUSAL);
 			}
 		}
 		return resolveEffectiveSubagentPolicy({
@@ -1286,9 +1298,9 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 			.map((preflight, index) => ("error" in preflight ? { index, error: preflight.error } : undefined))
 			.filter((failure): failure is { index: number; error: string } => failure !== undefined);
 		if (preflightFailures.length > 0) {
-			if (!batchEnabled || preflightFailures.length === 1) {
+			if (!batchEnabled || spawnItems.length === 1) {
 				const failure = preflightFailures[0]!.error.replace(/^Error: /, "");
-				return createTaskModeError(failure.includes("pass that claim's ataskId") ? failure : `Task execution failed: ${failure}`);
+				return createTaskModeError(isClaimRefusal(failure) ? failure : `Task execution failed: ${failure}`);
 			}
 			return createTaskModeError(
 				preflightFailures
@@ -2083,7 +2095,10 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 				},
 				signal,
 			};
-			const consult = isReadOnlySessionConsult(params, this.#discoveredAgents.find(agent => agent.name === params.agent));
+			const consult = isReadOnlySessionConsult(
+				params,
+				this.#discoveredAgents.find(agent => agent.name === params.agent),
+			);
 			const callerClaim = host ? undefined : await this.#callerClaim(params, signal);
 			const execution = await runTaskOrSessionConsult(
 				consult,
@@ -2196,7 +2211,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 					}
 				: undefined;
 			return {
-				content: [{ type: "text", text: message.includes("pass that claim's ataskId") ? message : `Task execution failed: ${message}` }],
+				content: [{ type: "text", text: `Task execution failed: ${message}` }],
 				isError: true,
 				details: {
 					projectAgentsDir: null,
