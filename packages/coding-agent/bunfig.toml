@@ -1,0 +1,3 @@
+[test]
+# Sessions live in a SQL store only; give every test process an embedded one.
+preload = ["./test/preload-session-store.ts"]
