@@ -28,7 +28,7 @@ export class DiscoverToolsTool implements AgentTool<typeof discoverToolsSchema, 
 	readonly description: string;
 	readonly parameters = discoverToolsSchema;
 	readonly strict = true;
-	readonly loadMode = "discoverable";
+	readonly loadMode = "essential";
 
 	constructor(private readonly session: ToolSession) {
 		this.description = prompt.render(discoverToolsDescription);

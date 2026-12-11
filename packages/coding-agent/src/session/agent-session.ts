@@ -10178,9 +10178,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 						expectedContentKey: previewXdevMountNotice.contentKey,
 					})
 				: undefined;
-			const toolRosterNotice = isUserQueuedMessage(message)
-				? this.#tools.takePendingToolRosterNotice({ baseDelivered: baseXdevCatalogDelivered })
-				: undefined;
+			const toolRosterNotice = this.#tools.takePendingToolRosterNotice({
+				baseDelivered: baseXdevCatalogDelivered,
+			});
 			const evalPreludeNotice = isUserQueuedMessage(message) ? this.#tools.takeEvalPreludeNotice() : undefined;
 			const sessionAgentNotice = isUserQueuedMessage(message) ? this.#tools.takeSessionAgentNotice() : undefined;
 			const skillNotice = isUserQueuedMessage(message) ? this.#tools.takeSkillNotice() : undefined;

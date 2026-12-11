@@ -1900,11 +1900,6 @@ export class SessionTools {
 		};
 	}
 
-	/** Names a mid-session roster change in the session so the model sees it without waiting for the next prompt rebuild. */
-	#announceRosterChange(addedNames: readonly string[], removedNames: readonly string[]): void {
-		const text = formatToolRosterNotice(addedNames, removedNames);
-		if (text) this.#host.emitNotice("info", text, "tools");
-	}
 	#notifyToolRosterDelta(previousActiveToolNames: readonly string[], appliedNames: readonly string[]): void {
 		const previous = new Set(previousActiveToolNames);
 		const current = new Set(appliedNames);
@@ -1916,7 +1911,6 @@ export class SessionTools {
 			addedNames,
 			removedNames,
 		);
-		this.#announceRosterChange(addedNames, removedNames);
 		if (this.#basePromptReflectsRosterDelta) {
 			this.#pendingToolRosterDeltaAfterBase = this.#coalesceToolRosterDelta(
 				this.#pendingToolRosterDeltaAfterBase,
@@ -1971,7 +1965,6 @@ export class SessionTools {
 		if (addedNames.length > 0) parts.push(`mounted ${addedNames.join(", ")}`);
 		if (removedNames.length > 0) parts.push(`unmounted ${removedNames.join(", ")}`);
 		this.#host.emitNotice("info", `xd://: ${parts.join("; ")}`, "xdev");
-		this.#announceRosterChange(addedNames, removedNames);
 	}
 
 	/**
@@ -2076,10 +2069,12 @@ export class SessionTools {
 		if (!pending) return undefined;
 		const added = [...pending.added];
 		const removed = [...pending.removed];
+		const content = formatToolRosterNotice(added, removed);
+		if (content === undefined) return undefined;
 		return {
 			role: "custom",
 			customType: TOOL_ROSTER_NOTICE_MESSAGE_TYPE,
-			content: formatToolRosterNotice(added, removed) ?? "",
+			content,
 			details: { added, removed },
 			attribution: "agent",
 			display: false,
