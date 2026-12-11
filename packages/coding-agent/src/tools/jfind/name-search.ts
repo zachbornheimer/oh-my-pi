@@ -24,6 +24,7 @@ import {
 	searchPathTier,
 } from "../path-utils";
 import { searchApprovalCacheTargets } from "../search-approval-targets";
+import { assertScopedSearch } from "./search-scope";
 import { toPathList } from "@oh-my-pi/pi-tui/render/render-utils";
 import { ToolAbortError, throwIfAborted } from "../tool-errors";
 import { ToolError } from "@oh-my-pi/pi-tui/tools/tool-errors";
@@ -122,8 +123,8 @@ function globTimeoutNotice(partialCount: number, timeoutMs: number): string {
 	// huge tree still times out. Say so instead of implying the pattern
 	// was too broad.
 	return partialCount > 0
-		? `glob timed out after ${seconds}s; returning ${partialCount} partial matches — results are incomplete, scope to a deeper directory instead of retrying blindly`
-		: `Glob timed out after ${seconds}s before finding any matches — the scan is incomplete, NOT proof of absence. The walk is bounded by directory size, not pattern width; scope the search to a deeper directory (e.g. \`sub/dir/*.ext\` instead of \`*.ext\` at a huge root).`;
+		? `glob timed out after ${seconds}s; returning ${partialCount} partial matches — results are incomplete, scope to a deeper directory instead of retrying the same root`
+		: `Glob timed out after ${seconds}s before finding any matches — the scan is incomplete, NOT proof of absence. The walk is bounded by directory size, not pattern width; scope the search to a deeper directory (e.g. \`sub/dir/*.ext\` instead of \`*.ext\` at a huge root).`
 }
 
 export interface GlobToolOptions {
@@ -235,6 +236,7 @@ export class NameSearch {
 		const execution = untilAborted(immediateAbortSignal, async () => {
 			const formatScopePath = (targetPath: string): string => formatPathRelativeToCwd(targetPath, this.session.cwd);
 			const scopedPaths = toPathList(pathInput);
+			assertScopedSearch(scopedPaths, this.session.cwd);
 			const effectivePaths = scopedPaths.length > 0 ? scopedPaths : ["."];
 			const internalRouter = InternalUrlRouter.instance();
 			// Internal URLs resolve inside the native walk, bounded by the tier this call was approved at.

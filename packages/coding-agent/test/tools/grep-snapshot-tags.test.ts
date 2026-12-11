@@ -65,11 +65,11 @@ describe("grep hashline snapshot tags", () => {
 		const tool = new ContentSearch(session);
 		const tagOf = (text: string): string | undefined => /^#+ a\.txt#([0-9a-z]+)$/im.exec(text)?.[1];
 
-		const first = tagOf(textOf(await tool.execute("first", { pattern: "needle", path: "." })));
+		const first = tagOf(textOf(await tool.execute("first", { pattern: "needle" })));
 		expect(first).toBeDefined();
 		// Same byte length, different bytes: a stale (mtime, size) memo would replay the old tag.
 		await Bun.write(filePath, "needle uno\nfiller\n");
-		const second = tagOf(textOf(await tool.execute("second", { pattern: "needle", path: "." })));
+		const second = tagOf(textOf(await tool.execute("second", { pattern: "needle" })));
 
 		expect(second).toBeDefined();
 		expect(second).not.toBe(first);
@@ -94,12 +94,12 @@ describe("grep hashline snapshot tags", () => {
 		const tool = new ContentSearch(session);
 		const tagOf = (text: string): string | undefined => /^#+ a\.txt#([0-9a-z]+)$/im.exec(text)?.[1];
 
-		const first = tagOf(textOf(await tool.execute("first", { pattern: "needle", path: "." })));
+		const first = tagOf(textOf(await tool.execute("first", { pattern: "needle" })));
 		expect(first).toBeDefined();
 		// Same size and the same mtime: only the change time reveals the rewrite.
 		await Bun.write(filePath, "needle uno\nfiller\n");
 		await fs.utimes(filePath, pinnedMtime, pinnedMtime);
-		const second = tagOf(textOf(await tool.execute("second", { pattern: "needle", path: "." })));
+		const second = tagOf(textOf(await tool.execute("second", { pattern: "needle" })));
 
 		expect(second).toBeDefined();
 		expect(second).not.toBe(first);
