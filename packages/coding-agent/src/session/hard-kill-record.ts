@@ -15,7 +15,7 @@
  * is the transcript the store holds, local or SQL.
  */
 import * as fs from "node:fs";
-import { type SessionEntry, resolveSessionLeafId } from "./session-entries";
+import { SESSION_EXIT_CUSTOM_TYPE, type SessionEntry, resolveSessionLeafId } from "./session-entries";
 
 /** Reason written when the parent reaped SIGKILL, or when nobody reaped the child. */
 export const HARD_KILL_EXIT_REASON = "sigkill";
@@ -103,7 +103,13 @@ function parseLine(raw: string): ParsedLine {
 }
 
 /** The session id, the active leaf, and every entry id of a JSONL transcript. */
-export function readSessionTail(content: string): { sessionId: string; leafId: string | null; taken: Set<string> } | undefined {
+export interface SessionTail {
+	sessionId: string;
+	leafId: string | null;
+	taken: Set<string>;
+}
+
+export function readSessionTail(content: string): SessionTail | undefined {
 	let sessionId: string | undefined;
 	const entries: SessionEntry[] = [];
 	const taken = new Set<string>();

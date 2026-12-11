@@ -11,7 +11,7 @@
  * watcher retries against, and a stack trace would hide the reason.
  */
 import * as fs from "node:fs";
-import { appendHardKillExit, causeFromWaitStatus, readSessionTail } from "./hard-kill-record";
+import { appendHardKillExit, causeFromWaitStatus, readSessionTail, type SessionTail } from "./hard-kill-record";
 import { isSessionLeaseHeld } from "./session-storage";
 
 const sessionFile = process.argv[2];
@@ -24,6 +24,12 @@ function report(line: string): void {
 	process.stdout.write(`${line}\n`);
 }
 
+const pidArg = process.argv[3];
+const pid = pidArg === undefined ? undefined : Number.parseInt(pidArg, 10);
+const statusArg = process.argv[4];
+const status = statusArg === undefined ? undefined : Number.parseInt(statusArg, 10);
+
+let tail: SessionTail | undefined;
 try {
 	const content = fs.readFileSync(sessionFile, "utf8");
 	tail = readSessionTail(content);
