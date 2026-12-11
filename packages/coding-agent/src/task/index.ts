@@ -701,6 +701,11 @@ function isClaimRefusal(text: string): boolean {
 	return text === CLAIM_REFUSAL;
 }
 
+/** A spawn whose own ataskId or both checks already decide the outcome never needs the caller's claim. */
+function spawnNeedsCallerClaim(params: Pick<TaskParams, "ataskId" | "proof" | "regression">): boolean {
+	return Boolean(params.ataskId?.trim()) || !params.proof?.trim() || !params.regression?.trim();
+}
+
 export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetails, Theme> {
 	readonly #hostTasks = new Map<
 		string,
@@ -1040,6 +1045,8 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 			)
 		)
 			return undefined;
+		// A named id still needs the claim so a mismatch is not attached. Both checks and no id do not.
+		if (!params.ataskId?.trim() && !spawnNeedsCallerClaim(params)) return undefined;
 		const claim = await callerAtaskClaim(this.session.cwd, signal);
 		const named = params.ataskId?.trim();
 		if (!claim || (named && named !== claim.taskId)) return undefined;
@@ -1049,9 +1056,9 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 	async #resolveSpawnPreflight(params: TaskParams) {
 		const agent = this.#discoveredAgents.find(candidate => candidate.name === params.agent);
 		if (!isReadOnlySessionConsult(params, agent)) {
-			const named = params.ataskId?.trim();
-			const needsClaim = Boolean(named) || !params.proof?.trim() || !params.regression?.trim();
-			const claim = needsClaim ? await callerAtaskClaim(this.session.cwd) : undefined;
+		const named = params.ataskId?.trim();
+		const needsClaim = spawnNeedsCallerClaim(params);
+		const claim = needsClaim ? await callerAtaskClaim(this.session.cwd) : undefined;
 			if ((claim && named && named !== claim.taskId) || (!named && !claim && needsClaim)) {
 				throw new Error(CLAIM_REFUSAL);
 			}
