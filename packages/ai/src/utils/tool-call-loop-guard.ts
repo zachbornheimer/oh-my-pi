@@ -203,18 +203,19 @@ export class ToolCallLoopGuard {
 			.sort();
 		const normalizedHash = JSON.stringify(normalizedCalls);
 		const assistantText = normalizeAssistantText(turn.message);
-		// The normalized fingerprint only continues the run when the assistant's
-		// own text repeats too, which keeps narration-varying iteration out of
-		// the detector. Argument keys that name paths, files or URLs, and keys
-		// that advance through a result set (skip, offset, cursor), keep their
-		// values verbatim. Digits inside path-like tokens of free-form strings
-		// (shell commands) stay too. Legitimate pagination and sweeps over
-		// distinct files read as distinct turns.
-		const normalizedRepeat =
-			assistantText.length > 0 &&
-			normalizedHash === this.#lastNormalizedHash &&
-			assistantText === this.#lastAssistantText;
-		if (turnHash === this.#lastHash || normalizedRepeat) {
+		// Both fingerprints continue a run only when the assistant's own text
+		// repeats too. Narration-varying iteration stays out of the detector,
+		// and a truncated retry whose plan lives only in thinking (no text part)
+		// is not a settled loop: the model can still emit the corrected call.
+		// Argument keys that name paths, files or URLs, and keys that advance
+		// through a result set (skip, offset, cursor), keep their values
+		// verbatim. Digits inside path-like tokens of free-form strings (shell
+		// commands) stay too. Legitimate pagination and sweeps over distinct
+		// files read as distinct turns.
+		const textRepeats = assistantText.length > 0 && assistantText === this.#lastAssistantText;
+		const exactRepeat = textRepeats && turnHash === this.#lastHash;
+		const normalizedRepeat = textRepeats && normalizedHash === this.#lastNormalizedHash;
+		if (exactRepeat || normalizedRepeat) {
 			this.#count++;
 		} else {
 			this.#count = 1;
