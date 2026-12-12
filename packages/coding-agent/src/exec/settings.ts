@@ -49,13 +49,14 @@ export const DEFAULT_BASH_INTERCEPTOR_RULES: BashInterceptorRule[] = [
 	},
 	{
 		pattern: "^\\s*(grep|rg|ripgrep|ag|ack)\\s+",
-		tool: "grep",
-		message: "Use the `grep` tool instead of grep/rg. It respects .gitignore and provides structured output.",
+		tool: "find",
+		message:
+			"Use `find` with `pattern` for exact content search; it respects .gitignore and returns structured output.",
 	},
 	{
 		pattern: "^\\s*(find|fd|locate)\\s+.*(-name|-iname|-type|--type|-glob)",
-		tool: "glob",
-		message: "Use the `glob` tool instead of find/fd. It respects .gitignore and is faster for glob patterns.",
+		tool: "find",
+		message: "Use `find` with `glob` for exact filename search; it respects .gitignore.",
 	},
 	{
 		pattern: "^\\s*sed\\s+(-i|--in-place)",
