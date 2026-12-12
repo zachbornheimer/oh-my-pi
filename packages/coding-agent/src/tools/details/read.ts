@@ -1,3 +1,4 @@
+import { isVideoPath } from "../../utils/video-preview";
 import type { SummaryResult } from "@oh-my-pi/pi-natives";
 import { formatNumberedLine } from "../hashline-format";
 import { LINE_RANGE_CHUNK_SOURCE, parseLineRanges } from "../line-ranges";
@@ -142,8 +143,10 @@ function foldListColons(basePath: string, list: string, minColon: number): { bas
 		}
 		base = base.slice(0, colon);
 	}
-	if (dashed && chunks.length === 1) return { basePath, list };
-	return { basePath: base, list: chunks.reverse().join(",") };
+	const folded = chunks.reverse().join(",");
+	// A lone `N:M` is a line:column or a timestamp, not a range.
+	if (dashed && !folded.includes(",")) return { basePath, list };
+	return { basePath: base, list: folded };
 }
 
 /** Selector facts of an internal URL scheme ({@link splitInternalUrlSel}). */
@@ -226,7 +229,11 @@ export function splitPathAndSel(
 	} else if (FILE_RAW_ONLY_RE.test(candidate)) {
 		const innerColon = basePath.lastIndexOf(":");
 		const innerCandidate = basePath.slice(innerColon + 1);
-		if (innerColon > 0 && FILE_LINE_RANGE_ONLY_RE.test(innerCandidate)) {
+		if (
+			innerColon > 0 &&
+			FILE_LINE_RANGE_ONLY_RE.test(innerCandidate) &&
+			!(BARE_LINE_RE.test(innerCandidate) && basePath.slice(0, innerColon).includes(":"))
+		) {
 			list = innerCandidate;
 			rawSuffix = `:${candidate}`;
 			basePath = basePath.slice(0, innerColon);
@@ -234,6 +241,16 @@ export function splitPathAndSel(
 	}
 	if (list === undefined) return { path: basePath, sel: candidate };
 
+	// A bare trailing number (`file.ts:62:105`) is a line:column, not a selector.
+	// Peel it only when the fold turns it into a comma list.
+	if (
+		!list.includes(",") &&
+		BARE_LINE_RE.test(list) &&
+		basePath.includes(":") &&
+		!basePath.includes(",") &&
+		!isVideoPath(basePath.split(":")[0]!)
+	)
+		return { path: rawPath };
 	if (options?.foldListColons !== false) ({ basePath, list } = foldListColons(basePath, list, 1));
 	if (!rawSuffix) {
 		const innerColon = basePath.lastIndexOf(":");
