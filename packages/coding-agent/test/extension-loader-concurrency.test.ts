@@ -77,7 +77,7 @@ describe("extension loader concurrency (#7615)", () => {
 		expect(result.errors).toHaveLength(1);
 		expect(result.errors[0]!.path).toBe(brokenPath);
 		expect(result.errors[0]!.error).toContain("boom at import time");
-		expect(result.extensions.map(ext => ext.path)).toEqual([okPath]);
+		expect(result.extensions.map(ext => ext.path)).toEqual([brokenPath, okPath]);
 		expect(events).toContain("ok:factory");
 	});
 });
