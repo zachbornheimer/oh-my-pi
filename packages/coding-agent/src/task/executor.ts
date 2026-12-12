@@ -5308,9 +5308,10 @@ function createWarmSubagentReviver(capture: WarmReviveCapture): AgentReviver {
 			undefined,
 			capture.sessionStorage ?? (await resolveSessionStorage()),
 			{
-			suppressBreadcrumb: true,
-			throwIfMissing: true,
-		});
+				suppressBreadcrumb: true,
+				throwIfMissing: true,
+			},
+		);
 		if (!hasConversationalHistory(reopened.getEntries())) {
 			await reopened.close();
 			throw new Error(
