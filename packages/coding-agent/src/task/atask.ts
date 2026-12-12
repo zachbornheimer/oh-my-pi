@@ -271,6 +271,13 @@ function ataskCliOptions(binary: string) {
 	};
 }
 
+/** The path as both sides of the workspace comparison see it: realpath when it resolves, the caller's string otherwise. */
+function resolvePath(target: string): Promise<string> {
+	return fs.realpath(target).catch(() => target);
+}
+
+/**
+ * The live claim the board says owns this directory, or undefined.
 /**
  * The live claim the board says owns this directory, or undefined. A worker session the harness starts holds a claim
  * its own environment cannot resolve — `atask show` answers "a task ID is required outside an active claim" there,
@@ -305,13 +312,13 @@ async function claimOwningWorkspace(
 		return undefined;
 	}
 	if (envelope.ok !== true) return undefined;
-	const here = await fs.realpath(cwd).catch(() => cwd);
+	const here = await resolvePath(cwd);
 	const tasks = Array.isArray(envelope.result?.tasks) ? envelope.result.tasks : [];
 	const resolved = await Promise.all(
 		tasks.map(async task => {
 			const workspace = task.attempt?.workspace;
 			if (!task.id || task.status !== "claimed" || task.attempt?.lease_active === false || !workspace) return undefined;
-			const owner = await fs.realpath(workspace).catch(() => workspace);
+			const owner = await resolvePath(workspace);
 			return owner === here ? { taskId: task.id, workspace } : undefined;
 		}),
 	);
@@ -322,8 +329,9 @@ async function claimOwningWorkspace(
 /**
  * The live claim `cwd` resolves to, if any. A spawned worker edits under this claim instead of filing a second
  * objective, because a second objective's claim cannot be taken from a worktree that already belongs to the first.
- * `atask show` without an id succeeds only inside an active claim; every failure means there is none to attach to.
- * Unlike the lifecycle's own calls, this keeps the caller's environment: the claim is resolved as the caller sees it.
+ * `atask show` is asked first and keeps the caller's environment: inside an active claim it answers the claim. A
+ * session the harness starts for an objective answers nothing there — atask hands it no claim identity of its own —
+ * so the board is read as well, and its one live claim on this directory is the claim this spawn attaches to.
  */
 export async function callerAtaskClaim(cwd: string, signal?: AbortSignal): Promise<CallerAtaskClaim | undefined> {
 	const binary = $which(process.env.ATASK_BIN || "atask");
