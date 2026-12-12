@@ -28,10 +28,13 @@ afterEach(async () => {
 });
 
 /** Prompt results for a fake session whose streaming state the test drives. */
-function createHarness(costCapRefusal?: () => CostCapRefusal | undefined) {
+function createHarness(costCapRefusal?: () => CostCapRefusal | undefined, accepted = true) {
 	const frames: object[] = [];
 	const session = fakeSettleSession();
-	const results = new RpcPromptResults(session, frame => frames.push(frame), undefined, { costCapRefusal });
+	const results = new RpcPromptResults(session, frame => frames.push(frame), undefined, {
+		costCapRefusal,
+		completionAccepted: () => accepted,
+	});
 	return { frames, session, results };
 }
 
@@ -1190,4 +1193,16 @@ describe("RpcPromptResults with input left queued", () => {
 		await flushFrames();
 		expect(frames).toEqual([outcome("J")]);
 	});
+});
+
+test("a blocked terminal completion never reports successful prompt_result", async () => {
+	const { frames, results } = createHarness(undefined, false);
+	const ticket = results.begin("blocked");
+	results.observe(agentStart);
+	results.observe(agentEnd([assistant()]));
+	results.settle(ticket);
+	await flushFrames();
+	expect(frames).toEqual([
+		outcome("blocked", "error", { error: { message: "Completion was not accepted", retryable: false } }),
+	]);
 });
