@@ -277,8 +277,6 @@ function resolvePath(target: string): Promise<string> {
 }
 
 /**
- * The live claim the board says owns this directory, or undefined.
-/**
  * The live claim the board says owns this directory, or undefined. A worker session the harness starts holds a claim
  * its own environment cannot resolve — `atask show` answers "a task ID is required outside an active claim" there,
  * because atask hands a spawned session no claim identity of its own — so the claim is read from the board instead:
@@ -348,7 +346,7 @@ export async function callerAtaskClaim(cwd: string, signal?: AbortSignal): Promi
 	} catch (error) {
 		signal?.throwIfAborted();
 		if (error instanceof Error && error.name === "ToolAbortError") throw error;
-		return undefined;
+		return await claimOwningWorkspace(cwd, binary, signal);
 	}
 	if (result.exitCode !== 0) return await claimOwningWorkspace(cwd, binary, signal);
 	let envelope: { ok?: boolean; result?: TaskView & AtaskAttempt };
