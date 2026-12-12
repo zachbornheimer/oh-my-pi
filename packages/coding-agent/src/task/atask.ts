@@ -258,6 +258,56 @@ export interface CallerAtaskClaim {
 }
 
 /**
+ * The live claim the board says owns this directory, or undefined. A worker session the harness starts holds a claim
+ * its own environment cannot resolve — `atask show` answers "a task ID is required outside an active claim" there,
+ * because atask hands a spawned session no claim identity of its own — so the claim is read from the board instead:
+ * the one claimed task whose attempt workspace is this directory. Several live claims on one directory are ambiguous,
+ * exactly as they are for atask's own directory discovery, and nothing is adopted for them.
+ */
+async function claimOwningWorkspace(cwd: string, signal?: AbortSignal): Promise<CallerAtaskClaim | undefined> {
+	const binary = $which(process.env.ATASK_BIN || "atask");
+	if (!binary) return undefined;
+	let result: Awaited<ReturnType<typeof runForgeCli>>;
+	try {
+		result = await runForgeCli(
+			{
+				bin: binary,
+				displayName: "atask",
+				installMessage: `Cannot find atask executable ${binary}`,
+				env: { ...process.env, ATASK_OUTPUT: "json" },
+				timeoutMs: CLI_TIMEOUT_MS,
+			},
+			cwd,
+			["--json", "list", "open"],
+			signal,
+			true,
+		);
+	} catch (error) {
+		signal?.throwIfAborted();
+		if (error instanceof Error && error.name === "ToolAbortError") throw error;
+		return undefined;
+	}
+	if (result.exitCode !== 0) return undefined;
+	let envelope: { ok?: boolean; result?: { tasks?: TaskView[] } };
+	try {
+		envelope = JSON.parse(result.stdout);
+	} catch {
+		return undefined;
+	}
+	const here = await fs.realpath(cwd).catch(() => cwd);
+	const live: CallerAtaskClaim[] = [];
+	for (const task of envelope.result?.tasks ?? []) {
+		const workspace = task?.attempt?.workspace;
+		if (envelope.ok !== true || !task?.id || task.status !== "claimed" || task.attempt?.lease_active === false || !workspace) continue;
+		const owner = await fs.realpath(workspace).catch(() => workspace);
+		if (owner === here) live.push({ taskId: task.id, workspace: workspace || cwd });
+	}
+	return live.length === 1 ? live[0] : undefined;
+}
+
+/**
+ * The live claim `cwd` resolves to, if any.
+/**
  * The live claim `cwd` resolves to, if any. A spawned worker edits under this claim instead of filing a second
  * objective, because a second objective's claim cannot be taken from a worktree that already belongs to the first.
  * `atask show` without an id succeeds only inside an active claim; every failure means there is none to attach to.
@@ -286,7 +336,7 @@ export async function callerAtaskClaim(cwd: string, signal?: AbortSignal): Promi
 		if (error instanceof Error && error.name === "ToolAbortError") throw error;
 		return undefined;
 	}
-	if (result.exitCode !== 0) return undefined;
+	if (result.exitCode !== 0) return await claimOwningWorkspace(cwd, signal);
 	let envelope: { ok?: boolean; result?: TaskView & { attempt?: { workspace?: string; lease_active?: boolean } } };
 	try {
 		envelope = JSON.parse(result.stdout);
@@ -295,7 +345,7 @@ export async function callerAtaskClaim(cwd: string, signal?: AbortSignal): Promi
 	}
 	const task = envelope.result;
 	if (envelope.ok !== true || !task?.id || task.status !== "claimed" || task.attempt?.lease_active === false) {
-		return undefined;
+		return await claimOwningWorkspace(cwd, signal);
 	}
 	return { taskId: task.id, workspace: task.attempt?.workspace || cwd };
 }
