@@ -59,7 +59,7 @@ function isClaimedSkillName(name: string): boolean {
  * Gated behind `autolearn.enabled` plus a `hindsight`, `mnemopi`, or `local` memory backend.
  */
 export class LearnTool implements AgentTool<LearnSchema> {
-	readonly name = "learn";
+	readonly name = "autolearn_learn";
 	/** A global lesson reaches every project's recall, so it needs the same approval as a file write. */
 	readonly approval = (args: unknown) => {
 		const params = args as Partial<LearnParams>;
@@ -135,7 +135,7 @@ export class LearnTool implements AgentTool<LearnSchema> {
 				await rememberToolFact(
 					state,
 					params.memory,
-					{ tool: "learn", importance: 0.8, context: params.context },
+					{ tool: "autolearn_learn", importance: 0.8, context: params.context },
 					target,
 				);
 			} catch (error) {
