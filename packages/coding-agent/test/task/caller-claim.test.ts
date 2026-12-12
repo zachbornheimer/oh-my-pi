@@ -9,7 +9,7 @@ import { callerAtaskClaim } from "@oh-my-pi/pi-coding-agent/task/atask";
 import * as executorModule from "@oh-my-pi/pi-coding-agent/task/executor";
 import { mockDiscovery, taskResult, taskSession, taskText, testAgent } from "../helpers/Ucodingagen10";
 
-const ENV_KEYS = ["ATASK_BIN", "ATASK_FIXTURE", "ATASK_HAS_CLAIM", "OMP_ATASK_STATE_DIR", "ATASK_DB", "ATASK_DB_URL"];
+const ENV_KEYS = ["ATASK_BIN", "ATASK_FIXTURE", "ATASK_HAS_CLAIM", "ATASK_LIST", "ATASK_LOG", "OMP_ATASK_STATE_DIR", "ATASK_DB", "ATASK_DB_URL"];
 const saved = new Map(ENV_KEYS.map(key => [key, process.env[key]]));
 
 // Mirrors the real CLI: `show` with no id answers only inside a live claim; any other command is recorded.
@@ -54,6 +54,8 @@ beforeEach(async () => {
 	process.env.ATASK_DB = path.join(directory, "isolated.db");
 	delete process.env.ATASK_DB_URL;
 	process.env.ATASK_HAS_CLAIM = "1";
+	delete process.env.ATASK_LIST;
+	delete process.env.ATASK_LOG;
 });
 
 afterEach(async () => {
@@ -82,6 +84,74 @@ describe("callerAtaskClaim", () => {
 	});
 });
 
+// ZYS-14088: a session the harness starts holds a claim its own environment cannot resolve — `atask show` answers only
+// inside an active claim, and atask hands a spawned session no claim identity of its own — so the claim is read from
+// the board: the one claimed task whose attempt workspace is this directory.
+describe("callerAtaskClaim without the session's own claim identity", () => {
+	const boardClaim = (id: string, workspace: string, overrides: Record<string, unknown> = {}) => [
+		{ id, status: "claimed", attempt: { lease_active: true, workspace, ...overrides } },
+	];
+
+	// The real CLI answers `show` with the refusal a claim-less worker session gets, and `list open` with the board.
+	async function claimlessSession(tasks: unknown[]): Promise<void> {
+		process.env.ATASK_HAS_CLAIM = "0";
+		process.env.ATASK_LIST = JSON.stringify(tasks);
+		process.env.ATASK_LOG = path.join(directory, "board-calls.log");
+		const script = [
+			"const fs = require(\"node:fs\");",
+			"const args = process.argv.slice(2).filter(a => a !== '--json');",
+			"fs.appendFileSync(process.env.ATASK_LOG, args.join(\" \") + \"\\n\");",
+			"const tasks = JSON.parse(process.env.ATASK_LIST || \"[]\");",
+			"if (args[0] === 'list') {",
+			"  console.log(JSON.stringify({ ok: true, result: { tasks } }));",
+			"} else if (args[0] === 'show') {",
+			"  console.log(JSON.stringify({ ok: false, error: { code: 'INVALID_INPUT', message: 'usage: a task ID is required outside an active claim' } }));",
+			"  process.exitCode = 1;",
+			"} else {",
+			"  console.log(JSON.stringify({ ok: false, error: { message: 'unexpected command' } }));",
+			"  process.exitCode = 1;",
+			"}",
+		].join("\n");
+		const binary = path.join(directory, "atask-board-fixture");
+		await Bun.write(binary, "#!" + process.execPath + "\n" + script);
+		await fs.chmod(binary, 0o700);
+		process.env.ATASK_BIN = binary;
+	}
+
+	async function boardCalls(): Promise<string[]> {
+		return (await Bun.file(process.env.ATASK_LOG as string).text())
+			.trim()
+			.split("\n")
+			.filter(Boolean);
+	}
+
+	it("resolves the claim the board reports for the cwd", async () => {
+		await claimlessSession(boardClaim("at-parent", worktree));
+		expect(await callerAtaskClaim(worktree)).toEqual({ taskId: "at-parent", workspace: worktree });
+		expect(await boardCalls()).toEqual(["show", "list open"]);
+	});
+
+	it("adopts nothing for another worktree's claim", async () => {
+		const other = await fs.realpath(await fs.mkdtemp(path.join(directory, "wt-")));
+		await claimlessSession(boardClaim("at-other", other));
+		expect(await callerAtaskClaim(worktree)).toBeUndefined();
+	});
+
+	it("adopts neither of two live claims on one worktree", async () => {
+		await claimlessSession([...boardClaim("at-parent", worktree), ...boardClaim("at-second", worktree)]);
+		expect(await callerAtaskClaim(worktree)).toBeUndefined();
+	});
+
+	it("ignores a claim whose lease has ended", async () => {
+		await claimlessSession(boardClaim("at-parent", worktree, { lease_active: false }));
+		expect(await callerAtaskClaim(worktree)).toBeUndefined();
+	});
+
+	it("still resolves the session's own claim first, without asking the board", async () => {
+		expect(await callerAtaskClaim(worktree)).toEqual({ taskId: "at-parent", workspace: worktree });
+		for (const call of await calls()) expect(call.args).toEqual(["show"]);
+	});
+});
 describe("task spawn under the caller's claim", () => {
 	const agent = testAgent();
 
@@ -119,6 +189,26 @@ describe("task spawn under the caller's claim", () => {
 		expect(workerCwds).toEqual([worktree]);
 		expect(await Bun.file(path.join(worktree, "scratch.txt")).text()).toBe("edited by worker\n");
 		for (const call of await calls()) expect(call.args).toEqual(["show"]);
+	});
+
+	it("edits the claimed worktree when only the board resolves the caller's claim", async () => {
+		const script = [
+			"const args = process.argv.slice(2).filter(a => a !== '--json');",
+			"if (args[0] === 'list') { console.log(JSON.stringify({ ok: true, result: { tasks: JSON.parse(process.env.ATASK_LIST || \"[]\") } })); }",
+			"else { console.log(JSON.stringify({ ok: false, error: { code: 'INVALID_INPUT', message: 'usage: a task ID is required outside an active claim' } })); process.exitCode = 1; }",
+		].join("\n");
+		const binary = path.join(directory, "atask-board-only");
+		await Bun.write(binary, "#!" + process.execPath + "\n" + script);
+		await fs.chmod(binary, 0o700);
+		process.env.ATASK_BIN = binary;
+		process.env.ATASK_HAS_CLAIM = "0";
+		process.env.ATASK_LIST = JSON.stringify([
+			{ id: "at-parent", status: "claimed", attempt: { lease_active: true, workspace: worktree } },
+		]);
+		const { result, workerCwds } = await spawn({ ataskId: "at-parent" });
+		expect(result.isError).not.toBe(true);
+		expect(workerCwds).toEqual([worktree]);
+		expect(await Bun.file(path.join(worktree, "scratch.txt")).text()).toBe("edited by worker\n");
 	});
 
 	it("without a claim still refuses and names the caller's ataskId remedy", async () => {
