@@ -28,7 +28,7 @@ describe("RPC /btw", () => {
 		const rpc = new RpcClient({
 			command,
 			cwd: directory,
-			env: { PI_CODING_AGENT_DIR: directory, PI_NO_TITLE: "1" },
+			env: { ...process.env, PI_CODING_AGENT_DIR: directory, PI_NO_TITLE: "1" },
 		});
 		client = rpc;
 		const deltas: string[] = [];
