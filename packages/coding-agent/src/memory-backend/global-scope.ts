@@ -26,6 +26,8 @@ export function isGlobalMemoryScopeAvailable(session: GlobalMemoryScopeSession):
 			return cfgMnemopiScoping.get(session.settings) !== "per-project";
 		case "hindsight":
 			return session.getHindsightSessionState?.()?.isGlobalRetainAvailable() ?? false;
+		case "archive":
+			return true;
 		default:
 			return false;
 	}
