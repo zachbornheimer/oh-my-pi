@@ -257,27 +257,43 @@ export interface CallerAtaskClaim {
 	workspace: string;
 }
 
+/** The task fields both `atask show` and `atask list` report for a live claim. */
+type AtaskAttempt = { attempt?: { workspace?: string; lease_active?: boolean } };
+
+/** The one CLI invocation every atask read uses: the caller's own environment, JSON output. */
+function ataskCliOptions(binary: string) {
+	return {
+		bin: binary,
+		displayName: "atask",
+		installMessage: `Cannot find atask executable ${binary}`,
+		env: { ...process.env, ATASK_OUTPUT: "json" },
+		timeoutMs: CLI_TIMEOUT_MS,
+	};
+}
+
+/** The path as both sides of the workspace comparison see it: realpath when it resolves, the caller's string otherwise. */
+function resolvePath(target: string): Promise<string> {
+	return fs.realpath(target).catch(() => target);
+}
+
 /**
- * The live claim `cwd` resolves to, if any. A spawned worker edits under this claim instead of filing a second
- * objective, because a second objective's claim cannot be taken from a worktree that already belongs to the first.
- * `atask show` without an id succeeds only inside an active claim; every failure means there is none to attach to.
- * Unlike the lifecycle's own calls, this keeps the caller's environment: the claim is resolved as the caller sees it.
+ * The live claim the board says owns this directory, or undefined. A worker session the harness starts holds a claim
+ * its own environment cannot resolve — `atask show` answers "a task ID is required outside an active claim" there,
+ * because atask hands a spawned session no claim identity of its own — so the claim is read from the board instead:
+ * the one claimed task whose attempt workspace is this directory. Several live claims on one directory are ambiguous,
+ * exactly as they are for atask's own directory discovery, and nothing is adopted for them.
  */
-export async function callerAtaskClaim(cwd: string, signal?: AbortSignal): Promise<CallerAtaskClaim | undefined> {
-	const binary = $which(process.env.ATASK_BIN || "atask");
-	if (!binary) return undefined;
+async function claimOwningWorkspace(
+	cwd: string,
+	binary: string,
+	signal?: AbortSignal,
+): Promise<CallerAtaskClaim | undefined> {
 	let result: Awaited<ReturnType<typeof runForgeCli>>;
 	try {
 		result = await runForgeCli(
-			{
-				bin: binary,
-				displayName: "atask",
-				installMessage: `Cannot find atask executable ${binary}`,
-				env: { ...process.env, ATASK_OUTPUT: "json" },
-				timeoutMs: CLI_TIMEOUT_MS,
-			},
+			ataskCliOptions(binary),
 			cwd,
-			["--json", "show"],
+			["--json", "list", "open"],
 			signal,
 			true,
 		);
@@ -287,15 +303,64 @@ export async function callerAtaskClaim(cwd: string, signal?: AbortSignal): Promi
 		return undefined;
 	}
 	if (result.exitCode !== 0) return undefined;
-	let envelope: { ok?: boolean; result?: TaskView & { attempt?: { workspace?: string; lease_active?: boolean } } };
+	let envelope: { ok?: boolean; result?: { tasks?: (TaskView & AtaskAttempt)[] } };
 	try {
 		envelope = JSON.parse(result.stdout);
 	} catch {
 		return undefined;
 	}
+	if (envelope.ok !== true) return undefined;
+	const here = await resolvePath(cwd);
+	const tasks = Array.isArray(envelope.result?.tasks) ? envelope.result.tasks : [];
+	const resolved = await Promise.all(
+		tasks.map(async task => {
+			if (!task || typeof task !== "object") return undefined;
+			const workspace = task.attempt?.workspace;
+			if (!task.id || task.status !== "claimed" || task.attempt?.lease_active === false || !workspace) return undefined;
+			const owner = await resolvePath(workspace);
+			return owner === here ? { taskId: task.id, workspace } : undefined;
+		}),
+	);
+	const live = resolved.filter((claim): claim is CallerAtaskClaim => claim !== undefined);
+	return live.length === 1 ? live[0] : undefined;
+}
+
+/**
+ * The live claim `cwd` resolves to, if any. A spawned worker edits under this claim instead of filing a second
+ * objective, because a second objective's claim cannot be taken from a worktree that already belongs to the first.
+ * `atask show` is asked first and keeps the caller's environment: inside an active claim it answers the claim. A
+ * session the harness starts for an objective answers nothing there — atask hands it no claim identity of its own —
+ * so the board is read as well, and its one live claim on this directory is the claim this spawn attaches to.
+ */
+export async function callerAtaskClaim(cwd: string, signal?: AbortSignal): Promise<CallerAtaskClaim | undefined> {
+	const binary = $which(process.env.ATASK_BIN || "atask");
+	if (!binary) return undefined;
+	// The board read answers the same question `show` could not: one place, so every failure path stays in sync.
+	const fallback = () => claimOwningWorkspace(cwd, binary, signal);
+	let result: Awaited<ReturnType<typeof runForgeCli>>;
+	try {
+		result = await runForgeCli(
+			ataskCliOptions(binary),
+			cwd,
+			["--json", "show"],
+			signal,
+			true,
+		);
+	} catch (error) {
+		signal?.throwIfAborted();
+		if (error instanceof Error && error.name === "ToolAbortError") throw error;
+		return await fallback();
+	}
+	if (result.exitCode !== 0) return await fallback();
+	let envelope: { ok?: boolean; result?: TaskView & AtaskAttempt };
+	try {
+		envelope = JSON.parse(result.stdout);
+	} catch {
+		return await fallback();
+	}
 	const task = envelope.result;
 	if (envelope.ok !== true || !task?.id || task.status !== "claimed" || task.attempt?.lease_active === false) {
-		return undefined;
+		return await fallback();
 	}
 	return { taskId: task.id, workspace: task.attempt?.workspace || cwd };
 }
