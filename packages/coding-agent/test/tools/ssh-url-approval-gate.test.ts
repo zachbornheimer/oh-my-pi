@@ -44,7 +44,7 @@ describe("ssh:// tools are exec-gated through the production approval wrapper", 
 			slashCommands: [],
 			enableMCP: false,
 			enableLsp: false,
-			toolNames: ["read", "grep", "glob", "write"],
+			toolNames: ["read", "find", "write"],
 		});
 		session = created.session;
 	});
@@ -58,7 +58,7 @@ describe("ssh:// tools are exec-gated through the production approval wrapper", 
 		}
 	});
 
-	function tool(name: "read" | "grep" | "glob" | "write") {
+	function tool(name: "read" | "find" | "write") {
 		const found = session.getToolByName(name);
 		if (!found) throw new Error(`Expected ${name} tool`);
 		return found;
@@ -73,13 +73,13 @@ describe("ssh:// tools are exec-gated through the production approval wrapper", 
 	it.each([
 		["read", "always-ask", { path: "ssh://localhost/etc/hostname" }, { path: "local.txt" }, "hello-local"],
 		[
-			"grep",
+			"find",
 			"always-ask",
 			{ pattern: "x", path: "local.txt,ssh://localhost/etc/hosts" },
 			{ pattern: "hello", path: "." },
 			"hello-local",
 		],
-		["glob", "always-ask", { path: "ssh://localhost/etc" }, { path: "*.txt" }, "local.txt"],
+		["find", "always-ask", { path: "ssh://localhost/etc" }, { glob: "*.txt" }, "local.txt"],
 		[
 			"write",
 			"write",
