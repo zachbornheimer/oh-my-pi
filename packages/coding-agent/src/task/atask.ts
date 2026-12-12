@@ -314,6 +314,7 @@ async function claimOwningWorkspace(
 	const tasks = Array.isArray(envelope.result?.tasks) ? envelope.result.tasks : [];
 	const resolved = await Promise.all(
 		tasks.map(async task => {
+			if (!task || typeof task !== "object") return undefined;
 			const workspace = task.attempt?.workspace;
 			if (!task.id || task.status !== "claimed" || task.attempt?.lease_active === false || !workspace) return undefined;
 			const owner = await resolvePath(workspace);
@@ -334,6 +335,8 @@ async function claimOwningWorkspace(
 export async function callerAtaskClaim(cwd: string, signal?: AbortSignal): Promise<CallerAtaskClaim | undefined> {
 	const binary = $which(process.env.ATASK_BIN || "atask");
 	if (!binary) return undefined;
+	// The board read answers the same question `show` could not: one place, so every failure path stays in sync.
+	const fallback = () => claimOwningWorkspace(cwd, binary, signal);
 	let result: Awaited<ReturnType<typeof runForgeCli>>;
 	try {
 		result = await runForgeCli(
@@ -346,18 +349,18 @@ export async function callerAtaskClaim(cwd: string, signal?: AbortSignal): Promi
 	} catch (error) {
 		signal?.throwIfAborted();
 		if (error instanceof Error && error.name === "ToolAbortError") throw error;
-		return await claimOwningWorkspace(cwd, binary, signal);
+		return await fallback();
 	}
-	if (result.exitCode !== 0) return await claimOwningWorkspace(cwd, binary, signal);
+	if (result.exitCode !== 0) return await fallback();
 	let envelope: { ok?: boolean; result?: TaskView & AtaskAttempt };
 	try {
 		envelope = JSON.parse(result.stdout);
 	} catch {
-		return await claimOwningWorkspace(cwd, binary, signal);
+		return await fallback();
 	}
 	const task = envelope.result;
 	if (envelope.ok !== true || !task?.id || task.status !== "claimed" || task.attempt?.lease_active === false) {
-		return await claimOwningWorkspace(cwd, binary, signal);
+		return await fallback();
 	}
 	return { taskId: task.id, workspace: task.attempt?.workspace || cwd };
 }
