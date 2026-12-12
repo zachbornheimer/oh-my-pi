@@ -42,6 +42,24 @@ export const cfgAutoResume = register({
 	},
 });
 
+export const cfgAutostopAfter = register({
+	id: "autostop_after",
+	type: "string",
+	default: "never",
+	ui: {
+		tab: "interaction",
+		group: "Startup & Updates",
+		label: "Auto Stop After",
+		description:
+			"When omp may stop itself: never (default) keeps the session alive even when its terminal goes away; a duration lets the terminal-disconnect exit run.",
+		options: [
+			{ value: "never", label: "Never" },
+			{ value: "30m", label: "30 minutes" },
+			{ value: "1h", label: "1 hour" },
+			{ value: "8h", label: "8 hours" },
+		],
+	},
+});
 export const cfgGitEnabled = register({
 	id: "git.enabled",
 	type: "boolean",
