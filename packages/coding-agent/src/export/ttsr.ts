@@ -15,7 +15,7 @@ import { AstMatchStrictness, astMatch, countTokens, Encoding } from "@oh-my-pi/p
 import { logger } from "@oh-my-pi/pi-utils";
 import { compileRuleCondition, type Rule } from "../capability/rule";
 import { ensureGrammar } from "../utils/grammars";
-import type { TtsrSettings } from "./ttsr-settings";
+import { DEFAULT_GATE_ELEMENTS, type TtsrSettings } from "./ttsr-settings";
 
 export type TtsrMatchSource = "text" | "thinking" | "tool";
 
@@ -143,6 +143,7 @@ const DEFAULT_SETTINGS: TtsrSettings = {
 	repeatGap: 10,
 	builtinRules: true,
 	disabledRules: [],
+	gateElements: DEFAULT_GATE_ELEMENTS,
 };
 
 /**
@@ -412,7 +413,70 @@ function matchExcerpt(text: string, index: number, length: number): string {
  * check may report its matches late. Deltas stay in `#parts` until a scan
  * needs the text.
  */
+/**
+ * Drops the bodies of gate-owned reply elements from a stream of assistant text.
+ *
+ * The Stop gates read `<evidence-check>` and `<happiness-check>`; the reader never sees either, so
+ * nothing inside one is prose a rule should judge. An element runs from its opening tag to its
+ * closing tag, or to the end of the text while it still streams. A tag split across deltas is held
+ * back rather than emitted, so half of one is never read as prose.
+ */
+class GateElementFilter {
+	readonly #openRe: RegExp;
+	#open: string | undefined;
+	#carry = "";
+
+	constructor(names: readonly string[]) {
+		const escaped = names.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+		this.#openRe = new RegExp(`<(${escaped})\\s*[^>]*>`, "i");
+	}
+
+	push(delta: string): string {
+		let text = this.#carry + delta;
+		this.#carry = "";
+		let out = "";
+		for (;;) {
+			if (this.#open) {
+				const close = `</${this.#open}>`;
+				const at = text.toLowerCase().indexOf(close);
+				if (at === -1) {
+					// Everything left is still inside the element; hold a suffix in case its closing
+					// tag is split across deltas.
+					this.#carry = text.slice(1 - close.length);
+					return out;
+				}
+				text = text.slice(at + close.length);
+				this.#open = undefined;
+				continue;
+			}
+			const match = this.#openRe.exec(text);
+			if (!match) {
+				const held = this.#partialTagLength(text);
+				const keep = text.length - held;
+				this.#carry = text.slice(keep);
+				return out + text.slice(0, keep);
+			}
+			out += text.slice(0, match.index);
+			this.#open = match[1]?.toLowerCase();
+			text = text.slice(match.index + match[0].length);
+		}
+	}
+
+	/** Length of a trailing fragment that could still become one of the element tags. */
+	#partialTagLength(text: string): number {
+		const start = text.lastIndexOf("<");
+		if (start === -1) return 0;
+		const tail = text.slice(start + 1);
+		if (tail.length === 0) return text.length - start;
+		if (tail.includes(">") || /\s/.test(tail)) return 0;
+		return this.#openRe.source.toLowerCase().includes(tail.toLowerCase()) ? text.length - start : 0;
+	}
+}
+
 class StreamBuffer {
+	/** Gate-owned element names to drop; unset for tool-argument buffers. */
+	#gateNames: readonly string[] | undefined;
+	#gate: GateElementFilter | undefined;
 	readonly #scans = new Map<RegExp, ConditionScan>();
 	readonly excerpts = new Map<string, string | undefined>();
 	#parts: string[] = [];
@@ -429,13 +493,23 @@ class StreamBuffer {
 	/** Text from `#regionStart` to the end. */
 	#region = "";
 
+	/** Drop the bodies of `names` as they stream in; unset leaves the buffer untouched. */
+	useGateElements(names?: readonly string[]): void {
+		this.#gateNames = names && names.length > 0 ? names : undefined;
+		this.#gate = this.#gateNames ? new GateElementFilter(this.#gateNames) : undefined;
+	}
 	append(delta: string): void {
-		if (delta.length > 0) this.#parts.push(delta);
-		this.#advance(delta);
+		const text = this.#gate ? this.#gate.push(delta) : delta;
+		if (text.length > 0) this.#parts.push(text);
+		this.#advance(text);
 	}
 
 	/** Replace the text; a snapshot that extends the current text keeps scan progress. */
 	replace(snapshot: string): void {
+		if (this.#gateNames) {
+			this.#gate = new GateElementFilter(this.#gateNames);
+			snapshot = this.#gate.push(snapshot);
+		}
 		const current = this.#text();
 		if (snapshot === current || snapshot.startsWith(current)) {
 			this.#advance(snapshot.slice(current.length));
@@ -888,6 +962,10 @@ export class TtsrManager {
 		let buffer = this.#buffers.get(bufferKey);
 		if (!buffer) {
 			buffer = new StreamBuffer();
+			buffer = new StreamBuffer();
+			buffer.useGateElements(
+				context.source === "text" || context.source === "thinking" ? this.#settings.gateElements : undefined,
+			);
 			this.#buffers.set(bufferKey, buffer);
 		}
 		return buffer;
