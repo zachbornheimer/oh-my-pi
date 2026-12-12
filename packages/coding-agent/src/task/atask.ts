@@ -257,6 +257,20 @@ export interface CallerAtaskClaim {
 	workspace: string;
 }
 
+/** The task fields both `atask show` and `atask list` report for a live claim. */
+type AtaskAttempt = { attempt?: { workspace?: string; lease_active?: boolean } };
+
+/** The one CLI invocation every atask read uses: the caller's own environment, JSON output. */
+function ataskCliOptions(binary: string) {
+	return {
+		bin: binary,
+		displayName: "atask",
+		installMessage: `Cannot find atask executable ${binary}`,
+		env: { ...process.env, ATASK_OUTPUT: "json" },
+		timeoutMs: CLI_TIMEOUT_MS,
+	};
+}
+
 /**
  * The live claim the board says owns this directory, or undefined. A worker session the harness starts holds a claim
  * its own environment cannot resolve — `atask show` answers "a task ID is required outside an active claim" there,
@@ -270,13 +284,7 @@ async function claimOwningWorkspace(cwd: string, signal?: AbortSignal): Promise<
 	let result: Awaited<ReturnType<typeof runForgeCli>>;
 	try {
 		result = await runForgeCli(
-			{
-				bin: binary,
-				displayName: "atask",
-				installMessage: `Cannot find atask executable ${binary}`,
-				env: { ...process.env, ATASK_OUTPUT: "json" },
-				timeoutMs: CLI_TIMEOUT_MS,
-			},
+			ataskCliOptions(binary),
 			cwd,
 			["--json", "list", "open"],
 			signal,
@@ -288,27 +296,26 @@ async function claimOwningWorkspace(cwd: string, signal?: AbortSignal): Promise<
 		return undefined;
 	}
 	if (result.exitCode !== 0) return undefined;
-	let envelope: { ok?: boolean; result?: { tasks?: TaskView[] } };
+	let envelope: { ok?: boolean; result?: { tasks?: (TaskView & AtaskAttempt)[] } };
 	try {
 		envelope = JSON.parse(result.stdout);
 	} catch {
 		return undefined;
 	}
+	if (envelope.ok !== true) return undefined;
 	const here = await fs.realpath(cwd).catch(() => cwd);
 	const live: CallerAtaskClaim[] = [];
 	for (const task of envelope.result?.tasks ?? []) {
-		const workspace = task?.attempt?.workspace;
-		if (envelope.ok !== true || !task?.id || task.status !== "claimed" || task.attempt?.lease_active === false || !workspace) continue;
+		const workspace = task.attempt?.workspace;
+		if (!task.id || task.status !== "claimed" || task.attempt?.lease_active === false || !workspace) continue;
 		const owner = await fs.realpath(workspace).catch(() => workspace);
-		if (owner === here) live.push({ taskId: task.id, workspace: workspace || cwd });
+		if (owner === here) live.push({ taskId: task.id, workspace });
 	}
 	return live.length === 1 ? live[0] : undefined;
 }
 
 /**
- * The live claim `cwd` resolves to, if any.
-/**
- * The live claim `cwd` resolves to, if any. A spawned worker edits under this claim instead of filing a second
+ * The live claim `cwd` resolves to, if any. A spawned worker
  * objective, because a second objective's claim cannot be taken from a worktree that already belongs to the first.
  * `atask show` without an id succeeds only inside an active claim; every failure means there is none to attach to.
  * Unlike the lifecycle's own calls, this keeps the caller's environment: the claim is resolved as the caller sees it.
@@ -319,13 +326,7 @@ export async function callerAtaskClaim(cwd: string, signal?: AbortSignal): Promi
 	let result: Awaited<ReturnType<typeof runForgeCli>>;
 	try {
 		result = await runForgeCli(
-			{
-				bin: binary,
-				displayName: "atask",
-				installMessage: `Cannot find atask executable ${binary}`,
-				env: { ...process.env, ATASK_OUTPUT: "json" },
-				timeoutMs: CLI_TIMEOUT_MS,
-			},
+			ataskCliOptions(binary),
 			cwd,
 			["--json", "show"],
 			signal,
@@ -337,11 +338,11 @@ export async function callerAtaskClaim(cwd: string, signal?: AbortSignal): Promi
 		return undefined;
 	}
 	if (result.exitCode !== 0) return await claimOwningWorkspace(cwd, signal);
-	let envelope: { ok?: boolean; result?: TaskView & { attempt?: { workspace?: string; lease_active?: boolean } } };
+	let envelope: { ok?: boolean; result?: TaskView & AtaskAttempt };
 	try {
 		envelope = JSON.parse(result.stdout);
 	} catch {
-		return undefined;
+		return await claimOwningWorkspace(cwd, signal);
 	}
 	const task = envelope.result;
 	if (envelope.ok !== true || !task?.id || task.status !== "claimed" || task.attempt?.lease_active === false) {
