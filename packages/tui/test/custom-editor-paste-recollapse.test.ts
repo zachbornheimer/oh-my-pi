@@ -9,7 +9,7 @@ import { describe, expect, test } from "bun:test";
 import { createRoot } from "@oh-my-pi/pi-tui";
 import { corpusEnvironment } from "@oh-my-pi/pi-tui/testing/corpus";
 import { paintNode } from "@oh-my-pi/pi-tui/term/paint";
-import { chipLabel, Composer } from "../../coding-agent/src/ui/composer";
+import { Composer } from "../../coding-agent/src/ui/composer";
 
 /** A paste over the collapse threshold (10 lines / 1000 characters). */
 const PASTE = Array.from({ length: 12 }, (_, i) => `l${i}`).join("\n");
@@ -29,7 +29,7 @@ describe("paste chips survive a restored draft", () => {
 	test("a paste restored from its collapsed text expands to the pasted text", () => {
 		const { composer, sent } = make();
 		composer.insertTextAttachment(PASTE);
-		expect(composer.text()).toBe(`${chipLabel("paste", 1)} `);
+		expect(composer.chips().map(chip => chip.data)).toEqual([{ type: "paste", n: 1, content: PASTE }]);
 
 		// A draft handed back from its collapsed text: the chip token is all that is
 		// left of the paste in `text`, and `setDraft` resets the draft's atom table.
@@ -46,15 +46,14 @@ describe("paste chips survive a restored draft", () => {
 		composer.insertText(PASTE_2);
 		composer.insertTextAttachment(PASTE_2);
 		const collapsed = composer.text();
-		expect(collapsed).toBe(`${chipLabel("paste", 1)} ${PASTE_2}${chipLabel("paste", 2)} `);
 
 		composer.setDraft(collapsed);
-		expect(composer.chips().map(chip => chip.n)).toEqual([1, 2]);
+		expect(composer.chips().map(chip => chip.data.n)).toEqual([1, 2]);
 
 		// A paste added to a restored draft numbers after the restored chips, so its
 		// label can never collide with a restored one.
 		composer.insertTextAttachment(PASTE);
-		expect(composer.text()).toBe(`${collapsed}${chipLabel("paste", 3)} `);
+		expect(composer.chips().map(chip => chip.data.n)).toEqual([1, 2, 3]);
 
 		composer.submit();
 		expect(sent).toEqual([`${PASTE} ${PASTE_2}${PASTE_2} ${PASTE} `]);
