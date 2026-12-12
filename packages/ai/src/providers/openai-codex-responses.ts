@@ -2326,7 +2326,7 @@ class CodexStreamProcessor {
 			const interruption = this.runtime.handleToolInputDelta(rawEvent, itemType, stream, output);
 			if (interruption) {
 				this.runtime.websocketState?.connection?.close("degenerate-tool-call");
-				throw new CodexWhitespaceToolCallLoopError(interruption.message);
+				throw new AIError.CodexWhitespaceToolCallLoopError(interruption.message);
 			}
 			return firstTokenTime;
 		}
@@ -2792,7 +2792,7 @@ class CodexStreamProcessor {
 
 	/**
 	 * Recover from the degenerate whitespace-only tool-call argument loop
-	 * ({@link CodexWhitespaceToolCallLoopError}). The interrupted function call has
+	 * ({@link AIError.CodexWhitespaceToolCallLoopError}). The interrupted function call has
 	 * no usable arguments, so drop the partial turn and replay the request from
 	 * scratch — bounded by {@link CODEX_WHITESPACE_LOOP_RETRY_LIMIT}. Sampling
 	 * nondeterminism usually breaks the loop on a fresh attempt; once the budget is
@@ -2803,7 +2803,7 @@ class CodexStreamProcessor {
 	 * tool call is dropped — because replaying re-emits already-streamed deltas.
 	 */
 	async #tryRecoverWhitespaceToolCallLoop(error: unknown): Promise<boolean> {
-		if (!(error instanceof CodexWhitespaceToolCallLoopError)) {
+		if (!(error instanceof AIError.CodexWhitespaceToolCallLoopError)) {
 			return false;
 		}
 		// Drop the half-built degenerate tool call whether or not we retry, so it
@@ -4735,12 +4735,6 @@ class CodexSteerCommitError extends Error {
 	constructor(message: string) {
 		super(message);
 		this.name = "CodexSteerCommitError";
-	}
-}
-class CodexWhitespaceToolCallLoopError extends Error {
-	constructor(message: string) {
-		super(message);
-		this.name = "CodexWhitespaceToolCallLoopError";
 	}
 }
 
