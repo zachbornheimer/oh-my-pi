@@ -36,6 +36,7 @@ it("a normal ready task remains registered and resumable after ending", async ()
 		keepAlive: true,
 		isolated: false,
 		agentIdleTtlMs: 0,
+		maxIdleAgents: 0,
 		reviveSession,
 	});
 	expect(AgentRegistry.global().get(id)?.session).toBe(session);
