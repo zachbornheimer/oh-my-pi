@@ -26,6 +26,11 @@ function whenSettings(test: (settings: Settings) => boolean): () => boolean {
 	return () => isSettingsInitialized() && test(Settings.instance);
 }
 
+function isMemoryBackend(settings: Settings, expected: string): boolean {
+	const current = cfgMemoryBackend.get(settings);
+	return current === expected;
+}
+
 const CONDITIONS: Record<string, () => boolean> = {
 	macOS: () => process.platform === "darwin",
 	hasImageProtocol: () => terminalCapabilities().images !== null,
@@ -34,6 +39,7 @@ const CONDITIONS: Record<string, () => boolean> = {
 	vimModeEnabled: whenSettings(s => cfgTuiVimMode.get(s) === true),
 	composerPredictionsEnabled: whenSettings(s => cfgComposerPredictions.get(s) === true),
 	tokenUsageShown: whenSettings(s => cfgDisplayShowTokenUsage.get(s)),
+	archiveActive: whenSettings(s => isMemoryBackend(s, "archive")),
 	hindsightActive: whenSettings(s => cfgMemoryBackend.get(s) === "hindsight"),
 	mnemopiActive: whenSettings(s => cfgMemoryBackend.get(s) === "mnemopi"),
 	autolearnActive: whenSettings(s => cfgAutolearnEnabled.get(s) === true),

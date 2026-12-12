@@ -68,7 +68,6 @@ export class ExtensionExitError extends Error {
 		this.code = code;
 	}
 }
-
 type ExitAliasName = "process.exit" | "process.reallyExit";
 
 /**
@@ -90,6 +89,16 @@ let hostGuardStdinListeners: Record<StdinGuardEvent, StdinGuardListener[]> | nul
 let hostGuardStdinWasPaused = false;
 let hostGuardStdinWasRaw = false;
 let hostGuardTerminalDriver: ProcessTerminalDriver | null = null;
+
+/**
+ * Load windows currently open, keyed by the entry being imported. Loads
+ * interleave, so this is a count per entry rather than one current label: an
+ * exit intercepted while several windows are open must name all of them, never
+ * whichever was entered last. The map is stamped on the exit replacements under
+ * {@link postmortem.HOST_GUARD_EXIT_INFO} and read by the host's own shutdown
+ * (#ZYS-10217).
+ */
+const hostGuardWindows = new Map<string, number>();
 
 /**
  * Run `fn` with host-owned process state fenced off from third-party module
@@ -124,7 +133,7 @@ function guardedExit(alias: ExitAliasName): (code?: number | string) => never {
 	};
 }
 
-export async function withHostGuard<T>(fn: () => Promise<T>): Promise<T> {
+export async function withHostGuard<T>(fn: () => Promise<T>, label?: string): Promise<T> {
 	if (hostGuardDepth === 0) {
 		// Stamp each throwing replacement with the native primitive it shadows so
 		// host-owned shutdown (postmortem's signal/fatal handlers) can still exit
@@ -132,12 +141,14 @@ export async function withHostGuard<T>(fn: () => Promise<T>): Promise<T> {
 		hostGuardOriginalProcessExit = process.exit;
 		const processExitGuard = guardedExit("process.exit") as typeof process.exit;
 		Reflect.set(processExitGuard, postmortem.NATIVE_PROCESS_EXIT, hostGuardOriginalProcessExit);
+		Reflect.set(processExitGuard, postmortem.HOST_GUARD_EXIT_INFO, hostGuardWindows);
 		process.exit = processExitGuard;
 
 		if (typeof process.reallyExit === "function") {
 			hostGuardOriginalReallyExit = process.reallyExit;
 			const reallyExitGuard = guardedExit("process.reallyExit") as typeof process.reallyExit;
 			Reflect.set(reallyExitGuard, postmortem.NATIVE_PROCESS_EXIT, hostGuardOriginalReallyExit);
+			Reflect.set(reallyExitGuard, postmortem.HOST_GUARD_EXIT_INFO, hostGuardWindows);
 			process.reallyExit = reallyExitGuard;
 		}
 
@@ -151,10 +162,16 @@ export async function withHostGuard<T>(fn: () => Promise<T>): Promise<T> {
 		hostGuardStdinListeners = snapshot;
 		hostGuardTerminalDriver = activeTerminalDriver();
 	}
+	if (label !== undefined) hostGuardWindows.set(label, (hostGuardWindows.get(label) ?? 0) + 1);
 	hostGuardDepth++;
 	try {
 		return await fn();
 	} finally {
+		if (label !== undefined) {
+			const open = hostGuardWindows.get(label) ?? 1;
+			if (open <= 1) hostGuardWindows.delete(label);
+			else hostGuardWindows.set(label, open - 1);
+		}
 		hostGuardDepth--;
 		if (hostGuardDepth === 0) {
 			if (hostGuardOriginalProcessExit) {
