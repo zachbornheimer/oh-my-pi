@@ -404,16 +404,6 @@ function matchExcerpt(text: string, index: number, length: number): string {
 }
 
 /**
- * One stream's accumulated text and how far each condition has scanned it.
- * Line-local conditions scan only from the start of the line holding the
- * previous end; cross-line conditions scan that region too (a match there is a
- * whole-buffer match) and rescan the whole buffer geometrically, or on a final
- * check. A long region — a line that never ends, like raw tool-argument JSON
- * whose newlines are escaped — is rescanned geometrically too, so a non-final
- * check may report its matches late. Deltas stay in `#parts` until a scan
- * needs the text.
- */
-/**
  * Drops the bodies of gate-owned reply elements from a stream of assistant text.
  *
  * The Stop gates read `<evidence-check>` and `<happiness-check>`; the reader never sees either, so
@@ -422,13 +412,12 @@ function matchExcerpt(text: string, index: number, length: number): string {
  * back rather than emitted, so half of one is never read as prose.
  */
 class GateElementFilter {
-	readonly #openRe: RegExp;
+	readonly #names: readonly string[];
 	#open: string | undefined;
 	#carry = "";
 
 	constructor(names: readonly string[]) {
-		const escaped = names.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
-		this.#openRe = new RegExp(`<(${escaped})\\s*[^>]*>`, "i");
+		this.#names = names.map(name => name.trim().toLowerCase()).filter(name => name.length > 0);
 	}
 
 	push(delta: string): string {
@@ -449,32 +438,55 @@ class GateElementFilter {
 				this.#open = undefined;
 				continue;
 			}
-			const match = this.#openRe.exec(text);
-			if (!match) {
-				const held = this.#partialTagLength(text);
-				const keep = text.length - held;
-				this.#carry = text.slice(keep);
-				return out + text.slice(0, keep);
+			const start = text.indexOf("<");
+			if (start === -1) return out + text;
+			let nameEnd = start + 1;
+			while (nameEnd < text.length) {
+				const code = text.charCodeAt(nameEnd);
+				const isNameChar =
+					(code >= 97 && code <= 122) ||
+					(code >= 65 && code <= 90) ||
+					(code >= 48 && code <= 57) ||
+					code === 45;
+				if (!isNameChar) break;
+				nameEnd++;
 			}
-			out += text.slice(0, match.index);
-			this.#open = match[1]?.toLowerCase();
-			text = text.slice(match.index + match[0].length);
+			const name = text.slice(start + 1, nameEnd).toLowerCase();
+			const isGate = this.#names.includes(name);
+			const tagEnd = isGate ? text.indexOf(">", nameEnd) : -1;
+			if (isGate && tagEnd === -1) {
+				// The opening tag is still streaming: hold it back whole rather than emit half of one.
+				this.#carry = text.slice(start);
+				return out;
+			}
+			if (!isGate) {
+				if (this.#names.some(candidate => candidate.startsWith(name)) && !text.includes(">", start + 1)) {
+					this.#carry = text.slice(start);
+					return out + text.slice(0, start);
+				}
+				out += text.slice(0, start + 1);
+				text = text.slice(start + 1);
+				continue;
+			}
+			out += text.slice(0, start);
+			this.#open = name;
+			text = text.slice(tagEnd + 1);
 		}
 	}
 
-	/** Length of a trailing fragment that could still become one of the element tags. */
-	#partialTagLength(text: string): number {
-		const start = text.lastIndexOf("<");
-		if (start === -1) return 0;
-		const tail = text.slice(start + 1);
-		if (tail.length === 0) return text.length - start;
-		if (tail.includes(">") || /\s/.test(tail)) return 0;
-		return this.#openRe.source.toLowerCase().includes(tail.toLowerCase()) ? text.length - start : 0;
-	}
 }
 
+/**
+ * One stream's accumulated text and how far each condition has scanned it.
+ * Line-local conditions scan only from the start of the line holding the
+ * previous end; cross-line conditions scan that region too (a match there is a
+ * whole-buffer match) and rescan the whole buffer geometrically, or on a final
+ * check. A long region — a line that never ends, like raw tool-argument JSON
+ * whose newlines are escaped — is rescanned geometrically too, so a non-final
+ * check may report its matches late. Deltas stay in `#parts` until a scan
+ * needs the text.
+ */
 class StreamBuffer {
-	/** Gate-owned element names to drop; unset for tool-argument buffers. */
 	#gateNames: readonly string[] | undefined;
 	#gate: GateElementFilter | undefined;
 	readonly #scans = new Map<RegExp, ConditionScan>();
