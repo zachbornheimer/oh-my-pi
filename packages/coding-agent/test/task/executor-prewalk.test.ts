@@ -1,3 +1,12 @@
+import * as ataskModule from "@oh-my-pi/pi-coding-agent/task/atask";
+import * as ataskRestoreModule from "@oh-my-pi/pi-coding-agent/task/atask-restore";
+const ROUTING_TASK_ID = "at-carry-routing-fixture";
+beforeEach(() => {
+	vi.spyOn(ataskRestoreModule, "recordAtaskTaskRestore").mockResolvedValue(undefined);
+	vi.spyOn(ataskModule, "runAtaskTask").mockImplementation(async (options, body) =>
+		body(options.task, options.cwd, options.taskId ?? ROUTING_TASK_ID, options.signal ?? new AbortController().signal),
+	);
+});
 /**
  * Per-agent prewalk resolution in `runSubprocess`: the agent definition's
  * `prewalk` frontmatter and the `task.agentPrewalk` settings override decide
@@ -84,7 +93,7 @@ describe("runSubprocess per-agent prewalk", () => {
 			agent: { prewalk: T },
 			settings: () => {
 				const settings = Settings.isolated();
-				cfgTaskAgentPrewalk.set(settings, { task: "off" });
+				cfgTaskAgentPrewalk.set(settings, { ataskId: ROUTING_TASK_ID, task: "off" });
 				return settings;
 			},
 			armed: false,
@@ -92,7 +101,7 @@ describe("runSubprocess per-agent prewalk", () => {
 		{
 			name: "task.agentPrewalk 'on' enables it without frontmatter",
 			agent: {},
-			settings: () => withSmol(s => cfgTaskAgentPrewalk.set(s, { task: "on" })),
+			settings: () => withSmol(s => cfgTaskAgentPrewalk.set(s, { ataskId: ROUTING_TASK_ID, task: "on" })),
 			armed: true,
 		},
 		{
@@ -222,7 +231,7 @@ describe("task tool plan-mode prewalk guard", () => {
 		let forwarded: AgentDefinition | undefined;
 		vi.spyOn(executorModule, "runSubprocess").mockImplementation(async (options): Promise<SingleResult> => {
 			forwarded = options.agent;
-			return {
+			return { ataskId: ROUTING_TASK_ID,
 				index: options.index ?? 0,
 				id: options.id ?? "X",
 				agent: "task",
@@ -245,7 +254,7 @@ describe("task tool plan-mode prewalk guard", () => {
 			getSessionSpawns: () => "*",
 			getPlanModeState: () => (planMode ? { enabled: true, planFilePath: "local://PLAN.md" } : undefined),
 		} as unknown as ToolSession);
-		await tool.execute("tc", { task: "explore the thing" });
+		await tool.execute("tc", { ataskId: ROUTING_TASK_ID, task: "explore the thing" });
 
 		expect(forwarded?.name).toBe("task");
 		expect(forwarded?.prewalk).toBe(expected);
@@ -349,7 +358,7 @@ describe("runSubprocess task.agentPrewalkAuto", () => {
 		const fake = yieldingSession(["read", "todo", "yield"]);
 		// `description` suppresses the tiny-model label pass, which would issue a request this stub refuses.
 		return spawnWith(
-			{
+			{ ataskId: ROUTING_TASK_ID,
 				cwd: tempDir.path(),
 				task: ASSIGNMENT,
 				assignment: ASSIGNMENT,
@@ -366,7 +375,7 @@ describe("runSubprocess task.agentPrewalkAuto", () => {
 	it("arms the judge-chosen prewalk and forwards the prewalk.autoTarget model", async () => {
 		const judged = stubJudge([PREWALK]);
 
-		const { result, forwarded, fake } = await autoSpawn({ auto: { task: "on" }, autoTarget: T });
+		const { result, forwarded, fake } = await autoSpawn({ auto: { ataskId: ROUTING_TASK_ID, task: "on" }, autoTarget: T });
 
 		expect(result.exitCode).toBe(0);
 		expect(forwarded?.prewalk?.target).toMatchObject({ id: target.id, provider: target.provider });
@@ -379,7 +388,7 @@ describe("runSubprocess task.agentPrewalkAuto", () => {
 	it("hands a subagent off to the default target under @initial, since a subagent has no planner switch to undo", async () => {
 		stubJudge([PREWALK]);
 
-		const { forwarded } = await autoSpawn({ auto: { task: "on" }, autoTarget: "@initial", smol: T });
+		const { forwarded } = await autoSpawn({ auto: { ataskId: ROUTING_TASK_ID, task: "on" }, autoTarget: "@initial", smol: T });
 
 		expect(forwarded?.prewalk?.target.id).toBe(target.id);
 	});
@@ -387,29 +396,29 @@ describe("runSubprocess task.agentPrewalkAuto", () => {
 	it.each([
 		[
 			"under models.noJudge, judges a subagent on the judge's provider",
-			{ auto: { task: T }, noJudge: true, openRouter: true },
+			{ auto: { ataskId: ROUTING_TASK_ID, task: T }, noJudge: true, openRouter: true },
 			1,
 			true,
 		],
 		[
 			"under models.noJudge, never sends the assignment to another provider's judge",
-			{ auto: { task: T }, noJudge: true },
+			{ auto: { ataskId: ROUTING_TASK_ID, task: T }, noJudge: true },
 			0,
 			false,
 		],
-		["fails open without a native judge credential", { auto: { task: "on" }, autoTarget: T, judge: false }, 0, false],
+		["fails open without a native judge credential", { auto: { ataskId: ROUTING_TASK_ID, task: "on" }, autoTarget: T, judge: false }, 0, false],
 		["never judges an agent without an entry", { autoTarget: T }, 0, false],
-		["never judges an agent whose entry is 'off'", { auto: { task: "off" }, autoTarget: T }, 0, false],
+		["never judges an agent whose entry is 'off'", { auto: { ataskId: ROUTING_TASK_ID, task: "off" }, autoTarget: T }, 0, false],
 		[
 			"never judges a restricted-tool spawn",
-			{ auto: { task: "on" }, autoTarget: T, restrictToolNames: true },
+			{ auto: { ataskId: ROUTING_TASK_ID, task: "on" }, autoTarget: T, restrictToolNames: true },
 			0,
 			false,
 		],
-		["never judges a target equal to the starting model", { auto: { task: P } }, 0, false],
+		["never judges a target equal to the starting model", { auto: { ataskId: ROUTING_TASK_ID, task: P } }, 0, false],
 		[
 			"keeps an unconditional task.agentPrewalk arm without judging",
-			{ auto: { task: "on" }, unconditional: { task: T } },
+			{ auto: { ataskId: ROUTING_TASK_ID, task: "on" }, unconditional: { ataskId: ROUTING_TASK_ID, task: T } },
 			0,
 			true,
 		],
@@ -426,7 +435,7 @@ describe("runSubprocess task.agentPrewalkAuto", () => {
 	it("fails open when the judge rejects the request", async () => {
 		stubJudge(["http-400"]);
 
-		const { result, forwarded } = await autoSpawn({ auto: { task: "on" }, autoTarget: T });
+		const { result, forwarded } = await autoSpawn({ auto: { ataskId: ROUTING_TASK_ID, task: "on" }, autoTarget: T });
 
 		expect(result.exitCode).toBe(0);
 		expect(forwarded?.prewalk).toBeUndefined();
