@@ -140,6 +140,8 @@ export const NON_STRUCTURAL_SCHEMA_KEYS: Record<string, true> = {
 	maxProperties: true,
 	$dynamicRef: true,
 	$dynamicAnchor: true,
+	// omp's tool-command annotation: strict mode permits only the keywords it knows.
+	"x-omp-path": true,
 };
 
 /**
