@@ -1284,12 +1284,20 @@ class QueueUpdateEvent:
 class ReadyEvent:
     """First frame after startup; transport fields are absent on servers without protocol v2."""
     type: Literal["ready"] = "ready"
+    session_file: str | None = None
     protocol_version: int | None = None
     supported_protocol_versions: tuple[int, ...] | None = None
     max_frame_bytes: int | None = None
     max_reassembled_frame_bytes: int | None = None
     supports_bash_exclude_from_context: bool | None = None
     """`bash` accepts `excludeFromContext`; require exactly true before sending excluded commands."""
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
+class SessionIdentityEvent:
+    """Active transcript after a successful session change; null when persistence is disabled."""
+    type: Literal["session_identity"] = "session_identity"
+    session_file: str | None
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -1747,7 +1755,7 @@ RpcAgentEvent: TypeAlias = AgentStartEvent | AgentEndEvent | TurnStartEvent | Tu
 """A session event, discriminated by `type`; `set_event_filter` selects which are sent."""
 
 
-RpcNotification: TypeAlias = ReadyEvent | PromptResultEvent | SessionSettledEvent | ExtensionError | ExtensionUiRequest | AvailableCommandsUpdateEvent | SubagentLifecycleEvent | SubagentProgressEvent | SubagentEvent | LivePhaseEvent | LiveLevelsEvent | LiveTranscriptEvent | LiveEndEvent | DictationStateEvent | DictationTranscriptEvent | DictationEndEvent | BtwDeltaEvent | BtwRecordEvent | CommandOutputEvent | SessionInfoUpdateEvent | ConfigUpdateEvent | RpcFrameErrorEvent | RpcAgentEvent | UnknownNotification
+RpcNotification: TypeAlias = ReadyEvent | SessionIdentityEvent | PromptResultEvent | SessionSettledEvent | ExtensionError | ExtensionUiRequest | AvailableCommandsUpdateEvent | SubagentLifecycleEvent | SubagentProgressEvent | SubagentEvent | LivePhaseEvent | LiveLevelsEvent | LiveTranscriptEvent | LiveEndEvent | DictationStateEvent | DictationTranscriptEvent | DictationEndEvent | BtwDeltaEvent | BtwRecordEvent | CommandOutputEvent | SessionInfoUpdateEvent | ConfigUpdateEvent | RpcFrameErrorEvent | RpcAgentEvent | UnknownNotification
 """Unsolicited outbound frame (everything except responses and host tool/URI requests), discriminated by `type`."""
 
 
@@ -2763,11 +2771,20 @@ def parse_ready_event(value: object, path: str = "ReadyEvent") -> ReadyEvent:
     payload = expect_object(value, path)
     required(payload, "type", cast('Decoder[Literal["ready"]]', literal(frozenset({"ready"}))), path)
     return ReadyEvent(
+        session_file=optional(payload, "sessionFile", nullable(decode_str), path),
         protocol_version=optional(payload, "protocolVersion", decode_int, path),
         supported_protocol_versions=optional(payload, "supportedProtocolVersions", array(decode_int), path),
         max_frame_bytes=optional(payload, "maxFrameBytes", decode_int, path),
         max_reassembled_frame_bytes=optional(payload, "maxReassembledFrameBytes", decode_int, path),
         supports_bash_exclude_from_context=optional(payload, "supportsBashExcludeFromContext", decode_bool, path),
+    )
+
+
+def parse_session_identity_event(value: object, path: str = "SessionIdentityEvent") -> SessionIdentityEvent:
+    payload = expect_object(value, path)
+    required(payload, "type", cast('Decoder[Literal["session_identity"]]', literal(frozenset({"session_identity"}))), path)
+    return SessionIdentityEvent(
+        session_file=required(payload, "sessionFile", nullable(decode_str), path),
     )
 
 
@@ -3318,6 +3335,7 @@ _RPC_AGENT_EVENT_CASES: Final[dict[str, Decoder[RpcAgentEvent]]] = {
 
 _RPC_NOTIFICATION_CASES: Final[dict[str, Decoder[RpcNotification]]] = {
         "ready": parse_ready_event,
+        "session_identity": parse_session_identity_event,
         "prompt_result": parse_prompt_result_event,
         "session_settled": parse_session_settled_event,
         "extension_error": parse_extension_error,
@@ -3832,6 +3850,10 @@ class WireClient:
         """Subscribe to `ready`: First frame after startup; transport fields are absent on servers without protocol v2."""
         return self._listen("ready", listener)
 
+    def on_session_identity(self, listener: Callable[[SessionIdentityEvent], None]) -> Callable[[], None]:
+        """Subscribe to `session_identity`: Active transcript after a successful session change; null when persistence is disabled."""
+        return self._listen("session_identity", listener)
+
     def on_prompt_result(self, listener: Callable[[PromptResultEvent], None]) -> Callable[[], None]:
         """Subscribe to `prompt_result`: Terminal outcome of one accepted `prompt` / `abort_and_prompt`, keyed by request `id`."""
         return self._listen("prompt_result", listener)
@@ -4196,6 +4218,7 @@ __all__ = [
     "SelectUiRequest",
     "SessionCredits",
     "SessionEntries",
+    "SessionIdentityEvent",
     "SessionInfoUpdateEvent",
     "SessionSettledEvent",
     "SessionState",
@@ -4377,6 +4400,7 @@ __all__ = [
     "parse_select_ui_request",
     "parse_session_credits",
     "parse_session_entries",
+    "parse_session_identity_event",
     "parse_session_info_update_event",
     "parse_session_settled_event",
     "parse_session_state",

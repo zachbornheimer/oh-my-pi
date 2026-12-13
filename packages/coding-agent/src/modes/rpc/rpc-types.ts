@@ -376,6 +376,8 @@ export interface RpcAbortAndRestoreQueueResult {
 
 export interface RpcReadyFrame {
 	type: "ready";
+	/** Active transcript, or null when persistence is disabled. Older servers omit it. */
+	sessionFile?: string | null;
 	protocolVersion: 1;
 	supportedProtocolVersions: [1, 2];
 	maxFrameBytes: number;

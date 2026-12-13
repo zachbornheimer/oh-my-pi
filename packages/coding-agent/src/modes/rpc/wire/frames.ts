@@ -11,6 +11,7 @@ export const frameDefs = {
 	ReadyEvent: doc(
 		{
 			type: "'ready'",
+			"sessionFile?": "string | null",
 			"protocolVersion?": "number.integer",
 			"supportedProtocolVersions?": "number.integer[]",
 			"maxFrameBytes?": "number.integer",
@@ -21,6 +22,10 @@ export const frameDefs = {
 			),
 		},
 		"First frame after startup; transport fields are absent on servers without protocol v2.",
+	),
+	SessionIdentityEvent: doc(
+		{ type: "'session_identity'", sessionFile: "string | null" },
+		"Active transcript after a successful session change; null when persistence is disabled.",
 	),
 	PromptStatus: "'completed' | 'aborted' | 'error'",
 	PromptError: doc(

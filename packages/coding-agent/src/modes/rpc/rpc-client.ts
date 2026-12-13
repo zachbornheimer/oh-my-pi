@@ -8,7 +8,8 @@ import { isPromise } from "node:util/types";
 import type { AgentEvent, AgentMessage, AgentToolResult, ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { CompactionResult } from "@oh-my-pi/pi-agent-core/compaction";
 import type { ImageContent, Model } from "@oh-my-pi/pi-ai";
-import { isRecord, ptree, readJsonl, toError } from "@oh-my-pi/pi-utils";
+import { isRecord, logger, ptree, readJsonl, toError } from "@oh-my-pi/pi-utils";
+import { appendHardKillExit } from "../../session/hard-kill-record";
 import type { LogoutAccount } from "@oh-my-pi/pi-tui/overlays/logout-account-selector";
 import type { TodoPhase } from "@oh-my-pi/pi-tui/tools/todo";
 import type { FileSink } from "bun";
@@ -339,6 +340,10 @@ function isPageFallbackError(error: unknown): boolean {
 
 export class RpcClient {
 	#process: RpcAgentProcess | null = null;
+	#localChildren = new WeakMap<
+		RpcAgentProcess,
+		{ child: ptree.ChildProcess; sessionFile?: string | null; reaping?: Promise<void> }
+	>();
 	#reaping: Promise<void> | null = null;
 	#eventListeners: RpcEventListener[] = [];
 	#sessionEventListeners: RpcSessionEventListener[] = [];
@@ -418,6 +423,9 @@ export class RpcClient {
 					},
 				);
 		this.#process = child;
+		if (!this.options.spawn && !this.options.command && child instanceof ptree.ChildProcess) {
+			this.#localChildren.set(child, { child });
+		}
 
 		// Wait for the "ready" signal or process exit
 		const { promise: readyPromise, resolve: readyResolve, reject: readyReject } = Promise.withResolvers<void>();
@@ -450,6 +458,14 @@ export class RpcClient {
 		const lines = readJsonl(child.stdout, this.#abortController.signal);
 		void (async () => {
 			for await (const line of lines) {
+				const local = this.#localChildren.get(child);
+				if (
+					local &&
+					isRecord(line) &&
+					(line.type === "ready" || line.type === "session_identity") &&
+					(typeof line.sessionFile === "string" || line.sessionFile === null)
+				)
+					local.sessionFile = line.sessionFile;
 				if (!readySettled && isRecord(line) && line.type === "ready") {
 					protocolV2Supported = supportsRpcProtocolV2(line);
 					this.#supportsBashExcludeFromContext = line.supportsBashExcludeFromContext === true;
@@ -597,10 +613,32 @@ export class RpcClient {
 	}
 
 	#waitForExit(child: RpcAgentProcess): Promise<void> {
-		const reaping = child.exited.then(
-			() => {},
-			() => {},
-		);
+		const local = this.#localChildren.get(child);
+		if (local?.reaping) return local.reaping;
+		const reaping = child.exited
+			.catch(() => {})
+			.then(() => {
+				if (!local?.sessionFile || local.child.proc.signalCode !== "SIGKILL") return;
+				try {
+					const result = appendHardKillExit(local.sessionFile, {
+						ownerAlive: false,
+						pid: local.child.pid,
+						cause: { kind: "signal", signal: 9 },
+					});
+					if (!result.appended && result.skip !== "already-recorded") {
+						logger.warn("RPC hard-kill exit recording skipped", {
+							sessionFile: local.sessionFile,
+							skip: result.skip,
+						});
+					}
+				} catch (error) {
+					logger.error("RPC hard-kill exit recording failed", {
+						sessionFile: local.sessionFile,
+						error: String(error),
+					});
+				}
+			});
+		if (local) local.reaping = reaping;
 		this.#reaping = reaping;
 		void reaping.then(() => {
 			if (this.#reaping === reaping) this.#reaping = null;
