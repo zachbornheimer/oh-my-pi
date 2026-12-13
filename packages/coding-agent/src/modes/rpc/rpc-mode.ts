@@ -1428,6 +1428,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			supportedProtocolVersions: [1, 2],
 			maxFrameBytes: MAX_RPC_FRAME_BYTES,
 			maxReassembledFrameBytes: MAX_RPC_REASSEMBLED_BYTES,
+			sessionFile: session.sessionFile ?? null,
 			supportsBashExcludeFromContext: true,
 		}),
 	);
@@ -2163,6 +2164,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 					void settleWatcher.check();
 					await emitAvailableCommandsUpdate();
 				}
+				if (!result.data.cancelled) output({ type: "session_identity", sessionFile: session.sessionFile ?? null });
 				return success(id, result.type, result.data);
 			}
 
@@ -2252,6 +2254,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 					void settleWatcher.check();
 					await emitAvailableCommandsUpdate();
 				}
+				if (!result.cancelled) output({ type: "session_identity", sessionFile: session.sessionFile ?? null });
 				return success(id, "open_session", result);
 			}
 

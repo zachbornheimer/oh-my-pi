@@ -63,6 +63,7 @@ const notificationDefs = {
 	RpcNotification: doc(
 		[
 			"ReadyEvent",
+			"SessionIdentityEvent",
 			"PromptResultEvent",
 			"SessionSettledEvent",
 			"ExtensionError",

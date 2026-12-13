@@ -4570,6 +4570,16 @@
 				"type": {
 					"const": "ready"
 				},
+				"sessionFile": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				},
 				"protocolVersion": {
 					"type": "integer"
 				},
@@ -4594,6 +4604,29 @@
 				"type"
 			],
 			"description": "First frame after startup; transport fields are absent on servers without protocol v2."
+		},
+		"SessionIdentityEvent": {
+			"type": "object",
+			"properties": {
+				"type": {
+					"const": "session_identity"
+				},
+				"sessionFile": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "null"
+						}
+					]
+				}
+			},
+			"required": [
+				"type",
+				"sessionFile"
+			],
+			"description": "Active transcript after a successful session change; null when persistence is disabled."
 		},
 		"PromptStatus": {
 			"enum": [
@@ -6093,6 +6126,9 @@
 			"anyOf": [
 				{
 					"$ref": "#/$defs/ReadyEvent"
+				},
+				{
+					"$ref": "#/$defs/SessionIdentityEvent"
 				},
 				{
 					"$ref": "#/$defs/PromptResultEvent"

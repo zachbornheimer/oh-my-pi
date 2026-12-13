@@ -4777,6 +4777,7 @@ func (v *RpcAgentEvent) decodeFrom(raw map[string]json.RawMessage) error {
 
 // First frame after startup; transport fields are absent on servers without protocol v2.
 type ReadyEvent struct {
+	SessionFile               *string `json:"sessionFile,omitempty"`
 	ProtocolVersion           *int64  `json:"protocolVersion,omitempty"`
 	SupportedProtocolVersions []int64 `json:"supportedProtocolVersions,omitempty"`
 	MaxFrameBytes             *int64  `json:"maxFrameBytes,omitempty"`
@@ -4793,6 +4794,7 @@ func (v *ReadyEvent) decodeFrom(raw map[string]json.RawMessage) error {
 	var out ReadyEvent
 	d := fieldDecoder{raw: raw, owner: "ReadyEvent"}
 	d.constant("type", "ready")
+	d.optional("sessionFile", &out.SessionFile)
 	d.optional("protocolVersion", &out.ProtocolVersion)
 	d.optional("supportedProtocolVersions", &out.SupportedProtocolVersions)
 	d.optional("maxFrameBytes", &out.MaxFrameBytes)
@@ -4808,6 +4810,32 @@ func (v *ReadyEvent) decodeFrom(raw map[string]json.RawMessage) error {
 func (v ReadyEvent) MarshalJSON() ([]byte, error) {
 	type plain ReadyEvent
 	return encodeObject(plain(v), `"type":"ready"`, nil)
+}
+
+// Active transcript after a successful session change; null when persistence is disabled.
+type SessionIdentityEvent struct {
+	SessionFile *string `json:"sessionFile"`
+}
+
+func (v *SessionIdentityEvent) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "SessionIdentityEvent", v.decodeFrom)
+}
+
+func (v *SessionIdentityEvent) decodeFrom(raw map[string]json.RawMessage) error {
+	var out SessionIdentityEvent
+	d := fieldDecoder{raw: raw, owner: "SessionIdentityEvent"}
+	d.constant("type", "session_identity")
+	d.nullable("sessionFile", &out.SessionFile)
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
+func (v SessionIdentityEvent) MarshalJSON() ([]byte, error) {
+	type plain SessionIdentityEvent
+	return encodeObject(plain(v), `"type":"session_identity"`, nil)
 }
 
 type PromptStatus string
@@ -6835,6 +6863,7 @@ type RpcNotificationVariant interface {
 }
 
 func (ReadyEvent) isRpcNotification()                   {}
+func (SessionIdentityEvent) isRpcNotification()         {}
 func (PromptResultEvent) isRpcNotification()            {}
 func (SessionSettledEvent) isRpcNotification()          {}
 func (ExtensionError) isRpcNotification()               {}
@@ -6905,6 +6934,8 @@ func (v *RpcNotification) UnmarshalJSON(data []byte) error {
 	switch tag {
 	case "ready":
 		value, err = decodeVariant[ReadyEvent](raw)
+	case "session_identity":
+		value, err = decodeVariant[SessionIdentityEvent](raw)
 	case "prompt_result":
 		value, err = decodeVariant[PromptResultEvent](raw)
 	case "session_settled":
@@ -7040,6 +7071,7 @@ func (HostToolCancelRequest) isRpcServerFrame()        {}
 func (HostUriRequest) isRpcServerFrame()               {}
 func (HostUriCancelRequest) isRpcServerFrame()         {}
 func (ReadyEvent) isRpcServerFrame()                   {}
+func (SessionIdentityEvent) isRpcServerFrame()         {}
 func (PromptResultEvent) isRpcServerFrame()            {}
 func (SessionSettledEvent) isRpcServerFrame()          {}
 func (ExtensionError) isRpcServerFrame()               {}
@@ -7120,6 +7152,8 @@ func (v *RpcServerFrame) UnmarshalJSON(data []byte) error {
 		value, err = decodeVariant[HostUriCancelRequest](raw)
 	case "ready":
 		value, err = decodeVariant[ReadyEvent](raw)
+	case "session_identity":
+		value, err = decodeVariant[SessionIdentityEvent](raw)
 	case "prompt_result":
 		value, err = decodeVariant[PromptResultEvent](raw)
 	case "session_settled":
