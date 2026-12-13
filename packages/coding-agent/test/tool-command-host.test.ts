@@ -3,7 +3,7 @@
  * mounted tool command: names it installs, how one invocation maps to stdout,
  * stderr and an exit code, and the dispatch records it reports.
  */
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 import * as os from "node:os";
 import * as path from "node:path";
 import { type } from "@oh-my-pi/omptype";
@@ -12,11 +12,14 @@ import type { ImageContent } from "@oh-my-pi/pi-ai";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { createToolCommandHandler, toolCommandNames } from "@oh-my-pi/pi-coding-agent/exec/tool-command-host";
 import type { Tool, ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { GithubTool } from "@oh-my-pi/pi-coding-agent/tools/gh";
+import { githubSchema } from "@oh-my-pi/pi-coding-agent/tools/gh-types";
 import {
 	resolveToolCommand,
 	type ToolCommandDispatch,
 	type ToolCommandState,
 } from "@oh-my-pi/pi-coding-agent/tools/tool-commands";
+import { github } from "@oh-my-pi/pi-coding-agent/utils/github";
 import { TerminalGraphicsDecoder } from "@oh-my-pi/pi-coding-agent/utils/terminal-graphics";
 import type { ShellCommandRequest } from "@oh-my-pi/pi-natives";
 import { convertImageToPng } from "@oh-my-pi/pi-coding-agent/utils/png-conversion";
@@ -321,6 +324,32 @@ describe("createToolCommandHandler after the shell changed directory (#20271)", 
 		expect(received).toEqual(exitCode === 0 ? [{ cwd: elsewhere, paths: "a.test.ts" }] : []);
 	});
 
+	it.each([
+		{ op: "file_read", repo: "zysys/ansible-infra", path: "roles/websys" },
+		{ op: "file_read", repo: "zysys/ansible-infra", path: "roles/srv-configs" },
+		{ op: "file_read", repo: "zysys/ansible-infra", path: "tests" },
+		{ op: "file_read", repo: "zysys/ansible-infra", path: ".github/workflows" },
+		{ op: "file_read", repo: "zysys/ansible-infra" },
+		{ op: "repo_view", repo: "zysys/ansible-infra" },
+		{ op: "search_repos", query: "ansible" },
+	])("dispatches GitHub repository arguments unchanged after cd: %j", async args => {
+		const executed: unknown[] = [];
+		const tool: Tool = {
+			name: "github",
+			label: "GitHub",
+			description: "Hermetic GitHub fixture using the production schema.",
+			parameters: githubSchema,
+			async execute(_id, received) {
+				executed.push(received);
+				return { content: [{ type: "text", text: "dispatched" }] };
+			},
+		};
+		const handler = createToolCommandHandler({ session: commandSession([tool]), toolCallId: "call" });
+		const reply = await handler({ ...request("github", ["-j", JSON.stringify(args)]), cwd: elsewhere });
+		expect(reply.exitCode).toBe(0);
+		expect(executed).toEqual([args]);
+	});
+
 	it.each<[string[], string]>([
 		[[], "repository root"],
 		[["--path", "src/index.ts"], "src/index.ts"],
@@ -339,5 +368,40 @@ describe("createToolCommandHandler after the shell changed directory (#20271)", 
 		const reply = await handler({ ...request("remote", argv), cwd: elsewhere });
 		expect(reply.exitCode).toBe(0);
 		expect(reply.stdout).toBe(`remote:${remotePath}\n`);
+	});
+});
+
+describe("the github tool command after the shell changed directory", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	const entries = [{ name: "tasks", path: "roles/websys/tasks", type: "dir" }];
+	const run = (argv: string[]) => {
+		const tool = new GithubTool(commandSession([], { settings: Settings.isolated({ "github.enabled": true }) }));
+		const handler = createToolCommandHandler({ session: commandSession([tool]), toolCallId: "call" });
+		const command = request("github", ["file_read", "--repo", "zysys/ansible-infra", ...argv]);
+		return handler({ ...command, cwd: os.homedir() });
+	};
+
+	it.each<[string[], string]>([
+		[["--path", "roles/websys"], "/repos/zysys/ansible-infra/contents/roles/websys"],
+		[["--path", ".github/workflows"], "/repos/zysys/ansible-infra/contents/.github/workflows"],
+		[[], "/repos/zysys/ansible-infra/contents"],
+	])("reads argv %j from the repository, not the shell directory", async (argv, endpoint) => {
+		const transport = vi.spyOn(github, "json").mockResolvedValue(entries as never);
+		const reply = await run(argv);
+		expect(reply.stderr).toBe("");
+		expect(reply.exitCode).toBe(0);
+		expect(transport).toHaveBeenCalledTimes(1);
+		expect(transport.mock.calls[0]?.[1]).toContain(endpoint);
+	});
+
+	it("still rejects an absolute path as not repository-relative", async () => {
+		const transport = vi.spyOn(github, "json").mockResolvedValue(entries as never);
+		const reply = await run(["--path", "/roles/websys"]);
+		expect(reply.exitCode).not.toBe(0);
+		expect(reply.stderr).toContain("path must be repository-relative");
+		expect(transport).not.toHaveBeenCalled();
 	});
 });
