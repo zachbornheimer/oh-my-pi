@@ -12,6 +12,7 @@ import type { ImageContent } from "@oh-my-pi/pi-ai";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { createToolCommandHandler, toolCommandNames } from "@oh-my-pi/pi-coding-agent/exec/tool-command-host";
 import type { Tool, ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { githubSchema } from "@oh-my-pi/pi-coding-agent/tools/gh-types";
 import {
 	resolveToolCommand,
 	type ToolCommandDispatch,
@@ -319,6 +320,30 @@ describe("createToolCommandHandler after the shell changed directory (#20271)", 
 		const reply = await handler({ ...request("runner", ["--paths", "a.test.ts"]), cwd: elsewhere });
 		expect(reply.exitCode).toBe(exitCode);
 		expect(received).toEqual(exitCode === 0 ? [{ cwd: elsewhere, paths: "a.test.ts" }] : []);
+	});
+
+	it.each([
+		{ op: "file_read", repo: "zysys/ansible-infra", path: "roles/websys" },
+		{ op: "file_read", repo: "zysys/ansible-infra", path: ".github/workflows/ci.yml" },
+		{ op: "file_read", repo: "zysys/ansible-infra" },
+		{ op: "repo_view", repo: "zysys/ansible-infra" },
+		{ op: "search_repos", query: "ansible" },
+	])("dispatches GitHub repository arguments unchanged after cd: %j", async args => {
+		const executed: unknown[] = [];
+		const tool: Tool = {
+			name: "github",
+			label: "GitHub",
+			description: "Hermetic GitHub fixture using the production schema.",
+			parameters: githubSchema,
+			async execute(_id, received) {
+				executed.push(received);
+				return { content: [{ type: "text", text: "dispatched" }] };
+			},
+		};
+		const handler = createToolCommandHandler({ session: commandSession([tool]), toolCallId: "call" });
+		const reply = await handler({ ...request("github", ["-j", JSON.stringify(args)]), cwd: elsewhere });
+		expect(reply.exitCode).toBe(0);
+		expect(executed).toEqual([args]);
 	});
 
 	it.each<[string[], string]>([
