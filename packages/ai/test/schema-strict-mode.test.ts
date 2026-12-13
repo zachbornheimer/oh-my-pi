@@ -138,6 +138,18 @@ describe("sanitizeSchemaForStrictMode", () => {
 		});
 	});
 
+	it("strips the x-omp-path tool-command annotation", () => {
+		const sanitized = sanitizeSchemaForStrictMode({
+			type: "object",
+			properties: { path: { type: "string", description: "repository path", "x-omp-path": false } },
+			required: ["path"],
+		});
+		expect(sanitized).toEqual({
+			type: "object",
+			properties: { path: { type: "string", description: "repository path" } },
+			required: ["path"],
+		});
+	});
 	it("strips unsupported object-key constraints like propertyNames", () => {
 		const sanitized = sanitizeSchemaForStrictMode({
 			type: "object",
