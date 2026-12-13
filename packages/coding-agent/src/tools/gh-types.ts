@@ -1,12 +1,19 @@
 import { type } from "@oh-my-pi/omptype";
 
+/** A path inside the repository `repo` names, never a local file: tool commands must not check it against the shell's directory. */
+const repositoryPath = type.withJsonSchema(type("string"), {
+	type: "string",
+	description: "repository-relative file or directory path (optional :start-end line range)",
+	"x-omp-path": false,
+});
+
 export const githubSchema = type({
 	op: type(
 		"'repo_view' | 'file_read' | 'pr_create' | 'pr_update' | 'pr_checkout' | 'pr_push' | 'search_issues' | 'search_prs' | 'search_code' | 'search_commits' | 'search_repos' | 'run_watch'",
 	).describe("github operation"),
 	"repo?": type("string").describe("owner/repo"),
 	"branch?": type("string").describe("branch"),
-	"path?": type("string").describe("repository-relative file or directory path (optional :start-end line range)"),
+	"path?": repositoryPath,
 	"pr?": type("string | string[]").describe("pr number, url, or branch"),
 	"force?": type("boolean").describe("reset existing local branch"),
 	"forceWithLease?": type("boolean").describe("force-with-lease push"),
