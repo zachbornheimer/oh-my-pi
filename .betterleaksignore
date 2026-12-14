@@ -1,0 +1,3 @@
+# Generated providerHashes are opaque catalog identifiers, not credentials.
+# The compact one-line JSON triggers betterleaks' generic-api-key heuristic.
+packages/catalog/src/models.json:generic-api-key:1
