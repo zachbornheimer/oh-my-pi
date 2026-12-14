@@ -302,10 +302,15 @@ export async function revivePersistedSubagent(spec: PersistedReviveSpec, expecte
 	const registry = AgentRegistry.global();
 	// Re-open fresh on every revive: park closes the writer, so this takes
 	// the single-writer lock cleanly and restores the full message history.
-	const reopened = await SessionManager.open(sessionFile, undefined, spec.sessionStorage ?? (await resolveSessionStorage()), {
-		suppressBreadcrumb: true,
-		throwIfMissing: true,
-	});
+	const reopened = await SessionManager.open(
+		sessionFile,
+		undefined,
+		spec.sessionStorage ?? (await resolveSessionStorage()),
+		{
+			suppressBreadcrumb: true,
+			throwIfMissing: true,
+		},
+	);
 	const entries = reopened.getEntries();
 	const init = extractSessionInit(entries);
 	if (!init) {
