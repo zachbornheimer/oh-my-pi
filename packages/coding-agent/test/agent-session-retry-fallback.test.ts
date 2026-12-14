@@ -1478,45 +1478,49 @@ describe("AgentSession retry fallback", () => {
 		expect(session.servingModel).toEqual(servedBy(GPT4O, true));
 	});
 
-	it("keeps advisor fallback recovery on its role chain when another role shares its model", async () => {
-		vi.spyOn(h.authStorage.limits, "markReached").mockResolvedValue({ switched: false });
-		const quota =
-			"Devin stream error failed_precondition: Your daily usage quota has been exhausted. Your quota will reset after 1s.";
-		const { session, advisor, events } = advisorRun(h, {
-			chains: { commit: [GPT4O], advisor: [FLASH] },
-			roles: { commit: `${SONNET}:medium`, advisor: ADVISOR_HIGH },
-			respond: { [SONNET]: [{ throw: quota }] },
-		});
-		const recovered = untilEvent(session, isFallbackSucceeded);
+	it.each(["advisor", "codeQualityAdvisor", "securityAdvisor"])(
+		"keeps advisor fallback recovery on its %s role chain when another role shares its model",
+		async role => {
+			vi.spyOn(h.authStorage.limits, "markReached").mockResolvedValue({ switched: false });
+			const quota =
+				"Devin stream error failed_precondition: Your daily usage quota has been exhausted. Your quota will reset after 1s.";
+			const { session, advisor, events } = advisorRun(h, {
+				chains: { commit: [GPT4O], advisor: [GPT4O], [role]: [FLASH] },
+				roles: { commit: `${SONNET}:medium`, [role]: ADVISOR_HIGH },
+				respond: { [SONNET]: [{ throw: quota }] },
+				session: { advisorConfigs: [{ name: "fallback-test", model: `@${role}` }] },
+			});
+			const recovered = untilEvent(session, isFallbackSucceeded);
 
-		await turn(session, "Complete one primary turn");
-		// The catch-up gate releases immediately while the advisor is mid-failure
-		// (a failing advisor must never park the primary), so waitForIdle can
-		// return before the fallback retry lands — await the success event.
-		await recovered;
+			await turn(session, "Complete one primary turn");
+			// The catch-up gate releases immediately while the advisor is mid-failure
+			// (a failing advisor must never park the primary), so waitForIdle can
+			// return before the fallback retry lands — await the success event.
+			await recovered;
 
-		expect(advisor.requested).toEqual([SONNET, FLASH]);
-		expect(sel(session.getAdvisorAgent()!.state.model)).toBe(FLASH);
-		expect(events("retry_fallback_applied")).toEqual([
-			applied(ADVISOR_HIGH, FLASH, "advisor", "daily usage quota has been exhausted"),
-		]);
-		expect(events("retry_fallback_succeeded")).toEqual([
-			{ type: "retry_fallback_succeeded", model: `${FLASH}:high`, role: "advisor" },
-		]);
-		expect(events("notice").filter(isAdvisorUnavailable)).toEqual([]);
+			expect(advisor.requested).toEqual([SONNET, FLASH]);
+			expect(sel(session.getAdvisorAgent()!.state.model)).toBe(FLASH);
+			expect(events("retry_fallback_applied")).toEqual([
+				applied(ADVISOR_HIGH, FLASH, role, "daily usage quota has been exhausted"),
+			]);
+			expect(events("retry_fallback_succeeded")).toEqual([
+				{ type: "retry_fallback_succeeded", model: `${FLASH}:high`, role },
+			]);
+			expect(events("notice").filter(isAdvisorUnavailable)).toEqual([]);
 
-		const getApiKey = vi.spyOn(h.registry, "getApiKey");
-		vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2_000);
-		await turn(session, "Complete another primary turn after the advisor cooldown");
+			const getApiKey = vi.spyOn(h.registry, "getApiKey");
+			vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2_000);
+			await turn(session, "Complete another primary turn after the advisor cooldown");
 
-		expect(getApiKey).toHaveBeenCalledWith(
-			expect.objectContaining({ provider: "anthropic", id: "claude-sonnet-4-5" }),
-			expect.any(String),
-			{ signal: expect.any(AbortSignal) },
-		);
-		expect(advisor.requested).toEqual([SONNET, FLASH, SONNET]);
-		expect(sel(session.getAdvisorAgent()!.state.model)).toBe(SONNET);
-	});
+			expect(getApiKey).toHaveBeenCalledWith(
+				expect.objectContaining({ provider: "anthropic", id: "claude-sonnet-4-5" }),
+				expect.any(String),
+				{ signal: expect.any(AbortSignal) },
+			);
+			expect(advisor.requested).toEqual([SONNET, FLASH, SONNET]);
+			expect(sel(session.getAdvisorAgent()!.state.model)).toBe(SONNET);
+		},
+	);
 
 	it("returns an advisor to its primary at the next turn of a review once the cooldown ends", async () => {
 		// The first review recovers on the fallback. The second starts there, inside the cooldown,
