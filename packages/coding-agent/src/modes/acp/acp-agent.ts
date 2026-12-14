@@ -63,7 +63,7 @@ import { loadAllExtensions } from "../../modes/components/extensions/state-manag
 import { normalizePlanTitle, type PlanApprovalDetails, resolveApprovedPlan } from "../../plan-mode/approved-plan";
 import { autosaveApprovedPlan } from "../../plan-mode/plan-autosave";
 import { type AgentSession, type AgentSessionEvent, cutsTurnOff } from "../../session/agent-session";
-import { normalizeExtensionShakeCall } from "../../session/shake-types";
+import { normalizeExtensionShakeCall } from "../../session/extension-shake";
 import { INTERRUPTED_TURN_ERROR } from "../../session/exit-diagnostics";
 import { BlobStore, resolveImageDataSync } from "../../session/blob-store";
 import { isSilentAbort, SKILL_PROMPT_MESSAGE_TYPE, USER_INTERRUPT_LABEL } from "../../session/messages";
