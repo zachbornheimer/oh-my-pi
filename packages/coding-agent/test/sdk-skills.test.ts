@@ -251,7 +251,7 @@ describe("createAgentSession skills option", () => {
 		session.subscribeCommandMetadataChanged(() => {
 			metadataChanges++;
 		});
-		const manageSkill = session.getToolByName("manage_skill")!;
+		const manageSkill = session.getToolByName("autolearn_manage_skill")!;
 		await manageSkill.execute("manage-skill-create", {
 			action: "create",
 			name: "runtime-managed-skill",
@@ -275,7 +275,7 @@ describe("createAgentSession skills option", () => {
 			agentDir: useHomeAgentDir(),
 			settings: skillsSettings({ "autolearn.enabled": true, "memory.backend": "local" }),
 		});
-		await session.getToolByName("learn")!.execute("learn-skill-create", {
+		await session.getToolByName("autolearn_learn")!.execute("learn-skill-create", {
 			memory: "Use learned-managed-skill immediately in the same session.",
 			skill: {
 				action: "create",
