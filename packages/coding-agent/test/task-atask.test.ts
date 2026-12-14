@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { AsyncJobManager } from "../src/async";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -139,6 +140,48 @@ test("a grandchild task refuses absent checks and spawns with declared checks", 
 		discovery.mockRestore();
 	}
 });
+test("detached completion progress retains the owner execution basis", async () => {
+	process.env.ATASK_BIN = path.join(directory, "missing-atask");
+	const owner = path.join(directory, "detached-owner");
+	await fs.mkdir(owner);
+	const manager = new AsyncJobManager({ onJobComplete: () => {} });
+	const agent = testAgent();
+	const discovery = mockDiscovery([agent]);
+	const worker = spyOn(executorModule, "runSubprocess").mockImplementation(async input => {
+		await Bun.write(path.join(input.cwd, "evidence"), "detached");
+		return taskResult(input.id ?? "DetachedOwner", agent.name);
+	});
+	try {
+		const tool = await TaskTool.create(
+			taskSession(
+				{ "task.batch": false, "task.isolation.enabled": false },
+				{ cwd: directory, asyncJobManager: manager },
+			),
+		);
+		const result = await tool.execute("detached-cwd", {
+			name: "DetachedOwner",
+			agent: agent.name,
+			task: "Write evidence",
+			solutionSpace: "one edit",
+			cwd: owner,
+			proof: "run: test -f evidence",
+			regression: "run: test -s evidence",
+		});
+		const jobId = result.details?.async?.jobId;
+		expect(jobId).toBeDefined();
+		const job = manager.getJob(jobId!);
+		await job!.promise;
+		expect(job!.status).toBe("completed");
+		expect(job!.latestDetails?.progress).toMatchObject([
+			{ verification: { executionCwd: owner, status: "verified" } },
+		]);
+	} finally {
+		worker.mockRestore();
+		discovery.mockRestore();
+		await manager.dispose({ timeoutMs: 1000 });
+	}
+});
+
 function options(overrides: Partial<RunAtaskTaskOptions> = {}): RunAtaskTaskOptions {
 	return {
 		sessionId: "test-session",
@@ -176,6 +219,137 @@ async function completeBoardTask(id: string): Promise<void> {
 	current.tasks[id].status = "complete";
 	await Bun.write(fixture, JSON.stringify(current));
 }
+
+test("explicit owner executes checks and child outside the parent cwd and records its basis", async () => {
+	const owner = path.join(directory, "owner");
+	await fs.mkdir(owner);
+	const agent = testAgent();
+	const discovery = mockDiscovery([agent]);
+	const worker = spyOn(executorModule, "runSubprocess").mockImplementation(async input => {
+		expect(input.cwd).toBe(owner);
+		await Bun.write(path.join(owner, "evidence"), "owned");
+		return taskResult(input.id ?? "Owner", agent.name);
+	});
+	try {
+		const tool = await TaskTool.create(
+			taskSession({ "task.batch": false, "task.isolation.enabled": false }, { cwd: directory }),
+		);
+		const result = await tool.execute("owned-cwd", {
+			agent: agent.name,
+			name: "Owner",
+			task: "Write evidence",
+			solutionSpace: "one edit",
+			cwd: owner,
+			proof: "run: test -f evidence",
+			regression: "run: test -s evidence",
+		});
+		expect(result.isError).not.toBe(true);
+		expect(worker).toHaveBeenCalledTimes(1);
+		expect(result.details?.results[0]?.verification).toMatchObject({ status: "verified", executionCwd: owner });
+		expect(await Bun.file(path.join(directory, "evidence")).exists()).toBe(false);
+	} finally {
+		worker.mockRestore();
+		discovery.mockRestore();
+	}
+});
+
+test("batch task owners retain independent execution directories", async () => {
+	process.env.ATASK_BIN = path.join(directory, "missing-atask");
+	const owners = [path.join(directory, "first"), path.join(directory, "second")];
+	await Promise.all(owners.map(owner => fs.mkdir(owner)));
+	const agent = testAgent();
+	const discovery = mockDiscovery([agent]);
+	const worker = spyOn(executorModule, "runSubprocess").mockImplementation(async input => {
+		await Bun.write(path.join(input.cwd, "evidence"), "owned");
+		return taskResult(input.id ?? "Owner", agent.name);
+	});
+	try {
+		const tool = await TaskTool.create(
+			taskSession({ "task.batch": true, "task.isolation.enabled": false }, { cwd: directory }),
+		);
+		const result = await tool.execute("batch-owner-cwd", {
+			context: "separate repositories",
+			tasks: owners.map((cwd, index) => ({
+				name: `Owner${index}`,
+				agent: agent.name,
+				task: "Write evidence",
+				solutionSpace: "one edit",
+				cwd,
+				proof: "run: test -f evidence",
+				regression: "run: test -s evidence",
+			})),
+		});
+		expect(result.isError).not.toBe(true);
+		expect(result.details?.results.map(result => result.verification?.executionCwd).sort()).toEqual(owners);
+		for (const owner of owners) expect(await Bun.file(path.join(owner, "evidence")).text()).toBe("owned");
+	} finally {
+		worker.mockRestore();
+		discovery.mockRestore();
+	}
+});
+
+test("task cwd rejects remote URIs before enrollment or worker launch", async () => {
+	const agent = testAgent();
+	const discovery = mockDiscovery([agent]);
+	const worker = spyOn(executorModule, "runSubprocess");
+	try {
+		const tool = await TaskTool.create(taskSession({ "task.batch": false }, { cwd: directory }));
+		const result = await tool.execute("remote-cwd", {
+			agent: agent.name,
+			task: "Repair remote",
+			solutionSpace: "one edit",
+			cwd: "ssh://host/repo",
+			proof: "run: true",
+			regression: "run: true",
+		});
+		expect(result.isError).toBe(true);
+		expect(worker).not.toHaveBeenCalled();
+		expect(await Bun.file(fixture).exists()).toBe(false);
+	} finally {
+		worker.mockRestore();
+		discovery.mockRestore();
+	}
+});
+
+test("an inherited parent claim is not reused in a different owning repository", async () => {
+	const owner = path.join(directory, "owner");
+	await fs.mkdir(owner);
+	const current = {
+		calls: [],
+		tasks: {
+			undefined: { id: "at-parent", status: "claimed", attempt: { workspace: directory, lease_active: true } },
+		},
+	};
+	await Bun.write(fixture, JSON.stringify(current));
+	const agent = testAgent();
+	const discovery = mockDiscovery([agent]);
+	const worker = spyOn(executorModule, "runSubprocess");
+	try {
+		const tool = await TaskTool.create(taskSession({ "task.batch": false }, { cwd: directory }));
+		const result = await tool.execute("wrong-parent-claim", {
+			agent: agent.name,
+			task: "Repair owner",
+			solutionSpace: "one edit",
+			cwd: owner,
+		});
+		expect(result.isError).toBe(true);
+		expect(worker).not.toHaveBeenCalled();
+		expect((await board()).calls.some(call => call.args[0] === "add")).toBe(false);
+	} finally {
+		worker.mockRestore();
+		discovery.mockRestore();
+	}
+});
+
+test("a stored native task cannot be resumed under a different execution cwd", async () => {
+	process.env.ATASK_BIN = path.join(directory, "missing-atask");
+	const input = options({ proof: "run: true", regression: "run: true" });
+	await runAtaskTask(input, async () => "unused");
+	const other = path.join(directory, "other");
+	await fs.mkdir(other);
+	await expect(runAtaskTask({ ...input, cwd: other }, async () => "wrong")).rejects.toThrow("execution cwd changed");
+	expect(await Bun.file(await persistedStatePath()).json()).toMatchObject({ executionCwd: directory });
+});
 
 describe("authoritative atask native lifecycle", () => {
 	test("requires explicit checks instead of treating worker exit as proof", async () => {
