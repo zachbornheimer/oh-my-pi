@@ -1277,13 +1277,11 @@ export class SessionManager {
 	#loadedMalformedRecords = 0;
 	/** Byte length this manager last loaded or durably wrote; `null` means the path was absent. */
 	#expectedDiskSize: number | null = null;
-	/**
-	 * Generation of the latest deferred publish queued on a `defersSyncPublish`
-	 * backend. A deferred-rewrite confirmation older than the latest queued
-	 * publish is stale (the backend no longer holds its body) and must record
-	 * nothing (rvEW).
-	 */
-	#deferredPublishGen = 0;
+	/** Publishes queued by this manager, counted per target until they settle. */
+	readonly #unsettledPublishes = new Map<string, number>();
+	/** Recovery owns writes until it has read and republished the contested journal. */
+	#writeConflictRepair: Promise<void> | undefined;
+	#writeConflictRepairs = 0;
 	/** Lazy gate crossed (ensureOnDisk / loaded file): every entry must persist from now on. */
 	#forceFileCreation = false;
 	/**
@@ -1560,6 +1558,12 @@ export class SessionManager {
 
 	#noteDiskFailure(errorLike: unknown): Error {
 		const error = toError(errorLike);
+		if (error instanceof SessionWriteConflictError && this.#conflictedSessionFile(error)) {
+			// Writer callbacks may see a rejected queued body before its confirmation handler.
+			this.#repairWriteConflict(error);
+			forgetExternalizedBlobs(this.#blobs);
+			return error;
+		}
 		if (!this.#diskFailure) this.#diskFailure = error;
 		// A line that failed to land leaves its blob refs unreferenced on disk,
 		// so the next persist must re-check those blobs instead of trusting the memo.
@@ -1627,25 +1631,16 @@ export class SessionManager {
 		return claim !== undefined && claim.sessionId === this.#sessionId && claim.release === undefined;
 	}
 
-	/**
-	 * `#sessionFile` when `error` reports that it changed since this manager
-	 * last wrote it, which the caller can recover from; `undefined` reports the
-	 * conflict as before. A fresh file that already exists is never recovered,
-	 * so a colliding sibling cannot move again. Backends that defer sync
-	 * publishes also report as before: there a conflict can be this manager
-	 * racing its own unconfirmed publish, not another writer.
-	 */
+	/** The active journal when a publish conflict can be recovered without discarding entries. */
 	#conflictedSessionFile(error: unknown): string | undefined {
 		const sessionFile = this.#sessionFile;
 		if (
 			!(error instanceof SessionWriteConflictError) ||
-			error.expectedSize === null ||
 			!sessionFile ||
 			path.resolve(error.path) !== path.resolve(sessionFile) ||
 			!this.#persist ||
 			this.#released ||
-			this.#sessionFileRelocating ||
-			this.#storage.defersSyncPublish
+			this.#sessionFileRelocating
 		) {
 			return undefined;
 		}
@@ -1704,9 +1699,8 @@ export class SessionManager {
 	 */
 	#recoverFromWriteConflictSync(error: unknown, recoveries: number): string | undefined {
 		const contested = this.#conflictedSessionFile(error);
-		if (!contested) return undefined;
+		if (!contested || !this.#storage.readTextSync) return undefined;
 		if (recoveries >= MAX_WRITE_CONFLICT_RECOVERIES) return this.#moveOffSessionFile("contested");
-		if (!this.#storage.readTextSync) return undefined;
 		let content: string;
 		try {
 			content = this.#storage.readTextSync(contested);
@@ -1745,6 +1739,29 @@ export class SessionManager {
 		if (this.#diskEpoch !== epoch || this.#sessionFile !== contested) return this.#sessionFile;
 		this.#adoptForeignEntries(foreign, Buffer.byteLength(content, "utf8"));
 		return contested;
+	}
+
+	#repairWriteConflict(error: SessionWriteConflictError): void {
+		this.#fileIsCurrent = false;
+		this.#rewriteRequired = true;
+		if (!this.#writeConflictRepair) this.#writeConflictRepair = this.#runWriteConflictRepair(error);
+	}
+
+	async #runWriteConflictRepair(error: SessionWriteConflictError): Promise<void> {
+		let retryPath: string | undefined;
+		try {
+			retryPath = await this.#recoverFromWriteConflict(error, this.#writeConflictRepairs++);
+		} catch (recoveryError) {
+			this.#noteDiskFailure(recoveryError);
+			return;
+		} finally {
+			this.#writeConflictRepair = undefined;
+		}
+		if (!retryPath) {
+			this.#noteDiskFailure(error);
+			return;
+		}
+		this.#rewriteSynchronously();
 	}
 
 	/**
@@ -1986,7 +2003,7 @@ export class SessionManager {
 				? this.#moveOffSessionFile("open-elsewhere")
 				: sessionFile;
 		const body = this.#serializeBody();
-		const options = { expectedSize: this.#expectedDiskSize, commitGuard };
+		const options = { expectedSize: this.#writeBasisSize(target), commitGuard };
 		try {
 			await (this.#storage.writeLinesAtomic
 				? this.#storage.writeLinesAtomic(target, body.lines, options)
@@ -2039,42 +2056,43 @@ export class SessionManager {
 		this.#expectedDiskSize = bytes;
 	}
 
-	/**
-	 * Confirm a publish the backend only queued. The manager's durability state
-	 * (durable size, current-marking) advances only here, never at queue time:
-	 * until the store confirms, the record still describes the last confirmed
-	 * publish. A rejected publish is realigned with the size the store actually
-	 * holds and latched, so the next append retries the transcript instead of
-	 * reusing an `expectedSize` the backend never reached.
-	 *
-	 * `onConfirm` runs only once the backend confirms the queued publish. A
-	 * deferred rewrite must neither record the replacement nor mark the manager
-	 * current before then (hV-oB): an append racing the unconfirmed publish
-	 * would otherwise take the hot path and land a bare append on a body the
-	 * backend may still reject, inflating the CAS token past anything durable.
-	 * A rewrite racing it instead carries the last confirmed token, which the
-	 * store's queue-time size check fail-fasts before a second provisional
-	 * publish can queue behind the unconfirmed one.
-	 */
-	#confirmDeferredPublish(sessionFile: string, onConfirm?: () => void): void {
-		const confirmed = this.#storage.confirmWrites?.(sessionFile);
-		if (!confirmed) return;
+	/** Queued writes use the optimistic index; confirmed writes use the durable byte record. */
+	#writeBasisSize(target: string): number | null {
+		if (!this.#unsettledPublishes.has(target)) return this.#expectedDiskSize;
+		return this.#storage.existsSync(target) ? this.#storage.statSync(target).size : null;
+	}
+
+	#trackDeferredPublish(target: string, confirmed: Promise<void> | undefined, onConfirm: () => void): void {
+		const sessionFile = this.#sessionFile;
+		const confirm = () => {
+			if (this.#sessionFile !== sessionFile) return;
+			this.#writeConflictRepairs = 0;
+			onConfirm();
+		};
+		if (!confirmed) {
+			confirm();
+			return;
+		}
+		this.#unsettledPublishes.set(target, (this.#unsettledPublishes.get(target) ?? 0) + 1);
 		void confirmed
-			.then(() => {
-				onConfirm?.();
-			})
-			.catch(err => {
-				this.#fileIsCurrent = false;
-				this.#rewriteRequired = true;
-				try {
-					this.#expectedDiskSize = this.#storage.existsSync(sessionFile)
-						? this.#storage.statSync(sessionFile).size
-						: null;
-				} catch {
-					// Backend unreadable: leave the record for the next write to re-establish.
-				}
-				this.#noteDiskFailure(err);
+			.then(confirm, error => this.#deferredPublishFailed(target, sessionFile, error))
+			.finally(() => {
+				const unsettled = (this.#unsettledPublishes.get(target) ?? 1) - 1;
+				if (unsettled > 0) this.#unsettledPublishes.set(target, unsettled);
+				else this.#unsettledPublishes.delete(target);
 			});
+	}
+
+	#deferredPublishFailed(target: string, sessionFile: string | undefined, error: unknown): void {
+		if (this.#sessionFile !== sessionFile) return;
+		this.#fileIsCurrent = false;
+		this.#rewriteRequired = true;
+		this.#expectedDiskSize = this.#storage.existsSync(target) ? this.#storage.statSync(target).size : null;
+		if (error instanceof SessionWriteConflictError && this.#conflictedSessionFile(error)) {
+			this.#repairWriteConflict(error);
+			return;
+		}
+		this.#noteDiskFailure(error);
 	}
 
 	#titleSlotLine(): string {
@@ -2150,6 +2168,7 @@ export class SessionManager {
 	#rewriteSynchronously(): void {
 		if (this.#released) return;
 		if (!this.#persist || !this.#shouldHaveSessionFile()) return;
+		if (this.#writeConflictRepair) return;
 		let targetPath = this.#liveRelocationWritePath() ?? this.#sessionFile;
 		if (!targetPath) return;
 
@@ -2161,7 +2180,7 @@ export class SessionManager {
 			this.#closeWriterEventually();
 			for (let recoveries = 0; ; recoveries++) {
 				try {
-					const options = { expectedSize: this.#expectedDiskSize };
+					const options = { expectedSize: this.#writeBasisSize(targetPath) };
 					if (this.#storage.writeLinesSync) this.#storage.writeLinesSync(targetPath, body.lines, options);
 					else this.#storage.writeTextSync(targetPath, body.lines.join(""), options);
 					break;
@@ -2174,47 +2193,14 @@ export class SessionManager {
 			}
 			this.#clearDiskError();
 			if (this.#storage.defersSyncPublish) {
-				this.#fileIsCurrent = false;
-				this.#rewriteRequired = true;
-				// The publish is only queued: record nothing and stay non-current
-				// until the backend confirms (hV-oB). A racing rewrite still
-				// carries the last confirmed token, so the store's queue-time
-				// size check fail-fasts it instead of queueing a second
-				// provisional publish behind the unconfirmed one; a racing
-				// append retries the transcript on the cold path instead of
-				// landing a bare append on a body the backend may still reject.
-				// The success handler below is the single place the replacement
-				// becomes durable state.
-				const generation = ++this.#deferredPublishGen;
-				const { bytes, stamp } = body;
-				this.#confirmDeferredPublish(targetPath, () => {
-					// A newer deferred publish owns the durability record now;
-					// this body is no longer on the backend, so record nothing.
-					if (generation !== this.#deferredPublishGen) return;
-					this.#recordFullRewrite(bytes);
-					const bodyIsCurrent = this.#entriesRecordedSince(stamp)?.length === 0;
-					if (!bodyIsCurrent) {
-						// Entries raced the unconfirmed publish: the confirmed
-						// body predates them. Stay non-current and re-issue the
-						// full transcript instead of declaring it durable
-						// (rvEW); the re-issued publish carries the
-						// just-confirmed size token, so its queue-time check
-						// passes.
-						this.#fileIsCurrent = false;
-						this.#rewriteRequired = true;
-						this.#rewriteSynchronously();
-						return;
-					}
-					if (!this.#sessionFileRelocating || targetPath === this.#sessionFile) {
-						this.#fileIsCurrent = true;
-						this.#materializeBreadcrumb();
-						this.#rewriteRequired = false;
-						this.#hasTitleSlot = true;
-					}
-				});
-				return;
+				// Appends queue behind this body and fail with it; current does not mean confirmed.
+				const { bytes } = body;
+				this.#trackDeferredPublish(targetPath, this.#storage.confirmWrites?.(targetPath), () =>
+					this.#recordFullRewrite(bytes),
+				);
+			} else {
+				this.#recordFullRewrite(body.bytes);
 			}
-			this.#recordFullRewrite(body.bytes);
 			// Only mark the manager current when writing the active session path.
 			// Mid-move writes update the live relocation path; `#sessionFile` is
 			// still the pre-repoint source until moveTo repoints it.
@@ -2231,6 +2217,10 @@ export class SessionManager {
 				this.#hasTitleSlot = true;
 			}
 		} catch (err) {
+			if (err instanceof SessionWriteConflictError && this.#conflictedSessionFile(err)) {
+				this.#repairWriteConflict(err);
+				return;
+			}
 			this.#noteDiskFailure(err);
 		}
 	}
@@ -2295,7 +2285,7 @@ export class SessionManager {
 				const waitingInBody: SessionEntry | undefined = this.#unsavedWaitingEntry;
 				const body = this.#serializeBody();
 				const options = {
-					expectedSize: this.#expectedDiskSize,
+					expectedSize: this.#writeBasisSize(sessionFile),
 					commitGuard: () => !this.#released && this.#diskEpoch === epoch,
 				};
 				try {
@@ -2508,14 +2498,11 @@ export class SessionManager {
 				// the store never accepted, or the next recovery rewrite hands the
 				// backend CAS an impossible `expectedSize`.
 				if (writer.appendSync) writer.appendSync(text);
-				const confirmed = writer.appendSync ? writer.flush() : writer.append(text);
-				void confirmed
-					.then(() => this.#recordDurableAppend(text))
-					.catch(err => {
-						this.#fileIsCurrent = false;
-						this.#rewriteRequired = true;
-						this.#noteDiskFailure(err);
-					});
+				this.#trackDeferredPublish(
+					this.#sessionFile as string,
+					writer.appendSync ? writer.flush() : writer.append(text),
+					() => this.#recordDurableAppend(text),
+				);
 			}
 		} catch (err) {
 			this.#fileIsCurrent = false;
@@ -3788,6 +3775,20 @@ export class SessionManager {
 		});
 	}
 
+	/** A recovered conflict may enqueue another publish while the original drain settles. */
+	async #drainPublishesAndRepairs(): Promise<void> {
+		for (;;) {
+			try {
+				await this.#storage.drain();
+			} catch (error) {
+				if (!this.#conflictedSessionFile(error)) throw error;
+			}
+			const repair = this.#writeConflictRepair;
+			if (!repair) return;
+			await repair;
+		}
+	}
+
 	/** Flush pending writes. Call before switching sessions or on shutdown. */
 	async flush(): Promise<void> {
 		if (!this.#persist || !this.#sessionFile) return;
@@ -3797,9 +3798,7 @@ export class SessionManager {
 		// Drain any fire-and-forget backing writes (e.g. `writeTextSync` queued
 		// on IndexedSessionStorage during `flushSync`) so callers relying on
 		// flush() see the write durably visible to readers.
-		await this.#scheduleDiskWork(async () => {
-			await this.#storage.drain();
-		});
+		await this.#scheduleDiskWork(() => this.#drainPublishesAndRepairs());
 		await this.#pendingArtifactCopy?.done;
 		if (this.#diskFailure) throw this.#diskFailure;
 	}
@@ -3912,12 +3911,7 @@ export class SessionManager {
 		// Wait for any queued backing writes (IndexedSessionStorage per-path
 		// tail) to become durable so a graceful shutdown does not exit while
 		// a fire-and-forget publish is still on the wire.
-		await this.#scheduleDiskWork(
-			async () => {
-				await this.#storage.drain();
-			},
-			{ ignorePriorError: true },
-		);
+		await this.#scheduleDiskWork(() => this.#drainPublishesAndRepairs(), { ignorePriorError: true });
 		if (
 			(this.#diskFailure || this.#sealSupersededWaitingEntries) &&
 			this.#sessionFile &&

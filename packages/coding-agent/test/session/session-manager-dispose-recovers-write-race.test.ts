@@ -1,10 +1,4 @@
-/**
- * Dispose (`seal()` then `close()`) must not report a durably-recoverable session as lost when
- * `AgentSession#recordSessionExit`'s `flushSync()` raced the previous sync rewrite's deferred
- * publish: the indexed storage's local index advances synchronously, but `SessionManager`'s
- * `#expectedDiskSize` only after the async confirm, so the second rewrite conflicts locally.
- * `close()` must drain and retry the terminal rewrite instead of refusing on the latched failure.
- */
+/** Exit-record appends and flushSync must not race their own unconfirmed body during disposal. */
 import { describe, expect, it } from "bun:test";
 import {
 	IndexedSessionStorage,
@@ -53,7 +47,7 @@ class FakeIndexedBackend implements SessionStorageBackend {
 
 const message = (text: string) => assistantMessage(sonnet(), [{ type: "text", text }]);
 
-/** Persists the final turn, then reproduces recordSessionExit's conflicting append+flushSync; returns that error. */
+/** Records the final turn and exit entry before either indexed publish confirms. */
 async function raceExitRecord() {
 	const backend = new FakeIndexedBackend();
 	const storage = new IndexedSessionStorage(backend);
@@ -71,11 +65,10 @@ async function raceExitRecord() {
 	return { backend, manager, exitRecordError };
 }
 
-describe("SessionManager seal()+close() recovers a sync-rewrite conflict against a deferred-publish backend", () => {
+describe("SessionManager seal()+close() settles deferred publishes", () => {
 	it("dispose's seal-then-close still lands the final message and the exit record", async () => {
 		const { backend, manager, exitRecordError } = await raceExitRecord();
-		// The bug's own fingerprint: the exit-record rewrite conflicted locally.
-		expect(exitRecordError).toBeInstanceOf(SessionWriteConflictError);
+		expect(exitRecordError).toBeUndefined();
 		await manager.close();
 
 		const body = backend.files.get(manager.getSessionFile()!) ?? "";

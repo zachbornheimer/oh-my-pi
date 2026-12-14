@@ -128,15 +128,14 @@ describe("SessionManager + indexed backend durability", () => {
 		await expectDurable("first turn", "second turn");
 	});
 
-	it("keeps a rewrite racing an unconfirmed publish on the confirmed size (hV-oB)", async () => {
+	it("drops appends behind a rejected unconfirmed body and republishes every entry", async () => {
 		const { backend, manager, sessionFile, user, assistant, settle, durableSize, expectDurable } = await setup(false);
 		// The rejected cold rewrite is only a promise: nothing is recorded or exposed as current.
 		backend.failWrites = 1;
 		assistant("first turn");
 		expect(durableSize()).toBeNull();
-		expect(manager.captureState().onDisk).toBe(false);
-		// The racing turn's cold rewrite carries the last confirmed token and fail-fasts rather than
-		// landing as a bare append on the unconfirmed body.
+		expect(manager.isSessionConfirmedOnDisk()).toBe(false);
+		// The queued append must fail with the body, never creating a headerless journal.
 		user("second turn");
 		await settle();
 		expect(durableSize()).toBeNull();

@@ -278,12 +278,20 @@ export class IndexedSessionStorage implements SessionStorage {
 	}
 
 	async readText(path: string): Promise<string> {
+		try {
+			await this.#awaitPath(path);
+		} catch (error) {
+			// A rejected CAS proves the local index is stale; read the competing journal.
+			if (!(error instanceof SessionWriteConflictError)) throw error;
+		}
 		const entry = this.#index.get(path);
-		if (!entry) throw enoent(path);
-		await this.#awaitPath(path);
 		const content = await this.#backend.readFull(path);
 		if (content === null) throw enoent(path);
-		const title = titleUpdateForIndex(entry);
+		// A synchronous publish may have advanced the index while the read was in flight.
+		if (this.#index.get(path) === entry && !this.#pathPending.has(path)) {
+			this.#setIndex(path, byteLength(content), entry?.mtimeMs ?? this.#allocMtimeMs());
+		}
+		const title = entry ? titleUpdateForIndex(entry) : undefined;
 		return title ? overlayTitleSlotContent(content, title) : content;
 	}
 
