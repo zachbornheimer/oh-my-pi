@@ -19,6 +19,7 @@ import { unregisterCustomApis } from "@oh-my-pi/pi-ai/api-registry";
 import * as envApiKey from "@oh-my-pi/pi-ai/env-api-key";
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import { createMockModel, type MockModel, type MockResponse, registerMockApi } from "@oh-my-pi/pi-ai/providers/mock";
+import { streamOpenAICodexResponses } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import * as aiStream from "@oh-my-pi/pi-ai/stream";
 import { opencodeGoUsageProvider } from "@oh-my-pi/pi-ai/usage/opencode-go";
 import { kCursorExecResolved, kStreamingPartialJson } from "@oh-my-pi/pi-ai/utils/block-symbols";
@@ -31,6 +32,8 @@ import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import type { AgentSessionConfig } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
 import { AuthStorage, SqliteAuthCredentialStore } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async";
+import { convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { mockSchedulerWaitWithClock } from "./helpers/mock-scheduler-clock";
 import {
@@ -44,6 +47,7 @@ import {
 	sel,
 	turn,
 } from "./helpers/retry-fallback-harness";
+import { captureFetch, createCodexTestToken, createSseTestModel, sseResponse, toSse } from "../../ai/test/helpers/tai5";
 
 const RETRY_CAP_MOCK_API_SOURCE = "agent-session-retry-cap-test";
 const GPT5 = "openai/gpt-5";
@@ -1482,6 +1486,125 @@ describe("AgentSession retry delay cap", () => {
 		expect(events("auto_retry_end")).toContainEqual(expect.objectContaining({ success: true, attempt: 1 }));
 		expect(lastAssistant(session).content).toContainEqual({ type: "text", text: "Recovered after transport error" });
 	});
+
+	it.each(["unexecuted", "executed", "pending async"] as const)(
+		"recovers a whitespace tool-call failure with %s work without replaying side effects",
+		async scenario => {
+			const codexModel = createSseTestModel();
+			const pending = Promise.withResolvers<string>();
+			const jobs = new AsyncJobManager({});
+			const executed: string[] = [];
+			let pendingId: string | undefined;
+			let consumedOriginalJob = false;
+			const existingCall: ToolCall = { type: "toolCall", id: "call-existing", name: "job", arguments: {} };
+			const freshCall: ToolCall = { type: "toolCall", id: "call-recovered", name: "job", arguments: {} };
+			const tool: AgentTool = {
+				name: "job",
+				label: "Job",
+				description: "Starts a counted job",
+				parameters: type({}),
+				execute: async id => {
+					executed.push(id);
+					if (scenario === "pending async") {
+						pendingId = jobs.register("extension", "Original work", async () => pending.promise, {
+							id: "tc_1",
+							ownerId: "Main",
+						});
+					}
+					return { content: [{ type: "text", text: pendingId ? `${pendingId} pending` : "completed" }] };
+				},
+			};
+			const unrun = { type: "function_call", id: "fc_unrun", call_id: "call_unrun", name: "job", arguments: "{}" };
+			const flood = [
+				{ type: "response.output_item.added", item: unrun },
+				{ type: "response.output_item.done", item: unrun },
+				{
+					type: "response.output_item.added",
+					item: { type: "function_call", id: "fc_bad", call_id: "call_bad", name: "job", arguments: "" },
+				},
+				...Array.from({ length: 256 }, (_, sequence_number) => ({
+					type: "response.function_call_arguments.delta",
+					item_id: "fc_bad",
+					output_index: 1,
+					sequence_number,
+					delta: " ",
+				})),
+			];
+			let failed = false;
+			let continuedWithExistingResult = false;
+			const { session, requested } = retrySession({
+				model: codexModel,
+				tools: [tool],
+				agent: { convertToLlm },
+				clock: false,
+				session: scenario === "pending async" ? { agentId: "Main", ownedAsyncJobManager: jobs } : {},
+				settings: { "retry.baseDelayMs": 1, "retry.maxRetries": 1, "retry.modelFallback": false },
+				replies: ({ n, context, options }) => {
+					if (n === 1 && scenario !== "unexecuted") return { content: [existingCall] };
+					if (!failed) {
+						failed = true;
+						return streamOpenAICodexResponses(codexModel, context, {
+							...options,
+							apiKey: createCodexTestToken(),
+							preferWebsockets: false,
+							fetch: captureFetch(() => sseResponse(toSse(flood))),
+						});
+					}
+					continuedWithExistingResult ||= context.messages.some(
+						message =>
+							message.role === "toolResult" &&
+							message.toolCallId === existingCall.id &&
+							message.content.some(
+								block =>
+									block.type === "text" &&
+									block.text === (scenario === "pending async" ? "tc_1 pending" : "completed"),
+							),
+					);
+					expect(context.messages).toContainEqual(
+						expect.objectContaining({
+							role: "toolResult",
+							toolCallId: "call_unrun|fc_unrun",
+							details: expect.objectContaining({ executed: false }),
+						}),
+					);
+					if (scenario === "pending async") {
+						if (n === 3) {
+							expect(pendingId).toBe("tc_1");
+							expect(jobs.getJob("tc_1")?.status).toBe("running");
+							pending.resolve("tc_1: original job completed");
+							return { content: ["Waiting for tc_1"] };
+						}
+						consumedOriginalJob = JSON.stringify(context.messages).includes("tc_1: original job completed");
+						return { content: ["Original work completed"] };
+					}
+					return { content: n === (scenario === "unexecuted" ? 2 : 3) ? [freshCall] : ["Recovered"] };
+				},
+			});
+			try {
+				await turn(session, "Finish the existing work");
+				expect(lastAssistant(session).stopReason).toBe("stop");
+				expect(lastAssistant(session).content).toEqual([
+					{ type: "text", text: scenario === "pending async" ? "Original work completed" : "Recovered" },
+				]);
+				expect(requested).toHaveLength(scenario === "unexecuted" ? 3 : 4);
+				expect(executed).toEqual(
+					scenario === "unexecuted"
+						? [freshCall.id]
+						: scenario === "executed"
+							? [existingCall.id, freshCall.id]
+							: [existingCall.id],
+				);
+				if (scenario !== "unexecuted") expect(continuedWithExistingResult).toBe(true);
+				if (scenario === "pending async") {
+					expect(consumedOriginalJob).toBe(true);
+					expect(jobs.getJob("tc_1")?.status).toBe("completed");
+				}
+			} finally {
+				pending.resolve("tc_1: original job completed");
+				await jobs.dispose();
+			}
+		},
+	);
 
 	const STALL = "Provider stream stalled while waiting for the next event";
 	const mcpCall = (id: string): ToolCall => ({
