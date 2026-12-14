@@ -29,7 +29,6 @@ import {
 	reportUnrecognizedFlags,
 	validateGoalLaunch,
 	validateGoalStartup,
-	validateOutputSchemaLaunch,
 	validateRestoreLaunch,
 	validateRestorePrompt,
 	validateToolNames,
@@ -37,7 +36,6 @@ import {
 import { applyExtensionFlags, type ExtensionFlagSink } from "./cli/extension-flags";
 import type * as FileProcessor from "./cli/file-processor";
 import { buildInitialMessage } from "./cli/initial-message";
-import { loadOutputSchema } from "./modes/output-schema";
 import { KeybindingsManager } from "./config/keybindings/keybindings";
 import { formatKeyHint } from "./ui/keys/hints";
 import type { SessionPickerOptions } from "./modes/view-model/apps/session-picker";
@@ -1929,11 +1927,6 @@ export async function runRootCommand(
 		// Before session resolution, so a usage error leaves no forked/imported transcript behind.
 		validateGoalLaunch(parsedArgs, isInteractive);
 		validateRestoreLaunch(parsedArgs, isInteractive);
-		validateOutputSchemaLaunch(parsedArgs, isInteractive);
-		// A malformed, unreadable or unsupported schema fails here, before any session, tool or model call.
-		const outputSchema = parsedArgs.outputSchema
-			? (await loadOutputSchema(parsedArgs.outputSchema)).schema
-			: undefined;
 		// Without piped text the prompt must come from argv, which only the
 		// post-extension reparse can settle: an extension string flag's value
 		// (`--spawn-peer reviewer`) looks like a prompt here, and a boolean flag
@@ -2801,7 +2794,6 @@ export async function runRootCommand(
 				initialCommandStart,
 				printThoughts: initialArgs.printThoughts,
 				planYolo: parsedArgs.planYolo,
-				outputSchema,
 				mcpManager,
 				deadline: sessionOptions.deadline,
 			});

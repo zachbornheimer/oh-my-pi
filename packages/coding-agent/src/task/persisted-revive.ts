@@ -56,10 +56,8 @@ import {
 } from "./model-approval";
 import { cfgTaskAgentAccountPools, taskEffortCeiling } from "./settings";
 import type { AgentDefinition } from "./types";
-import { resolveSessionStorage } from "../session/session-storage-env";
 import { type RestoredSeanceSession, restoreSeanceSession } from "./seance";
 import { seanceIsolationOptions } from "./seance-policy";
-import { type SessionStorage } from "../session/session-storage";
 
 /**
  * Ambient context the reviver needs at revive time. The top-level session is
@@ -125,8 +123,6 @@ export interface PersistedReviveSpec {
 	readonly enableLsp: boolean;
 	readonly eventBus: EventBus | undefined;
 	readonly subagentEventBus: EventBus | undefined;
-	/** Storage backend this subagent's session file is persisted through (SQL when configured). */
-	readonly storage: SessionStorage;
 }
 
 /**
@@ -184,8 +180,7 @@ export function createPersistedSubagentReviverFactory(
 	return async ref => {
 		const sessionFile = ref.sessionFile;
 		if (!sessionFile) return undefined;
-		const storage = ctx.session?.sessionManager?.getStorage?.() ?? (await resolveSessionStorage());
-		const peek = await SessionManager.peekSessionInit(sessionFile, storage);
+		const peek = await SessionManager.peekSessionInit(sessionFile);
 		let restoredSeance: RestoredSeanceSession | undefined;
 		if (peek?.seanceSource && peek.init) {
 			restoredSeance = await restoreSeanceSession({
@@ -224,7 +219,6 @@ export function createPersistedSubagentReviverFactory(
 			const spec: PersistedReviveSpec = {
 				id: ref.id,
 				displayName: ref.displayName,
-				storage,
 				parentId: ref.parentId,
 				sessionFile,
 				taskDepth,
