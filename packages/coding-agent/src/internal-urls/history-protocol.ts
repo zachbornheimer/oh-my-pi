@@ -59,7 +59,6 @@ import type {
 } from "./types";
 import path from "node:path";
 import { resolveSessionStorage } from "../session/session-storage-env";
-import { type SessionStorage } from "../session/session-storage";
 
 /**
  * On-disk transcript ids for `complete()`, keyed by the scanned dir set.
