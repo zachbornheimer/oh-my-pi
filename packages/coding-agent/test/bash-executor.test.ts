@@ -795,6 +795,37 @@ exit 64
 		expect(pid).toBeGreaterThan(0);
 		expect(() => process.kill(pid, 0)).not.toThrow();
 		expect(() => process.kill(pid, "SIGKILL")).not.toThrow();
+
+	it("background external child PID crosses script boundary", async () => {
+		if (process.platform === "win32") {
+			return;
+		}
+
+		// A backgrounded subshell that `exec`s an external program must make
+		// `$!` that program's kernel PID: a separate external `kill -0` agrees
+		// with the native builtin while it lives, and both fail after it exits.
+		const sleepBin = $which("sleep");
+		const killBin = $which("kill");
+		if (!sleepBin || !killBin) throw new Error("sleep/kill executables not found");
+		const result = await executeBash(
+			`( exec -a omp-bang-probe ${shellQuote(sleepBin)} 30 >/dev/null 2>&1 ) & p=$!; ` +
+				`${shellQuote(killBin)} -0 "$p"; external=$?; kill -0 "$p"; native=$?; ` +
+				`kill "$p"; wait "$p" 2>/dev/null; ` +
+				`${shellQuote(killBin)} -0 "$p" 2>/dev/null; external_after=$?; ` +
+				`kill -0 "$p" 2>/dev/null; native_after=$?; ` +
+				`echo "$native $external $native_after $external_after"`,
+			{ cwd: tempDir, timeout: 10000 },
+		);
+
+		expect(result.exitCode).toBe(0);
+		const [native, external, nativeAfter, externalAfter] = result.output
+			.trim()
+			.split(/\s+/)
+			.map(Number);
+		expect({ native, external }).toEqual({ native: 0, external: 0 });
+		expect(nativeAfter).not.toBe(0);
+		expect(externalAfter).not.toBe(0);
+	});
 	});
 
 	it("times out before follow-up output", async () => {
