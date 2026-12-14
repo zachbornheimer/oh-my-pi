@@ -30,7 +30,7 @@ import {
 import { canonicalKeyId, type KeyId } from "../../config/keybindings/key-id";
 import { KeybindingsManager } from "../../config/keybindings/keybindings";
 import { KEYBINDINGS, type Keybinding } from "../../config/keybindings/app-keybindings";
-import { normalizeExtensionShakeCall } from "../../session/shake-types";
+import { normalizeExtensionShakeCall } from "../../session/extension-shake";
 import { appApproveKeys, appFollowUpKeys } from "../../config/keybindings/matchers";
 import { isRecord, logger } from "@oh-my-pi/pi-utils";
 import { refreshShellConfigCache } from "@oh-my-pi/pi-utils/procmgr";
