@@ -107,7 +107,8 @@ import type { AsyncJobSnapshot, SendUserMessageOptions } from "../../session/age
 import type { EphemeralTurnOptions, EphemeralTurnResult } from "../../session/agent-session-types";
 import type { CompactMode } from "../../session/compact-modes";
 import type { SessionGoalsProvider } from "../../session/host-events";
-import type { ExtensionShakeOptions, ShakeMode, ShakeOptions, ShakeResult } from "../../session/shake-types";
+import type { ShakeMode, ShakeResult } from "../../session/agent-session-types";
+import type { ExtensionShakeOptions, ShakeOptions } from "../../session/extension-shake";
 import type { CustomMessagePayload } from "../../session/messages";
 import type { ReadonlySessionManager, SessionManager } from "../../session/session-manager";
 import type { BashToolInput, GlobToolInput, GrepToolInput, ReadToolInput, WriteToolInput } from "../../tools";

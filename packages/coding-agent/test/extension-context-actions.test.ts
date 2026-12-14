@@ -11,7 +11,8 @@ import type {
 	ExtensionShakeOptions,
 } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { normalizeExtensionShakeCall, type ShakeResult } from "@oh-my-pi/pi-coding-agent/session/shake-types";
+import type { ShakeResult } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
+import { normalizeExtensionShakeCall } from "@oh-my-pi/pi-coding-agent/session/extension-shake";
 
 type TestHandler = (...args: unknown[]) => Promise<unknown>;
 
