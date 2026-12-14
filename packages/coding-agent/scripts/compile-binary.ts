@@ -34,6 +34,8 @@ export interface CodingAgentCompileOptions {
 	readonly target?: Bun.Build.CompileTarget;
 	/** Optional unmodified Bun executable used as the standalone runtime template. */
 	readonly executablePath?: string;
+	/** Release build identity printed under `--version`; empty for source runs. */
+	readonly buildIdentity?: string;
 	/** Match release builds that minify identifiers while retaining names. */
 	readonly minifyIdentifiers?: boolean;
 	/** Disable Bun's built-in Darwin signing before the caller re-signs. */
@@ -72,6 +74,7 @@ export async function compileCodingAgent(options: CodingAgentCompileOptions): Pr
 			},
 			define: {
 				"process.env.PI_COMPILED": JSON.stringify("true"),
+				"process.env.PI_BUILD_IDENTITY": JSON.stringify(options.buildIdentity ?? ""),
 				"process.env.PI_DOCS_EMBED": JSON.stringify((await buildDocsIndexPayload()).payload),
 			},
 			// Precompiled bytecode skips parsing the ~20 MB bundle at boot:

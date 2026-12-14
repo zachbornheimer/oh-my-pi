@@ -96,6 +96,7 @@ import { invalidateGithubCacheForBashCommand, invalidateGithubCacheForBashResult
 import { serviceLogs, startService, type ServiceReady } from "../launch/services";
 import { O2CTL_COMMAND, runO2ctlCommand } from "../o2ctl";
 import { canLaunchNamed, canManageServices } from "../o2ctl/services";
+import { brokerJobOwner, spawnBrokerJob } from "./job-owner";
 import { formatArtifactErrorNotice } from "./output-meta-format";
 import { formatOutputNotice } from "./output-meta-format";
 import { outputMeta, resolveInlineByteCapBudget } from "./output-meta";
@@ -565,6 +566,7 @@ const bashSchemaBase = type({
 
 const bashSchemaWithService = bashSchemaBase.merge({
 	"name?": SERVICE_NAME,
+	"detached?": "boolean",
 	"ready?": SERVICE_READY,
 });
 
@@ -578,6 +580,7 @@ export interface BashToolInput {
 	command: string;
 	timeout?: number;
 	name?: string;
+	detached?: boolean;
 	ready?: ServiceReady;
 	/** Report matching output lines after promotion, or while a named service runs. */
 	notify?: string;
@@ -2013,6 +2016,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			command: rawCommand,
 			timeout: rawTimeout,
 			name: rawName,
+			detached: rawDetached,
 			ready: rawReady,
 			notify: rawNotify,
 			pty,
@@ -2061,6 +2065,9 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		const ready = normalizeReady(rawReady);
 		const notifySource = blankToUndefined(rawNotify);
 		const pendingNotices: string[] = [];
+		if (rawDetached === true && pty === true) throw new ToolError("A detached service cannot use a pty.");
+		if (rawDetached === true && name === undefined)
+			pendingNotices.push("Ignored detached: service-only, and no service name was given.");
 		if (name !== undefined) {
 			if (!this.#launchEnabled) throw new ToolError("Service launch is disabled in this session.");
 			// Without a readiness condition nothing marks this as a service but `name`, while
@@ -2186,6 +2193,38 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		}
 
 		if (name !== undefined) {
+			// A detached call under a session wired to a broker runs under the broker's job owner, not omp's own
+			// daemon: the owner outlives this process and wakes the session when the command exits.
+			const jobOwner = rawDetached === true ? brokerJobOwner(Bun.env) : undefined;
+			if (jobOwner) {
+				if (!sessionId)
+					throw new ToolError("A broker-owned job needs a session id to wake, and this session has none.");
+				if (ready !== undefined)
+					pendingNotices.push("Ignored ready: a broker-owned job reports only when it exits.");
+				let job: { dir: string };
+				try {
+					job = await spawnBrokerJob(jobOwner, {
+						sessionId,
+						toolCallId,
+						command,
+						cwd: commandCwd,
+						env: sessionEnv,
+						signal,
+					});
+				} catch (error) {
+					throw new ToolError(error instanceof Error ? error.message : String(error));
+				}
+				const lines = [
+					`${name}: running under the broker, outliving this process`,
+					`job: ${job.dir}`,
+					"When it exits the broker wakes this session with the output as a new prompt.",
+					...pendingNotices,
+				];
+				return {
+					content: [{ type: "text", text: lines.join("\n") }],
+					details: { service: { name, state: "running", ready: false, timedOut: false } },
+				};
+			}
 			// The service is the session's shell as a process of its own: it starts from this
 			// shell's exports, functions and aliases, with the host files behind its URL paths.
 			const seed = await this.#sessionSeed(sessionId, hostCwd, signal);
