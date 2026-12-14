@@ -107,6 +107,8 @@ The generated project/footer route already renders `contextFiles` and `appendPro
 
 Use effective session settings and live tool data rather than copying today's rendered prose. `subagent` is true when rendering a task subagent's prompt; the bundled templates use it to replace verification duties with a hand-off to the main agent. `eagerTasks` and `eagerTasksAlways` reflect task settings captured when the session starts, while `toolCommandDocs`, `toolInventory`, and `toolRefs` reflect mounted tool commands and tool state whenever the prompt rebuilds. `toolCommandDocs` also reflects the `tools.commandDocs` / `tools.commandInline` settings used for that rebuild.
 
+`mountedCommands` and `toolCommandDocs` include only names reported by the effective executor's live `getToolCommandNames()` capability. Replacing `bash` with an executor lacking this capability removes shell-command advertising; it does not install wrappers or infer executable availability from the API tool list. `apiOnlyTools` contains mounted names excluded from that executor, so templates can show their eval or capability-gateway route. Nested OS shells, PTYs and remote shells do not inherit the embedded dispatcher.
+
 The language uses a Jinja-style subset plus three extensions: loop separators, nullish coalescing, and slots. `{{ expr }}` outputs an expression; `{% if %}` / `{% elif %}` / `{% else %}` / `{% endif %}`, `{% for %}` / `{% else %}` / `{% endfor %}`, `{% set %}`, `{% raw %}`, and `{# comments #}` are available. Expressions support literals; property and index access; `not`, `and`, `or`; comparisons; `in`; `+`, `-`, and `~`; conditional expressions; and defined tests. Filters are `join`, `length`, `default`, `tojson`, `plural`, `wrap`, `trim`, `yield_schema`, `format`, and `indent(width)`.
  
 - `{% for x in xs if predicate sep ", " %}{{ x }}{% else %}none{% endfor %}` inserts the string separator between filtered iterations, never before the first or after the last. The filter is optional, as is `sep`; the separator expression is evaluated in the enclosing scope once when needed and must yield a string. Tag-only boundary lines around a separator loop body are layout: multiline and inline bodies render alike. Use `sep "\n\n"` for exactly one blank line between iterations. The `else` branch still runs when no items pass the filter.
@@ -186,7 +188,7 @@ Delegate only when the request or repository guidance calls for it.
 
 {% if mountedCommands %}
 # Tool Commands
-The commands documented below (not the Tool Inventory above) run inside `{{ toolRefs.bash }}`: `<tool> <positional> [--flag value]`; `<tool> --help` prints usage derived from its schema.
+Only the commands documented below run in this session's `{{ toolRefs.bash }}` executor: `<tool> <positional> [--flag value]`; `<tool> --help` prints schema-derived usage. API tool membership does not imply an executable exists on PATH.
 Raw JSON arguments object: `-j '<json>'`, `@file`, or `-` (stdin); bad arguments exit 2 with a usage hint.
 {{toolCommandDocs}}
 {% endif %}
