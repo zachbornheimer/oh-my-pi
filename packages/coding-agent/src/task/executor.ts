@@ -106,7 +106,6 @@ import type { CompletionJournal } from "../session/model-usage-journal";
 import { canArmPrewalkHandoff } from "../session/prewalk";
 import { remapMovePath } from "../session/move-control";
 import { hasConversationalHistory, SessionManager } from "../session/session-manager";
-import { remapMovePath } from "../session/move-control";
 import type { SessionStorage } from "../session/session-storage";
 import { truncateTail } from "../tools/streaming-output";
 import {
