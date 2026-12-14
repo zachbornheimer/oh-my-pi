@@ -3589,10 +3589,6 @@ export class SessionManager {
 		return this.#sessionId;
 	}
 
-	/** Shared transcript store; child sessions inherit it instead of creating a local fallback. */
-	getStorage(): SessionStorage {
-		return this.#storage;
-	}
 	getSessionFile(): string | undefined {
 		return this.#sessionFile;
 	}
