@@ -881,7 +881,6 @@ function buildExecutorOptions(
 						lease.unregister?.();
 					}
 				: undefined,
-		sessionStorage: session.sessionManager?.getStorage?.(),
 		parentTelemetry: session.getTelemetry?.(),
 		parentAgentId: session.getAgentId?.() ?? MAIN_AGENT_ID,
 		rootSessionId: spawnRootSessionId(session),
