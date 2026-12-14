@@ -85,6 +85,12 @@ describe("extensions discovery", () => {
 		);
 	}
 
+	it("skips underscore-prefixed direct files so scratch scripts never load as extensions", async () => {
+		write(extensionsDir, "real.ts");
+		write(extensionsDir, "_probe.ts", "export const notAFactory = 1;");
+		await expectDiscovered(["real.ts"]);
+	});
+
 	it("discovers direct files and one-level entries, never recursing further", async () => {
 		for (const file of [
 			"direct.ts",
