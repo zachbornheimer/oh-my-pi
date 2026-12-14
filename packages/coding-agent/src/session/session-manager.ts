@@ -3251,6 +3251,13 @@ export class SessionManager {
 	async ensureOnDisk(): Promise<void> {
 		if (!this.#persist || !this.#sessionFile) return;
 		this.#forceFileCreation = true;
+		// A store that defers its publishes may still hold this file's first body unconfirmed (a branch or
+		// rewind just wrote it), and an entry appended meanwhile fails fast and latches `#diskFailure`.
+		// Rewriting now would state the last confirmed size against a path the store already indexes, and
+		// the store refuses it. Draining lets the confirmation handlers realign the durable size and re-issue
+		// the raced entries, which clears the latch. A publish that really failed is latched by those same
+		// handlers, so the rewrite below still reports it.
+		if (this.#storage.defersSyncPublish) await this.#storage.drain().catch(() => {});
 		if (this.#fileIsCurrent && !this.#rewriteRequired) return;
 		await this.#rewriteAtomically();
 	}
