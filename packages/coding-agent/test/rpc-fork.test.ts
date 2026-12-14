@@ -3,18 +3,10 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
-import { parseSessionEntries, type SessionHeader } from "@oh-my-pi/pi-coding-agent";
 import { RpcClient } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-client";
 import { removeWithRetries, withTimeout } from "@oh-my-pi/pi-utils";
 import { rejectionOf } from "./helpers/rejection";
 
-async function readSessionFile(sessionFile: string): Promise<{ header: SessionHeader; messageIds: string[] }> {
-	const entries = parseSessionEntries(await Bun.file(sessionFile).text());
-	return {
-		header: entries[0] as SessionHeader,
-		messageIds: entries.flatMap(entry => (entry.type === "message" ? [entry.id] : [])),
-	};
-}
 
 describe("RPC fork and tree navigation", () => {
 	let client: RpcClient;
@@ -38,13 +30,18 @@ describe("RPC fork and tree navigation", () => {
 		await removeWithRetries(ownDirectory);
 	});
 
+	/** Message entry ids of the active session as the agent reports them over RPC: the store is Neon-style SQL, not a file. */
+	async function messageEntryIds(): Promise<string[]> {
+		const { entries } = await client.getEntries();
+		return entries.flatMap(entry => (entry.type === "message" ? [entry.id] : []));
+	}
+
 	/** Starts the agent and runs two finished turns; returns the [user, assistant, user, assistant] message entry ids. */
 	async function seedTwoTurns(): Promise<string[]> {
 		await client.start();
 		await client.promptAndWait("first");
 		await client.promptAndWait("second");
-		const { entries } = await client.getEntries();
-		const messageIds = entries.flatMap(entry => (entry.type === "message" ? [entry.id] : []));
+		const messageIds = await messageEntryIds();
 		expect(messageIds).toHaveLength(4);
 		return messageIds;
 	}
@@ -64,10 +61,15 @@ describe("RPC fork and tree navigation", () => {
 			expect(forked.sessionFile).not.toBe(source.sessionFile);
 			expect(forked.sessionId).not.toBe(source.sessionId);
 			expect(forked.messageCount).toBe(length);
-			const fork = await readSessionFile(forked.sessionFile!);
-			expect(fork.messageIds).toEqual(ids.slice(0, length));
-			expect(fork.header.parentSession).toBe(entryId === undefined ? source.sessionId : source.sessionFile);
-			expect((await readSessionFile(source.sessionFile!)).messageIds).toEqual(ids);
+			expect(await messageEntryIds()).toEqual(ids.slice(0, length));
+			// The source is untouched: reopening it still holds every original message.
+expect(
+				await client.switchSession(
+					{ sessionPath: source.sessionFile! },
+					{ provider: "anthropic", modelId: "claude-sonnet-4-5" },
+				),
+			).toMatchObject({ cancelled: false });
+			expect(await messageEntryIds()).toEqual(ids);
 		},
 		30_000,
 	);
@@ -138,7 +140,8 @@ describe("RPC fork and tree navigation", () => {
 		// A user message rewinds past itself and hands its text back for the editor.
 		expect(await client.navigateTree(secondUser!)).toMatchObject({ cancelled: false, editorText: "second" });
 		expect((await client.getState()).messageCount).toBe(2);
-		expect((await readSessionFile(source.sessionFile!)).messageIds.slice(0, 2)).toEqual([firstUser, firstReply]);
+		// Navigating moves the leaf only; every entry stays in the session.
+		expect((await messageEntryIds()).slice(0, 2)).toEqual([firstUser, firstReply]);
 	}, 30_000);
 
 	test("navigate_tree with summarize lands a branch summary at the target", async () => {

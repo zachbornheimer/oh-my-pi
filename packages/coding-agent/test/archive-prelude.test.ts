@@ -26,9 +26,15 @@ import {
 	recordSessionTitle,
 } from "@oh-my-pi/pi-coding-agent/session/session-index";
 import { sessionDirForCwd } from "@oh-my-pi/pi-coding-agent/session/session-paths";
-import { syncTranscripts } from "@oh-my-pi/pi-coding-agent/daemon/modules/transcripts";
+import { syncTranscriptIndex } from "@oh-my-pi/pi-coding-agent/session/transcript-index";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { getConfigRootDir, removeSyncWithRetries, setAgentDir } from "@oh-my-pi/pi-utils";
+import {
+	getConfigRootDir,
+	getSessionsDir,
+	getTranscriptIndexDbPath,
+	removeSyncWithRetries,
+	setAgentDir,
+} from "@oh-my-pi/pi-utils";
 
 const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
 let root: string;
@@ -90,9 +96,16 @@ function writeSession(
 	return id;
 }
 
+/**
+ * Indexes the temp sessions in this process. The indexer worker thread never sees the test's pinned file
+ * storage, so it would list nothing; this sync also marks the index fresh, so searches skip the worker.
+ */
+const syncLocalTranscripts = () =>
+	syncTranscriptIndex({ dbPath: getTranscriptIndexDbPath(), sessionsRoot: getSessionsDir() });
 async function call<T>(params: Record<string, unknown>, cwd = app): Promise<T> {
 	const session = { cwd, settings: Settings.isolated() } as unknown as ToolSession;
-	const result = await createArchivePrelude(session).invoke(params, { session, toolCallId: "archive-test" });
+	// "local" selects the on-disk reader explicitly, so these tests never depend on SESSIONS_DB_URL.
+	const result = await createArchivePrelude(session, "local").invoke(params, { session, toolCallId: "archive-test" });
 	return result.details as T;
 }
 
@@ -191,7 +204,7 @@ describe("archive prelude", () => {
 		recordSessionTitle(oldApp, "Archive retention policy");
 		recordSessionTitle(libSession, "archive internals");
 		// The test runner never reaches the user's daemon, so this indexes on a worker thread here.
-		expect((await syncTranscripts()).outcome).toBe("synced");
+		expect((await syncLocalTranscripts()).outcome).toBe("synced");
 		const search = (params: Record<string, unknown>) => call<ArchiveSearchHit[]>({ action: "search", ...params });
 		const found = (hits: ArchiveSearchHit[]) =>
 			hits.map(hit => [hit.id, hit.matches.map(match => [match.source, match.text])]);
@@ -289,7 +302,7 @@ describe("archive activity", () => {
 			assistant(at(31), [toolCall("l1", "bash", { command: "make check" })]),
 		]);
 		// The test runner never reaches the user's daemon, so this indexes on a worker thread here.
-		expect((await syncTranscripts()).outcome).toBe("synced");
+		expect((await syncLocalTranscripts()).outcome).toBe("synced");
 	});
 
 	it("lists tool calls with their results and the reasoning before them", async () => {
