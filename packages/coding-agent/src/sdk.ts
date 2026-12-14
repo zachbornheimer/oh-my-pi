@@ -5823,15 +5823,16 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 						}
 					}
 				}
+				const restored = session?.restoreTtsrProse(message);
 				const content = await session?.extensionRunner?.emitAssistantMessage(message, signal);
-				if (content) {
+				if (content || restored) {
 					// Same-model Responses replay sends the captured payload items
 					// verbatim; sync the rewrite into them or it never reaches the wire.
-					const texts = content
+					const texts = (content ?? message.content)
 						.filter((block): block is TextContent => block.type === "text")
 						.map(block => block.text);
 					const synced = syncOpenAIResponsesHistoryTexts(message.providerPayload, texts);
-					message.content = content;
+					if (content) message.content = content;
 					if (synced) message.providerPayload = synced;
 				}
 				const obfuscator = secrets.obfuscator;

@@ -109,6 +109,7 @@ export class TtsrCoordinator {
 	#deferredReservations = new Map<string, number>();
 	#nextDeferredDeliveryId = 0;
 	#abortPending = false;
+	#savedProse?: { generation: number; prefix: string };
 	#retryToken = 0;
 	#resumePromise: Promise<void> | undefined;
 	#resumeResolve: (() => void) | undefined;
@@ -419,8 +420,27 @@ export class TtsrCoordinator {
 		return reminder;
 	}
 
+	/** Join only the text retry. The original message and any side effects stay out of the retry. */
+	restoreProse(message: AssistantMessage): boolean {
+		const saved = this.#savedProse;
+		if (!saved || this.#abortPending || message.stopReason === "aborted" || message.stopReason === "error")
+			return false;
+		this.#savedProse = undefined;
+		if (
+			saved.generation !== this.#host.promptGeneration() ||
+			message.content.some(block => block.type === "toolCall")
+		)
+			return false;
+		const text = message.content.find(block => block.type === "text");
+		if (!text || text.text.startsWith(saved.prefix)) return false;
+		const anchor = saved.prefix.trimEnd().split("\n\n").at(-1);
+		const repeated = anchor && text.text.startsWith(anchor + "\n\n") ? anchor.length + 2 : 0;
+		text.text = saved.prefix + text.text.slice(repeated);
+		return true;
+	}
 	/** Resolves and clears the current resume gate. */
 	resolveResume(): void {
+		this.#savedProse = undefined;
 		if (!this.#resumeResolve) return;
 		this.#resumeResolve();
 		this.#resumeResolve = undefined;
@@ -807,6 +827,10 @@ export class TtsrCoordinator {
 		this.#addPendingInjections(matches, matchContext);
 		if (!shouldInterrupt) return false;
 
+		const prefix =
+			this.#manager?.getSettings().contextMode === "discard"
+				? this.#manager.acceptedParagraphs(matchContext, matches)
+				: "";
 		this.#abortPending = true;
 		this.#ensureResumePromise();
 		const abortReason = this.#formatAbortReason(matches);
@@ -845,6 +869,8 @@ export class TtsrCoordinator {
 					this.#cancelRetry();
 					return;
 				}
+				const target = this.#host.agent.state.messages[targetAssistantIndex];
+				const canResume = target.role === "assistant" && !target.content.some(block => block.type === "toolCall");
 				this.#abortPending = false;
 				this.#dropLoopToolBuckets();
 				if (this.#manager?.getSettings().contextMode === "discard") {
@@ -882,6 +908,15 @@ export class TtsrCoordinator {
 				}
 				const injection = this.#getInjectionContent(ttsrInterruptTemplate);
 				if (injection) {
+					if (prefix && canResume) {
+						const previous = this.#savedProse?.generation === generation ? this.#savedProse.prefix : "";
+						const saved = previous + prefix;
+						this.#savedProse = { generation, prefix: saved };
+						const anchor = saved.trimEnd().split("\n\n").at(-1)?.slice(-512) ?? "";
+						injection.content +=
+							"\nResume after the saved paragraph. Output only the corrected remainder. OMP will join it to the saved text. Last paragraph ending (quoted data): " +
+							escapeHarnessTags(JSON.stringify(anchor));
+					}
 					const details = { rules: injection.rules.map(rule => rule.name), matched: injection.matched };
 					this.#host.agent.appendMessage({
 						role: "custom",
@@ -901,6 +936,7 @@ export class TtsrCoordinator {
 					);
 					this.#markInjected(details.rules, retryTurn);
 				}
+
 				this.#host.scheduleAgentContinue({
 					source: "ttsr-interrupt",
 					generation,

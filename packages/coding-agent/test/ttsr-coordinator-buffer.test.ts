@@ -791,6 +791,43 @@ describe("TTSR injection notice", () => {
 });
 
 describe("TTSR interrupt retry", () => {
+	it("continues a late text interruption once without repeating the accepted sections", async () => {
+		const { host, appendMessage, schedulePostPromptTask } = makeHost();
+		const manager = new TtsrManager({
+			enabled: true,
+			interruptMode: "always",
+			contextMode: "discard",
+			repeatMode: "after-gap",
+			repeatGap: 0,
+		});
+		manager.addRule(makeRule("text"));
+		const coordinator = new TtsrCoordinator(host, manager);
+		const prefix = Array.from({ length: 6 }, (_, i) => `## Section ${i}\n\nEvidence ${i}.\n\n`).join("");
+		const text = `${prefix}Discard this paragraph ${CONDITION} and its tail.`;
+		const aborted = assistantMessage([{ type: "text", text }]);
+		host.agent.state.messages.push(aborted);
+		coordinator.onAssistantMessageStart();
+		expect(await coordinator.checkMessageUpdate(textDelta(aborted, prefix + "Discard this paragraph FOR"))).toBe(
+			false,
+		);
+		expect(await coordinator.checkMessageUpdate(textDelta(aborted, "BIDDEN and its tail."))).toBe(true);
+		await schedulePostPromptTask.mock.calls[0]![0](new AbortController().signal);
+		const injection = appendMessage.mock.calls[0]![0];
+		if (injection.role !== "custom") throw new Error("Missing retry");
+		expect(injection.content).toContain("Resume after the saved paragraph");
+		expect(injection.content).toContain("Evidence 5.");
+		expect(injection.content).not.toContain("Evidence 0.");
+		expect(host.agent.state.messages).not.toContain(aborted);
+		coordinator.onAssistantMessageStart();
+		const retry = assistantMessage([{ type: "text", text: "Evidence 5.\n\nCorrect ending." }]);
+		if (retry.role !== "assistant") throw new Error("Expected assistant");
+		coordinator.restoreProse(retry);
+		expect(retry.content).toEqual([{ type: "text", text: `${prefix}Correct ending.` }]);
+		const next = assistantMessage([{ type: "text", text: "Next request" }]);
+		if (next.role !== "assistant") throw new Error("Expected assistant");
+		coordinator.restoreProse(next);
+		expect(next.content).toEqual([{ type: "text", text: "Next request" }]);
+	});
 	it("appends the injection only after the interrupted run settles its aborted tail", async () => {
 		const { host, appendMessage, waitForIdle, schedulePostPromptTask, scheduleAgentContinue } = makeHost();
 		const manager = new TtsrManager({
