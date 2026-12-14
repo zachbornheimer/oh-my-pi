@@ -71,6 +71,9 @@ const SUBSCRIPTION_CAP =
 const PLAN_PER_MINUTE = "429 Your plan has a rate limit of 60 requests per minute";
 const OPENROUTER_INFLIGHT =
 	"402 This request would exceed your available credits given your current in-flight requests. Retry after in-flight requests settle, or add credits. retry-after-ms=120000";
+// OpenRouter per-key spend cap (daily/weekly/monthly): the key is valid, but the account-local cap is spent until it resets.
+const OPENROUTER_KEY_LIMIT =
+	'403 {"error":{"code":403,"type":"authentication_error","message":"Key limit exceeded (daily limit). Manage it using https://openrouter.ai/settings/keys"}}';
 // Devin's Connect trailers carry no HTTP status.
 const DEVIN_TRAILER =
 	"Devin stream error permission_denied: Reached overall message rate limit. Please try again later. Your limit will reset in 13 minutes.";
@@ -163,6 +166,9 @@ describe("parseRateLimitReason", () => {
 		// ClinePass windows and Cline free-tier caps are account-local quota.
 		["clinepass limit reached for this window. please try again later.", "QUOTA_EXHAUSTED"],
 		["free limit reached on model deepseek/deepseek-v4-flash. try again in 42 minutes", "QUOTA_EXHAUSTED"],
+		// OpenRouter per-key cap on a 403 is spent quota, not an unknown failure.
+		[OPENROUTER_KEY_LIMIT, "QUOTA_EXHAUSTED"],
+		["Key limit exceeded (monthly limit)", "QUOTA_EXHAUSTED"],
 		// "check quota" is a daily limit; only the literal gRPC phrase is capacity.
 		["Google API error (429): Resource has been exhausted (e.g. check quota).", "QUOTA_EXHAUSTED"],
 		["resource exhausted", "MODEL_CAPACITY_EXHAUSTED"],
@@ -385,6 +391,7 @@ describe("isUsageLimit", () => {
 		["generic rate limit", withStatus("429 Rate limit exceeded, too many requests", 429), false],
 		["plan per-minute limit", withStatus(PLAN_PER_MINUTE, 429), false],
 		["OpenRouter in-flight credits", OPENROUTER_INFLIGHT, true],
+		["OpenRouter key limit on a 403", withStatus(OPENROUTER_KEY_LIMIT, 403), true],
 		["Devin trailer", DEVIN_TRAILER, true],
 		["Devin weekly", DEVIN_WEEKLY, true],
 		["Devin daily", DEVIN_DAILY, true],
