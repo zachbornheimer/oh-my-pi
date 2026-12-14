@@ -5286,12 +5286,10 @@ async function openSubagentSession(
 	sessionFile: string,
 	initialCwd: string,
 	parentSession: string | undefined,
-	sessionStorage: SessionStorage | undefined,
 ): Promise<SessionManager> {
-	const storage = sessionStorage ?? (await resolveSessionStorage());
+	const storage = await resolveSessionStorage();
 	return SessionManager.open(sessionFile, undefined, storage, {
 		initialCwd,
-		forkTrigger: "task",
 		parentSession,
 		suppressBreadcrumb: true,
 	});
@@ -5300,7 +5298,11 @@ async function openSubagentSession(
 function createWarmSubagentReviver(capture: WarmReviveCapture): AgentReviver {
 	return async expectedAgentRef => {
 		const { id } = capture.spec.prompt;
-		const reopened = await SessionManager.open(capture.sessionFile, undefined, capture.sessionStorage, {
+		const reopened = await SessionManager.open(
+			capture.sessionFile,
+			undefined,
+			capture.sessionStorage ?? (await resolveSessionStorage()),
+			{
 			suppressBreadcrumb: true,
 			throwIfMissing: true,
 		});
@@ -5934,12 +5936,18 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 							},
 						))()
 				: sessionFile
-					? openSubagentSession(
-							sessionFile,
-							effectiveCwd,
-							options.sessionFile ?? undefined,
-							options.sessionStorage,
-						)
+					? (async () =>
+							SessionManager.open(
+								sessionFile,
+								undefined,
+								options.sessionStorage ?? (await resolveSessionStorage()),
+								{
+									initialCwd: effectiveCwd,
+									parentSession: options.sessionFile ?? undefined,
+									forkTrigger: "task",
+									suppressBreadcrumb: true,
+								},
+							))()
 					: Promise.resolve(SessionManager.inMemory(effectiveCwd));
 			// Setup below can fail before this promise's consumption boundary.
 			// Observe rejection immediately while preserving it for the later await.
