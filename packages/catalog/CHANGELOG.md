@@ -15,6 +15,8 @@
 
 - Gemini 4 Hydrogen now draws snapcompact frames at 1568px on every provider, recovering recall it lost at 2048px ([#22549](https://github.com/can1357/oh-my-pi/pull/22549) by [@will-bogusz](https://github.com/will-bogusz))
 - Gemini 4 cache writes on the Gemini API (and Neon and Hydrogen on Vertex) are priced at 1.25x input from 2027-01-12; recorded usage costs still exclude this premium because Google reports no cache-write token count ([#22670](https://github.com/can1357/oh-my-pi/pull/22670) by [@zhaob1n](https://github.com/zhaob1n))
+- Added Verda Inference provider: `/login verda` or `VERDA_INFERENCE_API_KEY`, with Kimi K3.1 Pro and DeepSeek V4.1 Flash 1017 ([#19496](https://github.com/can1357/oh-my-pi/pull/19496) by [@EzgiTastan](https://github.com/EzgiTastan))
+- Added `sort` (`price`, `throughput` or `latency`) to the `OpenRouterRouting` type.
 
 ### Fixed
 
