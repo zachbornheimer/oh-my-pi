@@ -1583,6 +1583,9 @@ describe("AgentSession retry delay cap", () => {
 			try {
 				await turn(session, "Finish the existing work");
 				expect(lastAssistant(session).stopReason).toBe("stop");
+				expect(lastAssistant(session).content).toEqual([
+					{ type: "text", text: scenario === "pending async" ? "Original work completed" : "Recovered" },
+				]);
 				expect(requested).toHaveLength(scenario === "unexecuted" ? 3 : 4);
 				expect(executed).toEqual(
 					scenario === "unexecuted"
