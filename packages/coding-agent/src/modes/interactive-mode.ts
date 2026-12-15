@@ -1388,6 +1388,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	mcpTestEscapeHandlers = new Set<() => void>();
 	lastLeftTapTime = 0;
 	shutdownRequested = false;
+	#restartRequested = false;
 	#isShuttingDown = false;
 	/** Cancellation scope of the current close attempt's pre-teardown prompts. */
 	#closeAttempt: AbortController | undefined;
@@ -6669,7 +6670,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		return "deny";
 	}
 
-	stop(): void {
+	stop(options?: { keepTerminalTitle?: boolean }): void {
 		this.#cancelStartupBackground?.();
 		this.#frame.releaseStartupInput();
 		// Latch the title and program status first: the cleanup below (dialogs releasing their blocked-status
@@ -6680,7 +6681,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			// Stop the title spinner and latch writes off before handing the title back so no tick re-emits it.
 			disposeTerminalTitleState();
 			disposeProgramStatus();
-			popTerminalTitle();
+			if (!options?.keepTerminalTitle) popTerminalTitle();
 		}
 		this.#closeAttempt?.abort();
 		this.syncIdleMaintenanceView(null);
@@ -6859,7 +6860,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		if (this.#isShuttingDown) return;
 		this.#beginClose();
 		try {
-			await this.#teardown({ reason: postmortem.Reason.EXIT });
+			await this.#teardown({ reason: postmortem.Reason.EXIT, keepTerminalTitle: true });
 		} catch (error) {
 			this.#handleTeardownError("restart", error);
 			return;
@@ -6933,10 +6934,17 @@ export class InteractiveMode implements InteractiveModeContext {
 	}
 
 	/**
-	 * Shared `shutdown()`/`restart()` teardown: dispose the session and hand the terminal back.
-	 * `reason` is the dispose reason; absent, running turns are stopped as by a quit.
+	 * Shared `shutdown()`/`restart()` teardown: dispose the session and hand the terminal back. A quit clears the
+	 * program-resume token (`clearResume`); a restart keeps the terminal title (`keepTerminalTitle`): the relaunched
+	 * omp owns the same tab, and clearing the title to the shell's would make tab labels flicker to the shell title
+	 * and be copied onto the tab by title-sync tools. `reason` is the dispose reason; absent, running turns are
+	 * stopped as by a quit.
 	 */
-	async #teardown(options?: { clearResume?: boolean; reason?: postmortem.Reason }): Promise<void> {
+	async #teardown(options?: {
+		clearResume?: boolean;
+		keepTerminalTitle?: boolean;
+		reason?: postmortem.Reason;
+	}): Promise<void> {
 		// A loop condition, auto-submit or goal continuation must not fire into a disposing session.
 		this.#abortLoopCondition();
 		this.#cancelLoopAutoSubmit();
@@ -6974,7 +6982,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			reportProgramResume();
 			disposeProgramResume();
 		}
-		this.stop();
+		this.stop({ keepTerminalTitle: options?.keepTerminalTitle });
 		// Also waits out a hand-back an earlier stop() left in flight.
 		try {
 			await this.shell.stop();
@@ -6994,6 +7002,12 @@ export class InteractiveMode implements InteractiveModeContext {
 		return this.#pendingSubmittedInput !== undefined;
 	}
 
+	/** Like {@link requestShutdown}, but at the settled boundary relaunch in place (`/restart`) instead of quitting. */
+	requestRestart(): void {
+		this.#restartRequested = true;
+		this.requestShutdown();
+	}
+
 	async checkShutdownRequested(): Promise<void> {
 		if (!this.shutdownRequested || this.isShuttingDown) return;
 		// A settling admitted submission may start a turn whose work waitForIdle() must observe again.
@@ -7011,6 +7025,13 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.session.queuedMessageCount > 0 ||
 			this.session.isRunActive
 		) {
+			return;
+		}
+		if (this.#restartRequested) {
+			// A failed restart must leave the session running, not fall back to the pending quit.
+			this.#restartRequested = false;
+			this.shutdownRequested = false;
+			await this.restart();
 			return;
 		}
 		await this.shutdown({ cancellable: false });
