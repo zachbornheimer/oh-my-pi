@@ -21,6 +21,7 @@ function createFlushHarness(dispose: () => Promise<void> = async () => {}) {
 	let disposed = false;
 	let advisorDrainPrepared = false;
 	const session = fakePrintSession({
+		completionAccepted: true,
 		subscribe: (listener: (event: AgentSessionEvent) => void) => {
 			subscriber = listener;
 			return () => {};
