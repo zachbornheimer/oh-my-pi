@@ -6,7 +6,7 @@
 import * as path from "node:path";
 import { formatMCPProgress, MCP_TOOL_NAME_PREFIX, type MCPToolDetails } from "../tools/details/mcp";
 import type { MCPProgress } from "../tools/mcp-progress";
-import type { AgentToolUpdateCallback } from "@oh-my-pi/pi-agent-core";
+import type { AgentToolUpdateCallback, ToolLoadMode } from "@oh-my-pi/pi-agent-core";
 import type { ImageContent, TextContent, TSchema } from "@oh-my-pi/pi-ai";
 import { normalizeSchemaForMCP } from "@oh-my-pi/pi-ai/utils/schema";
 import { isRecord, logger, untilAborted } from "@oh-my-pi/pi-utils";
@@ -17,6 +17,15 @@ import { InternalUrlRouter } from "../internal-urls/router";
 import { formatApprovalArguments } from "../tools/approval";
 import { ToolAbortError, throwIfAborted } from "../tools/tool-errors";
 import { MCP_MEDIA_DIR } from "../session/artifacts-dir-entries";
+import {
+	CAPABILITY_TOOL_CALL_TOOL_NAME,
+	capabilityToolCallDisplay,
+	capabilityToolDisplayName,
+	isCapabilityTool,
+	isCapabilityWaitTool,
+	isInterruptibleCapabilityWaitCall,
+} from "../discovery/capability-server";
+import { isCapabilityJobTool } from "@oh-my-pi/pi-tui/tools/capability-jobs";
 import { schemaDeclaresIntentField } from "../utils/tool-schema";
 import { callTool } from "./client";
 import { elicitHandler } from "./elicitation";
@@ -106,6 +115,50 @@ function isStaleSessionError(error: unknown): error is MCPTransportError {
 		(error.failure === "http_status" || error.failure === "json_rpc") &&
 		EXPIRED_SESSION.test(error.message)
 	);
+}
+
+/**
+ * Abbreviated display facts for a capability-gateway tool: the title drops the
+ * `capability/` server prefix (and the `agentmux_capability_` repeat inside the
+ * tool name), and a `tool_call` is titled with the tool its `address` names,
+ * showing that tool's arguments. `undefined` for non-capability servers and for
+ * the background-job tools, whose rows and fallback card keep today's display.
+ */
+export function capabilityDisplay(
+	serverName: string | undefined,
+	toolName: string | undefined,
+	args: Record<string, unknown>,
+): { label: string; args: Record<string, unknown> } | undefined {
+	if (!serverName || !toolName || !isCapabilityTool(serverName)) return undefined;
+	if (isCapabilityJobTool(serverName, toolName)) return undefined;
+	const dispatched = toolName === CAPABILITY_TOOL_CALL_TOOL_NAME ? capabilityToolCallDisplay(args) : undefined;
+	return {
+		label: dispatched?.label ?? capabilityToolDisplayName(toolName),
+		args: dispatched?.args ?? args,
+	};
+}
+
+/**
+ * The abbreviated one-line view is for successful capability results only: an
+ * error keeps the verbose card so its output stays visible.
+ */
+export function capabilityResultDisplay(
+	result: { isError?: boolean } | undefined,
+	details: MCPToolDetails | undefined,
+	args: Record<string, unknown>,
+): { label: string; args: Record<string, unknown> } | undefined {
+	const isError = result?.isError ?? details?.isError ?? false;
+	return isError ? undefined : capabilityDisplay(details?.serverName, details?.mcpToolName, args);
+}
+
+/**
+ * The static label a capability tool shows before a call exists: the gateway's
+ * job tools keep their `server/tool` row (their card owns them), every other
+ * capability tool shows its abbreviated name.
+ */
+function capabilityToolLabel(serverName: string, toolName: string): string | undefined {
+	if (!isCapabilityTool(serverName) || isCapabilityJobTool(serverName, toolName)) return undefined;
+	return capabilityToolDisplayName(toolName);
 }
 
 type MCPToolArgs = NonNullable<MCPToolCallParams["arguments"]>;
@@ -890,6 +943,19 @@ export class MCPTool implements CustomTool<TSchema, MCPToolDetails> {
 	readonly mcpServerName: string;
 	/** Server-declared read-only behavior for prewalk; approval stays conservative. */
 	readonly mcpReadOnlyHint: boolean | undefined;
+	/**
+	 * The capability wait stays top-level (`essential`) like the built-in wait it
+	 * replaced: steering only reaches a direct call, never one routed through
+	 * `write xd://`. Other MCP tools keep the discoverable default.
+	 */
+	readonly loadMode: ToolLoadMode | undefined;
+	/**
+	 * The capability wait is a pure block, so steering (or an interrupting peer
+	 * IRC) cancels the in-flight request — the stdio transport turns the abort
+	 * into `notifications/cancelled`. Every other MCP tool keeps today's
+	 * semantics: queued steering never hard-kills side-effecting work.
+	 */
+	readonly interruptible: (args: unknown) => boolean;
 	readonly approval = "write" as const;
 	/** Render completed MCP calls with the result header replacing the pending call header. */
 	readonly mergeCallAndResult = true;
@@ -920,11 +986,14 @@ export class MCPTool implements CustomTool<TSchema, MCPToolDetails> {
 	) {
 		this.name = createMCPToolName(connection.name, tool.name);
 		this.legacyName = createLegacyMCPToolName(connection.name, tool.name);
-		this.label = `${connection.name}/${tool.name}`;
+		this.label = capabilityToolLabel(connection.name, tool.name) ?? `${connection.name}/${tool.name}`;
 		this.description = tool.description ?? `MCP tool from ${connection.name}`;
 		this.parameters = normalizeSchemaForMCP(tool.inputSchema) as TSchema;
 		this.mcpToolName = tool.name;
 		this.mcpServerName = connection.name;
+		this.loadMode = isCapabilityWaitTool(this.mcpServerName, this.mcpToolName) ? "essential" : undefined;
+		this.interruptible = (args: unknown): boolean =>
+			isCapabilityWaitTool(this.mcpServerName, this.mcpToolName) && isInterruptibleCapabilityWaitCall(args);
 		this.mcpReadOnlyHint = tool.annotations?.readOnlyHint;
 	}
 
