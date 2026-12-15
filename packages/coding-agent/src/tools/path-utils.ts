@@ -981,8 +981,27 @@ export function parseSearchPath(filePath: string): ParsedSearchPath {
 	};
 }
 
-function isBareSearchGlob(raw: string, parsed: ParsedSearchPath): boolean {
-	return Boolean(parsed.glob) && ((!raw.includes("/") && !raw.includes("\\")) || parsed.basePath.endsWith("://"));
+/**
+ * Whether this entry's glob portion is spelled without a directory prefix, which
+ * means it matches at any depth (`recursive`), instead of only the base's own
+ * level.
+ *
+ * The decision is read from the parsed glob, not from the entry as typed. Tools
+ * that own a `path` and a `glob` argument separately (the unified `find` tool)
+ * fold them into one scope entry — `<root>/` plus `*.ts` — so a slash anywhere
+ * in the entry read a bare `*.ts` as depth-bounded and the walk stopped at the
+ * root's first level, answering `No matches found` for a tree whose matches are
+ * one directory deeper. A genuinely prefixed glob (the double-star spelling, or
+ * `src/` plus `*.ts`) keeps its glob-level directory prefix and stays
+ * depth-bounded.
+ */
+function isBareSearchGlob(_raw: string, parsed: ParsedSearchPath): boolean {
+	const glob = parsed.glob;
+	if (!glob) return false;
+	// An internal URL root (`skill://`) spells its glob relative to that root the
+	// same way the find tool folds its arguments, so it is bare too.
+	if (parsed.basePath.endsWith("://")) return true;
+	return !glob.includes("/") && !glob.includes("\\");
 }
 
 /**
