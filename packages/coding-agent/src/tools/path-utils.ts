@@ -1143,6 +1143,7 @@ async function resolveSearchPathItems(
 	filesystem: InternalUrlFilesystem,
 	suffixGlob?: string,
 	fanOutFileItems = false,
+	globAnyDepth = false,
 ): Promise<ResolvedMultiSearchPath | undefined> {
 	if (pathItems.length < 1) {
 		return undefined;
@@ -1210,7 +1211,7 @@ async function resolveSearchPathItems(
 			? parsedItems.map(item => ({
 					basePath: item.absoluteBasePath,
 					glob: item.parsedPath.glob ? combineSearchGlobs(item.parsedPath.glob, suffixGlob) : suffixGlob,
-					bareGlob: isBareSearchGlob(item.raw, item.parsedPath),
+					bareGlob: isBareSearchGlob(item.raw, item.parsedPath, globAnyDepth),
 				}))
 			: undefined;
 
@@ -1229,8 +1230,9 @@ export async function resolveExplicitSearchPaths(
 	filesystem: InternalUrlFilesystem,
 	suffixGlob?: string,
 	fanOutFileItems = false,
+	globAnyDepth = false,
 ): Promise<ResolvedMultiSearchPath | undefined> {
-	return resolveSearchPathItems([...new Set(pathItems)], cwd, filesystem, suffixGlob, fanOutFileItems);
+	return resolveSearchPathItems([...new Set(pathItems)], cwd, filesystem, suffixGlob, fanOutFileItems, globAnyDepth);
 }
 
 async function resolveFindPatternItems(
@@ -1711,6 +1713,7 @@ export async function resolveToolSearchScope(opts: ToolScopeOptions): Promise<To
 			opts.filesystem,
 			undefined,
 			opts.fanOutFileTargets === true,
+			opts.globAnyDepth === true,
 		);
 		if (!multiSearchPath) {
 			throw new ToolError("`paths` must contain at least one path or glob");

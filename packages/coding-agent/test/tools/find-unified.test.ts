@@ -120,5 +120,8 @@ describe("find, one tool for contents and names", () => {
 		expect(text(await find.execute("noGlob", { pattern: "MaxRetries", path: "src" }))).toContain("retry.ts");
 		expect(contentParams({ pattern: "MaxRetries", path: "src", glob: "*.ts" })).toMatchObject({ globAnyDepth: true });
 		expect(contentParams({ pattern: "MaxRetries", path: ".", glob: "src/*.ts" })).not.toHaveProperty("globAnyDepth");
+		const multi = await find.execute("multi", { pattern: "MaxRetries", path: "src;nested", glob: "*.ts" });
+		expect(text(multi)).toContain("retry.ts");
+		expect(text(multi)).toContain("## c.ts");
 	});
 });
