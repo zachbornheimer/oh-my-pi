@@ -5,6 +5,7 @@ import * as path from "node:path";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import { FindTool } from "@oh-my-pi/pi-coding-agent/tools/jfind";
+import { contentParams } from "@oh-my-pi/pi-coding-agent/tools/jfind/modes";
 import { removeWithRetries } from "@oh-my-pi/pi-utils";
 
 function session(cwd: string): ToolSession {
@@ -103,5 +104,21 @@ describe("find, one tool for contents and names", () => {
 
 	it("refuses an empty call by listing the three modes", async () => {
 		await expect(find.execute("x2", {})).rejects.toThrow(/`query`[\s\S]*`pattern`[\s\S]*`glob`/);
+	});
+	it("matches a bare content glob below the root and keeps a typed prefix bounded", async () => {
+		await fs.mkdir(path.join(dir, "nested/deep"), { recursive: true });
+		await fs.writeFile(path.join(dir, "nested/deep/c.ts"), "export const MaxRetries = 9;\n");
+		await fs.mkdir(path.join(dir, "src/nested"), { recursive: true });
+		await fs.writeFile(path.join(dir, "src/nested/d.ts"), "export const MaxRetries = 4;\n");
+		const bare = await find.execute("bare", { pattern: "MaxRetries", path: ".", glob: "*.ts" });
+		expect(text(bare)).toContain("## c.ts");
+		expect(text(bare)).toContain("### d.ts");
+		expect(text(bare)).toBe(text(await find.execute("star", { pattern: "MaxRetries", path: ".", glob: "**/*.ts" })));
+		const bounded = await find.execute("bounded", { pattern: "MaxRetries", path: ".", glob: "src/*.ts" });
+		expect(text(bounded)).toContain("retry.ts");
+		expect(text(bounded)).not.toContain("d.ts");
+		expect(text(await find.execute("noGlob", { pattern: "MaxRetries", path: "src" }))).toContain("retry.ts");
+		expect(contentParams({ pattern: "MaxRetries", path: "src", glob: "*.ts" })).toMatchObject({ globAnyDepth: true });
+		expect(contentParams({ pattern: "MaxRetries", path: ".", glob: "src/*.ts" })).not.toHaveProperty("globAnyDepth");
 	});
 });
