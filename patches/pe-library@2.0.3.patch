@@ -1,4 +1,5 @@
 diff --git a/dist/util/functions.d.ts b/dist/util/functions.d.ts
+index f5195fa57b614cb5d9904e9037842f59a87e59c8..669d3e083602a50bd81dfa0d042a62546556d38a 100644
 --- a/dist/util/functions.d.ts
 +++ b/dist/util/functions.d.ts
 @@ -1,4 +1,3 @@
