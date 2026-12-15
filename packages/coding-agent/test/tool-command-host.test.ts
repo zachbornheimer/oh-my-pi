@@ -286,7 +286,7 @@ describe("createToolCommandHandler after the shell changed directory (#20271)", 
 			0,
 		],
 		["runs a relative path from the session directory", ["--path", "src/a.ts"], os.tmpdir(), 0],
-		["refuses an omitted path argument, which defaults to the session directory", ["--note", "x"], elsewhere, 2],
+		["runs an omitted path argument, which the call does not use", ["--note", "x"], elsewhere, 0],
 		["runs a host:port value, which is no filesystem path", ["--path", "localhost:8080/"], elsewhere, 0],
 	])("%s", async (_name, argv, cwd, exitCode) => {
 		const executed: unknown[] = [];
@@ -339,5 +339,46 @@ describe("createToolCommandHandler after the shell changed directory (#20271)", 
 		const reply = await handler({ ...request("remote", argv), cwd: elsewhere });
 		expect(reply.exitCode).toBe(0);
 		expect(reply.stdout).toBe(`remote:${remotePath}\n`);
+	});
+
+	const modeTool = (executed: unknown[]): Tool => ({
+		name: "review",
+		label: "Review",
+		description: "Reviews a file or a directory.",
+		parameters: {
+			type: "object",
+			properties: { file: { type: "string" }, directory: { type: "string" } },
+		},
+		async execute(_id, args) {
+			executed.push(args);
+			return { content: [{ type: "text", text: "reviewed" }] };
+		},
+	});
+
+	it("runs an absolute operand while the sibling mode path argument is omitted", async () => {
+		const executed: unknown[] = [];
+		const handler = createToolCommandHandler({ session: commandSession([modeTool(executed)]), toolCallId: "call" });
+		const reply = await handler({
+			name: "review",
+			argv: ["-j", JSON.stringify({ directory: elsewhere })],
+			cwd: elsewhere,
+			stdin: "",
+		});
+		expect(reply.exitCode).toBe(0);
+		expect(executed).toEqual([{ directory: elsewhere }]);
+	});
+
+	it("refuses a supplied relative operand while the sibling mode path argument is omitted", async () => {
+		const executed: unknown[] = [];
+		const handler = createToolCommandHandler({ session: commandSession([modeTool(executed)]), toolCallId: "call" });
+		const reply = await handler({
+			name: "review",
+			argv: ["-j", JSON.stringify({ file: "src/a.ts" })],
+			cwd: elsewhere,
+			stdin: "",
+		});
+		expect(reply.exitCode).toBe(2);
+		expect(reply.stderr).toContain("--file");
+		expect(executed).toEqual([]);
 	});
 });
