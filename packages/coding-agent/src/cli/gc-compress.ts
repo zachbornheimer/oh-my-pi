@@ -1,6 +1,6 @@
 /**
- * In-place transparent filesystem compression for cold session files. Compressed
- * files keep their path, bytes, and mtime; the filesystem inflates them on read.
+ * In-place transparent filesystem compression for cold artifacts. Compressed
+ * files keep their path, bytes, and mtime; session transcripts are excluded.
  *
  * - APFS (macOS): `ditto --hfsCompression` writes compressed copies that are
  *   verified and renamed over the originals; a later write stores the file uncompressed.
@@ -13,7 +13,6 @@ import { $ } from "bun";
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import { COMPRESS_SCRATCH_PREFIX } from "@oh-my-pi/omp-stats/parser";
 import { errorMessage, isEnoent } from "@oh-my-pi/pi-utils";
-import { FileSessionStorage } from "../session/session-storage";
 import { sha256File } from "../utils/file-hash";
 
 const SCRATCH_GLOB = new Bun.Glob(`**/${COMPRESS_SCRATCH_PREFIX}*`);
@@ -182,23 +181,23 @@ export async function sweepCompressScratch(roots: string[], apply: boolean, erro
 /**
  * Compress `candidates` in place; the caller holds whatever lease keeps writers off them.
  *
- * APFS: each dir's files are copied compressed into a scratch dir beside them, and
- * a copy replaces its original only when size and SHA-256 match and the original
- * is unchanged since selection. `transcripts` swap under the session publish lock.
+ * APFS: each dir's artifacts are copied compressed into a scratch dir beside them,
+ * and replaced only when their SHA-256 matches and their selection is unchanged.
  */
 export async function compressFilesInPlace(
 	candidates: CompressCandidate[],
 	method: CompressMethod,
 	transcripts: ReadonlySet<string>,
-	profile?: string,
 ): Promise<CompressBatchResult> {
 	const result: CompressBatchResult = { compressed: 0, allocatedAfter: 0, errors: [] };
+	// Session transcripts are exclusively in Neon; only filesystem artifacts are eligible.
+	candidates = candidates.filter(candidate => !transcripts.has(candidate.path));
 	if (method === "ntfs") {
 		for (const batch of chunks(candidates, COMPACT_BATCH)) await compactBatch(batch, result);
 		return result;
 	}
 	for (const [dir, group] of Map.groupBy(candidates, candidate => path.dirname(candidate.path))) {
-		for (const batch of chunks(group, DITTO_BATCH)) await compressBatch(dir, batch, transcripts, result, profile);
+		for (const batch of chunks(group, DITTO_BATCH)) await compressBatch(dir, batch, result);
 	}
 	return result;
 }
@@ -263,13 +262,7 @@ function unchangedSinceSelection(candidate: CompressCandidate): boolean {
 	);
 }
 
-async function compressBatch(
-	dir: string,
-	batch: CompressCandidate[],
-	transcripts: ReadonlySet<string>,
-	result: CompressBatchResult,
-	profile?: string,
-): Promise<void> {
+async function compressBatch(dir: string, batch: CompressCandidate[], result: CompressBatchResult): Promise<void> {
 	// Every candidate counts at its current allocation until its compressed copy replaces it.
 	for (const candidate of batch) result.allocatedAfter += candidate.allocated;
 	let scratch: string | undefined;
@@ -285,7 +278,6 @@ async function compressBatch(
 			result.errors.push(`${dir}: ditto exited ${copy.exitCode}: ${copy.stderr.toString().trim()}`);
 			return;
 		}
-		const storage = new FileSessionStorage(profile);
 		for (const [index, candidate] of batch.entries()) {
 			const copyPath = path.join(scratch, path.basename(candidate.path));
 			try {
@@ -296,15 +288,9 @@ async function compressBatch(
 				}
 				// Incompressible: APFS stored the copy uncompressed, so the original stays.
 				if (copied.blocks * 512 >= candidate.allocated) continue;
-				// ditto copied the nanosecond mtime; the rename keeps it. Transcripts swap under
-				// the session publish lock, serializing against appends from any omp binary.
-				const unchanged = () => unchangedSinceSelection(candidate);
-				if (transcripts.has(candidate.path)) {
-					if (!storage.replaceSessionFileSync(candidate.path, copyPath, unchanged)) continue;
-				} else {
-					if (!unchanged()) continue;
-					fsSync.renameSync(copyPath, candidate.path);
-				}
+				// ditto copied the nanosecond mtime; only non-transcript artifacts reach this rename.
+				if (!unchangedSinceSelection(candidate)) continue;
+				fsSync.renameSync(copyPath, candidate.path);
 				recordCompressed(result, candidate, copied.blocks * 512);
 			} catch (error) {
 				result.errors.push(`${candidate.path}: ${errorMessage(error)}`);
