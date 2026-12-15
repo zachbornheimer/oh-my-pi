@@ -2171,7 +2171,8 @@ export class SessionManager {
 				this.#fileIsCurrent = false;
 				this.#rewriteRequired = true;
 				const { bytes, stamp } = body;
-				this.#confirmDeferredPublish(targetPath, () => {
+				const publishedPath = targetPath;
+				this.#confirmDeferredPublish(publishedPath, () => {
 					this.#recordFullRewrite(bytes);
 					if (this.#released) {
 						if (this.#entriesRecordedSince(stamp)?.length !== 0) this.#sealSupersededWaitingEntries = true;
@@ -2181,14 +2182,14 @@ export class SessionManager {
 					if (this.#atomicRewriteFenceEpoch === this.#diskEpoch) return;
 					if (
 						this.#entriesRecordedSince(stamp)?.length !== 0 &&
-						!this.#appendEntriesRecordedSince(targetPath, stamp)
+						!this.#appendEntriesRecordedSince(publishedPath, stamp)
 					) {
 						this.#fileIsCurrent = false;
 						this.#rewriteRequired = true;
 						this.#rewriteSynchronously();
 						return;
 					}
-					if (!this.#sessionFileRelocating || targetPath === this.#sessionFile) {
+					if (!this.#sessionFileRelocating || publishedPath === this.#sessionFile) {
 						this.#fileIsCurrent = true;
 						this.#rewriteRequired = false;
 					}
