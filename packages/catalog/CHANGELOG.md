@@ -13,6 +13,8 @@
 - Added the `supports-additional-tools` compatibility flag for GPT-5.4 and later on OpenAI, ChatGPT sign-in (`openai-codex`) and OpenCode Go, the hosts verified to pass `additional_tools` input items through
 
 ## [19.6.1] - 2026-12-14
+- Added Verda Inference provider: `/login verda` or `VERDA_INFERENCE_API_KEY`, with Kimi K3.1 Pro and DeepSeek V4.1 Flash 1017 ([#19496](https://github.com/can1357/oh-my-pi/pull/19496) by [@EzgiTastan](https://github.com/EzgiTastan))
+- Added `sort` (`price`, `throughput` or `latency`) to the `OpenRouterRouting` type.
 
 ### Fixed
 
