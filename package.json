@@ -165,6 +165,7 @@
 		"check-spoofed-versions": "bun scripts/check-spoofed-versions.ts"
 	},
 	"devDependencies": {
+		"@electric-sql/pglite": "0.5.17",
 		"@types/bun": "catalog:",
 		"lint-staged": "catalog:",
 		"oxfmt": "catalog:",
