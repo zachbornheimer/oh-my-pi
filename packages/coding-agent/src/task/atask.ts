@@ -282,6 +282,7 @@ export async function readAtaskTaskStatus(
 }
 
 export interface AtaskTaskAttachment {
+	executionCwd?: string;
 	backend?: "atask" | "local";
 	localTaskId?: string;
 	phase: "planned" | "running" | "failed" | "complete";
@@ -301,6 +302,7 @@ export async function readAtaskTaskState(
 	return state
 		? {
 				phase: state.phase,
+				executionCwd: state.executionCwd,
 				taskId: state.taskId,
 				nativeId: state.nativeId,
 				backend: state.backend,

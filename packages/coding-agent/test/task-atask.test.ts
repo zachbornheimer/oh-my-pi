@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { AsyncJobManager } from "../src/async";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -139,6 +140,48 @@ test("a grandchild task refuses absent checks and spawns with declared checks", 
 		discovery.mockRestore();
 	}
 });
+test("detached completion progress retains the owner execution basis", async () => {
+	process.env.ATASK_BIN = path.join(directory, "missing-atask");
+	const owner = path.join(directory, "detached-owner");
+	await fs.mkdir(owner);
+	const manager = new AsyncJobManager({ onJobComplete: () => {} });
+	const agent = testAgent();
+	const discovery = mockDiscovery([agent]);
+	const worker = spyOn(executorModule, "runSubprocess").mockImplementation(async input => {
+		await Bun.write(path.join(input.cwd, "evidence"), "detached");
+		return taskResult(input.id ?? "DetachedOwner", agent.name);
+	});
+	try {
+		const tool = await TaskTool.create(
+			taskSession(
+				{ "task.batch": false, "task.isolation.enabled": false },
+				{ cwd: directory, asyncJobManager: manager },
+			),
+		);
+		const result = await tool.execute("detached-cwd", {
+			name: "DetachedOwner",
+			agent: agent.name,
+			task: "Write evidence",
+			solutionSpace: "one edit",
+			cwd: owner,
+			proof: "run: test -f evidence",
+			regression: "run: test -s evidence",
+		});
+		const jobId = result.details?.async?.jobId;
+		expect(jobId).toBeDefined();
+		const job = manager.getJob(jobId!);
+		await job!.promise;
+		expect(job!.status).toBe("completed");
+		expect(job!.latestDetails?.progress).toMatchObject([
+			{ verification: { executionCwd: owner, status: "verified" } },
+		]);
+	} finally {
+		worker.mockRestore();
+		discovery.mockRestore();
+		await manager.dispose({ timeoutMs: 1000 });
+	}
+});
+
 function options(overrides: Partial<RunAtaskTaskOptions> = {}): RunAtaskTaskOptions {
 	return {
 		sessionId: "test-session",
@@ -296,6 +339,16 @@ test("an inherited parent claim is not reused in a different owning repository",
 		worker.mockRestore();
 		discovery.mockRestore();
 	}
+});
+
+test("a stored native task cannot be resumed under a different execution cwd", async () => {
+	process.env.ATASK_BIN = path.join(directory, "missing-atask");
+	const input = options({ proof: "run: true", regression: "run: true" });
+	await runAtaskTask(input, async () => "unused");
+	const other = path.join(directory, "other");
+	await fs.mkdir(other);
+	await expect(runAtaskTask({ ...input, cwd: other }, async () => "wrong")).rejects.toThrow("execution cwd changed");
+	expect(await Bun.file(await persistedStatePath()).json()).toMatchObject({ executionCwd: directory });
 });
 
 describe("authoritative atask native lifecycle", () => {
