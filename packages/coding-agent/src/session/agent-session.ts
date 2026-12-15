@@ -7684,6 +7684,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return this.#readStopObligationState().records;
 	}
 
+	/** `/obligations`: what is still owed plus what settled this session. Display only; no model reads it. */
+	get stopObligationState(): StopObligationState {
+		return this.#readStopObligationState();
+	}
+
 	/**
 	 * Cancel obligations on the user's explicit instruction (the `/obligations cancel` command). The issuing
 	 * hook hears of it on its next stop as `cancelled_obligations`. Never reachable from a model tool call.
@@ -7736,11 +7741,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			return false;
 		}
 		const generation = this.#promptGeneration;
-		// Every stop re-reads a blocked native task: a recheck reads atask's board without re-running the proof, and a
-		// first stop dispatches the task so its own checks decide. A completed task then reports no hold at all.
+		// Read the board even for one-shot assignments. A Stop isn't authority to relaunch their worker.
 		for (const { spec, result } of this.#nativeTasks.values()) {
 			if (result.status !== "blocked") continue;
-			await this.task(spec, this.#nativeTaskStopRecheck ? { refresh: false } : undefined);
+			await this.task(spec, { refresh: !this.#nativeTaskStopRecheck && spec.retryOnStop !== false });
 		}
 		const runner = this.#extensionRunner;
 		const outcome = await settleStopPass({
