@@ -14,7 +14,7 @@ import {
 	type SessionInfo,
 } from "../../../session/session-listing";
 import { sessionDirForCwd } from "../../../session/session-paths";
-import { FileSessionStorage } from "../../../session/session-storage";
+import { resolveSessionStorage } from "../../../session/session-storage-env";
 import { FuzzyQuery, FuzzyText } from "../../../utils/fuzzy";
 import { splitCardTitle } from "../../../utils/title-card";
 import {
@@ -170,7 +170,7 @@ export class HistoryMentions implements MentionPart {
 				const dir = sessionDirForCwd(cwd);
 				// Read before listing: a session created mid-listing must still count as a change.
 				const mtime = dirMtimeMs(dir);
-				const listing = await listSessionsForPicker(dir, new FileSessionStorage(), new Set());
+				const listing = await listSessionsForPicker(dir, await resolveSessionStorage(), new Set());
 				if (listing.sessions.length > 0 && this.#inflight?.promise === promise) {
 					this.#snapshot = { cwd, entries: toSummaries(listing.sessions) };
 				}
@@ -273,6 +273,7 @@ export class HistoryMentions implements MentionPart {
 	async queryAsync(q: MentionQuery, signal: AbortSignal): Promise<MentionSourceResult | null> {
 		const cwd = this.#host.getCwd();
 		if (signal.aborted) return null;
+		await resolveSessionStorage();
 		const snap = this.#isFresh(cwd) ? this.#snapshot : await this.#refresh(cwd);
 		if (signal.aborted || !snap) return null;
 		return this.#querySnapshot(q, snap, false);
