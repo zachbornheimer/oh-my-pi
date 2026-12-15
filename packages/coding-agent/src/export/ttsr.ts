@@ -558,6 +558,28 @@ class StreamBuffer {
 		this.#length += delta.length;
 	}
 
+	/** Re-evaluate on the complete stream only at interruption, including cross-chunk matches. */
+	acceptedParagraphs(conditions: readonly LinearRegExp[]): string {
+		const text = this.#text();
+		let first = Infinity;
+		for (const condition of conditions) {
+			condition.lastIndex = 0;
+			const match = condition.exec(text);
+			if (match) first = Math.min(first, match.index);
+		}
+		if (!Number.isFinite(first)) return "";
+		// A blank line inside a fenced example is not a paragraph boundary.
+		let end = 0;
+		let fence = "";
+		for (const line of text.slice(0, first).matchAll(/^([^\n]*)\n/gm)) {
+			const body = line[1].trim();
+			const marker = body.match(/^(\x60{3,}|~{3,})/)?.[1];
+			if (!fence && marker) fence = marker;
+			else if (fence && body.startsWith(fence) && marker === body) fence = "";
+			else if (!fence && !body) end = line.index + line[0].length;
+		}
+		return text.slice(0, end);
+	}
 	#text(): string {
 		if (this.#parts.length > 0) {
 			this.#joined += this.#parts.join("");
@@ -874,6 +896,20 @@ export class TtsrManager {
 		return false;
 	}
 
+	/** Only retain paragraphs preceding every matched text condition. */
+	acceptedParagraphs(context: TtsrMatchContext, rules: Rule[]): string {
+		if (context.source !== "text") return "";
+		const buffer = this.#streamBuffer(context);
+		let prefix: string | undefined;
+		for (const rule of rules) {
+			const entry = this.#rules.get(rule.name);
+			if (!entry) return "";
+			const safe = buffer.acceptedParagraphs(entry.conditions);
+			if (!safe) return "";
+			if (prefix === undefined || safe.length < prefix.length) prefix = safe;
+		}
+		return prefix ?? "";
+	}
 	#streamBuffer(context: TtsrMatchContext): StreamBuffer {
 		const bufferKey = this.#bufferKey(context);
 		let buffer = this.#buffers.get(bufferKey);
