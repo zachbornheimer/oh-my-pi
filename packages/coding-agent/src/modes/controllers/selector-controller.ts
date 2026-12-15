@@ -964,7 +964,7 @@ export class SelectorController {
 		}
 		try {
 			await this.#applySessionModel(model, `${model.provider}/${model.id}`, thinkingLevel, role);
-			if (speed) {
+			if (speed && routedModelsAreEqual(this.ctx.session.model, model)) {
 				this.ctx.session.setModelSpeed(speed);
 				this.ctx.statusLine.refresh();
 			}
