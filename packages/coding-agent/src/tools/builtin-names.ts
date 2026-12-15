@@ -11,8 +11,6 @@ export const BUILTIN_TOOL_NAMES = [
 	"eval",
 	"github",
 	"gitlab",
-	"glob",
-	"grep",
 	"find",
 	"lsp",
 	"checkpoint",
@@ -46,12 +44,9 @@ export const BUILTIN_TOOL_HELP: Record<BuiltinToolName, BuiltinToolHelp> = {
 	edit: { summary: "Edit files in place", defaultState: "on" },
 	write: { summary: "Create or overwrite files", defaultState: "on" },
 	bash: { summary: "Execute shell commands", defaultState: "on" },
-	grep: { summary: "Search file contents by regex", defaultState: "on" },
-	glob: { summary: "Find files by glob pattern", defaultState: "on" },
 	find: {
-		summary: "Find code by describing what it does",
-		defaultState: "detected",
-		detectedWhen: "a native judge model is available",
+		summary: "Search files by content regex, name/glob, or judged description",
+		defaultState: "on",
 	},
 	eval: { summary: "Run Python/JS cells with browser, computer, and binary-analysis helpers", defaultState: "on" },
 	task: { summary: "Launch subagents for parallel work", defaultState: "on" },
@@ -87,7 +82,7 @@ const CANONICAL_TOOL_NAMES: ReadonlySet<string> = new Set([...BUILTIN_TOOL_NAMES
 /** Canonicalize built-in IDs and legacy aliases. Leave plugin names unchanged. */
 export function normalizeToolName(name: string): string {
 	const lower = name.toLowerCase();
-	if (lower === "search") return "grep";
+	if (lower === "search" || lower === "grep" || lower === "glob") return "find";
 	return CANONICAL_TOOL_NAMES.has(lower) ? lower : name;
 }
 
@@ -105,8 +100,8 @@ const CLAUDE_CODE_TOOL_NAMES: ReadonlyMap<string, BuiltinToolName> = new Map([
 	["edit", "edit"],
 	["multiedit", "edit"],
 	["notebookedit", "edit"],
-	["glob", "glob"],
-	["grep", "grep"],
+	["glob", "find"],
+	["grep", "find"],
 	["websearch", "web_search"],
 	["todowrite", "todo"],
 	["todoread", "todo"],
