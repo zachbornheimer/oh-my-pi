@@ -21,21 +21,20 @@ import { requestsToolHelp, runToolCli, type ToolCliHost } from "./tool-cli";
 const PATH_ARGUMENT = /(?:^|_)(?:paths?|files?|dirs?|directory|cwd)$|[a-z](?:Paths?|Files?|Dirs?|Directory|Cwd)$/;
 
 /**
- * The first path argument the invocation supplies that may resolve against the session cwd. An omitted path
- * parameter is never checked: the call passes no path there, so a tool may leave it unset or pick a mode that
- * never reads it (`--file` omitted while `--directory` names the target). Explicitly non-local paths and values
- * with a scheme or host are exempt.
+ * The first argument that may resolve against the session cwd, including omitted path parameters
+ * whose defaults may use it. Explicitly non-local paths and values with a scheme or host are exempt.
  */
 function cwdRelativePathArgument(
 	args: Record<string, unknown>,
 	properties: Record<string, unknown> | undefined,
 ): string | undefined {
-	for (const key of Object.keys(args)) {
+	const keys = properties ? new Set([...Object.keys(properties), ...Object.keys(args)]) : Object.keys(args);
+	for (const key of keys) {
 		if (!PATH_ARGUMENT.test(key)) continue;
 		const property = properties?.[key];
 		if (isRecord(property) && property["x-omp-path"] === false) continue;
 		const value = args[key];
-		if (value === undefined) continue;
+		if (value === undefined) return `--${key} (omitted)`;
 		for (const item of Array.isArray(value) ? value : [value]) {
 			if (typeof item !== "string" || item === "" || path.isAbsolute(item) || item.startsWith("~")) continue;
 			if (/^[^/\\]*:/.test(item) || InternalUrlRouter.instance().canHandle(item)) continue;
