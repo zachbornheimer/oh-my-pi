@@ -166,6 +166,8 @@ export interface FileChangeReport {
 
 /** Parent-memory checks are never part of the model-facing task schema. */
 export interface NativeTaskSpec {
+	/** Explicit local owning repository; defaults to the parent cwd. */
+	cwd?: string;
 	name: string;
 	task: string;
 	proof: () => Promise<boolean>;
@@ -183,6 +185,8 @@ export interface NativeTaskOptions {
 }
 
 export interface NativeTaskResult {
+	/** Resolved local enrollment and check execution basis. */
+	executionCwd?: string;
 	backend?: "atask" | "local";
 	localTaskId?: string;
 	key: string;
