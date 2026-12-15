@@ -1,0 +1,4 @@
+# packages/catalog/src/models.json is a generated single-line catalog whose
+# providerHashes map holds 12-char base36 content hashes; they match the
+# generic-api-key rule. Suppressed by fingerprint (file:rule:line 1).
+packages/catalog/src/models.json:generic-api-key:1
