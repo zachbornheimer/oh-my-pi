@@ -157,6 +157,54 @@ export interface ModelControlsHost {
 /** Owns model selection, thinking effort, role cycling, and service tiers. */
 export class ModelControls {
 	readonly #host: ModelControlsHost;
+	#modelRole: string | undefined;
+	#roleResolution: string | undefined;
+	#bindingSessionId: string;
+	#bindingBranchRevision = -1;
+
+	#restoreRoleBinding(role?: string | null): void {
+		const entry = this.#host.sessionManager.getBranch().findLast(
+			entry => entry.type === "custom" && entry.customType === "model-role-binding",
+		);
+		const stored = entry?.type === "custom"
+			? entry.data as { role?: string | null; resolution?: string } | undefined
+			: undefined;
+		this.#modelRole = (role === undefined ? stored?.role : role) ?? undefined;
+		this.#bindingSessionId = this.#host.sessionId();
+		this.#bindingBranchRevision = this.#host.sessionManager.branchNavigationRevision;
+		this.#roleResolution = role === undefined ? stored?.resolution : this.#roleFingerprint();
+	}
+
+	#roleFingerprint(role = this.#modelRole): string | undefined {
+		if (!role) return undefined;
+		const resolved = this.resolveRoleModelWithThinking(role);
+		return resolved.model
+			? JSON.stringify([formatModelStringWithRouting(resolved.model), resolved.explicitThinkingLevel, resolved.thinkingLevel])
+			: undefined;
+	}
+
+	#bindRole(role: string | undefined, resolution?: string): void {
+		this.#modelRole = role;
+		this.#bindingSessionId = this.#host.sessionId();
+		this.#bindingBranchRevision = this.#host.sessionManager.branchNavigationRevision;
+		this.#roleResolution = resolution ?? this.#roleFingerprint();
+		this.#host.sessionManager.appendCustomEntry("model-role-binding", {
+			role: role ?? null, resolution: this.#roleResolution,
+		});
+	}
+
+	/** Reconcile at a new request boundary, never during a turn or its automatic retries. */
+	async reconcileRole(): Promise<void> {
+		if (this.#bindingSessionId !== this.#host.sessionId() ||
+			this.#bindingBranchRevision !== this.#host.sessionManager.branchNavigationRevision) this.#restoreRoleBinding();
+		const role = this.#modelRole;
+		if (!role) return;
+		const resolved = this.resolveRoleModelWithThinking(role);
+		if (!resolved.model) throw new Error(`Model role @${role} is unavailable${resolved.warning ? `: ${resolved.warning}` : "."}`);
+		// Fallback ownership survives until the resolved role assignment changes.
+		if (this.#roleFingerprint() === this.#roleResolution) return;
+		await this.applyRoleModel({ ...resolved, model: resolved.model, role });
+	}
 	#scopedModels: Array<{ model: Model; thinkingLevel?: ThinkingLevel }>;
 	#thinkingLevel: ThinkingLevel | undefined;
 	/** Hard per-session effort ceiling (e.g. a task spawn's `task.maxEffort` cap); recovery paths re-clamp to it. */
@@ -171,6 +219,7 @@ export class ModelControls {
 		host: ModelControlsHost,
 		options: {
 			scopedModels?: Array<{ model: Model; thinkingLevel?: ThinkingLevel }>;
+			modelRole?: string | null;
 			thinkingLevel?: ConfiguredThinkingLevel;
 			thinkingLevelCeiling?: ThinkingLevelCeiling;
 			serviceTierByFamily?: ServiceTierByFamily;
@@ -181,6 +230,9 @@ export class ModelControls {
 		this.#serviceTierByFamily = options.serviceTierByFamily ?? {};
 		this.#thinkingLevelCeiling = options.thinkingLevelCeiling;
 		this.restoreThinkingLevel(options.thinkingLevel);
+		this.#bindingSessionId = host.sessionId();
+		this.#restoreRoleBinding(options.modelRole);
+		if (options.modelRole !== undefined) this.#bindRole(options.modelRole ?? undefined);
 	}
 
 	get #model(): Model | undefined {
@@ -287,11 +339,14 @@ export class ModelControls {
 			throw new Error(`No API key for ${model.provider}/${model.id}`);
 		}
 
+		const selectedRole = options?.selector?.startsWith("@") ? options.selector.slice(1) : undefined;
+		const roleResolution = selectedRole ? this.#roleFingerprint(selectedRole) : undefined;
 		const targetModel = await this.#host.modelRegistry.refreshSelectedModelMetadata(model);
 
 		this.#host.modelRegistry.clearSuppressedSelector(formatModelStringWithRouting(targetModel));
 		this.#host.clearActiveRetryFallback();
 		await this.#host.setModelWithProviderSessionReset(targetModel);
+		this.#bindRole(selectedRole, roleResolution);
 		this.#host.sessionManager.appendModelChange(formatModelStringWithRouting(targetModel), role);
 		if (options?.persist) {
 			this.#host.settings.setModelRole(
@@ -341,6 +396,7 @@ export class ModelControls {
 		this.#host.modelRegistry.clearSuppressedSelector(formatModelStringWithRouting(targetModel));
 		this.#host.clearActiveRetryFallback();
 		await this.#host.setModelWithProviderSessionReset(targetModel, selection);
+		if (selection === "explicit") this.#bindRole(undefined);
 		// Identity, not object equality: the agent's resolver and metadata rebinds swap in refitted rows of the
 		// same model. Only a different model means another selection replaced this one during reconciliation.
 		const landed = routedModelsAreEqual(this.#model, targetModel);
@@ -444,7 +500,7 @@ export class ModelControls {
 	 * settings. Shared with role cycling and the plan-approval model slider.
 	 */
 	async applyRoleModel(entry: ResolvedRoleModel): Promise<void> {
-		await this.setModel(entry.model, entry.role);
+		await this.setModel(entry.model, entry.role, { selector: `@${entry.role}` });
 		if (entry.explicitThinkingLevel && entry.thinkingLevel !== undefined) {
 			this.setThinkingLevel(entry.thinkingLevel);
 		}
@@ -509,6 +565,7 @@ export class ModelControls {
 		this.#host.modelRegistry.clearSuppressedSelector(formatModelStringWithRouting(next.model));
 		this.#host.clearActiveRetryFallback();
 		await this.#host.setModelWithProviderSessionReset(next.model);
+		this.#bindRole(undefined);
 		this.#host.sessionManager.appendModelChange(formatModelStringWithRouting(next.model));
 		this.#host.settings.getStorage()?.recordModelUsage(`${next.model.provider}/${next.model.id}`);
 
@@ -540,6 +597,7 @@ export class ModelControls {
 		this.#host.modelRegistry.clearSuppressedSelector(formatModelStringWithRouting(nextModel));
 		this.#host.clearActiveRetryFallback();
 		await this.#host.setModelWithProviderSessionReset(nextModel);
+		this.#bindRole(undefined);
 		this.#host.sessionManager.appendModelChange(formatModelStringWithRouting(nextModel));
 		this.#host.settings.getStorage()?.recordModelUsage(`${nextModel.provider}/${nextModel.id}`);
 		// Re-apply the current thinking level (or auto) for the newly selected model
@@ -589,7 +647,7 @@ export class ModelControls {
 			);
 		if (!pick) return undefined;
 		try {
-			await this.setModel(pick, "default");
+			await this.setModel(pick, "default", role.model ? { selector: "@default" } : undefined);
 			if (role.model && role.explicitThinkingLevel && role.thinkingLevel !== undefined) {
 				this.setThinkingLevel(role.thinkingLevel);
 			}

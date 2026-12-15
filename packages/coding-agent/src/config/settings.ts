@@ -11,7 +11,7 @@
  */
 
 import { AsyncLocalStorage } from "node:async_hooks";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { roleDefaultModels } from "@oh-my-pi/pi-catalog/compat/behavior";
@@ -49,6 +49,7 @@ import {
 	type AnySetting,
 	all as allSettings,
 	bindEffects,
+	classifySettingReload,
 	inheritWarnings,
 	lookup as lookupSetting,
 	resetRegistryForTest,
@@ -176,11 +177,28 @@ type ProjectSettingsDiscovery = {
 	warningsSeen: Set<string>;
 };
 
-/** `strict` rejects on any unreadable layer; `keep-last-good` keeps each failed layer's previous value. */
-type PersistedReloadMode = "strict" | "keep-last-good";
+/** Layer refreshes serialized by Settings.#exclusive. */
+type LayerRefreshKind = "strict" | "watch" | "rescope";
 
-/** Layer refreshes serialized by `Settings.#exclusive`: disk reloads and cwd re-scopes. */
-type LayerRefreshKind = PersistedReloadMode | "rescope";
+/** Notifications never contain configured values or parser excerpts. */
+export type SettingsReloadResult = {
+	status: "applied" | "unchanged" | "deferred";
+	changedPaths: string[];
+	restartRequiredPaths: string[];
+	recovered: boolean;
+} | {
+	status: "rejected";
+	changedPaths: string[];
+	restartRequiredPaths: string[];
+	recovered: false;
+	error: { file: string; line?: number; message: string };
+};
+
+class SettingsCandidateError extends Error {
+	constructor(readonly file: string, readonly problem: unknown, readonly line?: number, readonly reason = "Invalid settings candidate") {
+		super(String(problem));
+	}
+}
 
 /** Quiet period after the last config-file change before reloading from disk. */
 const CONFIG_WATCH_DEBOUNCE_MS = 200;
@@ -408,13 +426,6 @@ export interface SettingsMirrorSource {
 	readonly storage?: AgentStorageApi | null;
 }
 
-/** A persisted layer re-read from disk: its new value, the file(s) it came from, and the read-side state it commits. */
-interface LayerRefresh {
-	layer: "global" | "project" | "configOverlay";
-	settings: RawSettings;
-	source: string;
-	commit(): void;
-}
 
 /**
  * Dotted-path prefixes that name settings groups (e.g. "tui" for "tui.*").
@@ -940,6 +951,12 @@ export class Settings {
 	#configPolls = new Map<string, () => void>();
 	/** Debounce timer for poll-triggered reloads. */
 	#watchReloadTimer?: NodeJS.Timeout;
+	#reloadDeferrals = new Set<object>();
+	#pendingReload = false;
+	#reloadRejected = false;
+	#lastReloadNotification: string | undefined;
+	#reloadListeners = new Set<(result: SettingsReloadResult) => void>();
+	#directoryWatches = new Map<string, fs.FSWatcher>();
 
 	/** Whether to persist changes */
 	#persist: boolean;
@@ -1640,6 +1657,7 @@ export class Settings {
 	 */
 	cancelPendingSaves(): void {
 		this.#savesCancelled = true;
+		this.setReloadDeferred(false);
 		this.stopWatching();
 		clearTimeout(this.#saveTimer);
 		this.#saveTimer = undefined;
@@ -1647,17 +1665,7 @@ export class Settings {
 		this.#projectSaveTimer = undefined;
 	}
 
-	/**
-	 * Apply on-disk edits live: stat-poll config.yml, the project settings
-	 * files, and `--config` overlays, and run a debounced keep-last-good reload
-	 * (a file that fails to parse or validate keeps its layer's last good
-	 * values; a single value this build cannot read keeps its last good value).
-	 * Each poll stats its path through every symlink, so atomic saves and
-	 * retargeted links surface like edits. Arming a poll also schedules one
-	 * reload, so edits that landed before it went live are not lost. Only the
-	 * persisting process-global instance watches; other instances ignore the
-	 * call. Stopped by {@link stopWatching} / {@link cancelPendingSaves}.
-	 */
+	/** Watch sources and parent directories; atomic replacements and symlinks remain observable. */
 	startWatching(): void {
 		if (this.#watchingFiles || !this.#persist || this.#savesCancelled || globalInstance !== this) return;
 		this.#watchingFiles = true;
@@ -1671,6 +1679,8 @@ export class Settings {
 		this.#watchReloadTimer = undefined;
 		for (const stop of this.#configPolls.values()) stop();
 		this.#configPolls.clear();
+		for (const watcher of this.#directoryWatches.values()) watcher.close();
+		this.#directoryWatches.clear();
 	}
 
 	/** Every current config source, resolved; missing ones are polled too, so their creation is seen. */
@@ -1691,6 +1701,24 @@ export class Settings {
 	#syncConfigPolls(): void {
 		if (!this.#watchingFiles) return;
 		const files = this.#configWatchPaths();
+		const directories = new Set([...files].map(file => path.dirname(file)));
+		for (const [directory, watcher] of this.#directoryWatches) {
+			if (directories.has(directory)) continue;
+			watcher.close();
+			this.#directoryWatches.delete(directory);
+		}
+		for (const directory of directories) {
+			if (this.#directoryWatches.has(directory) || !fs.existsSync(directory)) continue;
+			try {
+				const watcher = fs.watch(directory, { persistent: false }, (_event, filename) => {
+					if (!filename || files.has(path.join(directory, String(filename)))) this.#scheduleWatchReload();
+				});
+				watcher.on("error", () => { watcher.close(); this.#directoryWatches.delete(directory); });
+				this.#directoryWatches.set(directory, watcher);
+			} catch (error) {
+				if (!isEnoent(error)) logger.warn("Settings: directory watch unavailable; polling remains active", { path: directory });
+			}
+		}
 		for (const [file, stop] of this.#configPolls) {
 			if (files.has(file)) continue;
 			stop();
@@ -1724,9 +1752,9 @@ export class Settings {
 	async #reloadFromWatch(): Promise<void> {
 		if (!this.#watchingFiles) return;
 		try {
-			await this.#exclusive("keep-last-good", () => this.#reloadPersistedLayers("keep-last-good"));
-		} catch (error) {
-			logger.warn("Settings: failed to apply on-disk config change", { error: String(error) });
+			await this.#exclusive("watch", () => this.#reloadPersistedLayers());
+		} catch {
+			// The transaction owner already published a sanitized rejection.
 		}
 		// Sources may have appeared, moved, or vanished; re-target the polls.
 		this.#syncConfigPolls();
@@ -1842,7 +1870,7 @@ export class Settings {
 		}
 		if (options?.includeParents && this.#parent) await this.#parent.reloadFromDisk(options);
 		if (!this.#persist) return;
-		await this.#exclusive("strict", () => this.#reloadPersistedLayers("strict"));
+		await this.#exclusive("strict", () => this.#reloadPersistedLayers());
 	}
 
 	/**
@@ -1867,148 +1895,189 @@ export class Settings {
 		}
 	}
 
-	async #reloadPersistedLayers(mode: PersistedReloadMode): Promise<void> {
-		const keepLastGood = mode === "keep-last-good";
-		for (;;) {
-			try {
-				await this.flush();
-			} catch (error) {
-				// The failed writes stay pending for the next flush and are re-applied over the
-				// layers read below, so an unwritable config never blocks a reload or reverts them.
-				logger.warn("Settings: reloading over unsaved changes", { error: String(error) });
-			}
-			const mutationGeneration = this.#persistedMutationGeneration;
+	/** Each session owns a lease; an idle child cannot release another session's hold. */
+	setReloadDeferred(deferred: boolean, holder: object = this): void {
+		const owner = this.#reloadOwner();
+		if (deferred) owner.#reloadDeferrals.add(holder);
+		else owner.#reloadDeferrals.delete(holder);
+	}
 
-			const [globalResult, projectResult, overlayResult] = await Promise.allSettled([
-				this.#readExistingMainYaml(false),
-				this.#readProjectSettings(false, { rejectNewWarnings: keepLastGood }),
-				this.#readConfigOverlays(false),
-			]);
-			if (mutationGeneration !== this.#persistedMutationGeneration) continue;
-			for (const result of [globalResult, projectResult, overlayResult]) {
-				if (result.status === "fulfilled") continue;
-				if (!keepLastGood) throw result.reason;
-				logger.warn("Settings: keeping last good config; on-disk change failed to load", {
-					error: String(result.reason),
-				});
-			}
+	#reloadOwner(): Settings {
+		return this.#parent ? this.#parent.#reloadOwner() : this;
+	}
 
-			// A rejected global or overlay edit must not change which providers feed the project layer.
-			let layers = this.#ownLayers();
-			const adopted: LayerRefresh[] = [];
-			const adopt = (refresh: LayerRefresh): boolean => {
-				if (keepLastGood) this.#keepReadableValues(refresh.settings, layers[refresh.layer], refresh.source);
-				const trial: OwnLayers = { ...layers, [refresh.layer]: refresh.settings };
-				if (keepLastGood && !this.#acceptsLayers(trial, refresh.source)) return false;
-				layers = trial;
-				adopted.push(refresh);
-				return true;
+	onReloadResult(listener: (result: SettingsReloadResult) => void): () => void {
+		const owner = this.#reloadOwner();
+		if (owner === this) {
+			owner.#reloadListeners.add(listener);
+			return () => { owner.#reloadListeners.delete(listener); };
+		}
+		let previous = allSettings().map(setting => setting.get(this));
+		const forward = (result: SettingsReloadResult) => {
+			if (result.status !== "applied" && result.status !== "unchanged") { listener(result); return; }
+			const current = allSettings().map(setting => setting.get(this));
+			const changedPaths = result.changedPaths.filter(id => {
+				const index = allSettings().findIndex(setting => setting.id === id);
+				return index >= 0 && !settingValuesEqual(previous[index], current[index]);
+			});
+			previous = current;
+			listener({ ...result, changedPaths });
+		};
+		owner.#reloadListeners.add(forward);
+		return () => { owner.#reloadListeners.delete(forward); };
+	}
+	/** Re-read the latest candidate, but never interrupt another session sharing this owner. */
+	async flushPendingReload(holder: object = this): Promise<void> {
+		const owner = this.#reloadOwner();
+		if (!owner.#persist || (!owner.#pendingReload && !owner.#watchReloadTimer && !owner.#activeReload)) return;
+		if ([...owner.#reloadDeferrals].some(active => active !== holder)) return;
+		clearTimeout(owner.#watchReloadTimer);
+		owner.#watchReloadTimer = undefined;
+		try { await owner.#exclusive("watch", () => owner.#reloadPersistedLayers(holder)); }
+		catch { /* Rejection was published; requests retain the last good configuration. */ }
+	}
+
+	#reloadFingerprint(): string {
+		const hash = createHash("sha256");
+		for (const file of this.#configWatchPaths()) {
+			hash.update(file);
+			try { hash.update(fs.readFileSync(file)); }
+			catch (error) { hash.update(isEnoent(error) ? "missing" : "unreadable"); }
+		}
+		return hash.digest("hex");
+	}
+
+	#publishReload(result: SettingsReloadResult, fingerprint: string): void {
+		const identity = `${fingerprint}:${JSON.stringify(result)}`;
+		if (identity === this.#lastReloadNotification) return;
+		this.#lastReloadNotification = identity;
+		if (result.status === "rejected") logger.warn("Settings: keeping last good config; on-disk change rejected", result.error);
+		for (const listener of this.#reloadListeners) {
+			try { listener(result); }
+			catch { logger.warn("Settings: reload-result listener failed"); }
+		}
+	}
+
+	#validateReloadLayer(settings: RawSettings, source: string): void {
+		try {
+			const visit = (record: RawSettings, prefix = "") => {
+				for (const [key, raw] of Object.entries(record)) {
+					const id = prefix ? `${prefix}.${key}` : key;
+					const setting = lookupSetting(id);
+					if (setting) {
+						if (raw === null || raw === undefined) continue;
+						try {
+							setting.checkRaw(raw);
+							const value = configuredValue(settings, setting, this.#cwd);
+							if (value !== undefined && value !== null) setting.assertWritable(value);
+						} catch (error) {
+							throw new SettingsCandidateError(source, error, undefined, `Invalid ${setting.type} setting: ${id}`);
+						}
+					} else if (isRecord(raw)) visit(raw, id);
+					else if (Object.hasOwn(settingsGroupOnlyPrefixes(), id)) throw new Error(`Settings group ${id} must be a mapping`);
+				}
 			};
-			let activeConfigPath = this.#configPath;
-			if (globalResult.status === "fulfilled") {
+			visit(settings);
+		} catch (error) { throw error instanceof SettingsCandidateError ? error : new SettingsCandidateError(source, error); }
+	}
+
+	#retainStartupValues(before: RawSettings, candidate: RawSettings, restart: Set<string>, prefix = ""): void {
+		for (const key of new Set([...Object.keys(before), ...Object.keys(candidate)])) {
+			const id = prefix ? `${prefix}.${key}` : key;
+			const old = before[key], next = candidate[key];
+			if (settingValuesEqual(old, next)) continue;
+			if (!lookupSetting(id) && isRecord(old ?? next) && (old === undefined || isRecord(old)) && (next === undefined || isRecord(next))) {
+				const child = isRecord(next) ? { ...next } : {};
+				this.#retainStartupValues(isRecord(old) ? old : {}, child, restart, id);
+				if (Object.keys(child).length) setOwn(candidate, key, child); else delete candidate[key];
+			} else if (classifySettingReload(id) === "restart-required") {
+				restart.add(id);
+				if (Object.hasOwn(before, key)) setOwn(candidate, key, old); else delete candidate[key];
+			}
+		}
+	}
+
+	/** Manual and watched reloads share this whole-candidate read/validate/commit boundary. */
+	async #reloadPersistedLayers(boundary?: object): Promise<void> {
+		let fingerprint = this.#reloadFingerprint();
+		clearTimeout(this.#saveTimer);
+		this.#saveTimer = undefined;
+		clearTimeout(this.#projectSaveTimer);
+		this.#projectSaveTimer = undefined;
+		try {
+			for (let attempt = 0; attempt < 3; attempt++) {
+				const generation = this.#persistedMutationGeneration;
+				fingerprint = this.#reloadFingerprint();
+				const results = await Promise.allSettled([this.#readExistingMainYaml(false), this.#readProjectSettings(false, { rejectNewWarnings: true }), this.#readConfigOverlays(false)]);
+				if (generation !== this.#persistedMutationGeneration || fingerprint !== this.#reloadFingerprint()) {
+					if (attempt < 2) continue;
+					this.#pendingReload = true;
+					this.#scheduleWatchReload();
+					return;
+				}
+				const [globalResult, projectResult, overlayResult] = results;
+				for (const result of results) if (result.status === "rejected") throw result.reason;
+				if (globalResult.status !== "fulfilled" || projectResult.status !== "fulfilled" || overlayResult.status !== "fulfilled") return;
 				const { configPath } = globalResult.value;
-				// A config this instance moved aside as malformed reads as missing until a save
-				// recreates it; keep the last good layer instead of rebuilding it from pending writes.
 				const quarantined = this.#configPath !== null && this.#quarantinedYamlTargets.has(this.#configPath);
-				const settings = globalResult.value.settings ?? (quarantined ? structuredClone(this.#global) : {});
-				this.#applyPendingGlobalWrites(settings);
-				const accepted = adopt({
-					layer: "global",
-					settings,
-					source: configPath ?? path.join(this.#agentDir, MAIN_CONFIG_FILENAMES[0]),
-					commit: () => {
-						this.#configPath = configPath;
-					},
-				});
-				if (accepted) activeConfigPath = configPath;
-			}
-			if (overlayResult.status === "fulfilled") {
-				const overlay = this.#mergeConfigOverlays(overlayResult.value, layers.global, activeConfigPath);
-				adopt({
-					layer: "configOverlay",
-					settings: overlay.settings,
-					source: this.#configFiles.join(", "),
-					commit: () => {
-						this.#overlayShellPathSource = overlay.shellPathSource;
-						this.#writableOverlaySources = overlay.writableSources;
-					},
-				});
-			}
-			if (projectResult.status === "fulfilled") {
+				const global = globalResult.value.settings ?? (quarantined ? structuredClone(this.#global) : {});
+				this.#validateReloadLayer(global, configPath ?? this.#agentDir);
+				for (const source of overlayResult.value) this.#validateReloadLayer(source.settings, source.path);
+				this.#validateReloadLayer(projectResult.value.fileSettings, path.join(getProjectAgentDir(this.#cwd), "config.yml"));
+				for (const item of projectResult.value.items) this.#validateReloadLayer(item.data as RawSettings, item.path);
+				this.#applyPendingGlobalWrites(global);
+				const overlay = this.#mergeConfigOverlays(overlayResult.value, global, configPath);
+				let layers = { ...this.#ownLayers(), global, configOverlay: overlay.settings };
 				const project = this.#resolveProjectRead(projectResult.value, layers);
 				this.#applyPendingProjectWrites(project.settings);
-				const source = project.sourcePaths.join(", ") || getProjectAgentDir(this.#cwd);
-				const trial: OwnLayers = { ...layers, project: project.settings };
-				if (!keepLastGood || this.#acceptsLayers(trial, source)) {
-					layers = trial;
-					adopted.push({
-						layer: "project",
-						settings: project.settings,
-						source,
-						commit: () => this.#commitProjectRead(project),
-					});
+				layers = { ...layers, project: project.settings };
+				const settled = this.#settlePins(layers);
+				this.#validateAll(this.#mergeOverParent(this.#mergeOwnLayers(layers)), this.#cwd);
+				const restart = new Set<string>();
+				const previousLayers = this.#ownLayers();
+				for (const layer of ["global", "project", "configOverlay"] as const) {
+					layers[layer] = { ...layers[layer] };
+					this.#retainStartupValues(previousLayers[layer], layers[layer], restart);
 				}
+				const before = this.#mergedView(), after = this.#mergeOverParent(this.#mergeOwnLayers(layers));
+				const changedPaths = allSettings().filter(setting => !settingValuesEqual(configuredValue(before, setting, this.#cwd), configuredValue(after, setting, this.#cwd))).map(setting => setting.id);
+				if ([...this.#reloadDeferrals].some(holder => holder !== boundary)) {
+					this.#pendingReload = true;
+					this.#publishReload({ status: "deferred", changedPaths: [], restartRequiredPaths: [...restart], recovered: false }, fingerprint);
+					return;
+				}
+				const previous = this.#snapshot();
+				this.#configPath = configPath;
+				this.#overlayShellPathSource = overlay.shellPathSource;
+				this.#writableOverlaySources = overlay.writableSources;
+				this.#commitProjectRead(project);
+				this.#global = layers.global;
+				this.#project = layers.project;
+				this.#configOverlay = layers.configOverlay;
+				this.#overrides = layers.overrides;
+				for (const setting of settled) this.#softPins.delete(setting);
+				this.#pendingReload = false;
+				this.#rebuildMerged();
+				this.#fireChangesSince(previous);
+				// Rejected candidates never reach persistence, so invalid files remain untouched.
+				if (this.#modified.size || this.#modifiedGlobalModelRoles.size || this.#modifiedProjectModelRoles.size) {
+					try { await this.flush(); }
+					catch { /* Pending session writes remain active until a later save. */ }
+				}
+				const recovered = this.#reloadRejected;
+				this.#reloadRejected = false;
+				this.#publishReload({ status: changedPaths.length ? "applied" : "unchanged", changedPaths, restartRequiredPaths: [...restart], recovered }, fingerprint);
+				return;
 			}
-			const settled = this.#settlePins(layers);
-			if (!keepLastGood) this.#validateAll(this.#mergeOverParent(this.#mergeOwnLayers(layers)), this.#cwd);
-
-			const previous = this.#snapshot();
-			for (const refresh of adopted) refresh.commit();
-			this.#global = layers.global;
-			this.#project = layers.project;
-			this.#configOverlay = layers.configOverlay;
-			this.#overrides = layers.overrides;
-			for (const setting of settled) this.#softPins.delete(setting);
-			this.#rebuildMerged();
-			this.#fireChangesSince(previous);
-			return;
-		}
-	}
-
-	/**
-	 * Keeps, in a re-read layer `fresh`, the value the `live` layer holds for each setting whose new
-	 * on-disk value this build cannot read (an enum value a newer omp added, a wrong type) while its
-	 * old value was readable. Reading an unreadable value falls back to the default, so a config
-	 * written for another version would otherwise move a running session to a value neither config
-	 * chose — and rebuild every tool description and prompt derived from it, losing the session's
-	 * prompt cache. The file keeps the edit; instances loading it fresh read it as before.
-	 */
-	#keepReadableValues(fresh: RawSettings, live: RawSettings, source?: string): void {
-		for (const setting of allSettings()) {
-			const next = getByPath(fresh, setting.segments);
-			if (next === undefined || next === null || setting.accepts(next)) continue;
-			const kept = getByPath(live, setting.segments);
-			if (kept === undefined || kept === null || !setting.accepts(kept)) continue;
-			setByPath(fresh, setting.segments, structuredClone(kept), { copyParents: true });
-			if (source !== undefined) {
-				logger.warn("Settings: keeping last good value; on-disk value is invalid", {
-					path: source,
-					setting: setting.id,
-					value: next,
-					kept,
-				});
-			}
-		}
-	}
-
-	/**
-	 * Whether `layers`, as they would be committed (soft pins they configure dropped), pass every
-	 * definition's `validate` check; otherwise logs that the last good config stays, naming `source`.
-	 */
-	#acceptsLayers(layers: OwnLayers, source: string): boolean {
-		const committed = { ...layers };
-		this.#settlePins(committed);
-		try {
-			this.#validateAll(this.#mergeOverParent(this.#mergeOwnLayers(committed)), this.#cwd);
-			return true;
 		} catch (error) {
-			logger.warn("Settings: keeping last good config; on-disk change is invalid", {
-				path: source,
-				error: String(error),
-			});
-			return false;
+			this.#reloadRejected = true;
+			this.#pendingReload = false;
+			const problem = error instanceof SettingsCandidateError ? error : undefined;
+			this.#publishReload({ status: "rejected", changedPaths: [], restartRequiredPaths: [], recovered: false, error: { file: problem?.file ?? this.#configPath ?? this.#agentDir, ...(problem?.line ? { line: problem.line } : {}), message: problem?.reason ?? "Invalid settings candidate" } }, fingerprint);
+			throw error;
 		}
 	}
+
 
 	/**
 	 * Re-scope this instance to a new working directory *in place*: reload the
@@ -3075,12 +3144,12 @@ export class Settings {
 				return null;
 			case "loaded":
 				return result.settings;
-			case "invalid":
-				throw new Error(
-					`Settings config is invalid: ${filePath}${result.backupPath ? ` (moved to ${result.backupPath})` : ""}: ${String(result.error)}`,
-				);
+			case "invalid": {
+				const line = result.error instanceof SyntaxError ? (result.error as SyntaxError & { line?: number }).line : undefined;
+				throw new SettingsCandidateError(filePath, result.error, line, result.error instanceof SyntaxError ? "Invalid YAML" : "Settings document must be a mapping");
+			}
 			case "unreadable":
-				throw new Error(`Failed to read settings config ${filePath}: ${String(result.error)}`);
+				throw new SettingsCandidateError(filePath, result.error);
 		}
 	}
 
@@ -3270,8 +3339,14 @@ export class Settings {
 	async #readConfigOverlays(captureLegacyChangelogVersion = true): Promise<ConfigOverlaySource[]> {
 		const sources: ConfigOverlaySource[] = [];
 		for (const filePath of this.#configFiles) {
-			const settings = this.#migrateRawSettings(await readConfigOverlay(filePath), captureLegacyChangelogVersion);
-			sources.push({ path: filePath, settings });
+			try {
+				const settings = this.#migrateRawSettings(await readConfigOverlay(filePath), captureLegacyChangelogVersion);
+				sources.push({ path: filePath, settings });
+			} catch (error) {
+				const cause = error instanceof Error ? error.cause : undefined;
+				const line = cause instanceof SyntaxError ? (cause as SyntaxError & { line?: number }).line : undefined;
+				throw new SettingsCandidateError(filePath, error, line, cause instanceof SyntaxError ? "Invalid YAML" : "Invalid config overlay");
+			}
 		}
 		return sources;
 	}
@@ -3296,11 +3371,10 @@ export class Settings {
 		return { settings, shellPathSource, writableSources };
 	}
 
-	#writableConfigOverlay(global: RawSettings, source?: string): ConfigOverlayReadResult | undefined {
+	#writableConfigOverlay(global: RawSettings): ConfigOverlayReadResult | undefined {
 		if (!this.#writableOverlaySources) return undefined;
 		const overlay = this.#mergeConfigOverlays(this.#writableOverlaySources, global);
-		// Retain any last-good values kept by an earlier reload of the other overlays.
-		this.#keepReadableValues(overlay.settings, this.#configOverlay, source);
+		this.#retainStartupValues(this.#configOverlay, overlay.settings, new Set());
 		return overlay;
 	}
 
@@ -4671,10 +4745,12 @@ export class Settings {
 	 */
 	#adoptSavedGlobal(saved: RawSettings, source: string): void {
 		this.#applyPendingGlobalWrites(saved);
-		this.#keepReadableValues(saved, this.#global, source);
-		const overlay = this.#writableConfigOverlay(saved, source);
+		try { this.#validateReloadLayer(saved, source); }
+		catch { return; }
+		if (this.#reloadDeferrals.size) { this.#pendingReload = true; return; }
+		this.#retainStartupValues(this.#global, saved, new Set());
+		const overlay = this.#writableConfigOverlay(saved);
 		const layers = { ...this.#ownLayers(), global: saved, configOverlay: overlay?.settings ?? this.#configOverlay };
-		if (!this.#acceptsLayers(layers, source)) return;
 		const previous = this.#snapshot();
 		this.#global = saved;
 		this.#configOverlay = layers.configOverlay;
