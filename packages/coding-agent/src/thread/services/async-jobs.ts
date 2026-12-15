@@ -320,6 +320,7 @@ function serveManager(
 		},
 		getDeliveryState: (manager, filter, holdingOnly) => manager.getDeliveryState(filter, holdingOnly),
 		hasPendingDeliveries: (manager, filter) => manager.hasPendingDeliveries(filter),
+		isJobWatched: (manager, jobId) => manager.isJobWatched(jobId),
 		watchJobs: (manager, jobIds) => manager.watchJobs(jobIds),
 		unwatchJobs: (manager, jobIds) => manager.unwatchJobs(jobIds),
 		acknowledgeDeliveries: (manager, jobIds) => manager.acknowledgeDeliveries(jobIds),
