@@ -1,4 +1,13 @@
-import { afterEach, describe, expect, it, vi } from "bun:test";
+import * as ataskModule from "@oh-my-pi/pi-coding-agent/task/atask";
+import * as ataskRestoreModule from "@oh-my-pi/pi-coding-agent/task/atask-restore";
+const ROUTING_TASK_ID = "at-carry-routing-fixture";
+beforeEach(() => {
+	vi.spyOn(ataskRestoreModule, "recordAtaskTaskRestore").mockResolvedValue(undefined);
+	vi.spyOn(ataskModule, "runAtaskTask").mockImplementation(async (options, body) =>
+		body(options.task, options.cwd, options.taskId ?? ROUTING_TASK_ID, options.signal ?? new AbortController().signal),
+	);
+});
+import { beforeEach, afterEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import type { Context, Model, ProviderSessionState, SimpleStreamOptions } from "@oh-my-pi/pi-ai";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
@@ -195,7 +204,12 @@ describe("task sibling prompt-cache routing", () => {
 			if (!manager) throw new Error("Missing parent job manager");
 			inTask = true;
 			try {
-				const result = await taskTool(parent).execute(name, { name, task: `Review ${name}.`, outputSchema: {} });
+				const result = await taskTool(parent).execute(name, {
+					ataskId: ROUTING_TASK_ID,
+					name,
+					task: `Review ${name}.`,
+					outputSchema: {},
+				});
 				const id = result.details?.async?.jobId;
 				const job = id && manager.getJob(id);
 				if (!job) throw new Error(`Task did not register a job: ${JSON.stringify(result)}`);
