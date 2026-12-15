@@ -18,6 +18,7 @@ import { SessionManager } from "../session/session-manager";
 
 import { cfgSecretsEnabled, isSecretsPasteEnabled, isSecretsScannerEnabled } from "../secrets/settings";
 import { cfgShareRedactSecrets, cfgShareServerUrl, cfgShareStore } from "./settings";
+import { resolveSessionStorage } from "../session/session-storage-env";
 
 export default class Share extends Command {
 	static description = commandHelp.description;
@@ -47,7 +48,9 @@ export default class Share extends Command {
 		let sm: SessionManager | undefined;
 		if (sessionPath) {
 			try {
-				sm = await SessionManager.open(sessionPath, undefined, undefined, { throwIfMissing: true });
+				sm = await SessionManager.open(sessionPath, undefined, await resolveSessionStorage(), {
+					throwIfMissing: true,
+				});
 			} catch (err) {
 				if (!isEnoent(err)) throw err;
 			}
