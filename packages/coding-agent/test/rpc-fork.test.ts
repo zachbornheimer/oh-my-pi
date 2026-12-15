@@ -1,3 +1,4 @@
+import { SQL } from "bun";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
@@ -5,16 +6,10 @@ import * as path from "node:path";
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import { parseSessionEntries, type SessionHeader } from "@oh-my-pi/pi-coding-agent";
 import { RpcClient } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-client";
+import { SqlSessionStorage } from "@oh-my-pi/pi-coding-agent/session/sql-session-storage";
 import { removeWithRetries, withTimeout } from "@oh-my-pi/pi-utils";
 import { rejectionOf } from "./helpers/rejection";
 
-async function readSessionFile(sessionFile: string): Promise<{ header: SessionHeader; messageIds: string[] }> {
-	const entries = parseSessionEntries(await Bun.file(sessionFile).text());
-	return {
-		header: entries[0] as SessionHeader,
-		messageIds: entries.flatMap(entry => (entry.type === "message" ? [entry.id] : [])),
-	};
-}
 
 describe("RPC fork and tree navigation", () => {
 	let client: RpcClient;
@@ -38,6 +33,24 @@ describe("RPC fork and tree navigation", () => {
 		await removeWithRetries(ownDirectory);
 	});
 
+	// Read SQL headers as well as entries; get_entries intentionally omits headers.
+	async function readSessionFile(
+		sessionFile: string,
+	): Promise<{ header: SessionHeader; messageIds: string[]; content: string }> {
+		const sql = new SQL(`sqlite://${path.join(directory, "sessions.db")}`);
+		try {
+			const storage = await SqlSessionStorage.create({ client: sql });
+			const content = await storage.readText(sessionFile);
+			const entries = parseSessionEntries(content);
+			return {
+				header: entries[0] as SessionHeader,
+				messageIds: entries.flatMap(entry => (entry.type === "message" ? [entry.id] : [])),
+				content,
+			};
+		} finally {
+			await sql.close();
+		}
+	}
 	/** Starts the agent and runs two finished turns; returns the [user, assistant, user, assistant] message entry ids. */
 	async function seedTwoTurns(): Promise<string[]> {
 		await client.start();
@@ -58,6 +71,7 @@ describe("RPC fork and tree navigation", () => {
 		async (_case, length) => {
 			const ids = await seedTwoTurns();
 			const source = await client.getState();
+			const original = await readSessionFile(source.sessionFile!);
 			const entryId = length < ids.length ? ids[length - 1] : undefined;
 			expect(await client.fork(entryId)).toEqual({ cancelled: false });
 			const forked = await client.getState();
@@ -68,6 +82,7 @@ describe("RPC fork and tree navigation", () => {
 			expect(fork.messageIds).toEqual(ids.slice(0, length));
 			expect(fork.header.parentSession).toBe(entryId === undefined ? source.sessionId : source.sessionFile);
 			expect((await readSessionFile(source.sessionFile!)).messageIds).toEqual(ids);
+			expect((await readSessionFile(source.sessionFile!)).content).toBe(original.content);
 		},
 		30_000,
 	);
