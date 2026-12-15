@@ -74,12 +74,7 @@ import {
 	PRECISE_MAX_CORRECTIONS,
 	type PreciseStopVerdict,
 } from "./precise-stop-classifier";
-import {
-	assistantTurnProducedOutput,
-	isEmptyAssistantStop,
-	isEmptyErrorTurn,
-	operatorTitleText,
-} from "./messages";
+import { assistantTurnProducedOutput, isEmptyAssistantStop, isEmptyErrorTurn, operatorTitleText } from "./messages";
 import {
 	type ActiveRetryFallbackState,
 	calculateRetryBackoffDelayMs,
@@ -126,11 +121,7 @@ import {
 	unansweredPrompt,
 } from "./turn-transcript-tail";
 
-import {
-	cfgFeaturesUnexpectedStopDetection,
-	cfgRetry,
-	cfgRetryEnabled,
-} from "./settings";
+import { cfgFeaturesUnexpectedStopDetection, cfgRetry, cfgRetryEnabled } from "./settings";
 
 const UNEXPECTED_STOP_MAX_RETRIES = 3;
 // Gateway-routed judges can take ~12s (observed: bifrost judge YES at 12.2s
@@ -174,7 +165,6 @@ const GENERIC_ABORT_MESSAGES: Record<string, true> = {
 function hasNonWhitespace(value: string): boolean {
 	return NON_WHITESPACE_RE.test(value);
 }
-
 
 /** Result shape shared with automatic maintenance recovery. */
 export interface RecoveryCompactionResult {
@@ -2197,7 +2187,7 @@ export class TurnRecovery {
 	#getRetryFallbackResolutionContext(): RetryFallbackResolutionContext {
 		return {
 			chains: this.#getRetryFallbackChains(),
-			getModelRole: role => this.#requestRoles ? this.#requestRoles[role] : this.#host.settings.getModelRole(role),
+			getModelRole: role => (this.#requestRoles ? this.#requestRoles[role] : this.#host.settings.getModelRole(role)),
 			modelLookup: this.#host.modelRegistry,
 		};
 	}
@@ -3049,8 +3039,7 @@ export class TurnRecovery {
 				}
 				if (!apiKey) continue;
 				// Last read before the swap: the key is prepared, so nothing awaits between this and setModel.
-				if (this.#getRequestRetry().usageAwareFallback && !(await this.#candidateHasUsageRoom(candidate)))
-					continue;
+				if (this.#getRequestRetry().usageAwareFallback && !(await this.#candidateHasUsageRoom(candidate))) continue;
 				const previousEditMode = this.#host.resolveActiveEditMode();
 				const previousSystemPrompt = [...this.#host.agent.state.systemPrompt];
 				const previousTools = [...this.#host.agent.state.tools];
