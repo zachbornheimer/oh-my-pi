@@ -1,0 +1,11 @@
+auth "openscale" {
+	name "OpenScale"
+	login "api-key" {
+		auth-url "https://app.openscale.so/"
+		instructions "Copy your OpenScale API key from the dashboard"
+		prompt "Paste your OpenScale API key" placeholder="sk-openscale-..."
+		// OpenScale's `/v1/models` is public and accepts any bearer, so validate
+		// against a real inference request on the trial's primary model.
+		validate "chat-completions" label="OpenScale" base-url="https://api.openscale.so/v1" model="deepseek/deepseek-v4.1-flash"
+	}
+}
