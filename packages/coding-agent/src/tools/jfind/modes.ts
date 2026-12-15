@@ -1,6 +1,6 @@
 import { type } from "@oh-my-pi/omptype";
 import { ToolError } from "../tool-errors";
-import { hasGlobPathChars } from "../path-utils";
+import { hasGlobPathChars, isBareGlobArgument } from "../path-utils";
 import type { GrepToolInput } from "../grep";
 import type { GlobToolInput } from "../glob";
 
@@ -93,6 +93,10 @@ export function contentParams(params: FindToolInput): GrepToolInput {
 	return {
 		pattern: params.pattern ?? "",
 		...only("path", scopeWithGlob(params.path, params.glob)),
+		// The tool owns this `glob` argument, so its own spelling answers for
+		// depth: `*.ts` matches below the root, `src/*.ts` does not. The rule
+		// itself stays with the search-path resolver, which reads the flag.
+		...(isBareGlobArgument(params.glob) ? { globAnyDepth: true } : {}),
 		...only("case", params.case),
 		...only("gitignore", params.gitignore),
 		...only("skip", params.skip),

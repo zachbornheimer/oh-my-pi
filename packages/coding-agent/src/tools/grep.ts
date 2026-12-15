@@ -78,6 +78,7 @@ const searchSchema = type({
 	"case?": "boolean",
 	"gitignore?": "boolean",
 	"skip?": type("number").or("null"),
+	"globAnyDepth?": "boolean",
 });
 
 export type GrepToolInput = typeof searchSchema.infer;
@@ -649,7 +650,7 @@ export class GrepTool implements AgentTool<typeof searchSchema, GrepToolDetails>
 		_onUpdate?: AgentToolUpdateCallback<GrepToolDetails>,
 		_toolContext?: AgentToolContext,
 	): Promise<AgentToolResult<GrepToolDetails>> {
-		const { pattern, path: rawPath, case: caseSensitive, gitignore, skip } = params;
+		const { pattern, path: rawPath, case: caseSensitive, gitignore, skip, globAnyDepth } = params;
 
 		return untilAborted(signal, async () => {
 			// Preserve the pattern verbatim — leading/trailing whitespace is
@@ -741,6 +742,7 @@ export class GrepTool implements AgentTool<typeof searchSchema, GrepToolDetails>
 					surfaceExactFilePaths: true,
 					fanOutFileTargets: true,
 					multipathStatHint: " (`path` list entries must each exist relative to cwd)",
+					globAnyDepth: globAnyDepth === true,
 				});
 				const { searchPath, isDirectory, multiTargets, exactFilePaths, missingPaths, globFilter } = scope;
 				const immutableSourcePaths = scope.immutableSourcePaths;
