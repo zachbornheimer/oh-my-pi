@@ -7,11 +7,7 @@
  * repeating a call that already ran. This module answers them and changes
  * nothing.
  */
-import {
-	type AgentMessage,
-	isExcludedFromContext,
-	isSyntheticToolResultMessage,
-} from "@oh-my-pi/pi-agent-core";
+import { type AgentMessage, isExcludedFromContext, isSyntheticToolResultMessage } from "@oh-my-pi/pi-agent-core";
 import { shouldDropTruncatedThinkingOnlyAssistant } from "@oh-my-pi/pi-ai/providers/transform-messages";
 import { isEvalStateContext } from "../eval/state";
 import { isUserAuthoredMessage } from "./messages";
