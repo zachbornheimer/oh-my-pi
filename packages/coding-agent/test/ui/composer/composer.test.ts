@@ -184,6 +184,27 @@ describe("extension hooks", () => {
 			remove();
 		}
 	});
+	test("a draft-surface handler sees keys while an overlay owns the composer", () => {
+		const { composer } = make({ text: "draft" });
+		const seen: string[] = [];
+		const remove = composer.addKeyHandler(
+			key => {
+				seen.push(key.id);
+				return key.id === "x";
+			},
+			{ onDraft: true },
+		);
+		expect(composer.handleDraftKey({ id: "x", kind: "press", raw: "x" })).toBe(true);
+		expect(seen).toEqual(["x"]);
+		expect(composer.text()).toBe("draft");
+		remove();
+	});
+	test("the app's own key handlers stay off the draft surface", () => {
+		const { composer } = make({ text: "draft" });
+		const remove = composer.addKeyHandler(key => key.id === "x");
+		expect(composer.handleDraftKey({ id: "x", kind: "press", raw: "x" })).toBe(false);
+		remove();
+	});
 });
 
 test("undo: typing is one step per word and its blanks; ctrl+- undoes it", () => {
