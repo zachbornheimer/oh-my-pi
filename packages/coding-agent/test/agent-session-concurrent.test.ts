@@ -450,6 +450,21 @@ describe("AgentSession concurrent prompt guard", () => {
 		if (text) expect(mentions(mock.calls[1]?.context.messages, text)).toBe(true);
 	});
 
+	it("resets the session_stop continuation cap after a new human prompt", async () => {
+		const mock = doneModel();
+		const extensionRunner = fakeRunner("session_stop", {
+			emitSessionStop: vi.fn(() => Promise.resolve({ decision: "block", reason: "Run another pass." })),
+		});
+		const s = start({ agent: mockAgent(mock), extensionRunner });
+		await s.prompt("First message");
+		await s.waitForIdle();
+		expect(mock.calls).toHaveLength(9);
+		expect(extensionRunner.emitSessionStop).toHaveBeenCalledTimes(9);
+		await s.prompt("Second message");
+		await s.waitForIdle();
+		expect(mock.calls).toHaveLength(18);
+		expect(extensionRunner.emitSessionStop).toHaveBeenCalledTimes(18);
+	});
 	it("reports streaming while a tool is still executing", async () => {
 		const started = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();

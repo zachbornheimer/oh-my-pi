@@ -169,6 +169,7 @@ describe("restoreSession (omp --restore)", () => {
 			sessionManager: active,
 			asyncJobManager: manager,
 			settings: Settings.isolated(),
+			parkedToolCalls: () => [],
 			restoreInterruptedTurn: restoreTurn,
 		} as unknown as AgentSession;
 
@@ -229,6 +230,7 @@ describe("restoreSession (omp --restore)", () => {
 			sessionManager: active,
 			asyncJobManager: manager,
 			settings: Settings.isolated(),
+			parkedToolCalls: () => [],
 			restoreInterruptedTurn: async () => false,
 		} as unknown as AgentSession;
 
@@ -265,6 +267,7 @@ describe("restoreSession (omp --restore)", () => {
 			sessionManager: active,
 			asyncJobManager: manager,
 			settings: Settings.isolated(),
+			parkedToolCalls: () => [],
 			restoreInterruptedTurn: restoreTurn,
 		} as unknown as AgentSession;
 
@@ -294,11 +297,11 @@ describe("restoreSession (omp --restore)", () => {
 		const first = await SessionManager.open(mainFile);
 		recordSessionActivation(first);
 		const result = taskResult("Cut", "Cut", { agentSource: "user", task: "Cut task", output: "done" });
-const pending = Promise.withResolvers<typeof result>();
+		const pending = Promise.withResolvers<typeof result>();
 		const started = Promise.withResolvers<void>();
 		const followUp = vi
 			.spyOn(executorModule, "runSubagentFollowUpTurn")
-.mockImplementationOnce(() => {
+			.mockImplementationOnce(() => {
 				started.resolve();
 				return pending.promise;
 			})
@@ -308,6 +311,7 @@ const pending = Promise.withResolvers<typeof result>();
 			sessionManager: first,
 			asyncJobManager: manager,
 			settings: Settings.isolated(),
+			parkedToolCalls: () => [],
 			restoreInterruptedTurn: async () => false,
 		} as unknown as AgentSession;
 		try {
@@ -326,6 +330,7 @@ const pending = Promise.withResolvers<typeof result>();
 					sessionManager: second,
 					asyncJobManager: manager,
 					settings: Settings.isolated(),
+					parkedToolCalls: () => [],
 					restoreInterruptedTurn: async () => false,
 				} as unknown as AgentSession;
 				expect((await restoreSession(secondRun)).subagents).toEqual(["Cut"]);
@@ -399,6 +404,7 @@ const pending = Promise.withResolvers<typeof result>();
 		const session = {
 			sessionManager: { getSessionFile: () => mainFile, getEntries: () => main.getEntries() },
 			asyncJobManager: manager,
+			parkedToolCalls: () => [],
 			restoreInterruptedTurn: async () => true,
 		} as unknown as AgentSession;
 
