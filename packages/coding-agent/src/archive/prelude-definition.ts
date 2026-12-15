@@ -9,17 +9,8 @@ import type { ToolSession } from "../tools";
 import { resolveToCwd } from "../tools/path-utils";
 import { cfgArchiveEnabled } from "../tools/settings";
 import type { TranscriptRegexFlags } from "@oh-my-pi/pi-natives";
-import { type ActivityScope, archiveCalls, archiveGrep, archiveMessages, archiveStats } from "./activity";
-import {
-	type ArchiveView,
-	archiveProjects,
-	archivePrompts,
-	archiveRecaps,
-	archiveSearch,
-	archiveSession,
-	archiveSessions,
-} from "./archive";
-import { archiveTranscript } from "./transcript";
+import { type ActivityScope, archiveCalls, archiveGrep, archiveStats } from "./activity";
+import { type ArchiveView, archiveRecaps } from "./archive";
 import archiveJavascript from "./prelude.js" with { type: "text" };
 import archivePython from "./prelude.py" with { type: "text" };
 
@@ -154,77 +145,62 @@ function toolList(tool: string | string[] | undefined): string[] | undefined {
 async function archiveView(
 	params: ArchiveParams,
 	cwd: string,
+	durable: NeonArchive,
 	signal?: AbortSignal,
-	durable?: NeonArchive,
 ): Promise<ArchiveView<unknown>> {
-	// A session id prefix as given, or a `.jsonl` transcript path resolved against the cwd.
 	const ref = (id: string) => (id.endsWith(".jsonl") ? resolveToCwd(id, cwd) : id);
-	// A transcript is bounded by its character budget, not a record limit.
-	if (params.action === "transcript") {
-		const budget = params.budget ?? DEFAULT_TRANSCRIPT_BUDGET;
-		if (durable)
-			return durable.transcript(ref(params.id), {
-				budget,
-				detail: params.detail ?? "auto",
-				turns: params.turns,
-				window: resolveWindow(params),
-				signal,
-			});
-		return archiveTranscript(ref(params.id), {
-			budget,
+	if (params.action === "transcript")
+		return durable.transcript(ref(params.id), {
+			budget: params.budget ?? DEFAULT_TRANSCRIPT_BUDGET,
 			detail: params.detail ?? "auto",
 			turns: params.turns,
 			window: resolveWindow(params),
 			signal,
 		});
-	}
 	const count = params.limit ?? DEFAULT_LIMIT;
 	if (params.action === "projects")
-		return durable
-			? durable.projects({ cwd: undefined, window: resolveWindow(params), limit: count })
-			: archiveProjects(count, resolveWindow(params));
-	if (params.action === "session")
-		return durable ? durable.session(ref(params.id), count) : archiveSession(ref(params.id), count);
+		return durable.projects({ cwd: undefined, window: resolveWindow(params), limit: count });
+	if (params.action === "session") return durable.session(ref(params.id), count);
 	if (params.action === "messages")
-		if (durable)
-			return durable.messages(ref(params.id), {
-				kinds: params.kinds,
-				window: resolveWindow(params),
-				limit: count,
-				signal,
-			});
-	if (params.action === "messages")
-		return archiveMessages(ref(params.id), {
+		return durable.messages(ref(params.id), {
 			kinds: params.kinds,
 			window: resolveWindow(params),
 			limit: count,
 			signal,
 		});
-	// Omitted `project` means the session's own working directory, `"*"` every project, anything else a path.
-	const scope = (): ActivityScope => ({
+	const scope: ActivityScope = {
 		cwd: params.project === "*" ? undefined : params.project === undefined ? cwd : resolveToCwd(params.project, cwd),
 		window: resolveWindow(params),
 		limit: count,
 		subagents: "subagents" in params && params.subagents === true,
-	});
+	};
 	switch (params.action) {
 		case "sessions":
-			return durable ? durable.sessions(scope()) : archiveSessions(scope());
+			return durable.sessions(scope);
 		case "prompts":
-			return durable ? durable.prompts(params.query, scope()) : archivePrompts(params.query, scope());
+			return durable.prompts(params.query, scope);
 		case "search":
-			return durable ? durable.search(params.query, scope()) : archiveSearch(params.query, scope());
+			return durable.search(params.query, scope);
 		case "recaps":
-			return archiveRecaps(scope());
+			return archiveRecaps(scope);
 		case "grep": {
-			const sources = params.sources ?? ["user", "assistant", "thinking", "args", "result"];
-			const options = { sources, tools: toolList(params.tool) };
-			return archiveGrep(params.pattern, regexFlags(params.flags), options, scope(), signal);
+			const options = {
+				sources: params.sources ?? (["user", "assistant", "thinking", "args", "result"] as const),
+				tools: toolList(params.tool),
+			};
+			const flags = regexFlags(params.flags);
+			return durable.activity(scope, transcripts =>
+				archiveGrep(params.pattern, flags, options, scope, signal, transcripts),
+			);
 		}
 	}
 	const filter = { tools: toolList(params.tool), args: params.match, result: params.result, error: params.error };
-	if (params.action === "calls") return archiveCalls(filter, regexFlags(params.flags), scope(), signal);
-	return archiveStats(params.by ?? "tool", filter, regexFlags(params.flags), scope(), signal);
+	const flags = regexFlags(params.flags);
+	if (params.action === "calls")
+		return durable.activity(scope, transcripts => archiveCalls(filter, flags, scope, signal, transcripts));
+	return durable.activity(scope, transcripts =>
+		archiveStats(params.by ?? "tool", filter, flags, scope, signal, transcripts),
+	);
 }
 
 /** Status-tree line for a completed archive call: `archive.search("retry")`, `archive.sessions(*)`. */
@@ -245,10 +221,7 @@ function describeArchiveCall(parameters: unknown): string | undefined {
  * Create the read-only archive prelude: prompt history, recent projects, past
  * sessions, recaps, session search, and tool-call activity.
  */
-export function createArchivePrelude(
-	session: ToolSession,
-	database?: ArchiveDatabase | "local",
-): HostEvalPreludeDefinition {
+export function createArchivePrelude(session: ToolSession, database?: ArchiveDatabase): HostEvalPreludeDefinition {
 	return {
 		name: "archive",
 		documentation: archiveDocumentation,
@@ -261,16 +234,10 @@ export function createArchivePrelude(
 			const parsed = paramsSchema(parameters);
 			if (parsed instanceof type.errors)
 				throw new ToolError(`archive received invalid arguments: ${parsed.summary}`);
-			const read = (durable?: NeonArchive) => archiveView(parsed, session.cwd, context.signal, durable);
+			const read = (durable: NeonArchive) => archiveView(parsed, session.cwd, durable, context.signal);
 			const dsn = process.env.SESSIONS_DB_URL?.trim();
-			const view =
-				database === "local"
-					? await read()
-					: database
-						? await read(new NeonArchive(database))
-						: dsn
-							? await withNeonArchive(dsn, read)
-							: await read();
+			if (!database && !dsn) throw new ToolError("Reading durable archive requires SESSIONS_DB_URL");
+			const view = database ? await read(new NeonArchive(database)) : await withNeonArchive(dsn!, read);
 			return { content: [{ type: "text", text: view.text }], details: view.records };
 		},
 		status: describeArchiveCall,

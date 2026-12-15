@@ -114,6 +114,12 @@ it("reports missing projection coverage instead of returning a false empty searc
 		prelude.invoke({ action: "search", query: "rewrite", project: "*" }, { session, toolCallId: "missing" }),
 	).rejects.toThrow("coverage is incomplete");
 });
+it("rejects an unconfigured archive instead of reading ambient local transcripts", async () => {
+	const session = { cwd: "/work", settings: Settings.isolated() } as unknown as ToolSession;
+	await expect(
+		createArchivePrelude(session).invoke({ action: "calls" }, { session, toolCallId: "unconfigured" }),
+	).rejects.toThrow("requires SESSIONS_DB_URL");
+});
 it("does not hide a configured database outage behind local history", async () => {
 	const session = { cwd: "/work", settings: Settings.isolated() } as unknown as ToolSession;
 	const prelude = createArchivePrelude(session, {
@@ -121,7 +127,12 @@ it("does not hide a configured database outage behind local history", async () =
 			throw new Error("database unavailable");
 		},
 	});
-	await expect(
-		prelude.invoke({ action: "sessions", project: "*" }, { session, toolCallId: "outage" }),
-	).rejects.toThrow("database unavailable");
+	for (const action of ["sessions", "calls", "grep", "stats"]) {
+		await expect(
+			prelude.invoke(
+				{ action, project: "*", ...(action === "grep" ? { pattern: "x" } : {}) },
+				{ session, toolCallId: "outage" },
+			),
+		).rejects.toThrow("database unavailable");
+	}
 });

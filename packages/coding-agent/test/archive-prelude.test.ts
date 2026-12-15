@@ -1,3 +1,6 @@
+import { PGlite } from "@electric-sql/pglite";
+import { installArchiveIndex } from "../src/archive/archive-index";
+import type { ArchiveDatabase } from "../src/archive/neon-archive";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -20,13 +23,7 @@ import type {
 import { createArchivePrelude } from "@oh-my-pi/pi-coding-agent/archive/prelude-definition";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { HistoryStorage } from "@oh-my-pi/pi-coding-agent/session/history-storage";
-import {
-	closeSessionIndex,
-	recordSessionRecap,
-	recordSessionTitle,
-} from "@oh-my-pi/pi-coding-agent/session/session-index";
-import { sessionDirForCwd } from "@oh-my-pi/pi-coding-agent/session/session-paths";
-import { syncTranscripts } from "@oh-my-pi/pi-coding-agent/daemon/modules/transcripts";
+import { closeSessionIndex, recordSessionRecap } from "@oh-my-pi/pi-coding-agent/session/session-index";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import { getConfigRootDir, removeSyncWithRetries, setAgentDir } from "@oh-my-pi/pi-utils";
 
@@ -34,6 +31,24 @@ const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
 let root: string;
 let app: string;
 let lib: string;
+let db: PGlite;
+let database: ArchiveDatabase;
+const stored = new Map<string, { lines: string[]; mtime: number; tail: string }>();
+
+async function flushTranscripts() {
+	for (const [file, { lines, mtime, tail }] of stored) {
+		await db.query(
+			"INSERT INTO omp_session_files(path,content,byte_len,mtime_ms) VALUES($1,$2,$3,$4) ON CONFLICT(path) DO UPDATE SET content=excluded.content,byte_len=excluded.byte_len,mtime_ms=excluded.mtime_ms",
+			[file, tail, lines.join("").length + tail.length, mtime],
+		);
+		for (const [index, line] of lines.entries())
+			await db.query(
+				"INSERT INTO omp_session_files_entries VALUES($1,$2,$3) ON CONFLICT(path,seq) DO UPDATE SET line=excluded.line",
+				[file, index + 1, line],
+			);
+	}
+	stored.clear();
+}
 
 const at = (minute: number) => `2024-06-01T10:${String(minute).padStart(2, "0")}:00.000Z`;
 let nextEntry = 0;
@@ -57,7 +72,7 @@ const toolCall = (id: string, name: string, args: Record<string, unknown>) => ({
 const toolResult = (time: string, callId: string, tool: string, text: string, isError = false) =>
 	entry(time, { role: "toolResult", toolCallId: callId, toolName: tool, content: [{ type: "text", text }], isError });
 
-/** Writes a transcript at `file`; its header carries `start` and its mtime is `mtime` (default: last entry's time). */
+/** Stages durable append rows and a catalog mtime without creating a local transcript. */
 function writeTranscript(
 	file: string,
 	id: string,
@@ -66,14 +81,16 @@ function writeTranscript(
 	start = entries[0]?.timestamp ?? at(0),
 	mtime = entries.at(-1)?.timestamp ?? start,
 ): string {
-	fs.mkdirSync(path.dirname(file), { recursive: true });
 	const header = { type: "session", version: 3, id, timestamp: start, cwd };
-	fs.writeFileSync(file, `${[header, ...entries].map(line => JSON.stringify(line)).join("\n")}\n`);
-	fs.utimesSync(file, new Date(mtime), new Date(mtime));
+	stored.set(file, {
+		lines: [header, ...entries].map(line => JSON.stringify(line) + "\n"),
+		mtime: Date.parse(mtime),
+		tail: "",
+	});
 	return file;
 }
 
-/** Writes a session of `cwd` started (and last modified) at `at` with an id starting `label`; returns the id. */
+/** Stages a session of `cwd`; app labels share an id prefix for ambiguity coverage. */
 function writeSession(
 	cwd: string,
 	label: string,
@@ -81,22 +98,44 @@ function writeSession(
 	options: { prompt?: string; reply?: string; toolOutput?: string } = {},
 ): string {
 	const later = new Date(Date.parse(time) + 1000).toISOString();
-	const id = `${label}-${crypto.randomUUID()}`;
+	const id = `${label.startsWith("app-") ? "aaaaaaaa" : "bbbbbbbb"}-${crypto.randomUUID().slice(9)}`;
 	const entries = [];
 	if (options.prompt) entries.push(user(time, options.prompt));
 	if (options.reply) entries.push(assistant(later, [{ type: "text", text: options.reply }]));
 	if (options.toolOutput) entries.push(toolResult(later, "c1", "bash", options.toolOutput));
-	writeTranscript(path.join(sessionDirForCwd(cwd), `${Date.parse(time)}_${id}.jsonl`), id, cwd, entries, time, time);
+	writeTranscript(
+		path.join("/Users/archive-fixture/.omp/sessions", path.basename(cwd), `${Date.parse(time)}_${id}.jsonl`),
+		id,
+		cwd,
+		entries,
+		time,
+		time,
+	);
 	return id;
 }
 
 async function call<T>(params: Record<string, unknown>, cwd = app): Promise<T> {
 	const session = { cwd, settings: Settings.isolated() } as unknown as ToolSession;
-	const result = await createArchivePrelude(session).invoke(params, { session, toolCallId: "archive-test" });
+	await flushTranscripts();
+	const result = await createArchivePrelude(session, database).invoke(params, { session, toolCallId: "archive-test" });
 	return result.details as T;
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+	db = new PGlite();
+	database = {
+		async unsafe(sql, values = []) {
+			if (!values.length) {
+				await db.exec(sql);
+				return [];
+			}
+			return (await db.query(sql, values)).rows;
+		},
+	};
+	await db.exec(
+		"CREATE TABLE omp_session_files(path text PRIMARY KEY,content text NOT NULL,byte_len bigint NOT NULL,mtime_ms bigint NOT NULL,title text);CREATE TABLE omp_session_files_entries(path text,seq bigint,line text,PRIMARY KEY(path,seq));",
+	);
+	await installArchiveIndex(database);
 	root = fs.mkdtempSync(path.join(os.tmpdir(), "omp-archive-"));
 	app = path.join(root, "app");
 	lib = path.join(root, "lib");
@@ -105,7 +144,9 @@ beforeEach(() => {
 	setAgentDir(path.join(root, "agent"));
 });
 
-afterEach(() => {
+afterEach(async () => {
+	stored.clear();
+	await db.close();
 	HistoryStorage.close();
 	closeSessionIndex();
 	if (originalAgentDir) {
@@ -140,7 +181,7 @@ describe("archive prelude", () => {
 	it("lists projects by last real activity, skipping projects with only empty sessions", async () => {
 		const projects = await call<ArchiveProject[]>({ action: "projects" });
 		expect(projects.map(project => [project.path, project.sessions, project.latest.id])).toEqual([
-			[app, 3, newApp],
+			[app, 2, newApp],
 			[lib, 1, libSession],
 		]);
 		expect(projects[0].latest.recap).toBe("second recap");
@@ -162,16 +203,22 @@ describe("archive prelude", () => {
 	});
 
 	it("resolves a session by id prefix with its full recap journal and its own prompts", async () => {
-		const detail = await call<ArchiveSessionDetail>({ action: "session", id: "app-new" });
+		const detail = await call<ArchiveSessionDetail>({ action: "session", id: newApp.slice(0, 13) });
 		expect(detail.id).toBe(newApp);
 		expect(detail.recaps.map(recap => recap.text)).toEqual(["first recap", "second recap"]);
-		expect(detail.prompts.map(prompt => prompt.text)).toEqual(["deploy the archive"]);
-		await expect(call({ action: "session", id: "app-" })).rejects.toThrow("matches 3 sessions");
+		expect(detail.prompts.map(prompt => [prompt.text, prompt.session])).toEqual([["fix login", newApp]]);
+		await expect(call({ action: "session", id: "aaaaaaaa" })).rejects.toThrow("matches 3 stored sessions");
 	});
 
 	it("reads and searches prompt history within the requested project", async () => {
 		const texts = (prompts: ArchivePrompt[]) => prompts.map(prompt => prompt.text);
-		expect(texts(await call({ action: "prompts" }))).toEqual(["unrelated", "deploy the archive"]);
+		const prompts = await call<ArchivePrompt[]>({ action: "prompts" });
+		expect(prompts.map(prompt => [prompt.text, prompt.session, prompt.project])).toEqual([
+			["unrelated", oldApp, app],
+			["deploy the archive", newApp, app],
+			["fix login", newApp, app],
+			["old work", oldApp, app],
+		]);
 		expect(texts(await call({ action: "prompts", query: "archive" }))).toEqual(["deploy the archive"]);
 		expect(texts(await call({ action: "prompts", query: "archive", project: "*" }))).toEqual([
 			"archive cleanup",
@@ -188,10 +235,15 @@ describe("archive prelude", () => {
 			reply: "The typescript-edit-benchmark finished: 41 of 50 passed.",
 			toolOutput: "secret tool payload",
 		});
-		recordSessionTitle(oldApp, "Archive retention policy");
-		recordSessionTitle(libSession, "archive internals");
-		// The test runner never reaches the user's daemon, so this indexes on a worker thread here.
-		expect((await syncTranscripts()).outcome).toBe("synced");
+		await flushTranscripts();
+		await db.query("UPDATE omp_session_files SET title=$2 WHERE path LIKE $1", [
+			`%_${oldApp}.jsonl`,
+			"Archive retention policy",
+		]);
+		await db.query("UPDATE omp_session_files SET title=$2 WHERE path LIKE $1", [
+			`%_${libSession}.jsonl`,
+			"archive internals",
+		]);
 		const search = (params: Record<string, unknown>) => call<ArchiveSearchHit[]>({ action: "search", ...params });
 		const found = (hits: ArchiveSearchHit[]) =>
 			hits.map(hit => [hit.id, hit.matches.map(match => [match.source, match.text])]);
@@ -245,7 +297,11 @@ describe("archive prelude", () => {
 describe("archive activity", () => {
 	/** A top-level session file of `cwd`. */
 	function sessionFile(cwd: string, id: string): string {
-		return path.join(sessionDirForCwd(cwd), `2024-06-01T10-00-00-000Z_${id}.jsonl`);
+		return path.join(
+			"/Users/archive-fixture/.omp/sessions",
+			path.basename(cwd),
+			`2024-06-01T10-00-00-000Z_${id}.jsonl`,
+		);
 	}
 
 	/** A subagent transcript `key` ("Scout", "Scout/Helper") of a session file. */
@@ -259,7 +315,7 @@ describe("archive activity", () => {
 	let mainFile: string;
 
 	beforeEach(async () => {
-		sessionId = `act-${crypto.randomUUID()}`;
+		sessionId = crypto.randomUUID();
 		mainFile = writeTranscript(sessionFile(app, sessionId), sessionId, app, [
 			user(at(0), "clean the build"),
 			assistant(at(1), [
@@ -274,7 +330,7 @@ describe("archive activity", () => {
 			assistant(at(9), [toolCall("c3", "bash", { command: "bun test" })]),
 			toolResult(at(10), "c3", "bash", "ok"),
 		]);
-		writeTranscript(subagentFile(mainFile, "Scout"), "scout", app, [
+		writeTranscript(subagentFile(mainFile, "Scout"), "scout", "/foreign/subagent-worktree", [
 			user(at(2), "look around"),
 			assistant(at(3), [toolCall("s1", "bash", { command: "ls" })]),
 			toolResult(at(3), "s1", "bash", "README.md", true),
@@ -282,14 +338,13 @@ describe("archive activity", () => {
 		writeTranscript(subagentFile(mainFile, "Scout/Helper"), "helper", app, [
 			assistant(at(6), [toolCall("h1", "grep", { pattern: "TODO" })]),
 		]);
-		const libFile = writeTranscript(sessionFile(lib, `lib-${crypto.randomUUID()}`), "lib", lib, [
+		const libFile = writeTranscript(sessionFile(lib, crypto.randomUUID()), "lib", lib, [
 			assistant(at(30), [toolCall("l0", "bash", { command: "make" })]),
 		]);
 		writeTranscript(subagentFile(libFile, "Scout"), "lib-scout", lib, [
 			assistant(at(31), [toolCall("l1", "bash", { command: "make check" })]),
 		]);
-		// The test runner never reaches the user's daemon, so this indexes on a worker thread here.
-		expect((await syncTranscripts()).outcome).toBe("synced");
+		await flushTranscripts();
 	});
 
 	it("lists tool calls with their results and the reasoning before them", async () => {
@@ -333,12 +388,12 @@ describe("archive activity", () => {
 	});
 
 	it("keeps a call still awaiting its result out of failure filters, past a half-written line", async () => {
-		const id = `live-${crypto.randomUUID()}`;
+		const id = crypto.randomUUID();
 		const file = writeTranscript(sessionFile(app, id), id, app, [
 			assistant(at(20), [toolCall("live", "bash", { command: "sleep 9" })]),
 		]);
 		// A live session's last line may still be mid-write.
-		fs.appendFileSync(file, JSON.stringify(toolResult(at(21), "live", "bash", "slept")).slice(0, 40));
+		stored.get(file)!.tail = JSON.stringify(toolResult(at(21), "live", "bash", "slept")).slice(0, 40);
 		const calls = await call<ArchiveCall[]>({ action: "calls", since: at(20) });
 		expect(calls.map(found => [found.callId, found.result, found.isError])).toEqual([["live", null, null]]);
 		expect(await call<ArchiveCall[]>({ action: "calls", since: at(20), error: false })).toEqual([]);
@@ -358,6 +413,11 @@ describe("archive activity", () => {
 			"l1",
 			"l0",
 		]);
+		const scout = (await call<ArchiveCall[]>({ action: "calls", subagents: true })).find(
+			found => found.callId === "s1",
+		)!;
+		expect([scout.session, scout.project, scout.file]).toEqual([sessionId, app, subagentFile(mainFile, "Scout")]);
+		expect(fs.existsSync(scout.file)).toBe(false);
 		// A window the session is not active in leaves out its subagents too, whatever their own times.
 		expect(await call<ArchiveCall[]>({ action: "calls", subagents: true, until: at(0) })).toEqual([]);
 	});
@@ -432,7 +492,7 @@ describe("archive activity", () => {
 	});
 
 	it("groups back-to-back lookups per tool, merging their paths by shared prefix", async () => {
-		const id = `look-${crypto.randomUUID()}`;
+		const id = crypto.randomUUID();
 		writeTranscript(sessionFile(app, id), id, app, [
 			user(at(40), "explore"),
 			assistant(at(41), [
@@ -476,7 +536,7 @@ describe("archive activity", () => {
 		let id: string;
 
 		beforeEach(() => {
-			id = `long-${crypto.randomUUID()}`;
+			id = crypto.randomUUID();
 			const entries: { timestamp: string }[] = [];
 			for (let turn = 1; turn <= 12; turn++) {
 				entries.push(

@@ -21,6 +21,7 @@ import {
 	type ArchiveProject,
 	type ArchiveSessionDetail,
 } from "./archive";
+import type { ActivityScope, Transcripts } from "./activity";
 
 /** Read-only query port; no session mutation or index maintenance belongs to an archive read. */
 export interface ArchiveDatabase {
@@ -113,6 +114,46 @@ function newest<T extends { modified: string }>(records: T[], limit: number): T[
 /** Durable session discovery; paths are identities, never assumed to exist on the reader's host. */
 export class NeonArchive {
 	constructor(readonly database: ArchiveDatabase) {}
+	/** Hydrate only catalogued paths; snapshots exist only for the native scanner's lifetime. */
+	async activity<T>(scope: ActivityScope, work: (transcripts: Transcripts) => Promise<T>): Promise<T> {
+		const transcripts: Transcripts = { files: [], origins: [] };
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-archive-activity-"));
+		const hydrate = async (file: StoredFile) => {
+			const local = path.join(dir, `${transcripts.files.length}.jsonl`);
+			await this.hydrate(file, true, local);
+			return local;
+		};
+		try {
+			for (const file of await this.files(scope)) {
+				const local = await hydrate(file);
+				const info = await readSessionInfo(local, new FileSessionStorage());
+				if (!info || !this.accepts({ project: info.cwd, created: info.created.toISOString() }, scope)) continue;
+				const main = transcripts.files.length;
+				transcripts.files.push({ path: local, newest: file.mtime_ms });
+				transcripts.origins.push({ session: info.id, agent: null, main, file: file.path });
+				if (!scope.subagents) continue;
+				const prefix = file.path.slice(0, -6) + "/";
+				const rows = await this.database.unsafe(
+					"SELECT path,mtime_ms,title,content FROM public.omp_session_files WHERE starts_with(path,$1) AND ($2::bigint IS NULL OR mtime_ms >= $2) ORDER BY path",
+					[prefix, scope.window?.since ?? null],
+				);
+				for (const value of rows) {
+					const sub = storedFile(value);
+					if (!sub.path.endsWith(".jsonl")) continue;
+					transcripts.files.push({ path: await hydrate(sub), newest: sub.mtime_ms });
+					transcripts.origins.push({
+						session: info.id,
+						agent: sub.path.slice(prefix.length, -6),
+						main,
+						file: sub.path,
+					});
+				}
+			}
+			return await work(transcripts);
+		} finally {
+			await fs.rm(dir, { recursive: true, force: true });
+		}
+	}
 	async files(scope: ArchiveScope): Promise<StoredFile[]> {
 		const files: StoredFile[] = [];
 		let after = "";
@@ -151,27 +192,30 @@ export class NeonArchive {
 			);
 		return rows[0];
 	}
+	async hydrate(file: StoredFile, complete: boolean, local: string): Promise<number> {
+		const rows = (await this.database.unsafe(complete ? ENTRY_SQL : CONVERSATION_SQL, [file.path])).map(storedLine);
+		const handle = await fs.open(local, "w", 0o600);
+		try {
+			for (let offset = 0; offset < rows.length; offset += CATALOG_PAGE)
+				await handle.writev(rows.slice(offset, offset + CATALOG_PAGE).map(row => Buffer.from(row.line)));
+			// Append rows precede the catalog's legacy/trailing fragment.
+			await handle.write(file.content);
+		} finally {
+			await handle.close();
+		}
+		await fs.utimes(local, file.mtime_ms / 1000, file.mtime_ms / 1000);
+		const trailing = (file.content.match(/^\{\s*"type"\s*:\s*"message"/gm) ?? []).length;
+		return (rows[0]?.messages ?? 0) + trailing;
+	}
 	async snapshot<T>(
 		file: StoredFile,
 		complete: boolean,
 		work: (local: string, messages: number) => Promise<T>,
 	): Promise<T> {
-		const rows = (await this.database.unsafe(complete ? ENTRY_SQL : CONVERSATION_SQL, [file.path])).map(storedLine);
 		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-archive-read-"));
 		try {
 			const local = path.join(dir, "session.jsonl");
-			const handle = await fs.open(local, "w", 0o600);
-			try {
-				for (let offset = 0; offset < rows.length; offset += CATALOG_PAGE)
-					await handle.writev(rows.slice(offset, offset + CATALOG_PAGE).map(row => Buffer.from(row.line)));
-				// The writer's canonical order is append rows first, then the catalog's legacy/trailing fragment.
-				await handle.write(file.content);
-			} finally {
-				await handle.close();
-			}
-			await fs.utimes(local, file.mtime_ms / 1000, file.mtime_ms / 1000);
-			const trailing = (file.content.match(/^\{\s*"type"\s*:\s*"message"/gm) ?? []).length;
-			return await work(local, (rows[0]?.messages ?? 0) + trailing);
+			return await work(local, await this.hydrate(file, complete, local));
 		} finally {
 			await fs.rm(dir, { recursive: true, force: true });
 		}
@@ -234,7 +278,7 @@ export class NeonArchive {
 						modified: new Date(file.mtime_ms).toISOString(),
 						messages: Number(row.messages),
 						status: null,
-						recap: null,
+						recap: listSessionRecaps({ sessionIds: [header.id], limit: 1 })[0]?.recap ?? null,
 					};
 					if (!this.accepts(session, scope)) continue;
 					loaded = { session, records: [] };
@@ -250,7 +294,7 @@ export class NeonArchive {
 		}
 		return [...sessions.values()].sort((a, b) => Date.parse(b.session.modified) - Date.parse(a.session.modified));
 	}
-	accepts(session: ArchiveSession, scope: ArchiveScope): boolean {
+	accepts(session: Pick<ArchiveSession, "project" | "created">, scope: ArchiveScope): boolean {
 		const project = (value: string) => value.replace(/^\/(?:Users|home)\/[^/]+\//, "~/");
 		return (
 			(scope.cwd === undefined || project(session.project) === project(scope.cwd)) &&

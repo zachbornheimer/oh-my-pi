@@ -107,9 +107,9 @@ export interface TranscriptReadOptions {
 }
 
 /** The transcripts a view reads, in scanner order, with where each came from. */
-interface Transcripts {
+export interface Transcripts {
 	files: TranscriptFile[];
-	origins: { session: string | undefined; agent: string | null; main: number }[];
+	origins: { session: string | undefined; agent: string | null; main: number; file?: string }[];
 }
 
 /** Most records a listing prints; records always hold every one. */
@@ -123,8 +123,9 @@ export async function archiveCalls(
 	flags: TranscriptRegexFlags,
 	scope: ActivityScope,
 	signal?: AbortSignal,
+	provided?: Transcripts,
 ): Promise<ArchiveView<ArchiveCall[]>> {
-	const transcripts = await transcriptsInScope(scope);
+	const transcripts = provided ?? (await transcriptsInScope(scope));
 	const found = await transcriptCalls({ ...transcripts, ...scope.window, filter, flags, limit: scope.limit, signal });
 	const origin = originOf(transcripts, found.headers, scope);
 	const calls = found.calls.map((call): ArchiveCall => ({
@@ -165,8 +166,9 @@ export async function archiveGrep(
 	options: { sources: readonly GrepSource[]; tools?: string[] },
 	scope: ActivityScope,
 	signal?: AbortSignal,
+	provided?: Transcripts,
 ): Promise<ArchiveView<ArchiveGrepHit[]>> {
-	const transcripts = await transcriptsInScope(scope);
+	const transcripts = provided ?? (await transcriptsInScope(scope));
 	const found = await transcriptGrep({
 		...transcripts,
 		...scope.window,
@@ -211,8 +213,9 @@ export async function archiveStats(
 	flags: TranscriptRegexFlags,
 	scope: ActivityScope,
 	signal?: AbortSignal,
+	provided?: Transcripts,
 ): Promise<ArchiveView<ArchiveStat[]>> {
-	const transcripts = await transcriptsInScope(scope);
+	const transcripts = provided ?? (await transcriptsInScope(scope));
 	const perOrigin = by === "project" || by === "session";
 	const found = await transcriptStats({
 		...transcripts,
@@ -387,7 +390,7 @@ function originOf(
 			session: origin.session ?? main?.id ?? own?.id ?? "",
 			agent: origin.agent,
 			project: main?.cwd ?? own?.cwd ?? scope.cwd ?? "",
-			file: transcripts.files[file].path,
+			file: origin.file ?? transcripts.files[file].path,
 		};
 	};
 }
