@@ -3,6 +3,20 @@
 provider "vercel-ai-gateway" {
 	default-model "anthropic/claude-opus-5"
 	env "AI_GATEWAY_API_KEY"
+
+	// TypeSafe System One judgment model served through Vercel's TypeSafe-compatible
+	// route (https://ai-gateway.vercel.sh/typesafe/v1/systemone). Authored here so it
+	// resolves without discovery; the census has no evaluation-type rows.
+	seed api="typesafe" base-url="https://ai-gateway.vercel.sh/typesafe" bundle="always" {
+		model "typesafe-ai/jev" name="Vercel TypeSafe jev" {
+			reasoning #false
+			input "text"
+			// Jev bills input only; matches the TypeSafe and OpenRouter route seeds.
+			cost input=0.042 output=0 cache-read=0 cache-write=0
+			limits
+			supports-tools #false
+		}
+	}
 	discovery label="Vercel AI Gateway" allow-unauthenticated=#true {
 		env "VERCEL_AI_GATEWAY_API_KEY"
 	}
