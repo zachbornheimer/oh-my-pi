@@ -122,6 +122,7 @@ export async function runInteractiveBashPty(
 		maxColumns: resolveOutputMaxColumns(settings),
 	});
 	let teardown: (() => void) | undefined;
+	let sheet: { close(): void } | undefined;
 	try {
 		return await ui.custom<BashInteractiveResult>(
 			(host, _theme, _keybindings, done) => {
@@ -158,7 +159,6 @@ export async function runInteractiveBashPty(
 				// Tern minimizes the sheet: the program runs on behind a bar above the composer, which
 				// shows it again (as a sheet of its own) or force-kills the program.
 				const native = nativeRendering();
-				let sheet: { close(): void } | undefined;
 				let minimized = false;
 				const consoleSheet = () =>
 					sheetView(native, CONSOLE_SHEET, PtyConsole({ model, onMinimize: native ? minimize : undefined }));

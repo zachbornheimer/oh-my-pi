@@ -24,11 +24,7 @@ import type {
 	TspText,
 	TspTone,
 } from "@oh-my-pi/pi-wire";
-import {
-	type ComposerBarItem,
-	DEFAULT_COMPOSER_BAR,
-	type StatusLineSegmentId,
-} from "../../config/status-line-schema";
+import { type ComposerBarItem, DEFAULT_COMPOSER_BAR, type StatusLineSegmentId } from "../../config/status-line-schema";
 import { sanitizeStatusText } from "../../modes/view-model/chrome/shared";
 import type { PromptCacheStatus } from "../../modes/view-model/status-line/host";
 import { promptCacheBrief } from "../../modes/view-model/status-line/prompt-cache";
