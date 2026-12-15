@@ -105,6 +105,15 @@ afterEach(async () => {
 	await fs.rm(directory, { recursive: true, force: true });
 });
 
+test("restore refuses a different execution cwd under the same native identity", async () => {
+	const options = lifecycleOptions("restore-cwd");
+	await recordAtaskTaskRestore(options);
+	await expect(recordAtaskTaskRestore({ ...options, cwd: path.join(directory, "other") })).rejects.toThrow(
+		"restore checks changed",
+	);
+	expect((await readAtaskTaskRestore(options))?.cwd).toBe(directory);
+});
+
 function lifecycleOptions(sessionId: string): RunAtaskTaskOptions {
 	return {
 		sessionId,
