@@ -118,8 +118,12 @@ export function isBundledModelSlice(models: readonly unknown[]): boolean {
 }
 
 /** Digest of a nonempty bundled slice, without decoding its rows. Empty and legacy slices use the normal resolver. */
+function bundledProviderHash(provider: string): string | undefined {
+	return catalog.data.providerHashes?.find(entry => entry.provider === provider)?.hash;
+}
+
 export function getBundledProviderModelHash(provider: string): string | undefined {
-	const hash = catalog.data.providerHashes?.[provider];
+	const hash = bundledProviderHash(provider);
 	return typeof hash === "string" && catalog.data.providers.find(row => row[0] === provider)?.[2].length
 		? hash
 		: undefined;
@@ -128,7 +132,7 @@ export function getBundledProviderModelHash(provider: string): string | undefine
 /** Only unmodified generator-materialized slices have a precomputed content digest. */
 export function getBundledModelSliceHash(models: readonly unknown[]): string | undefined {
 	const provider = bundledSliceProvider(models);
-	return provider === undefined ? undefined : catalog.data.providerHashes?.[provider];
+	return provider === undefined ? undefined : bundledProviderHash(provider);
 }
 
 /** Resolve display semantics without mistaking an absent rate card for a free model. */

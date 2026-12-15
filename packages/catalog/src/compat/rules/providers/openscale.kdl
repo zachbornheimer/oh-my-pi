@@ -1,0 +1,26 @@
+// OpenScale: an OpenAI-compatible LLM gateway (https://api.openscale.so/v1).
+// The bundled seed keeps the trial's primary model routable without discovery;
+// `/v1/models` is public and carries the full roster for future discovery.
+
+provider "openscale" {
+	default-model "deepseek/deepseek-v4.1-flash"
+	env "OPENSCALE_API_KEY"
+
+	seed api="openai-completions" base-url="https://api.openscale.so/v1" {
+		model "deepseek/deepseek-v4.1-flash" name="DeepSeek: DeepSeek V4.1 Flash" {
+			reasoning #true
+			input "text" "image"
+			cost input=0.06 output=0.24 cache-read=0.003 cache-write=0
+			limits context=1048568 max-tokens=384000
+		}
+	}
+
+	// DeepSeek V4.1 Flash wire contract observed through OpenScale's
+	// OpenAI-compatible endpoint: `max_tokens` budget, `reasoning_content`
+	// field, and the low/high/max effort ladder.
+	models "deepseek/deepseek-v4.1-flash" {
+		max-tokens-field "max_tokens"
+		reasoning-content-field "reasoning_content"
+		thinking-efforts "low" "high" "max"
+	}
+}
