@@ -4,7 +4,12 @@ const ROUTING_TASK_ID = "at-carry-routing-fixture";
 beforeEach(() => {
 	vi.spyOn(ataskRestoreModule, "recordAtaskTaskRestore").mockResolvedValue(undefined);
 	vi.spyOn(ataskModule, "runAtaskTask").mockImplementation(async (options, body) =>
-		body(options.task, options.cwd, options.taskId ?? ROUTING_TASK_ID, options.signal ?? new AbortController().signal),
+		body(
+			options.task,
+			options.cwd,
+			options.taskId ?? ROUTING_TASK_ID,
+			options.signal ?? new AbortController().signal,
+		),
 	);
 });
 import { beforeEach, describe, expect, it, vi } from "bun:test";

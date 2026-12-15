@@ -15,6 +15,7 @@ import { formatDuration } from "@oh-my-pi/pi-utils";
 import { colorLuma, hexToRgb, rgbToHex } from "@oh-my-pi/pi-utils/color";
 import { sanitizeDisplayLine } from "../../../extensibility/inventory/display-text";
 import { formatAiuCredits } from "../../../session/aiu-billing";
+import { formatPaidRouteSpend } from "../../../session/paid-route-spend";
 import { formatAllowance, isCriticalAllowance, usageUnavailable } from "../../../session/usage-display";
 import {
 	activityErrorDetail,
@@ -119,6 +120,8 @@ function cardLines(
 				: theme.fg(color, `${Math.max(0, Math.round((1 - row.fraction) * 100))}%`.padStart(PCT_WIDTH));
 			const reset = row.resetMs === undefined ? "" : formatDuration(row.resetMs);
 			text = `${bar}${pct}${geometry.resetWidth > 0 ? ` ${theme.fg("dim", reset.padStart(geometry.resetWidth))}` : ""}`;
+			if (row.pace && row.paceLabel)
+				text += ` ${theme.fg(row.pace.emptyBeforeReset ? "warning" : "dim", row.paceLabel)}`;
 		}
 		const hang = " ".repeat(visibleWidth(prefix));
 		for (const line of hangingWrap(prefix, hang, text, content)) lines.push(`  ${line}`);
@@ -141,6 +144,8 @@ function cardsGrid(theme: Theme, model: UsageDashboardModel, inner: number): str
 			lines.push(theme.fg("dim", `${sessionAiu.unknownCalls.toLocaleString()} calls without billing frame`));
 		lines.push("");
 	}
+	const paidRoutes = model.options.paidRoutes && formatPaidRouteSpend(model.options.paidRoutes);
+	if (paidRoutes) lines.push(theme.fg("warning", paidRoutes), "");
 	if (model.cards.length === 0) return [...lines, theme.fg("dim", "No usage data available.")];
 	const active = model.cards.filter(card => !card.idle);
 	const idle = model.cards.filter(card => card.idle);
