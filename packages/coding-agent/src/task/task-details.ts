@@ -75,6 +75,8 @@ export const LABEL_MAX = 80;
 
 /** Single task item. Fields are optional defensively: args stream in token by token. */
 export interface TaskItem {
+	/** Local owning repository for enrollment and checks; defaults to the parent cwd. */
+	cwd?: string;
 	/** Existing atask objective, or proof and regression commands for a new one. */
 	ataskId?: string;
 	proof?: string;
@@ -112,6 +114,8 @@ export interface TaskItem {
  * transcripts using the flat form keep working under either setting.
  */
 export interface TaskParams {
+	/** Local execution context; never an SSH URI or inferred from assignment prose. */
+	cwd?: string;
 	/** Atask owns state and completion; omp owns native execution. */
 	ataskId?: string;
 	proof?: string;
@@ -221,7 +225,16 @@ export type AgentStreaming =
  * place: it publishes a snapshot only when some field other than `durationMs` differs by identity
  * from the last one it sent, so an in-place change would go unpublished until the next heartbeat.
  */
+export interface TaskVerification {
+	backend: "atask" | "local";
+	status: "running" | "verified" | "blocked";
+	/** Canonical local cwd that owns enrollment and check execution. */
+	executionCwd: string;
+	taskId?: string;
+}
+
 export interface AgentProgress extends WireAgentProgress {
+	verification?: TaskVerification;
 	agentSource: AgentSource;
 	assignment?: string;
 	/**
@@ -307,6 +320,7 @@ export function isWaitingOnOwnWork(progress: AgentProgress | undefined): boolean
 
 /** Result from a single agent execution */
 export interface SingleResult {
+	verification?: TaskVerification;
 	index: number;
 	id: string;
 	agent: string;
@@ -403,7 +417,7 @@ export interface SingleResult {
 
 /** Tool details for TUI rendering */
 export interface TaskToolDetails {
-	verification?: { backend: "atask" | "local"; status: "verified"; taskId?: string };
+	verification?: TaskVerification;
 	projectAgentsDir: string | null;
 	results: SingleResult[];
 	totalDurationMs: number;

@@ -84,7 +84,13 @@ import {
 	cfgTaskStructured,
 	perCallModelEnabled,
 } from "./settings";
-import { declaredAtaskChecks, readAtaskTaskState, readAtaskTaskStatus, type RunAtaskTaskOptions } from "./atask";
+import {
+	declaredAtaskChecks,
+	resolveTaskExecutionCwd,
+	readAtaskTaskState,
+	readAtaskTaskStatus,
+	type RunAtaskTaskOptions,
+} from "./atask";
 import { recordAtaskTaskRestore } from "./atask-restore";
 import { type NativeTaskSpec, type NativeTaskResult } from "../tools";
 import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
@@ -409,6 +415,7 @@ function resolveSpawnItems(params: TaskParams): TaskItem[] {
 		return params.tasks;
 	}
 	const item: TaskItem = { name: params.name, agent: params.agent, task: params.task };
+	if (params.cwd !== undefined) item.cwd = params.cwd;
 	if (params.ataskId !== undefined) item.ataskId = params.ataskId;
 	if (params.proof !== undefined) item.proof = params.proof;
 	if (params.regression !== undefined) item.regression = params.regression;
@@ -435,6 +442,7 @@ function resolveSpawnItems(params: TaskParams): TaskItem[] {
  */
 function spawnParamsFor(params: TaskParams, item: TaskItem, defaultAgent: string): TaskParams {
 	const spawn: TaskParams = { agent: item.agent?.trim() || defaultAgent };
+	if (item.cwd !== undefined) spawn.cwd = item.cwd;
 	if (item.ataskId !== undefined) spawn.ataskId = item.ataskId;
 	if (item.proof !== undefined) spawn.proof = item.proof;
 	if (item.regression !== undefined) spawn.regression = item.regression;
@@ -1147,13 +1155,14 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 			)
 		)
 			return undefined;
-		const claim = await callerAtaskClaim(this.session.cwd, signal);
+		const claim = await callerAtaskClaim(params.cwd ?? this.session.cwd, signal);
 		const named = params.ataskId?.trim();
 		if (!claim || (named && named !== claim.taskId)) return undefined;
 		return claim;
 	}
 
 	async #resolveSpawnPreflight(params: TaskParams) {
+		params.cwd = await resolveTaskExecutionCwd(params.cwd, this.session.cwd);
 		if (
 			!isReadOnlySessionConsult(
 				params,
@@ -1168,7 +1177,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 			);
 		}
 		return resolveEffectiveSubagentPolicy({
-			session: this.session,
+			session: { ...this.session, cwd: params.cwd },
 			invocationKind: "task",
 			assignment: spawnAssignment(params),
 			context: this.#isBatchEnabled() ? params.context?.trim() || undefined : undefined,
@@ -1201,10 +1210,13 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 	}
 
 	async runHostTask(spec: NativeTaskSpec, options: { refresh?: boolean } = {}): Promise<NativeTaskResult> {
+		spec = { ...spec, cwd: await resolveTaskExecutionCwd(spec.cwd, this.session.cwd) };
 		const sessionId = this.session.sessionManager?.getSessionId?.();
 		if (!sessionId) throw new Error("Native task requires a durable parent session");
 		const key = `${sessionId}:${spec.name}`;
 		const existing = this.#hostTasks.get(key);
+		if (existing && existing.spec.cwd !== spec.cwd)
+			throw new Error(`Native task execution cwd changed for ${spec.name}; use a new invariant name`);
 		if (existing) {
 			if (existing.result.status === "running" && existing.result.jobId) {
 				const job = this.session.asyncJobManager?.getJob(existing.result.jobId);
@@ -1236,7 +1248,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 				// A blocked result is cached below the board: another process (or the writer itself) may have completed the
 				// task since. Reading the board costs one CLI call and never re-runs the proof, so a stale failure drops.
 				const cached = await readAtaskTaskState({ sessionId, key }).catch(() => undefined);
-				const board = await readAtaskTaskStatus(existing.result.taskId, this.session.cwd, cached?.project);
+				const board = await readAtaskTaskStatus(existing.result.taskId, existing.spec.cwd!, cached?.project);
 				if (board?.status === "complete") {
 					existing.result = { ...existing.result, status: "completed", taskId: board.taskId };
 					return existing.result;
@@ -1249,7 +1261,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 		if (!manager) return { key, status: "blocked", blocker: "Native task job manager is unavailable" };
 		const record: { spec: NativeTaskSpec; result: NativeTaskResult; recoverStaleOwner?: boolean } = {
 			spec,
-			result: { key, status: "running" },
+			result: { key, status: "running", executionCwd: spec.cwd },
 		};
 		this.#hostTasks.set(key, record);
 		try {
@@ -1264,7 +1276,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 					key,
 					name: spec.name,
 					task: spec.task,
-					cwd: this.session.cwd,
+					cwd: spec.cwd!,
 					nativeId: state!.nativeId,
 					...declaredAtaskChecks(spec),
 					recoverStaleOwner: true,
@@ -1308,6 +1320,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 				toolCallId: `host:${key}`,
 				spawnParams: {
 					name: spec.name,
+					cwd: spec.cwd,
 					task: spec.task,
 					agent: this.#defaultAgent(),
 					solutionSpace: "Repair the named invariant using its existing checks",
@@ -1430,6 +1443,9 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 			);
 		}
 		const policies = preflights.map(preflight => preflight.policy!);
+		normalizedSpawnParams.forEach((spawn, index) => {
+			spawnItems[index]!.cwd = spawn.cwd;
+		});
 		const itemBlocking = policies.map(policy => policy.effectiveAgent.blocking === true);
 
 		// Execution mode is per item: an item whose agent type declares
@@ -1867,6 +1883,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 						// and running counters without reverting the "running"
 						// status back to the subagent's initial "pending" snapshot.
 						progress.modelRole = nextProgress.modelRole ?? progress.modelRole;
+						progress.verification = nextProgress.verification ?? progress.verification;
 						progress.resolvedModel = nextProgress.resolvedModel;
 						progress.resolvedModelIdentity = nextProgress.resolvedModelIdentity;
 						progress.resolvedThinkingLevel = nextProgress.resolvedThinkingLevel;
@@ -1945,6 +1962,8 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 					const result = await activeRun.result;
 					const finalText = result.content.find(part => part.type === "text")?.text ?? "(no output)";
 					const singleResult = result.details?.results[0];
+					progress.verification =
+						singleResult?.verification ?? result.details?.verification ?? progress.verification;
 					// A missing result means the sync path failed at the tool level
 					// (results: []) — treat it as a failure, not success. A runner
 					// error on a zero exit (changes captured but not landed, or a
@@ -2212,7 +2231,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 				key: host ? toolCallId.slice(5) : `${toolCallId}:${spawnIndex}`,
 				name: params.name ?? preAllocatedId ?? "native-task",
 				task: assignment,
-				cwd: this.session.cwd,
+				cwd: params.cwd ?? this.session.cwd,
 				nativeId: preAllocatedId ?? params.name ?? `${toolCallId}:${spawnIndex}`,
 				...declaration,
 				// A host keeps its live closures beside a durable declaration so a completed task can be proved before its
@@ -2221,10 +2240,15 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 				taskId: params.ataskId,
 				recoverStaleOwner: host?.recoverStaleOwner,
 				onVerification: state => {
-					if (state.status === "verified")
-						verification = { backend: state.backend, status: "verified", taskId: state.taskId };
+					verification = {
+						backend: state.backend,
+						status: state.status,
+						taskId: state.taskId,
+						executionCwd: state.executionCwd,
+					};
 					if (!host) return;
 					host.result.backend = state.backend;
+					host.result.executionCwd = state.executionCwd;
 					if (state.localTaskId) host.result.localTaskId = state.localTaskId;
 					if (state.taskId) host.result.taskId = state.taskId;
 					if (state.status === "blocked") host.result.blocker = state.reason;
@@ -2236,6 +2260,13 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 				this.#discoveredAgents.find(agent => agent.name === params.agent),
 			);
 			const callerClaim = host ? undefined : await this.#callerClaim(params, signal);
+			if (callerClaim || consult)
+				verification = {
+					backend: "atask",
+					status: "running",
+					executionCwd: lifecycleOptions.cwd,
+					taskId: callerClaim?.taskId,
+				};
 			const execution = await runTaskOrSessionConsult(
 				consult,
 				lifecycleOptions,
@@ -2281,7 +2312,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 						...(tools ? { onToolResult: (result: SubagentToolResult) => appendToolResult(tools, result) } : {}),
 						...(onWakeJob ? { onWakeJob } : {}),
 						onProgress: progress => {
-							latestProgress = { ...progress, recentTools: progress.recentTools.slice() };
+							latestProgress = { ...progress, verification, recentTools: progress.recentTools.slice() };
 							onUpdate?.({
 								content: [{ type: "text", text: `Running agent ${progress.id}...` }],
 								details: {
@@ -2318,8 +2349,8 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 				Date.now() - startTime,
 				execution.mergeSummary,
 			);
-			if (consult) return payload;
-			if (callerClaim) return payload;
+			payload.details!.results = payload.details!.results.map(result => ({ ...result, verification }));
+			if (consult || callerClaim) return { ...payload, details: { ...payload.details!, verification } };
 			return {
 				...payload,
 				content: [
