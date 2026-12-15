@@ -139,6 +139,7 @@ const writeSchema = type({
 	path: "string",
 	content: "string",
 	"invalid?": "boolean",
+	// Consumed by extension tool_call policies before execute, not by the native read-projection safety check.
 	"force?": "boolean",
 });
 
