@@ -995,13 +995,17 @@ export function parseSearchPath(filePath: string): ParsedSearchPath {
  * `src/` plus `*.ts`) keeps its glob-level directory prefix and stays
  * depth-bounded.
  */
-function isBareSearchGlob(_raw: string, parsed: ParsedSearchPath): boolean {
+function isBareSearchGlob(raw: string, parsed: ParsedSearchPath, globAnyDepth = false): boolean {
 	const glob = parsed.glob;
 	if (!glob) return false;
-	// An internal URL root (`skill://`) spells its glob relative to that root the
-	// same way the find tool folds its arguments, so it is bare too.
-	if (parsed.basePath.endsWith("://")) return true;
-	return !glob.includes("/") && !glob.includes("\\");
+	// A caller that owns its own `glob` argument has already read that glob's
+	// spelling. The entry it hands over folds the glob onto a path root
+	// (`<root>/` plus the glob), so the entry holds a slash whatever the glob
+	// says, and the glob's own prefix is the only thing that answers for depth.
+	if (globAnyDepth) return !glob.includes("/") && !glob.includes("\\");
+	// A path entry carries its own glob, so the entry's spelling decides. An
+	// internal URL root (`skill://`) spells its glob relative to that root.
+	return (!raw.includes("/") && !raw.includes("\\")) || parsed.basePath.endsWith("://");
 }
 
 /**
@@ -1201,7 +1205,7 @@ async function resolveSearchPathItems(
 			? parsedItems.map(item => ({
 					basePath: item.absoluteBasePath,
 					glob: item.parsedPath.glob ? combineSearchGlobs(item.parsedPath.glob, suffixGlob) : suffixGlob,
-					bareGlob: isBareSearchGlob(item.raw, item.parsedPath),
+					bareGlob: isBareSearchGlob(item.raw, item.parsedPath, opts.globAnyDepth === true),
 					isDirectory: item.type === "directory",
 				}))
 			: undefined;
@@ -1458,6 +1462,12 @@ export interface ToolScopeOptions {
 	 * into a directory walk's glob union (search-only: the caller must dedupe
 	 * matches from overlapping targets). */
 	fanOutFileTargets?: boolean;
+	/** The caller owns a separate `glob` argument and folded it onto a path root
+	 * (`<root>/<glob>`) before calling, so the entry's raw spelling says nothing
+	 * about depth. Set this when that glob carries no directory prefix: the
+	 * glob's own prefix then decides, and `*.ts` matches at any depth below the
+	 * root while `src/*.ts` keeps `src`'s direct children. */
+	globAnyDepth?: boolean;
 	/** Extra hint appended to "Path not found" when stat fails and the user supplied multiple paths. */
 	multipathStatHint?: string;
 	/** Materialize readable external URLs to local text files before scope derivation. */
@@ -1580,7 +1590,7 @@ export async function resolveToolSearchScope(opts: ToolScopeOptions): Promise<To
 		const parsedPath = await parseSearchPathPreferringLiteral(effectivePaths[0] ?? ".", cwd);
 		searchPath = resolveSearchBase(parsedPath.basePath, cwd);
 		globFilter = parsedPath.glob;
-		bareGlob = isBareSearchGlob(effectivePaths[0]!, parsedPath);
+		bareGlob = isBareSearchGlob(effectivePaths[0]!, parsedPath, opts.globAnyDepth === true);
 		scopePath = formatPathRelativeToCwd(searchPath, cwd);
 	} else {
 		const multiSearchPath = await resolveExplicitSearchPaths(
