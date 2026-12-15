@@ -39,7 +39,8 @@ import {
 	tableHasColumn,
 } from "../session/session-db-purge";
 import { readSessionHeaderId } from "../session/session-loader";
-import { FileSessionStorage, SESSION_STAGING_RE, tryAcquireSessionLease } from "../session/session-storage";
+import { SESSION_STAGING_RE, tryAcquireSessionLease } from "../session/session-storage";
+import { resolveSessionStorage } from "../session/session-storage-env";
 import type { LeaseHandle } from "../session/lease-client";
 import {
 	type CompressCandidate,
@@ -878,7 +879,7 @@ async function listActiveSessions(sessionsRoot: string, track: ProgressTracker):
 		throw error;
 	}
 
-	const storage = new FileSessionStorage();
+	const storage = await resolveSessionStorage();
 	const sessions: SessionInfo[] = [];
 	for (const entry of track.each(
 		"Listing sessions",
@@ -914,7 +915,7 @@ async function isIdleTranscript(transcript: string, idleBeforeMs: number): Promi
 async function listNestedSessionsReadOnly(artifactsRoot: string): Promise<SessionInfo[]> {
 	const files = await collectGlobFiles(JSONL_GLOB, artifactsRoot);
 	const dirs = [...new Set(files.map(file => path.dirname(file)))].sort();
-	const storage = new FileSessionStorage();
+	const storage = await resolveSessionStorage();
 	const sessions: SessionInfo[] = [];
 	for (const dir of dirs) sessions.push(...(await listSessionsReadOnly(dir, storage)));
 	sessions.sort((a, b) => b.modified.getTime() - a.modified.getTime());
@@ -2074,14 +2075,17 @@ async function runCompressGc(options: ResolvedGcOptions, archiveRoot: string): P
 				result.skippedLive += 1;
 				continue;
 			}
+			const transcripts = tree.transcripts;
+			const artifacts = candidates.filter(candidate => !transcripts.has(candidate.path));
+			if (artifacts.length === 0) continue;
 			result.sessions += 1;
-			result.wouldCompress += candidates.length;
-			for (const candidate of candidates) {
+			result.wouldCompress += artifacts.length;
+			for (const candidate of artifacts) {
 				result.bytes += candidate.bytes;
 				result.allocatedBefore += candidate.allocated;
 			}
 			if (!options.apply) continue;
-			const batch = await compressFilesInPlace(candidates, method, tree.transcripts, sessionsRoot);
+			const batch = await compressFilesInPlace(artifacts, method, tree.transcripts);
 			result.compressed += batch.compressed;
 			result.allocatedAfter += batch.allocatedAfter;
 			result.errors.push(...batch.errors);
@@ -2119,41 +2123,24 @@ async function planStrips(
 	return plans;
 }
 
-async function applyStripPlans(
-	plans: StripPlan[],
-	options: ResolvedGcOptions,
-	storage: FileSessionStorage,
-	result: StripGcResult,
-): Promise<void> {
+async function applyStripPlans(plans: StripPlan[], options: ResolvedGcOptions, result: StripGcResult): Promise<void> {
 	for (const plan of plans) {
 		result.wouldStrip += 1;
 		result.records += plan.records;
 		result.bytes += plan.bytes;
 		if (!options.apply) continue;
 		try {
-			if (await applyStrip(plan, storage)) result.stripped += 1;
+			if (await applyStrip(plan)) result.stripped += 1;
 		} catch (error) {
 			result.errors.push(`${plan.file}: ${errorMessage(error)}`);
 		}
 	}
 }
 
-/**
- * Strip provider replay data ({@link planStrip}) from every transcript idle for
- * `stripAfterDays`: active sessions with the subagent transcripts in their
- * artifact trees, then archived sessions. Leases are taken only for sessions
- * with replay data to strip: a session is skipped while a running process
- * holds the lease of any transcript in it, and its leases are held while its
- * transcripts are rewritten. A transcript that fails is reported and skipped.
- * Sessions, then archived transcripts, are processed {@link STRIP_CONCURRENCY}
- * at a time.
- */
+/** Strip replay data only from closed gzip archives; live transcripts belong to Neon. */
 async function runStripGc(options: ResolvedGcOptions, archiveRoot: string): Promise<StripGcResult> {
-	const sessionsRoot = getSessionsDir(options.agentDir);
-	const transcripts = await collectTranscriptFiles(sessionsRoot);
-	const idleBeforeMs = Date.now() - Math.max(options.stripAfterDays * DAY_MS, GC_WRITE_GRACE_MS);
 	const result: StripGcResult = {
-		scanned: transcripts.length,
+		scanned: 0,
 		skippedLive: 0,
 		wouldStrip: 0,
 		stripped: 0,
@@ -2161,59 +2148,19 @@ async function runStripGc(options: ResolvedGcOptions, archiveRoot: string): Prom
 		bytes: 0,
 		errors: [],
 	};
-	const storage = new FileSessionStorage(sessionsRoot);
+	const idleBeforeMs = Date.now() - Math.max(options.stripAfterDays * DAY_MS, GC_WRITE_GRACE_MS);
 	const verb = options.apply ? "Stripping" : "Scanning";
 	const pool = {
 		concurrency: STRIP_CONCURRENCY,
-		detail: () =>
-			`${options.apply ? `${result.stripped}/${result.wouldStrip} stripped` : `${result.wouldStrip} to strip`}, ${formatBytes(result.bytes)}`,
+		detail: () => `${result.stripped}/${result.wouldStrip} stripped, ${formatBytes(result.bytes)}`,
 	};
-	await options.track.pool(`${verb} sessions`, transcripts, pool, async transcript => {
-		let tree: { leases: LeaseHandle[]; transcripts: Set<string> } | null = null;
-		try {
-			if (!(await isIdleTranscript(transcript, idleBeforeMs))) return;
-			const files = await collectSessionFiles(transcript);
-			const plans = await planStrips(files, idleBeforeMs, file => file === transcript, result.errors);
-			if (plans.length === 0) return;
-			tree = await tryAcquireSessionTreeLeases(transcript, files, sessionsRoot);
-			if (tree === null) {
-				result.skippedLive += 1;
-				return;
-			}
-			await applyStripPlans(plans, options, storage, result);
-		} catch (error) {
-			result.errors.push(`${transcript}: ${errorMessage(error)}`);
-		} finally {
-			for (const held of tree?.leases ?? []) held.release();
-		}
-	});
-
-	const archived = [
-		...(await collectGlobFiles(JSONL_GZ_GLOB, archiveRoot)),
-		...(await collectGlobFiles(JSONL_GLOB, archiveRoot)),
-	].filter(file => !isCompressScratchPath(path.relative(archiveRoot, file)));
+	const archived = (await collectGlobFiles(JSONL_GZ_GLOB, archiveRoot)).filter(
+		file => !isCompressScratchPath(path.relative(archiveRoot, file)),
+	);
+	result.scanned = archived.length;
 	await options.track.pool(`${verb} archive`, archived, pool, async file => {
-		const [plan] = await planStrips(
-			[file],
-			idleBeforeMs,
-			name => name.endsWith(COMPRESSED_SESSION_SUFFIX),
-			result.errors,
-		);
-		if (!plan) return;
-		// Nothing resumes a gzipped archive; a plain transcript in an archived
-		// artifact tree can still be opened by path.
-		const lease = file.endsWith(COMPRESSED_SESSION_SUFFIX)
-			? undefined
-			: await tryAcquireSessionFileLease(file, sessionsRoot);
-		if (lease === null) {
-			result.skippedLive += 1;
-			return;
-		}
-		try {
-			await applyStripPlans([plan], options, storage, result);
-		} finally {
-			lease?.release();
-		}
+		const [plan] = await planStrips([file], idleBeforeMs, () => true, result.errors);
+		if (plan) await applyStripPlans([plan], options, result);
 	});
 	return result;
 }
@@ -2507,6 +2454,7 @@ function renderText(result: GcResult): string {
 }
 
 export async function runGcCommand(args: GcCommandArgs): Promise<GcResult> {
+	await resolveSessionStorage();
 	const options = await resolveOptions(args);
 	const archiveRoot = getArchivedSessionsDir(options.agentDir);
 	const result = await withGcLock(options.agentDir, async lockPath => {
