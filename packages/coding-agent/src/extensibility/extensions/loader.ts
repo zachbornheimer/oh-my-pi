@@ -65,6 +65,7 @@ import type {
 	TranscriptPresenter,
 } from "./types";
 import type { SessionGoalsProvider } from "../../session/host-events";
+import type { AssistantMessageHandlerOptions } from "./types";
 
 installLegacyPiSpecifierShim();
 
@@ -263,6 +264,7 @@ function buildLoadedSourceProvenance(
 	};
 }
 class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
+	readonly supportsRequiredAssistantMessage = true as const;
 	readonly logger = logger;
 	readonly typebox = TypeBox;
 	readonly arktype = type;
@@ -297,9 +299,21 @@ class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 		}
 	}
 
-	on<F extends HandlerFn>(event: string, handler: F): void {
+	on<F extends HandlerFn>(event: string, handler: F, options?: AssistantMessageHandlerOptions): void {
+		const registered = options === undefined ? handler : (...args: unknown[]) => handler(...args);
+		if (options !== undefined) {
+			if (event !== "assistant_message") throw new Error("Handler options are only supported for assistant_message");
+			if (
+				options.timeoutMs !== undefined &&
+				(!Number.isFinite(options.timeoutMs) || options.timeoutMs <= 0 || options.timeoutMs > 300_000)
+			) {
+				throw new Error("assistant_message timeoutMs must be positive, finite, and at most 300000ms");
+			}
+			this.extension.assistantMessageHandlerOptions ??= new Map();
+			this.extension.assistantMessageHandlerOptions.set(registered, { ...options });
+		}
 		const list = this.extension.handlers.get(event) ?? [];
-		list.push(handler);
+		list.push(registered);
 		this.extension.handlers.set(event, list);
 	}
 
