@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { Settings } from "../../src/config/settings";
 import type { ToolSession } from "../../src/tools";
 import { FindTool } from "../../src/tools/jfind";
-import { inferFindMode, resolveFindCall, scopeWithGlob } from "../../src/tools/jfind/modes";
+import { contentParams, inferFindMode, resolveFindCall, scopeWithGlob } from "../../src/tools/jfind/modes";
 import { missingPathRecovery } from "../../src/tools/path-utils";
 
 const text = (result: { content: { type: string; text?: string }[] }) =>
@@ -74,5 +74,21 @@ describe("unified find routing", () => {
 		expect(scopeWithGlob("src;lib/", "*.ts;*.tsx")).toBe("src/*.ts;src/*.tsx;lib/*.ts;lib/*.tsx");
 		expect(scopeWithGlob("src;!**/*.test.ts", "*.ts")).toBe("src/*.ts;!**/*.test.ts");
 		expect(() => scopeWithGlob("src/**/*.ts", "*.md")).toThrow(/already contains a glob/);
+	});
+	it("matches a bare content glob below the root and keeps a typed prefix bounded", async () => {
+		await fs.mkdir(path.join(dir, "nested/deep"), { recursive: true });
+		await fs.writeFile(path.join(dir, "nested/deep/c.ts"), "export const MaxRetries = 9;\n");
+		await fs.mkdir(path.join(dir, "src/nested"), { recursive: true });
+		await fs.writeFile(path.join(dir, "src/nested/d.ts"), "export const MaxRetries = 4;\n");
+		const bare = await find.execute("bare", { pattern: "MaxRetries", path: ".", glob: "*.ts" });
+		expect(text(bare)).toContain("## c.ts");
+		expect(text(bare)).toContain("### d.ts");
+		expect(text(bare)).toBe(text(await find.execute("star", { pattern: "MaxRetries", path: ".", glob: "**/*.ts" })));
+		const bounded = await find.execute("bounded", { pattern: "MaxRetries", path: ".", glob: "src/*.ts" });
+		expect(text(bounded)).toContain("retry.ts");
+		expect(text(bounded)).not.toContain("d.ts");
+		expect(text(await find.execute("noGlob", { pattern: "MaxRetries", path: "src" }))).toContain("retry.ts");
+		expect(contentParams({ pattern: "MaxRetries", path: "src", glob: "*.ts" })).toMatchObject({ globAnyDepth: true });
+		expect(contentParams({ pattern: "MaxRetries", path: ".", glob: "src/*.ts" })).not.toHaveProperty("globAnyDepth");
 	});
 });
