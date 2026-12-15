@@ -87,9 +87,27 @@ export type SettingEnv<T> =
 /** Protocol host that re-applies a setting's default instead of the user's persisted preference. */
 export type ProtocolHost = "rpc" | "acp";
 
+/** When a running process can safely adopt a configured value. */
+export type SettingReloadClass = "immediate" | "next-request" | "restart-required";
+
+/** New and unknown settings cannot silently acquire live effects. */
+export function classifySettingReload(id: string): SettingReloadClass {
+	const setting = lookup(id);
+	if (!setting) return "restart-required";
+	if (setting.definition.reload) return setting.definition.reload;
+	const within = (prefix: string) => id === prefix || id.startsWith(`${prefix}.`);
+	if (["modelRoles", "modelPresets", "retry", "task.agentModelOverrides", "defaultThinkingLevel", "compaction"].some(within))
+		return "next-request";
+	if (["temperature", "theme", "symbolPreset", "tui", "edit", "providers.maxInFlightRequests", "auth.accountPolicies", "auth.unpausedProviders"].some(within))
+		return "immediate";
+	return "restart-required";
+}
+
 interface DefinitionBase {
 	/** Dotted setting path as written in config files, e.g. `"lsp.diagnosticsOnWrite"`. */
 	id: string;
+	/** Explicit live-adoption contract; unclassified settings remain startup-only. */
+	reload?: SettingReloadClass;
 	/**
 	 * Marks a credential: never printed or exported without an explicit request. Drives both CLI
 	 * redaction and settings-panel masking (together with `ui.secret`, see {@link Setting.isCredential}).
