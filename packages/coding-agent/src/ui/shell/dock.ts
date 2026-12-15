@@ -25,6 +25,8 @@ export type DockSlot =
 	| "omfg"
 	| "cleanse"
 	| "errorBanner"
+	/** Account recovery warnings, independent of transient errors and extension widgets. */
+	| "credentialNotices"
 	| "modelCycle"
 	| "deferredCommand"
 	/** Judge batches and downloads, above the working row. */
@@ -61,6 +63,7 @@ export const TERMINAL_DOCK: readonly DockSlot[] = [
 	"omfg",
 	"cleanse",
 	"errorBanner",
+	"credentialNotices",
 	"modelCycle",
 	"deferredCommand",
 	"progress",
@@ -81,6 +84,7 @@ export const NATIVE_DOCK: readonly DockSlot[] = [
 	"omfg",
 	"cleanse",
 	"errorBanner",
+	"credentialNotices",
 	"modelCycle",
 	"deferredCommand",
 	"progress",
