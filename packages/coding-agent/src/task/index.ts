@@ -1266,6 +1266,8 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 		this.#hostTasks.set(key, record);
 		try {
 			const state = await readAtaskTaskState({ sessionId, key });
+			if (state && state.executionCwd !== spec.cwd)
+				throw new Error(`Native task execution cwd changed for ${spec.name}; restore its original execution basis`);
 			record.result.taskId = state?.taskId;
 			record.recoverStaleOwner = state !== undefined;
 			const previousJob = state && manager.getJob(state.nativeId);
