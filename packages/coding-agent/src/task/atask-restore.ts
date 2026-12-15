@@ -93,6 +93,7 @@ export async function recordAtaskTaskRestore(options: RunAtaskTaskOptions): Prom
 	if (
 		previous &&
 		(previous.key !== association.key ||
+			previous.cwd !== association.cwd ||
 			previous.proof !== association.proof ||
 			previous.regression !== association.regression ||
 			previous.liveChecks !== association.liveChecks)
@@ -141,6 +142,7 @@ export async function runRestoredAtaskTask<T>(
 			backend: "atask",
 			status: "blocked",
 			taskId: association.taskId,
+			executionCwd: association.cwd,
 			reason: `Re-register live proof and regression checks for restored worker ${identity.nativeId}`,
 		});
 		registered = await awaitRegistration(file, identity.signal);
