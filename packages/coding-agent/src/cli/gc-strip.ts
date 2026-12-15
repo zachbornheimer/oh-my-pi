@@ -1,5 +1,5 @@
 /**
- * Provider replay data stripping for idle session transcripts (`omp gc --strip`).
+ * Provider replay data stripping for closed gzip archives (`omp gc --strip`).
  *
  * Assistant turns persist state only their provider can read back, so a
  * resumed turn replays natively: signed or encrypted reasoning, the verbatim
@@ -40,7 +40,7 @@ import { convertMessagesForContextView } from "../session/messages";
 import { buildSessionContext } from "../session/session-context";
 import type { FileEntry, RawFileEntry, SessionEntry } from "../session/session-entries";
 import { migrateToCurrentVersion } from "../session/session-migrations";
-import { type FileSessionStorage, sessionStagingPath } from "../session/session-storage";
+import { sessionStagingPath } from "../session/session-storage";
 
 const GZIP_SUFFIX = ".gz";
 /** Keys only replay data uses: a line without one has nothing to strip. */
@@ -233,6 +233,7 @@ async function* transcriptLines(file: string): AsyncGenerator<{ bytes: Uint8Arra
  * or carries no replay data outside its latest replay turn.
  */
 export async function planStrip(file: string, idleBeforeMs: number): Promise<StripPlan | undefined> {
+	if (!file.endsWith(GZIP_SUFFIX)) return undefined;
 	const stat = await fs.lstat(file, { bigint: true });
 	if (!stat.isFile() || stat.nlink !== 1n || Number(stat.mtimeMs) > idleBeforeMs) return undefined;
 	const fileEntries: FileEntry[] = [];
@@ -303,14 +304,11 @@ function utimeSeconds(ns: bigint): number {
 }
 
 /**
- * Replace the planned transcript with its stripped copy, staged beside it with
- * the original's timestamps. A `.jsonl` transcript is swapped under the session
- * publish lock that serializes appends. Returns false, replacing nothing, when
- * the file changed since it was planned.
- *
- * @throws When the copy cannot be written or a writer holds the publish lock.
+ * Replace a closed gzip archive with its stripped copy, retaining timestamps.
+ * Live transcripts are never rewritten by filesystem maintenance.
  */
-export async function applyStrip(plan: StripPlan, storage: FileSessionStorage): Promise<boolean> {
+export async function applyStrip(plan: StripPlan): Promise<boolean> {
+	if (!plan.file.endsWith(GZIP_SUFFIX)) throw new Error("Only closed gzip archives may be stripped");
 	const staged = sessionStagingPath(plan.file);
 	const mode = Number(plan.stat.mode & FILE_PERMISSION_MASK);
 	try {
@@ -322,12 +320,8 @@ export async function applyStrip(plan: StripPlan, storage: FileSessionStorage): 
 			throw error;
 		}
 		const sink = handle.createWriteStream();
-		if (plan.file.endsWith(GZIP_SUFFIX)) await pipeline(strippedChunks(plan), createGzip({ level: 9 }), sink);
-		else await pipeline(strippedChunks(plan), sink);
+		await pipeline(strippedChunks(plan), createGzip({ level: 9 }), sink);
 		await fs.utimes(staged, utimeSeconds(plan.stat.atimeNs), utimeSeconds(plan.stat.mtimeNs));
-		if (!plan.file.endsWith(GZIP_SUFFIX)) {
-			return storage.replaceSessionFileSync(plan.file, staged, () => unchangedSincePlan(plan));
-		}
 		// No process appends to an archive.
 		if (!unchangedSincePlan(plan)) return false;
 		fsSync.renameSync(staged, plan.file);
