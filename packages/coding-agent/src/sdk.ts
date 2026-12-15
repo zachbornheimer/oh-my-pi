@@ -6767,7 +6767,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 					toolRegistry.set(name, new ExtensionToolWrapper(native, extensionRunner));
 					builtInRegistryToolNames.add(name);
 					session.setToolBuiltIn(name, true);
-					await session.setActiveToolPresentation(enabledTools, mounted, true);
+					await session.setActiveToolPresentation(enabledTools, mounted);
 					return;
 				}
 				toolRegistry.delete(name);
@@ -7033,6 +7033,17 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			throw new Error(`Agent "${resolvedAgentId}" was replaced during session initialization.`);
 		}
 		hasRegistered = true;
+
+		// Live skills/commands discovery settings: rediscover skills and file slash
+		// commands on change, while the session runs.
+		if (agentKind === "main") {
+			combine({
+				skills: cfgSkills,
+				commandsClaudeProject: cfgCommandsEnableClaudeProject,
+				commandsOpencodeProject: cfgCommandsEnableOpencodeProject,
+				disabledProviders: cfgDisabledProviders,
+			}).listen(session, () => session.refreshSkillsAndCommands());
+		}
 		// MCP notification bridge cleanup — assigned when the bridge is wired below,
 		// invoked from the dispose wrapper AND registered as a postmortem so both
 		// explicit-dispose (SDK embedders that reuse the process across sessions) and
