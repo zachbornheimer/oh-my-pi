@@ -15,7 +15,7 @@ interface ToolCallBlock {
 }
 
 /** A session whose one model turn calls `calls` (name + arguments each), then ends. */
-function createSession(inputResult: unknown, calls: ToolCallBlock[]) {
+function createSession(inputResult: unknown, calls: ToolCallBlock[], completionAccepted = true) {
 	let listener: ((event: unknown) => void) | undefined;
 	const emitInput = vi.fn(async () => inputResult);
 	const prompt = vi.fn(async (_text: string, _options?: unknown) => {
@@ -26,6 +26,7 @@ function createSession(inputResult: unknown, calls: ToolCallBlock[]) {
 		});
 	});
 	const session = {
+		completionAccepted,
 		state: { messages: [] },
 		getLastAssistantMessage: () => undefined,
 		settings: Settings.isolated(),
@@ -98,6 +99,17 @@ describe("print-mode /force through the input hook", () => {
 		]);
 
 		expect(await runPrintMode(session, { mode: "text", messages: ["/force checksum hi"] })).toBe(0);
+	});
+
+	it.each([
+		{ type: "toolCall", name: "checksum", arguments: {} },
+		{ type: "toolCall", name: "tool_call", arguments: { address: "omp/checksum" } },
+	] satisfies ToolCallBlock[])("rejects unaccepted completion after $name calls the forced tool", async call => {
+		const { session } = createSession(REWRITTEN, [call], false);
+
+		expect(await runPrintMode(session, { mode: "text", messages: ["/force checksum hi"] })).toBe(1);
+		expect(stderr.join("")).toContain("completion was not accepted");
+		expect(stderr.join("")).not.toContain("the model did not call it");
 	});
 
 	it("never offers piped stdin to the input hook", async () => {
