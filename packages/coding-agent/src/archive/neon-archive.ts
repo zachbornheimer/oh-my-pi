@@ -5,6 +5,7 @@ import { transcriptMessages, type TranscriptRecord } from "@oh-my-pi/pi-natives"
 import { type } from "@oh-my-pi/omptype";
 import { ToolError } from "../tools/tool-errors";
 import { readSessionInfo } from "../session/session-listing";
+import { FileSessionStorage } from "../session/session-storage";
 import { matchingExcerpt, wordQuery } from "../session/search-query";
 import type { TimeWindow } from "../session/time-window";
 import { renderTranscriptRecords, type TranscriptDetailRequest } from "../session/transcript-view";
@@ -180,7 +181,7 @@ export class NeonArchive {
 		complete = false,
 	): Promise<{ session: ArchiveSession; records: TranscriptRecord[] } | undefined> {
 		return this.snapshot(file, complete, async (local, messages) => {
-			const info = await readSessionInfo(local);
+			const info = await readSessionInfo(local, new FileSessionStorage());
 			if (!info) return undefined;
 			const records = await transcriptMessages({ path: local, limit: ALL_RECORDS });
 			const created = Number.isNaN(info.created.getTime()) ? file.mtime_ms : info.created.getTime();
