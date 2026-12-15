@@ -194,6 +194,112 @@ describe("stop obligations", () => {
 		expect(recovered.state().records).toEqual([]);
 	});
 
+	it("records both blocking issuers and runs a later review action despite the earlier work block", async () => {
+		let reviewed = false;
+		const calls: string[] = [];
+		const work: SessionStopEventResult = {
+			decision: "block",
+			issuer: SYNTHETIC_HOOK,
+			reason: "Work awaits review",
+			obligation: { id: "work", progress: "work-1" },
+		};
+		const review: SessionStopEventResult = {
+			decision: "block",
+			issuer: REVIEW_HOOK,
+			reason: "Review pending",
+			obligation: { id: "review", progress: "review-1", action: { tool: "rewrite", args: {}, basis: "review-1" } },
+		};
+		const { host, state } = createHost(
+			() => ({
+				result: reviewed ? undefined : work,
+				runs: reviewed
+					? [{ issuer: SYNTHETIC_HOOK }, { issuer: REVIEW_HOOK }]
+					: [
+							{ issuer: SYNTHETIC_HOOK, result: work },
+							{ issuer: REVIEW_HOOK, result: review },
+						],
+			}),
+			async issuer => {
+				calls.push(issuer);
+				reviewed = true;
+				return { kind: "ran" };
+			},
+		);
+		expect((await settleStopPass(host)).kind).toBe("blocked");
+		expect(state().records.map(record => record.id)).toEqual(["work", "review"]);
+		expect((await settleStopPass(host)).kind).toBe("settled");
+		expect(calls).toEqual([REVIEW_HOOK]);
+		expect(state().records).toEqual([]);
+	});
+
+	it("keeps a later blocker owed while an earlier issuer clears", async () => {
+		const first = createHost(block(REVIEW_HOOK, "review remains"), noAction);
+		await settleStopPass(first.host);
+		const review: SessionStopEventResult = { decision: "block", issuer: REVIEW_HOOK, reason: "review remains" };
+		const next = createHost(
+			() => ({ result: review, runs: [{ issuer: SYNTHETIC_HOOK }, { issuer: REVIEW_HOOK, result: review }] }),
+			noAction,
+		);
+		next.setState(first.state());
+		expect((await settleStopPass(next.host)).kind).toBe("blocked");
+		expect(next.state().records.map(record => record.issuer)).toEqual([REVIEW_HOOK]);
+	});
+
+	it("retains distinct claims from multiple handlers owned by the same issuer", async () => {
+		const first: SessionStopEventResult = {
+			decision: "block",
+			issuer: REVIEW_HOOK,
+			reason: "first debt",
+			obligation: { id: "first" },
+		};
+		const second: SessionStopEventResult = {
+			decision: "block",
+			issuer: REVIEW_HOOK,
+			reason: "second debt",
+			obligation: { id: "second" },
+		};
+		const { host, state } = createHost(
+			() => ({
+				result: first,
+				runs: [
+					{ issuer: REVIEW_HOOK, result: first },
+					{ issuer: REVIEW_HOOK, result: second },
+				],
+			}),
+			noAction,
+		);
+		const outcome = await settleStopPass(host);
+		expect(outcome).toMatchObject({ kind: "blocked", result: { reason: "first debt\n\nsecond debt" } });
+		expect(state().records.map(record => record.id)).toEqual(["first", "second"]);
+	});
+
+	it("a failing earlier hook cannot suppress a later repair action or become clearance", async () => {
+		let repaired = false;
+		const review: SessionStopEventResult = {
+			decision: "block",
+			issuer: REVIEW_HOOK,
+			reason: "review",
+			obligation: { id: "review", progress: "p", action: { tool: "rewrite", args: {}, basis: "p" } },
+		};
+		const { host, state } = createHost(
+			() => ({
+				result: repaired ? undefined : review,
+				runs: [
+					{ issuer: SYNTHETIC_HOOK, error: "unavailable" },
+					repaired ? { issuer: REVIEW_HOOK } : { issuer: REVIEW_HOOK, result: review },
+				],
+			}),
+			async () => {
+				repaired = true;
+				return { kind: "ran" };
+			},
+		);
+		expect((await settleStopPass(host)).kind).toBe("paused");
+		expect((await settleStopPass(host)).kind).toBe("paused");
+		expect(repaired).toBe(true);
+		expect(state().records.some(record => record.issuer === SYNTHETIC_HOOK && record.status === "paused")).toBe(true);
+	});
+
 	it("a different hook's clean pass does not clear another hook's obligation", async () => {
 		const first = createHost(block(REVIEW_HOOK, "r"), noAction);
 		await settleStopPass(first.host);

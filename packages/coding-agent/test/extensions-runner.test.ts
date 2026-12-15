@@ -829,14 +829,42 @@ describe("ExtensionRunner", () => {
 		it("attributes blocks to the issuing extension and reports handler errors", async () => {
 			const { runner } = await setup({
 				"stop-a-thrower.ts": ext(`pi.on("session_stop", () => { throw new Error("judge unavailable"); });`),
-				"stop-b-blocker.ts": ext(`pi.on("session_stop", () => ({ decision: "block", reason: "owed", issuer: "/forged", obligation: { id: "o" } }));`),
+				"stop-b-blocker.ts": ext(
+					`pi.on("session_stop", () => ({ decision: "block", reason: "owed", issuer: "/forged", obligation: { id: "o" } }));`,
+				),
 			});
 			const runs: Array<{ issuer: string; error?: string }> = [];
 			const result = await runner.emitSessionStop(stopEvent(), run => runs.push(run));
 			expect(result).toMatchObject({ decision: "block", issuer: extPath("stop-b-blocker.ts") });
 			expect(runs).toEqual([
 				{ issuer: extPath("stop-a-thrower.ts"), error: "judge unavailable" },
-				{ issuer: extPath("stop-b-blocker.ts") },
+				{
+					issuer: extPath("stop-b-blocker.ts"),
+					result: {
+						decision: "block",
+						reason: "owed",
+						issuer: extPath("stop-b-blocker.ts"),
+						obligation: { id: "o" },
+					},
+				},
+			]);
+		});
+		it("runs later review handlers after an earlier block and reports both debts", async () => {
+			const { runner } = await setup({
+				"a-work.ts": ext(
+					`pi.on("session_stop", () => ({ decision: "block", reason: "Work awaits review", obligation: { id: "work" } }));`,
+				),
+				"b-review.ts": ext(
+					`pi.on("session_stop", () => { globalThis.__rec.push("review ran"); return { decision: "block", reason: "Review pending", obligation: { id: "review" } }; });`,
+				),
+			});
+			const runs: Array<{ issuer: string; result?: { obligation?: { id: string } } }> = [];
+			const result = await runner.emitSessionStop(stopEvent(), run => runs.push(run));
+			expect(rec).toEqual(["review ran"]);
+			expect(result).toMatchObject({ decision: "block", issuer: extPath("a-work.ts") });
+			expect(runs.map(run => [run.issuer, run.result?.obligation?.id])).toEqual([
+				[extPath("a-work.ts"), "work"],
+				[extPath("b-review.ts"), "review"],
 			]);
 		});
 		it("gives a later hard block precedence over advisory continuation feedback", async () => {

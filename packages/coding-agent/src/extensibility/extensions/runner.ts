@@ -1463,7 +1463,10 @@ export class ExtensionRunner {
 	}
 
 	/** Private actions are resolved only within the extension that issued the obligation. */
-	getStopAction(issuer: string, name: string): ((args: Record<string, unknown>, signal: AbortSignal) => Promise<void>) | undefined {
+	getStopAction(
+		issuer: string,
+		name: string,
+	): ((args: Record<string, unknown>, signal: AbortSignal) => Promise<void>) | undefined {
 		const execute = this.extensions.find(extension => extension.path === issuer)?.stopActions?.get(name);
 		return execute ? (args, signal) => execute(args, signal, this.createContext()) : undefined;
 	}
@@ -2476,6 +2479,9 @@ export class ExtensionRunner {
 						this.#stopHandlerObserver?.({
 							issuer: ext.path,
 							...(stopHandlerError !== undefined && { error: stopHandlerError }),
+							...((handlerResult as SessionStopEventResult | undefined)?.decision === "block" && {
+								result: { ...(handlerResult as SessionStopEventResult), issuer: ext.path },
+							}),
 						});
 					}
 
@@ -2494,10 +2500,17 @@ export class ExtensionRunner {
 						const stopResult = handlerResult as SessionStopEventResult;
 						if (stopResult.decision === "block") {
 							// The host, not the handler, says who raised the block: only that extension can clear it.
-							return { ...stopResult, issuer: ext.path } as RunnerEmitResult<TEvent>;
+							if ((result as SessionStopEventResult | undefined)?.decision !== "block") {
+								result = { ...stopResult, issuer: ext.path };
+							}
+							continue;
 						}
 						const continuationContext = stopResult.additionalContext || stopResult.reason;
-						if (stopResult.continue === true && continuationContext) {
+						if (
+							stopResult.continue === true &&
+							continuationContext &&
+							(result as SessionStopEventResult | undefined)?.decision !== "block"
+						) {
 							if (result) {
 								const prior = result as SessionStopEventResult;
 								result = {

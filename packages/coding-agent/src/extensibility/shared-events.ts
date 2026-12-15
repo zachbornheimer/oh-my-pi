@@ -616,6 +616,8 @@ export interface SessionStopEventResult {
 /** What the host learned about each `session_stop` handler that ran, in order. */
 export interface StopHandlerRun {
 	issuer: string;
+	/** Host-attributed hard block, retained even when another handler blocked first. */
+	result?: SessionStopEventResult;
 	/** Set when the handler threw or timed out: its obligations are never cleared by that run. */
 	error?: string;
 }

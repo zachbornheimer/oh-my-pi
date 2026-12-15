@@ -71,24 +71,29 @@ export async function settleStopPass(host: StopPassHost): Promise<StopPassOutcom
 		);
 		state = { ...state, cancelled: [] };
 
-		const blocked = result?.decision === "block";
-		const blockIssuer = blocked ? (result.issuer ?? UNATTRIBUTED_STOP_ISSUER) : undefined;
+		const blocks = new Map<string, Map<string, SessionStopEventResult>>();
+		for (const block of [...runs.map(run => run.result), result]) {
+			if (block?.decision !== "block") continue;
+			const issuer = block.issuer ?? UNATTRIBUTED_STOP_ISSUER;
+			const claims = blocks.get(issuer) ?? new Map<string, SessionStopEventResult>();
+			claims.set(block.obligation?.id ?? LEGACY_BLOCK_OBLIGATION_ID, block);
+			blocks.set(issuer, claims);
+		}
 		let failure: string | undefined;
 		for (const [issuer, error] of runOutcomesByIssuer(runs)) {
 			if (error !== undefined) {
 				const paused = pauseIssuerObligations(state, issuer, `hook failed while re-judging: ${error}`);
 				state = paused.state;
 				if (paused.paused.length > 0) failure = formatStopObligations(paused.paused);
-			} else if (issuer !== blockIssuer) {
+			} else if (!blocks.has(issuer)) {
 				state = clearIssuerObligations(state, issuer);
 			}
 		}
-		if (failure !== undefined) {
-			host.writeState(state);
-			return { kind: "paused", detail: failure };
-		}
-
-		if (!blocked) {
+		if (blocks.size === 0) {
+			if (failure !== undefined) {
+				host.writeState(state);
+				return { kind: "paused", detail: failure };
+			}
 			// A runner that reports no handler runs cannot attribute blocks; their next clean pass clears them.
 			state = clearIssuerObligations(state, UNATTRIBUTED_STOP_ISSUER);
 			const holds = host.openHolds?.() ?? [];
@@ -105,26 +110,38 @@ export async function settleStopPass(host: StopPassHost): Promise<StopPassOutcom
 			return { kind: "paused", detail: formatStopObligations(state.records) };
 		}
 
-		const issuer = blockIssuer ?? UNATTRIBUTED_STOP_ISSUER;
-		const claim = result.obligation ?? { id: LEGACY_BLOCK_OBLIGATION_ID };
-		const reason = result.reason ?? result.additionalContext ?? "";
-		// One block states the hook's whole judgment: its other obligations are no longer owed.
-		const held = { ...state, records: state.records.filter(r => r.issuer !== issuer || r.id === claim.id) };
-		const recorded = recordStopBlock(held, issuer, claim, reason);
-		host.writeState(recorded.state);
-		const { plan } = recorded;
-		if (plan.kind === "continue") return { kind: "blocked", result };
-		if (plan.kind === "pause") return { kind: "paused", detail: plan.detail };
-
-		host.notice("info", `Stop obligation ${claim.id} is stuck; running its required action.`);
-		const outcome = await host.runAction(issuer, plan.action);
-		if (outcome.kind === "rejected") {
-			const paused = pauseIssuerObligations(recorded.state, issuer, outcome.detail);
-			host.writeState(paused.state);
-			return { kind: "paused", detail: outcome.detail };
+		const actions: Array<{ issuer: string; id: string; action: StopObligationAction }> = [];
+		const reasons: string[] = [];
+		for (const [issuer, claims] of blocks) {
+			// Every block emitted by this issuer contributes to its current judgment.
+			state = {
+				...state,
+				records: state.records.filter(record => record.issuer !== issuer || claims.has(record.id)),
+			};
+			for (const [id, block] of claims) {
+				const reason = block.reason ?? block.additionalContext ?? "";
+				reasons.push(reason);
+				const recorded = recordStopBlock(state, issuer, block.obligation ?? { id }, reason);
+				state = recorded.state;
+				if (recorded.plan.kind === "pause") failure ??= recorded.plan.detail;
+				if (recorded.plan.kind === "action") actions.push({ issuer, id, action: recorded.plan.action });
+			}
 		}
-		if (outcome.error !== undefined) {
-			host.notice("warning", `Stop obligation action failed: ${outcome.error}`);
+		host.writeState(state);
+		for (const { issuer, id, action } of actions) {
+			host.notice("info", `Stop obligation ${id} is stuck; running its required action.`);
+			const outcome = await host.runAction(issuer, action);
+			if (outcome.kind === "rejected") {
+				state = pauseIssuerObligations(state, issuer, outcome.detail).state;
+				host.writeState(state);
+				failure ??= outcome.detail;
+			} else if (outcome.error !== undefined) {
+				host.notice("warning", `Stop obligation action failed: ${outcome.error}`);
+			}
+		}
+		if (failure !== undefined) return { kind: "paused", detail: failure };
+		if (actions.length === 0) {
+			return { kind: "blocked", result: { ...result, decision: "block", reason: reasons.join("\n\n") } };
 		}
 		// The action's own result is never proof: loop so the issuing hook re-judges.
 	}
