@@ -11,10 +11,10 @@ import { cfgBashEnabled } from "@oh-my-pi/pi-coding-agent/exec/settings";
 import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { cfgGithubEnabled, cfgGrepEnabled } from "@oh-my-pi/pi-coding-agent/tools/settings";
+import { cfgGithubEnabled, cfgFindEnabled } from "@oh-my-pi/pi-coding-agent/tools/settings";
 import { removeSyncWithRetries, Snowflake } from "@oh-my-pi/pi-utils";
 
-// Tool-gating settings (`grep.enabled`, `*.enabled`, ...) must reconcile a live
+// Tool-gating settings (`find.enabled`, `*.enabled`, ...) must reconcile a live
 // session's tools and prompt instead of waiting for the next session.
 describe("settings-gated tools in a live session", () => {
 	const registryDir = path.join(os.tmpdir(), `pi-settings-gated-tools-${Snowflake.next()}`);
@@ -72,24 +72,24 @@ describe("settings-gated tools in a live session", () => {
 		return prompt.split("\n# Tool Inventory\n")[1]?.split("\n", 1)[0]?.split(", ") ?? [];
 	}
 
-	it("removes and restores grep in the request tools and system prompt", async () => {
+	it("removes and restores find in the request tools and system prompt", async () => {
 		const settings = Settings.isolated({});
 		const session = await startSession(settings);
-		expect(session.getActiveToolNames()).toContain("grep");
-		expect(promptToolNames(session)).toContain("grep");
+		expect(session.getActiveToolNames()).toContain("find");
+		expect(promptToolNames(session)).toContain("find");
 
-		cfgGrepEnabled.set(settings, false);
+		cfgFindEnabled.set(settings, "off");
 		await settle(session);
-		expect(session.getToolByName("grep")).toBeUndefined();
-		expect(session.getActiveToolNames()).not.toContain("grep");
+		expect(session.getToolByName("find")).toBeUndefined();
+		expect(session.getActiveToolNames()).not.toContain("find");
 		expect(session.getActiveToolNames()).toContain("read");
-		expect(promptToolNames(session)).not.toContain("grep");
+		expect(promptToolNames(session)).not.toContain("find");
 		expect(promptToolNames(session)).toContain("read");
 
-		cfgGrepEnabled.set(settings, true);
+		cfgFindEnabled.set(settings, "on");
 		await settle(session);
-		expect(session.getActiveToolNames()).toContain("grep");
-		expect(promptToolNames(session)).toContain("grep");
+		expect(session.getActiveToolNames()).toContain("find");
+		expect(promptToolNames(session)).toContain("find");
 	});
 
 	it("edit.mode none swaps edit out and keeps bash despite bash.enabled", async () => {
@@ -110,12 +110,12 @@ describe("settings-gated tools in a live session", () => {
 	});
 
 	it("never widens an explicit tool list", async () => {
-		const settings = Settings.isolated({ "grep.enabled": false, "github.enabled": false });
+		const settings = Settings.isolated({ "find.enabled": "off", "github.enabled": false });
 		const session = await startSession(settings, ["read", "bash"]);
 		const before = session.getActiveToolNames();
-		expect(before).not.toContain("grep");
+		expect(before).not.toContain("find");
 
-		cfgGrepEnabled.set(settings, true);
+		cfgFindEnabled.set(settings, "on");
 		cfgGithubEnabled.set(settings, true);
 		await settle(session);
 		expect(session.getActiveToolNames()).toEqual(before);
