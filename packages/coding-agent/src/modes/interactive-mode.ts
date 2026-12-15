@@ -219,6 +219,9 @@ import {
 	initProgramResume,
 	reportProgramResume,
 } from "../utils/program-resume";
+import { createBinaryHotReloadSubsystem, readBinaryReloadFacts } from "../session/binary-hot-reload";
+import { remoteRestartArgv, resolveOmpRemoteTarget } from "../session/omp-remote-target";
+import { hotReloadSettings } from "../session/settings";
 import { getProgramResumeToken, OSC_7577_TOKEN_ENV } from "../utils/program-resume-token";
 import {
 	disposeTerminalTitleState,
@@ -532,6 +535,7 @@ import { composerBorderColor } from "./interactive/border-color";
 import { sharedStartupCache } from "./interactive/startup-cache";
 import { statusLineHost } from "./status-line-host";
 import { statusModel } from "../ui/status/facts";
+import { type SelectOnlyModelSelectorOptions, type SessionPickHandler } from "./types";
 
 /** Settings with live UI side effects; one coalesced listener applies them so a bulk reload rebuilds once. */
 const cfgLiveUiSettings = combine({
@@ -2499,6 +2503,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				this.#pendingLoopIterations > 0);
 		this.#idleMaintenanceActivity.presentRecap = recap => this.#eventController.presentIdleRecap(recap);
 		this.syncIdleMaintenanceView();
+		this.#startBinaryHotReload();
 
 		// A previous stop left the old lifetime aborted; queued approvals must prompt on a live signal.
 		this.#dialogLifetime.abort();
@@ -3464,14 +3469,17 @@ export class InteractiveMode implements InteractiveModeContext {
 					case "pause":
 						if (this.goalModeEnabled) return () => this.#pauseGoalAction();
 						return this.goalModePaused ? undefined : invalid("There is no active goal to pause.");
-					case "resume":
+					case "resume": {
 						if (this.goalModeEnabled) return undefined;
 						if (!this.#getPausedGoalState()) return invalid("There is no paused goal to resume.");
 						if (!cfgGoalEnabled.get(this.session.settings)) return goalDisabled;
 						if (this.planModeEnabled) return conflict("plan");
 						if (this.vibeModeEnabled) return conflict("vibe");
 						if (this.preciseModeEnabled) return conflict("precise");
+						const spent = this.#spentGoalBudgetMessage();
+						if (spent) return invalid(spent);
 						return () => this.#enterGoalMode({ resume: true });
+					}
 					case "drop":
 						if (!goalBlocks) return undefined;
 						return async () => {
@@ -4573,6 +4581,13 @@ export class InteractiveMode implements InteractiveModeContext {
 	#getPausedGoalState(): GoalModeState | undefined {
 		const state = this.session.getGoalModeState();
 		return !state?.goal || state.enabled || state.goal.status !== "paused" ? undefined : state;
+	}
+
+	/** A paused goal whose recorded usage already meets its budget cannot resume until the budget is raised. */
+	#spentGoalBudgetMessage(): string | undefined {
+		const goal = this.#getPausedGoalState()?.goal;
+		if (!goal || goal.tokenBudget === undefined || goal.tokensUsed < goal.tokenBudget) return undefined;
+		return `Goal is out of token budget (used ${goal.tokensUsed} of ${goal.tokenBudget}); raise the budget first.`;
 	}
 
 	async #handleGoalSessionEvent(event: AgentSessionEvent): Promise<void> {
@@ -6144,6 +6159,11 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.showWarning("No paused goal to resume.");
 			return;
 		}
+		const spent = this.#spentGoalBudgetMessage();
+		if (spent) {
+			this.showWarning(spent);
+			return;
+		}
 		await this.#enterGoalMode({ resume: true, silent: true });
 		this.showStatus("Goal mode resumed.", feedback.state);
 		this.#scheduleGoalContinuation();
@@ -6893,7 +6913,10 @@ export class InteractiveMode implements InteractiveModeContext {
 		}
 
 		const sessionFile = this.sessionManager.isSessionOnDisk() ? this.sessionManager.getSessionFile() : undefined;
-		const cmd = buildResumeArgv(sessionFile, this.sessionManager.getCwd());
+		// On a remote target the relaunch replaces this process with ssh, which execs the far side's latest omp.
+		const remoteTarget = resolveOmpRemoteTarget(Bun.env);
+		const resumeArgv = buildResumeArgv(sessionFile, this.sessionManager.getCwd());
+		const cmd = remoteTarget ? remoteRestartArgv(remoteTarget.host, resumeArgv) : resumeArgv;
 		const resumeToken = getProgramResumeToken();
 		await postmortem.cleanup();
 		await postmortem.drainStdout();
@@ -6935,6 +6958,26 @@ export class InteractiveMode implements InteractiveModeContext {
 			process.stderr.write(`${chalk.red(`Restart spawn failed: ${errorMessage(err)}`)}\n`);
 			await postmortem.quit(1);
 		}
+	}
+
+	/** Unregisters the live binary hot-reload subsystem; set while one is running. */
+	#stopBinaryHotReload?: () => void;
+
+	/**
+	 * Watch the omp executable this session would launch next (PATH, or mise `build-latest` inside
+	 * herdr/tmux, or the remote host's build-latest) and re-exec when it differs from the running
+	 * binary. A change during a turn is deferred by the coordinator until the turn ends.
+	 */
+	#startBinaryHotReload(): void {
+		this.#stopBinaryHotReload?.();
+		const unregister = this.session.registerHotReloadSubsystem(
+			createBinaryHotReloadSubsystem({
+				enabled: () => hotReloadSettings(this.session.settings).binary,
+				observe: () => readBinaryReloadFacts(Bun.env, hotReloadSettings(this.session.settings).binary),
+				restart: () => this.restart(),
+			}),
+		);
+		this.#stopBinaryHotReload = unregister;
 	}
 
 	/** Session id only when its file was written (persistence is lazy; `--resume` needs the file, #8860). */
@@ -8054,7 +8097,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		void this.#selectorController.showGitTui(revision);
 	}
 
-	showModelSelector(options?: { temporaryOnly?: boolean }): void {
+	showModelSelector(options?: { temporaryOnly?: boolean; selectOnly?: SelectOnlyModelSelectorOptions }): void {
 		this.#selectorController.showModelSelector(options);
 	}
 
@@ -8082,8 +8125,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#selectorController.showThinkingSelector();
 	}
 
-	showSessionSelector(source?: ForeignSessionSource): void {
-		void this.#selectorController.showSessionSelector(source);
+	showSessionSelector(source?: ForeignSessionSource, onSelect?: SessionPickHandler): void {
+		void this.#selectorController.showSessionSelector(source, onSelect);
 	}
 
 	async handleResumeSession(sessionPath: string, options?: ResumeSessionOptions): Promise<void> {

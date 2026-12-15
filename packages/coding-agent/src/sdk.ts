@@ -125,7 +125,25 @@ import {
 	loadCustomCommands as loadCustomCommandsInternal,
 } from "./extensibility/custom-commands";
 import { createAnnotationsAPI } from "./extensibility/custom-commands/bundled/annotate/api";
-import { discoverCustomToolPaths, loadCustomTools, type ToolPathWithSource } from "./extensibility/custom-tools";
+import {
+	discoverCustomToolPaths,
+	loadCustomTools,
+	type CustomToolsRefresh,
+	type CustomToolsLoadResult,
+	type ToolPathWithSource,
+} from "./extensibility/custom-tools";
+import { getConfigDirPaths } from "./config";
+import { loadExtensionForReload } from "./extensibility/extensions/loader";
+import type { ExtensionAPI } from "./extensibility/extensions/types";
+import { createMcpConfigHotReloadSubsystem, createMcpServersHotReloadSubsystem } from "./mcp/config-hot-reload";
+import { createExtensionsHotReloadSubsystem, ExtensionsReloader } from "./session/extensions-hot-reload";
+import { HotReloadCoordinator } from "./session/hot-reload";
+import { hotReloadSettings } from "./session/settings";
+import {
+	createSkillsHotReloadSubsystem,
+	createToolsHotReloadSubsystem,
+	type CustomToolsRefreshSummary,
+} from "./session/tools-hot-reload";
 import type {
 	CustomTool,
 	CustomToolContext,
@@ -524,6 +542,8 @@ import {
 	cfgSnapcompactToolResults,
 	cfgWorkspaceAdditionalDirectories,
 } from "./session/context-settings";
+import { takeStartTrigger } from "./session/host-events";
+import { resolveSessionStorage } from "./session/session-storage-env";
 import {
 	cfgTaskBatch,
 	cfgTaskCrossInstance,
@@ -559,14 +579,6 @@ const cfgToolCallSwitches = combine({
 function intentTracingActive(settings: Settings): boolean {
 	return cfgToolsIntentTracing.isConfigured(settings) ? cfgToolsIntentTracing.get(settings) : isInteractiveHost();
 }
-
-/** Settings skill and file slash-command discovery reads (provider sources gated by `disabledProviders`). */
-const cfgSkillsAndCommandsDiscovery = combine({
-	skills: cfgSkills,
-	commandsClaudeProject: cfgCommandsEnableClaudeProject,
-	commandsOpencodeProject: cfgCommandsEnableOpencodeProject,
-	disabledProviders: cfgDisabledProviders,
-});
 
 /** Settings deciding which configured extension sources a session loads. */
 const cfgExtensionSources = combine({ extensions: cfgExtensions, disabledExtensions: cfgDisabledExtensions });
@@ -1620,8 +1632,7 @@ function customToolsSourceId(scopeKey: string): string {
 }
 
 /** One cwd's discovered custom tools as an extension factory; `undefined` when it has none. */
-function createFileCustomToolsExtension(loaded: readonly LoadedCustomTool[]): ExtensionFactory | undefined {
-	if (loaded.length === 0) return undefined;
+function createFileCustomToolsExtension(loaded: readonly LoadedCustomTool[]): CustomToolsExtension {
 	const sourcePaths = new Map<string, string>();
 	for (const entry of loaded) {
 		if (isFilesystemSourcePath(entry.resolvedPath)) sourcePaths.set(entry.tool.name, entry.resolvedPath);
@@ -1632,22 +1643,56 @@ function createFileCustomToolsExtension(loaded: readonly LoadedCustomTool[]): Ex
 	);
 }
 
-function createCustomToolsExtension(tools: CustomTool[], sourcePaths?: ReadonlyMap<string, string>): ExtensionFactory {
-	const uniqueTools = deduplicateMCPToolsByName(tools);
-	return api => {
-		for (const tool of uniqueTools) {
+/** Delivers a session lifecycle event to one custom tool; a throwing hook is logged, never propagated. */
+async function runCustomToolSessionHook(
+	tool: CustomTool,
+	event: CustomToolSessionEvent,
+	ctx: ExtensionContext,
+): Promise<void> {
+	if (!tool.onSession) return;
+	try {
+		await tool.onSession(event, createCustomToolContext(ctx));
+	} catch (err) {
+		logger.warn("Custom tool onSession error", { tool: tool.name, error: String(err) });
+	}
+}
+
+/**
+ * The extension that carries a session's custom tools. It keeps its tool list live so a
+ * hot-reloaded tool receives session lifecycle events and a removed one stops receiving them.
+ */
+interface CustomToolsExtension {
+	factory: ExtensionFactory;
+	/** Binds the `Extension` the runner built from {@link factory}; required before {@link unregister}. */
+	attach(extension: Extension): void;
+	/** Registers `loaded`, replacing a same-named tool, and returns the runner's entry for it. */
+	register(loaded: LoadedCustomTool): RegisteredTool | undefined;
+	/** Drops the named tool from the runner's extension tool map. */
+	unregister(name: string): void;
+}
+
+/** A top-level session's loaded custom tools together with the extension that registers them. */
+interface HotReloadableCustomTools {
+	extension: CustomToolsExtension;
+	loaded: CustomToolsLoadResult;
+}
+
+function createCustomToolsExtension(
+	tools: CustomTool[],
+	sourcePaths?: ReadonlyMap<string, string>,
+): CustomToolsExtension {
+	const liveTools = deduplicateMCPToolsByName(tools);
+	let extensionApi: ExtensionAPI | undefined;
+	let extension: Extension | undefined;
+	const factory: ExtensionFactory = api => {
+		extensionApi = api;
+		for (const tool of liveTools) {
 			api.registerTool(customToolToDefinition(tool, sourcePaths?.get(tool.name)));
 		}
 
 		const runOnSession = async (event: CustomToolSessionEvent, ctx: ExtensionContext) => {
-			for (const tool of uniqueTools) {
-				if (!tool.onSession) continue;
-				try {
-					await tool.onSession(event, createCustomToolContext(ctx));
-				} catch (err) {
-					logger.warn("Custom tool onSession error", { tool: tool.name, error: String(err) });
-				}
-			}
+			// Snapshot: a hook may trigger a reload that rewrites the list.
+			for (const tool of liveTools.slice()) await runCustomToolSessionHook(tool, event, ctx);
 		};
 
 		api.on("session_start", async (_event, ctx) =>
@@ -1720,6 +1765,36 @@ function createCustomToolsExtension(tools: CustomTool[], sourcePaths?: ReadonlyM
 				ctx,
 			),
 		);
+	};
+	return {
+		factory,
+		attach: bound => {
+			extension = bound;
+		},
+		register: loaded => {
+			if (!extensionApi || !extension) throw new Error("Custom tools extension is not bound to a session runner");
+			const index = liveTools.findIndex(tool => tool.name === loaded.tool.name);
+			if (index >= 0) liveTools[index] = loaded.tool;
+			else liveTools.push(loaded.tool);
+			extensionApi.registerTool(
+				customToolToDefinition(
+					loaded.tool,
+					isFilesystemSourcePath(loaded.resolvedPath) ? loaded.resolvedPath : undefined,
+				),
+			);
+			for (const [registeredName, registered] of extension.tools) {
+				if (registeredName === loaded.tool.name) return registered;
+			}
+			return undefined;
+		},
+		unregister: name => {
+			const index = liveTools.findIndex(tool => tool.name === name);
+			if (index >= 0) liveTools.splice(index, 1);
+			if (!extension) return;
+			for (const registeredName of extension.tools.keys()) {
+				if (registeredName === name) extension.tools.delete(registeredName);
+			}
+		},
 	};
 }
 
@@ -2437,10 +2512,11 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				? Promise.resolve(options.preloadedCustomToolPaths)
 				: logger.time("discoverCustomToolPaths", () =>
 						discoverCustomToolPaths([], cwd, agentDir, {
-							// Explicit-only sessions keep tools of explicit extension roots only, like custom commands.
-							ambient: !(options.extensionRoots
-								? options.extensionRoots().mode === "explicit-only"
-								: options.disableExtensionDiscovery),
+							// Explicit-only sessions keep tools of explicit extension roots only, like
+							// custom commands. A session that only turned extension discovery off still
+							// loads project `.omp/tools`: those files are the session's own tools, not
+							// discovered extensions.
+							ambient: options.extensionRoots?.().mode !== "explicit-only",
 						}),
 					);
 	customToolPathsPromise?.catch(() => {});
@@ -2463,9 +2539,10 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 
 	const sessionManager =
 		options.sessionManager ??
-		(await logger.time("sessionManager", async () =>
-			SessionManager.create(cwd, await SessionManager.getDefaultSessionDirAsync(cwd, agentDir)),
-		));
+		(await logger.time("sessionManager", async () => {
+			const storage = await resolveSessionStorage();
+			return SessionManager.create(cwd, await SessionManager.getDefaultSessionDirAsync(cwd, agentDir, storage), storage);
+		}));
 	// The process agent dir's journal is resolved on every write. A session
 	// rooted in another agent dir journals its idle recaps in that dir's
 	// history.db, so they never reach the default journal or its archive.
@@ -2566,6 +2643,11 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 	if (bindsProcessState) {
 		sessionModelPreset = startupSessionModelPreset(settings, recordedModelPreset, options.modelPreset);
 		settings.setSessionModelPreset(sessionModelPreset);
+	}
+	if (hasExistingSession) {
+		// A binary hot reload restores the session in the new process; that is a reload, not a resume.
+		if (takeStartTrigger() === "hot-reload") sessionManager.appendHostEvent("omp", "hot-reload");
+		else sessionManager.appendHostEvent("resume", "cli");
 	}
 	const hasThinkingEntry = existingBranch.some(entry => entry.type === "thinking_level_change");
 	const hasServiceTierEntry = existingBranch.some(entry => entry.type === "service_tier_change");
@@ -3027,6 +3109,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			get findHintVisible() {
 				return session?.getFindHintVisible();
 			},
+			get seanceSourceArtifactsDir() {
+				return sessionManager.getSeanceSourceArtifactsDir() ?? undefined;
+			},
 			restrictToolNames,
 			allowRestrictedExtensionTools,
 			get hasEditTool() {
@@ -3481,6 +3566,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		const inlineExtensions: ExtensionFactory[] = [];
 		/** The startup cwd's file custom tools; loaded below as that cwd's custom-tool generation. */
 		let customToolsFactory: ExtensionFactory | undefined;
+		/** The live file-custom-tools registry this session's generation binds; absent without file tools. */
+		let startupCustomTools: HotReloadableCustomTools | undefined;
 		if (!restrictToolNames) {
 			// Discover custom tools from `.omp/tools/`, `.claude/tools/`, plugins, etc.
 			// Subagents reuse the parent's scan via `preloadedCustomToolPaths` to skip
@@ -3497,7 +3584,11 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			for (const { path, error } of customToolsLoadResult.errors) {
 				logger.error("Custom tool load failed", { path, error });
 			}
-			customToolsFactory = createFileCustomToolsExtension(customToolsLoadResult.tools);
+			// Mounted even with zero tools: a refresh must be able to grow the session's
+			// registry from empty without restarting.
+			const controller = createFileCustomToolsExtension(customToolsLoadResult.tools);
+			startupCustomTools = { extension: controller, loaded: customToolsLoadResult };
+			customToolsFactory = controller.factory;
 
 			inlineExtensions.push(...(options.extensions ?? []));
 			inlineExtensions.push(...(options.topLevelExtensions ?? []));
@@ -3505,7 +3596,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			// Discovered MCP tools register through their own extension; the file custom
 			// tools stay a separate per-cwd extension so a cwd change can swap them alone.
 			if (initialMcpManagerTools.length > 0) {
-				inlineExtensions.push(createCustomToolsExtension([...initialMcpManagerTools]));
+				inlineExtensions.push(createCustomToolsExtension([...initialMcpManagerTools]).factory);
 			}
 		}
 		// Forward the path list (NOT the loaded tools) to subagents so they
@@ -3614,7 +3705,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// active (see the project-scope reconcile below).
 		const customToolGenerations = new Map<
 			string,
-			{ extension: Extension | undefined; paths: ToolPathWithSource[] }
+			{ extension: Extension | undefined; paths: ToolPathWithSource[]; customTools?: HotReloadableCustomTools }
 		>();
 		if (!restrictToolNames) {
 			const scopeKey = path.resolve(cwd);
@@ -3627,8 +3718,11 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 						customToolsSourceId(scopeKey),
 					)
 				: undefined;
-			if (extension) extensionsResult.extensions.push(extension);
-			customToolGenerations.set(scopeKey, { extension, paths: customToolPaths });
+			if (extension) {
+				startupCustomTools?.extension.attach(extension);
+				extensionsResult.extensions.push(extension);
+			}
+			customToolGenerations.set(scopeKey, { extension, paths: customToolPaths, customTools: startupCustomTools });
 		}
 		const deferredExtensionPaths = restrictToolNames ? [] : (options.deferredExtensionPaths ?? []);
 		// Deferred extensions append to the forwarded lists after the session
@@ -4438,6 +4532,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 
 		const registeredTools = admitsExtensionTools ? extensionRunner.getAllRegisteredTools() : [];
 		const initialRegisteredTools = new WeakSet(registeredTools);
+
 		// Manager-owned proxies register like SDK custom tools but are classified
 		// as manager tools via their origins. An explicitly supplied custom tool
 		// keeps its name: the proxy is dropped rather than registered as a loser
@@ -5866,1405 +5961,4 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			}
 			if (persistInitialServiceTier || Object.keys(initialServiceTierByFamily).length > 0) {
 				sessionManager.appendServiceTierChange(
-					Object.keys(initialServiceTierByFamily).length > 0 ? initialServiceTierByFamily : null,
-				);
-			}
-		}
-		if (sessionModelPreset && !sameSessionModelPreset(sessionModelPreset, recordedModelPreset)) {
-			sessionManager.appendModelPreset(sessionModelPreset);
-		}
-
-		// Advisors share this session's extension runner (for the approval gate
-		// below), so their tool calls must name the advisor as `ctx.agent`; the
-		// runner's own identity would report them as this session's agent.
-		const advisorAgent: ExtensionAgentIdentity = Object.freeze({
-			kind: "sub",
-			id: "advisor",
-			name: "advisor",
-			depth: 0,
-			parentId: resolvedAgentId,
-		});
-
-		// Each advisor is its own conversation and gets its own ToolSession with a
-		// fresh `state`: tools keep what a conversation accumulated there
-		// (snapshots, conflict history, repeat-read counts), so sharing it across
-		// the roster would attribute one advisor's reads to another (#18834). Each
-		// is also distinct from the primary (its own `-advisor` session id + agent
-		// id), while edit/bash/write stay fully functional: the advisor is a full
-		// agent and its config's `tools` selects which of these it actually gets
-		// (defaulting to read/grep/glob).
-		const createAdvisorToolSession = (): ToolSession => ({
-			...toolSession,
-			state: new ToolConversationState(),
-			// Not the primary's: its callbacks would hold every retired slate's tools until the
-			// session ends. A slate registers its own cleanup (see `create`); the roster probe has none.
-			registerDisposeCallback: undefined,
-			// An advisor is a conversation of its own with no hidden-message channel: its preludes stay read-first.
-			noteEvalPreludeCall: undefined,
-			get cwd() {
-				return sessionManager.getCwd();
-			},
-			get skillHintVisible() {
-				return toolSession.skillHintVisible;
-			},
-			// The advisor's own roster decides its `find` hints (`isToolActive`), not the primary's prompt.
-			findHintVisible: undefined,
-			// Live, not the spread's copy: a rediscovery after a plugin upgrade replaces the primary's list.
-			get skills() {
-				return toolSession.skills;
-			},
-			get hiddenSkillNames() {
-				return toolSession.hiddenSkillNames;
-			},
-			hasEditTool: true,
-			requireYieldTool: false,
-			// Subagent-only settings (e.g. `task.peerMessaging`) bind advisors too, though they share the primary's depth.
-			advisor: true,
-			getSessionId: () => {
-				const id = sessionManager.getSessionId?.();
-				return id ? `${id}-advisor` : null;
-			},
-			// Its spawns join the subagent tree of the session it advises, not one named by its own session id.
-			getRootSessionId: () => spawnRootSessionId(toolSession),
-			queueLaunchCompletion: notification =>
-				session?.queueLaunchCompletion(notification) ??
-				Promise.reject(new Error("Session unavailable for launch completion delivery")),
-			// An advisor's job or service is not the primary's: its matches have no transcript to land in.
-			openAsyncNotify: undefined,
-			queueServiceNotify: undefined,
-			getAgentId: () => advisorAgent.id,
-			// The primary's availability signals are wrong for advisors: their tool
-			// slate is filtered separately at runtime (default read/grep/glob), so
-			// they mount no tool commands. Images are inlined,
-			// and the provider boundary handles text-only advisor models.
-			toolCommands: undefined,
-			// Each slate binds its own predicate in `create`. The primary's active
-			// set, and the callback that mutates it, are not advisor state.
-			isToolActive: undefined,
-			setActiveToolNames: undefined,
-		});
-		// Advisor rosters build synchronously; `task` is the one built-in that
-		// discovers asynchronously, so resolve its agents once up front.
-		const advisorTaskAgents = await TaskTool.discoverAgents(createAdvisorToolSession());
-		const advisorBuiltinNames = Object.keys(BUILTIN_TOOLS) as Array<keyof typeof BUILTIN_TOOLS>;
-		const buildAdvisorTool = (name: keyof typeof BUILTIN_TOOLS, advisorSession: ToolSession): Tool | null => {
-			if (name === "task") return TaskTool.withAgents(advisorSession, advisorTaskAgents);
-			const tool = BUILTIN_TOOLS[name](advisorSession);
-			if (tool instanceof Promise) throw new Error(`Advisor tool "${name}" must build synchronously`);
-			return tool;
-		};
-		let advisorAvailableToolNames: string[] | undefined;
-		const advisorTools: AdvisorToolFactory = {
-			names: () => {
-				if (!advisorAvailableToolNames) {
-					const probeSession = createAdvisorToolSession();
-					advisorAvailableToolNames = advisorBuiltinNames.filter(name => buildAdvisorTool(name, probeSession));
-				}
-				return advisorAvailableToolNames;
-			},
-			create: granted => {
-				const {
-					createBridgeEditTool,
-					createBridgeGrepFactory,
-				}: typeof CursorBridgeTools = require("./cursor-bridge-tools");
-				const advisorSession = createAdvisorToolSession();
-				// Descriptions, schemas, and execute-time gates read this live. A name
-				// is active only once its factory returns a tool, so a grant for an
-				// unavailable built-in (lsp with language servers off) is not advertised.
-				const activeToolNames = new Set<string>();
-				advisorSession.isToolActive = name => activeToolNames.has(name);
-				// Cleanup the slate's tools register runs when the slate is released, and goes with it.
-				const releaseCallbacks = new Set<() => void>();
-				advisorSession.registerDisposeCallback = callback => {
-					releaseCallbacks.add(callback);
-					return () => releaseCallbacks.delete(callback);
-				};
-				const tools: Tool[] = [];
-				for (const name of advisorBuiltinNames) {
-					if (!granted.has(name)) continue;
-					// Visible to this tool while it builds: bash reads its own launch gate live.
-					activeToolNames.add(name);
-					const tool = buildAdvisorTool(name, advisorSession);
-					if (!tool) {
-						activeToolNames.delete(name);
-						continue;
-					}
-					// Wrapped like every registry tool: `ExtensionToolWrapper` is where the
-					// approval mode, per-tool `tools.approval.<tool>` policies and
-					// `autoApprove` are enforced. The advisor's loop and its Cursor exec
-					// bridge both run these instances directly, so a raw one would execute a
-					// `bash`/`write` the user configured as `ask` or `deny`. Meta-notice
-					// first, matching the registry's wrap order.
-					tools.push(new ExtensionToolWrapper(wrapToolWithMetaNotice(tool), extensionRunner, advisorAgent));
-				}
-				return {
-					tools,
-					// Same per-call `grep` seam the primary bridge gets, built against the
-					// advisor's own tool session so a `pi_grep` frame's context width and
-					// match cap are honored there too.
-					createGrepTool: createBridgeGrepFactory(advisorSession, extensionRunner, advisorAgent),
-					// Same `replace`-mode requirement as the primary bridge; the advisor
-					// path gates it on the advisor's own `edit` grant.
-					createEditTool: () => createBridgeEditTool(advisorSession, extensionRunner, advisorAgent),
-					resetState: () => {
-						// Closed first, like the primary's at /new: dropped, the store would keep its
-						// native snapshots, and what a call still in flight records into it, until a
-						// collection its small JS wrapper never triggers.
-						advisorSession.state?.editStore?.close();
-						advisorSession.state = new ToolConversationState();
-					},
-					release: () => {
-						// oxlint-disable-next-line unicorn/no-useless-spread -- a callback may unregister another mid-release
-						for (const callback of [...releaseCallbacks]) callback();
-						releaseCallbacks.clear();
-						// Through the getter: a store no call created yet is created closed, so a
-						// late call cannot create an open one.
-						getEditStore(advisorSession).close();
-					},
-				};
-			},
-		};
-
-		const advisorWatchdogPrompts = [...watchdogFiles];
-		if (initialActiveRepoContext) {
-			advisorWatchdogPrompts.push(formatActiveRepoWatchdogPrompt(initialActiveRepoContext));
-		}
-		const advisorWatchdogPrompt = advisorWatchdogPrompts.length > 0 ? advisorWatchdogPrompts.join("\n\n") : undefined;
-		// Hand the advisor the same project context files (AGENTS.md, etc.) the
-		// primary agent gets in its system prompt, so the read-only reviewer judges
-		// against the user's standing project rules instead of advising blind.
-		const advisorContextPrompt = formatAdvisorContextPrompt(contextFiles);
-		// The owning session reloads its manager for the session's current cwd: a
-		// `/move` re-points project config and the advertised root, then every server
-		// reconnects (roots carry no `listChanged`). Serialized; the first reload also
-		// waits out startup-deferred discovery so its stale result cannot land after.
-		let ownedMcpReload: Promise<unknown> = Promise.resolve();
-		const owningMcpManager = ownedMcpManager;
-		const reloadOwnedMcpServers = owningMcpManager
-			? (): Promise<MCPLoadResult | undefined> => {
-					const takesOverStartup = startDeferredMCPDiscovery && !initialMcpDiscovery && !startupMcpSuperseded;
-					startupMcpSuperseded = true;
-					const reload = async (): Promise<MCPLoadResult | undefined> => {
-						await initialMcpDiscovery;
-						// Dispose already ran its one disconnect; never spawn servers after it.
-						if (session.isDisposed) return undefined;
-						owningMcpManager.setCwd(sessionManager.getCwd());
-						const result = await reconnectMCPServers(owningMcpManager, session, {
-							...mcpDiscoverOptions,
-							enableProjectConfig: cfgMcpEnableProjectConfig.get(settings),
-							filterBrowser: session.getEvalPreludes().some(definition => definition.name === "browser"),
-							builtinTransforms: resolveMCPTransformContext(settings, {
-								evalActive: session.getActiveToolNames().includes("eval"),
-							}),
-							extensionRoots: buildSessionExtensionRoots(),
-						});
-						if (session.isDisposed) {
-							await owningMcpManager.disconnectAll();
-							return undefined;
-						}
-						applyMCPEnvironment(result);
-						logMCPLoadErrors(result.errors);
-						return result;
-					};
-					const next = ownedMcpReload.catch(() => {}).then(reload);
-					ownedMcpReload = next;
-					if (takesOverStartup) session.setPendingMCPDiscovery(next.then(() => {}));
-					return next;
-				}
-			: undefined;
-		// Owned only when this session created the manager; subagents receive a
-		// parent's manager via `options.mcpManager` and MUST NOT disconnect it.
-		// Settings can opt into a synchronous startup reader while other setup yields.
-		if (
-			!fullStartupModelCaches &&
-			(cfgAdvisorEnabled.get(settings) || modelGrantAdvertisementNeedsCatalog(settings))
-		) {
-			await hydrateFullStartupModelCaches();
-		}
-		// Advisor spend recorded before this resume is restored off the critical
-		// path below (issue #9553): a large advisor transcript would otherwise
-		// block createAgentSession for tens of seconds while the whole file is
-		// streamed and parsed on the main thread.
-		session = new AgentSession({
-			cacheWarmer,
-			costGate: options.costGate,
-			advisorWatchdogPrompt,
-			advisorContextPrompt,
-			advisorMemoryPrompt,
-			advisorSharedInstructions: discoveredAdvisors.sharedInstructions,
-			advisorSharedMaxNotesPerUpdate: discoveredAdvisors.sharedMaxNotesPerUpdate,
-			advisorConfigs: discoveredAdvisors.advisors,
-			advisorConfigWarnings: discoveredAdvisors.warnings,
-			advisorConfigDir: agentDir,
-			agent,
-			thinkingLevel: autoThinking ? AUTO_THINKING : effectiveThinkingLevel,
-			thinkingLevelCeiling: options.thinkingLevelCeiling,
-			assertDispatchModel: options.assertDispatchModel,
-			disableModelFallback: options.disableModelFallback,
-			initialRetryFallback,
-			deferRetryFallbackValidation: options.deferRetryFallbackValidation,
-			prewalk,
-			suppressAutoPrewalk: options.suppressAutoPrewalk,
-			awaitingAssignment: options.awaitingAssignment,
-			planYolo: options.planYolo,
-			serviceTierByFamily: initialServiceTierByFamily,
-			sessionManager,
-			settings,
-			additionalExtensionPaths: options.additionalExtensionPaths,
-			extensionRoots: buildSessionExtensionRoots,
-			preparedExtensions: extensionsResult.preparedExtensions,
-			extensionPaths,
-			disableExtensionDiscovery: options.disableExtensionDiscovery,
-			autoApprove: options.autoApprove,
-			scoutAllowedBySpawnPolicy: isScoutSpawnable(undefined, options.spawns ?? "*"),
-			evalKernelOwnerId,
-			// Children borrow their parent's manager but never dispose it.
-			ownedAsyncJobManager: asyncJobManager,
-			asyncJobManager: scopedAsyncJobManager,
-			scopedModels: options.scopedModels,
-			scopedModelsFromSettings: options.scopedModelsFromSettings,
-			inheritedSessionAgents: options.inheritedSessionAgents,
-			promptTemplates,
-			slashCommands,
-			extensionRunner,
-			getEvalPreludes,
-			evalToolSession: toolSession,
-			customCommands: customCommandsResult.commands,
-			skills,
-			initialSkillVisibility: options.initialSkillVisibility,
-			explicitSkills,
-			mcpNamespaces,
-			skillWarnings,
-			skillsReloadable: options.skills === undefined,
-			skillsSettings: cfgSkills.get(settings),
-			modelRegistry,
-			allowSessionModelFallback: options.hasUI === true && options.allowSessionModelFallback !== false,
-			interactivePrompts: options.interactivePrompts,
-			rebindModelAfterDiscovery: options.model === undefined || options.rebindModelAfterDiscovery === true,
-			toolRegistry,
-			reconcileBrowserMcpFilter: mcpManager
-				? async enabled => {
-						await mcpManager.reconcileBrowserFilter(enabled);
-						return mcpManager.getTools();
-					}
-				: undefined,
-			restrictToolNames,
-			allowRestrictedExtensionTools,
-			memoryEnabled: !restrictToolNames,
-			memoryAgentDir: agentDir,
-			memoryTaskDepth: taskDepth,
-			createMemoryTools: restrictToolNames
-				? undefined
-				: async () => {
-						const tools = await Promise.all(
-							MEMORY_BACKEND_TOOL_NAMES.map(name => BUILTIN_TOOLS[name](toolSession)),
-						);
-						return tools.filter((tool): tool is AgentTool => tool !== null);
-					},
-			createThinkTool: async () => (await HIDDEN_TOOLS.think(toolSession)) ?? null,
-			createVideoReadTool: restrictToolNames
-				? undefined
-				: async () => (await HIDDEN_TOOLS.video_read(toolSession)) ?? null,
-			createVibeTools:
-				(options.taskDepth ?? 0) === 0 && !options.parentTaskPrefix
-					? () => {
-							const { createVibeTools } = require("./tools/vibe") as typeof import("./tools/vibe");
-							return createVibeTools(toolSession);
-						}
-					: undefined,
-			builtInToolNames: builtInRegistryToolNames,
-			hasNativeTool: name => extensionRunner.hasNativeTool(name),
-			mcpManagerToolNames: initialMcpManagerToolNames,
-			transformContext,
-			transformProviderContext,
-			persistentThinking,
-			createAdvisorTransformProviderContext: () => createTransformProviderContext(),
-			imageDescriptions,
-			onPayload,
-			onResponse,
-			// Side requests read the same per-request settings as main turns (thinking budgets, Kimi format).
-			sideStreamFn: primaryStreamFn,
-			advisorStreamFn: settingsAwareStreamFn,
-			convertToLlm: convertToLlmFinal,
-			rebuildSystemPrompt,
-			systemPromptSources,
-			getToolCommandEntries: () => (toolSession.toolCommands ? toolCommandEntries(toolSession.toolCommands) : []),
-			toolCommands: toolSession.toolCommands,
-			presentationPinnedToolNames,
-			bindsMcpToEval,
-			evalBoundToolNames: initialEvalBoundToolNames,
-			setActiveToolNames: setSessionActiveToolNames,
-			ensureGoalRegistered,
-			reconcileSettingsGatedTools,
-			getMcpServerInstructions: () => {
-				const raw = readMcpServerInstructions();
-				if (!raw || raw.size === 0) return raw;
-				const out = new Map<string, string>();
-				for (const [name, text] of raw) {
-					out.set(
-						name,
-						text.length > MAX_MCP_INSTRUCTIONS_LENGTH ? text.slice(0, MAX_MCP_INSTRUCTIONS_LENGTH) : text,
-					);
-				}
-				return out;
-			},
-			setMcpServerInstructionsSource: source => {
-				hostMcpServerInstructions = source;
-			},
-			disconnectOwnedMcpManager: ownedMcpManager ? () => ownedMcpManager.disconnectAll() : undefined,
-			reloadOwnedMcpServers,
-			ttsrManager,
-			secrets,
-			agentId: resolvedAgentId,
-			agentKind,
-			agentRegistry,
-			providerSessionId: options.providerSessionId,
-			accountPoolScope,
-			providerPromptCacheKeySource,
-			advisorTools,
-			// The advisor's bridge tools are wrapped for approval, but the wrapper
-			// reads the mode and per-tool policies only from the execute-time
-			// context — the primary bridge passes the same store.
-			advisorGetToolContext: toolCall => toolContextStore.getContext(toolCall),
-			stopActionToolContext: toolCall => toolContextStore.getContext(toolCall),
-			// Same live connections the primary bridge reads; an advisor's
-			// resource frame would otherwise report every server as empty.
-			advisorMcpResources: cursorMcpResources,
-			titleSystemPrompt: options.titleSystemPrompt,
-			autoTitle: options.autoTitle === true && !isSubagentSession,
-			showsTitle: options.showsTitle === true && !isSubagentSession,
-		});
-		hasSession = true;
-		session.seedHeadSignature();
-		// The session now owns its cost gate; the interactive TUI starts compression after its first frame.
-		if (options.deferHintCompression !== true) session.startHintCompression();
-		credentialNoticeSession = session;
-		for (const [key, message] of startupCredentialNotices) {
-			session.setPersistentNotice(key, message, CREDENTIAL_DISABLED_NOTICE_SOURCE);
-		}
-		startupCredentialNotices.clear();
-		// Tool state belongs to one conversation: /new and switchSession fire the
-		// change callbacks, so start a fresh one there. Stale hashline tags would
-		// otherwise surface as "issued in this session" in mismatch diagnostics
-		// (#13370), and conflict ids, already-shown diagnostics and repeat-read
-		// counts would leak into the new conversation. The tools and @file
-		// mentions keep their state on THIS session. The replaced state's edit
-		// store is closed first: dropped, it would keep its native snapshots, and
-		// what a call still in flight records into it, until a collection its
-		// small JS wrapper never triggers.
-		session.registerSessionChangeCallback(() => {
-			toolSession.state?.editStore?.close();
-			toolSession.state = new ToolConversationState();
-		});
-		// Dispose closes the tool session's edit store, or a parked subagent's
-		// keeps its native snapshots until a collection its small JS wrapper never
-		// triggers. Through the getter, so a store no call created yet is created
-		// closed and a late call records nothing. Each advisor's store closes when
-		// dispose tears the advisor down.
-		session.addRetainedMemoryRelease(() => getEditStore(toolSession).close());
-		if (hintStore) {
-			// Let in-flight compressions land before releasing the file, if a hint opened it.
-			session.addDisposer(() => {
-				skillDescriptionStoreReleased = true;
-				const owned = ownedSkillDescriptionStore;
-				if (!owned) return;
-				void (mcpNamespaces?.waitForPending() ?? Promise.resolve()).finally(() => owned.close());
-			});
-		}
-		// A caller-supplied store belongs to the caller (the CLI keeps it in sync itself).
-		if (ownsAuthStorage) createAuthStorageSettingsSync(session, authStorage, modelRegistry);
-		// Prompt inputs (rule bucketing, the `tools.format` dialect, personality, …) reach the
-		// head through the settings-wide head refresh below; security settings fold at once (further down).
-		// Privacy applies at once: sent messages re-render without images from the next request.
-		cfgImagesBlockImages.listen(session, () => session.notePrefixRewrite());
-		cfgImagesNoAutoResize.listen(session, () => session.notePrefixRewrite());
-		// Agent-level tool-call switches: the loop snapshots them per prompt run, so a
-		// change applies from the next run without splitting one response's schema/strip.
-		// The prompt listener above republishes the intent-field guidance.
-		cfgToolCallSwitches.listen(session, ({ abortOnFabricatedResult }) => {
-			agent.intentTracing = intentTracingActive(settings);
-			agent.abortOnFabricatedToolResult = abortOnFabricatedResult;
-		});
-		// Tool-gating settings add or remove the tools they gate and refresh the
-		// prompt once per coalesced change. Restricted (structured) sessions keep the
-		// exact host-provided tool list they were built with.
-		const reconcileGatedTools = async (options?: { refreshPrompt?: boolean }): Promise<void> => {
-			try {
-				await session.reconcileBuiltinTools(options);
-			} catch (error) {
-				session.emitNotice("error", `Failed to apply tool settings: ${error}`);
-			}
-		};
-		// Security settings apply at once, warm cache or not: Hide Secrets re-keys the obfuscator,
-		// `security.enabled` gates its tools, and either change is a forced head fold, so the guidance
-		// the prompt renders for them reaches the model with the first request they shape.
-		cfgSecuritySettings.listen(session, async (current, previous) => {
-			if (current.secrets !== previous.secrets) {
-				try {
-					await secrets.reconfigure();
-				} catch (error) {
-					logger.warn("Hide Secrets change not applied", { error: String(error) });
-				}
-			}
-			if (current.security !== previous.security && !restrictToolNames) await reconcileGatedTools();
-			try {
-				await session.forceHeadFold();
-			} catch (error) {
-				session.emitNotice("error", `Failed to apply security settings: ${error}`);
-			}
-		});
-		if (!restrictToolNames) {
-			cfgSessionToolGates.listen(session, () => reconcileGatedTools());
-			// `find.enabled: auto` follows the judge role; a role change only touches
-			// the prompt when it actually adds or removes `find`.
-			cfgModelRoles.listen(session, () => reconcileGatedTools({ refreshPrompt: false }));
-			// A judge rejecting the account withdraws `find` (and its hints) once no native judge is left.
-			session.addDisposer(onJudgeRejection(modelRegistry, () => void reconcileGatedTools({ refreshPrompt: false })));
-		}
-		// Any setting can reshape what the head renders (`task.steps` swaps the task parameter,
-		// `tools.maxTimeout` rewrites bash's `timeout`, a prompt input changes the system prompt):
-		// every effective change proposes a head refresh, which folds when free and is held
-		// otherwise. Registered last, so the tool-gate reconcile above settles the same change
-		// first. Coalesced per microtask, so a bulk reload touching many settings proposes once.
-		let headRefreshQueued = false;
-		session.addDisposer(
-			settings.onAnyEffectiveChange(() => {
-				if (headRefreshQueued) return;
-				headRefreshQueued = true;
-				queueMicrotask(async () => {
-					headRefreshQueued = false;
-					try {
-						const alreadyHeld = session.headChangeHeld;
-						await session.proposeHeadRefresh();
-						if (!alreadyHeld && session.headChangeHeld) {
-							session.emitNotice(
-								"info",
-								"Settings change applies to the model's context at the next refresh (cold cache or compaction); /refresh applies it now (one prompt-cache break).",
-							);
-						}
-					} catch (error) {
-						session.emitNotice("error", `Failed to rebuild the system prompt after a settings change: ${error}`);
-					}
-				});
-			}),
-		);
-		// Backfill the resumed advisor spend without blocking startup: the scan
-		// runs after the session is live, so `--resume` no longer scales with the
-		// advisor transcript size (issue #9553).
-		session.beginInitialAdvisorCostRestore();
-		// Lines already seen follow the live context on their own (`getContextMessages`); a new session file starts over.
-		if (spotlightExperiment) {
-			session.registerSessionChangeCallback(() => spotlightExperiment.onSessionChange());
-			spotlightExperiment.client.onCredentialMissing = () =>
-				session.emitNotice("warning", NO_CREDENTIAL_NOTICE, SPOTLIGHT_NOTICE_SOURCE);
-			spotlightExperiment.client.onAccessDenied = reason =>
-				session.emitNotice("warning", accessDeniedNotice(reason), SPOTLIGHT_NOTICE_SOURCE);
-		}
-		// Extension factories normally register tools before session construction,
-		// but Pi-compatible extensions may discover them asynchronously from a
-		// session_start handler. Install those late registrations into the live
-		// registry and serialize activation so no update can overwrite a sibling.
-		const scheduledToolRegistrations = new WeakMap<RegisteredTool, Promise<void>>();
-		const scheduleToolRegistration = (registered: RegisteredTool, signal?: AbortSignal): Promise<void> => {
-			const scheduled = scheduledToolRegistrations.get(registered);
-			if (scheduled) return scheduled;
-			const activationSignal = signal ?? AbortSignal.timeout(EXTENSION_HANDLER_TIMEOUT_MS);
-
-			const [wrapped] = wrapRegisteredTools([registered], extensionRunner);
-			if (!wrapped) return Promise.resolve();
-			const name = registered.definition.name;
-			const liveTool = new ExtensionToolWrapper(wrapToolWithMetaNotice(wrapped), extensionRunner);
-			// Capture ordinary extension precedence while the listener observes this exact registration.
-			// A later same-name registration may replace the extension map before serialized activation runs.
-			const isEffectiveRegistrant = extensionRunner.getRegisteredTool(name) === registered;
-			const activation = session.runToolRegistryMutation(async () => {
-				activationSignal.throwIfAborted();
-				const existingTool = toolRegistry.get(name);
-				const previousExtensionMcpTool = session.getExtensionMCPTool(name);
-				const wasMcpManagerTool = session.hasMCPManagerTool(name);
-				if (existingTool) {
-					// RPC host tools and SDK custom tools retain their startup precedence when an
-					// extension registers the same name later.
-					if (session.hasRpcHostTool(name) || sdkCustomToolNames.has(name)) return;
-					// Put the replacement first so same-origin MCP re-registration keeps it. Distinct MCP origins still
-					// use the stable winner; ordinary tool collisions retain the extension runner's last-wins precedence.
-					const competingTools = deduplicateMCPToolsByName([liveTool, existingTool]);
-					if (competingTools.length === 1) {
-						if (competingTools[0] !== liveTool) return;
-					} else if (!isEffectiveRegistrant) {
-						return;
-					}
-				} else if (!isEffectiveRegistrant) {
-					return;
-				}
-
-				const enabled = session.getEnabledToolNames();
-				const alreadyEnabled = enabled.includes(name);
-				const explicitlyRequested = explicitlyRequestedToolNameSet?.has(name) === true;
-				const mounted = session.getMountedToolCommandNames();
-				const wasBuiltIn = builtInRegistryToolNames.has(name);
-				// Restricted callers own the active list: an admitted late tool joins the
-				// registry but activates only when named or already enabled.
-				const activates = !restrictToolNames || explicitlyRequested || alreadyEnabled;
-				toolRegistry.set(name, liveTool);
-				builtInRegistryToolNames.delete(name);
-				session.setToolBuiltIn(name, false);
-				session.setExtensionMCPTool(name, liveTool);
-				try {
-					if ((registered.definition.defaultInactive || registered.definition.hidden) && !explicitlyRequested) {
-						if (!alreadyEnabled) return;
-						await session.setActiveToolPresentation(
-							enabled.filter(enabledName => enabledName !== name),
-							mounted.filter(mountedName => mountedName !== name),
-							activationSignal,
-						);
-						return;
-					}
-					// Re-registration refreshes the implementation, but it must not reverse an
-					// explicit setActiveTools() decision that disabled the previous definition.
-					if ((existingTool && !alreadyEnabled) || !activates) return;
-					const shouldMount =
-						!explicitlyRequested &&
-						toolSession.toolCommands !== undefined &&
-						commandHostAvailable() &&
-						enabled.includes("bash") &&
-						isMountableAsToolCommand(liveTool);
-					const nextMounted = shouldMount
-						? mounted.includes(name)
-							? mounted
-							: [...mounted, name]
-						: mounted.filter(mountedName => mountedName !== name);
-					await session.setActiveToolPresentation(
-						alreadyEnabled ? enabled : [...enabled, name],
-						nextMounted,
-						activationSignal,
-					);
-					// A replacement may reword what the head renders (a mounted command's docs) without
-					// changing the applied signature: propose a re-render.
-					if (existingTool) await session.proposeHeadRefresh();
-				} catch (error) {
-					if (existingTool) {
-						toolRegistry.set(name, existingTool);
-					} else {
-						toolRegistry.delete(name);
-					}
-					if (wasBuiltIn) builtInRegistryToolNames.add(name);
-					session.setToolBuiltIn(name, wasBuiltIn);
-					session.setExtensionMCPTool(name, previousExtensionMcpTool);
-					session.setMCPManagerTool(name, wasMcpManagerTool);
-					throw error;
-				}
-			}, activationSignal);
-			scheduledToolRegistrations.set(registered, activation);
-			return activation;
-		};
-		if (admitsExtensionTools) {
-			const unsubscribeToolRegistrations = extensionRunner.onToolRegistered(scheduleToolRegistration);
-			disposeCallbacks.add(unsubscribeToolRegistrations);
-
-			// Close the construction race: a background registration can land after
-			// the initial snapshot but before the live listener above is attached.
-			for (const registered of extensionRunner.getAllRegisteredTools()) {
-				if (!initialRegisteredTools.has(registered)) {
-					await scheduleToolRegistration(registered);
-				}
-			}
-		}
-		if (agentKind === "main") {
-			// Live skills/commands discovery settings: rediscover skills and file slash
-			// commands, rebuild the prompt, and notify command pickers (TUI/RPC/ACP).
-			// `disabledProviders` gates provider sources.
-			cfgSkillsAndCommandsDiscovery.listen(session, () => session.refreshSkillsAndCommands());
-			// Project scope: extensions and file custom tools follow the session cwd (`/move`,
-			// cross-project resume) and the live `extensions` / `disabledExtensions` / `enabledExtensions` settings.
-			// A governed extension whose source leaves the rediscovered set is suspended
-			// (handlers, commands, tools, renderers, shortcuts, file fallbacks), a returning
-			// source resumes, and a newly enabled source is imported and joins the live runner.
-			// Modules are never unloaded. Governed = discoverable, from any cwd this session
-			// was scoped to, with every `extensions` entry seen this session and nothing
-			// disabled; caller-preloaded and inline extensions are never touched. Custom tools
-			// load as one generation per cwd and only the session cwd's generation is active.
-			let extensionReconcile: Promise<void> = Promise.resolve();
-			const seenConfiguredExtensions = new Set(buildSessionExtensionRoots().configured);
-			const governedExtensionsByScope = new Map<string, Set<string>>();
-			// Sources already imported or attempted (startup failures were reported then);
-			// deferred sources load through the session's deferred loader instead.
-			const attemptedExtensionPaths = new Set(
-				[
-					...forwardableExtensionPaths,
-					...deferredExtensionPaths,
-					...extensionsResult.errors.map(failure => failure.path),
-				].map(extensionPath => resolvePath(extensionPath, cwd)),
-			);
-			const discoverGovernedExtensions = async (
-				roots: EffectiveExtensionRoots,
-				scopeCwd: string,
-			): Promise<Set<string>> => {
-				const governedPaths = await discoverExtensionPaths(
-					[...roots.explicit, ...seenConfiguredExtensions],
-					scopeCwd,
-					[],
-				);
-				return new Set(governedPaths.map(extensionPath => resolvePath(extensionPath, scopeCwd)));
-			};
-			const loadCustomToolGeneration = async (
-				scopeCwd: string,
-				scopeKey: string,
-				roots: EffectiveExtensionRoots,
-			): Promise<Extension | undefined> => {
-				const paths = await discoverCustomToolPaths([], scopeCwd, agentDir, {
-					ambient: roots.mode !== "explicit-only",
-					extensionRoots: roots,
-				});
-				const loaded = await loadCustomTools(paths, scopeCwd, builtInToolNames, action =>
-					queueResolveHandler(toolSession, action),
-				);
-				for (const { path: toolPath, error } of loaded.errors) {
-					logger.error("Custom tool load failed", { path: toolPath, error });
-				}
-				const factory = createFileCustomToolsExtension(loaded.tools);
-				const extension = factory
-					? await loadExtensionFromFactory(
-							factory,
-							scopeCwd,
-							eventBus,
-							extensionsResult.runtime,
-							customToolsSourceId(scopeKey),
-						)
-					: undefined;
-				customToolGenerations.set(scopeKey, { extension, paths });
-				return extension;
-			};
-			/** Republish the active extension and custom-tool sources children inherit. */
-			const syncForwardedSources = (scopeKey: string): void => {
-				const suspendedSources = new Set<string>();
-				for (const extension of extensionRunner.getLoadedExtensions()) {
-					if (!extensionRunner.isExtensionSuspended(extension.resolvedPath)) continue;
-					suspendedSources.add(extension.path);
-					suspendedSources.add(extension.resolvedPath);
-				}
-				extensionPaths.splice(
-					0,
-					extensionPaths.length,
-					...forwardableExtensionPaths.filter(
-						extensionPath =>
-							!suspendedSources.has(extensionPath) && !suspendedSources.has(resolvePath(extensionPath, cwd)),
-					),
-				);
-				extensionsResult.preparedExtensions?.splice(
-					0,
-					extensionsResult.preparedExtensions.length,
-					...[...forwardablePreparedExtensions.values()].filter(
-						prepared => !suspendedSources.has(prepared.resolvedPath),
-					),
-				);
-				const generation = customToolGenerations.get(scopeKey);
-				if (generation) toolSession.customToolPaths = generation.paths;
-			};
-			const reconcileProjectScope = async (): Promise<void> => {
-				// Startup-deferred sources join first so a cwd change suspends them like the rest.
-				await session.loadDeferredExtensions();
-				const cwdNow = sessionManager.getCwd();
-				const scopeKey = path.resolve(cwdNow);
-				const roots = buildSessionExtensionRoots();
-				const added: Extension[] = [];
-				let governed: Set<string> | undefined;
-				let enabled: Set<string> | undefined;
-				// Explicit-only sessions (`--no-extensions`, trusted allowlists) ignore discovery and both settings.
-				if (roots.mode !== "explicit-only") {
-					for (const configured of roots.configured) seenConfiguredExtensions.add(configured);
-					resetCapabilities();
-					const startupScopeKey = path.resolve(cwd);
-					const [scopeGoverned, startupGoverned, enabledPaths] = await Promise.all([
-						discoverGovernedExtensions(roots, cwdNow),
-						governedExtensionsByScope.has(startupScopeKey) || startupScopeKey === scopeKey
-							? undefined
-							: discoverGovernedExtensions(roots, cwd),
-						discoverSessionExtensionPaths({ extensionRoots: () => roots }, cwdNow, settings),
-					]);
-					governedExtensionsByScope.set(scopeKey, scopeGoverned);
-					if (startupGoverned) governedExtensionsByScope.set(startupScopeKey, startupGoverned);
-					governed = new Set([...governedExtensionsByScope.values()].flatMap(scope => [...scope]));
-					enabled = new Set(enabledPaths.map(extensionPath => resolvePath(extensionPath, cwdNow)));
-					const loadedPaths = new Set(
-						extensionRunner.getLoadedExtensions().map(extension => extension.resolvedPath),
-					);
-					const unloaded = [...enabled].filter(
-						extensionPath => !loadedPaths.has(extensionPath) && !attemptedExtensionPaths.has(extensionPath),
-					);
-					if (unloaded.length > 0) {
-						for (const extensionPath of unloaded) attemptedExtensionPaths.add(extensionPath);
-						const runtime = extensionsResult.runtime;
-						const loaded = await loadExtensions(unloaded, cwdNow, eventBus, runtime);
-						for (const { path: extensionPath, error } of loaded.errors) {
-							logger.error("Failed to load extension", { path: extensionPath, error });
-						}
-						for (const message of formatExtensionLoadNotifications(loaded.errors)) {
-							session.emitNotice("warning", message, "extensions");
-						}
-						for (const { name, config, sourceId } of runtime.pendingProviderRegistrations.splice(0)) {
-							modelRegistry.registerProvider(name, config, sourceId);
-						}
-						for (const prepared of loaded.preparedExtensions ?? []) {
-							forwardablePreparedExtensions.set(prepared.resolvedPath, prepared);
-						}
-						forwardableExtensionPaths.push(...loaded.extensions.map(extension => extension.resolvedPath));
-						added.push(...loaded.extensions);
-						// Tools, commands and handlers join the live session; shortcuts, renderers,
-						// link schemes and composer shapes are wired into the UI only at startup.
-						const needsRestart = loaded.extensions
-							.filter(
-								extension =>
-									extension.shortcuts.size > 0 ||
-									extension.composerShapes.size > 0 ||
-									extension.assistantTextRenderers.length > 0 ||
-									extension.assistantThinkingRenderers.length > 0 ||
-									extension.linkSchemes.length > 0 ||
-									extension.messageRenderers.size > 0,
-							)
-							.map(extension => extension.path);
-						if (needsRestart.length > 0) {
-							session.emitNotice(
-								"warning",
-								`Loaded extensions that register shortcuts or renderers; restart omp to enable those parts: ${needsRestart.join(", ")}`,
-								"extensions",
-							);
-						}
-					}
-				}
-				if (!restrictToolNames && !customToolGenerations.has(scopeKey)) {
-					const generation = await loadCustomToolGeneration(cwdNow, scopeKey, roots);
-					if (generation) added.push(generation);
-				}
-				if (session.isDisposed) return;
-				// Join before suspending so a tool both scopes define swaps implementations in
-				// place and keeps its selection instead of being dropped and re-added.
-				await extensionRunner.addExtensions(added);
-				const activeGeneration = customToolGenerations.get(scopeKey)?.extension;
-				const generations = new Set<Extension>();
-				for (const { extension } of customToolGenerations.values()) if (extension) generations.add(extension);
-				const { suspended, resumed } = extensionRunner.setSuspendedExtensions(extension =>
-					generations.has(extension)
-						? extension !== activeGeneration
-						: governed !== undefined &&
-							enabled !== undefined &&
-							governed.has(extension.resolvedPath) &&
-							!enabled.has(extension.resolvedPath),
-				);
-				syncForwardedSources(scopeKey);
-				if (restrictToolNames) return;
-				const suspendedToolNames = new Set(suspended.flatMap(extension => [...extension.tools.keys()]));
-				const resumedToolNames = new Set(resumed.flatMap(extension => [...extension.tools.keys()]));
-				for (const name of new Set([...suspendedToolNames, ...resumedToolNames])) {
-					// RPC host, SDK custom, and MCP manager tools keep precedence over extension tools.
-					if (session.hasRpcHostTool(name) || sdkCustomToolNames.has(name) || session.hasMCPManagerTool(name)) {
-						continue;
-					}
-					const effective = extensionRunner.getRegisteredTool(name);
-					if (effective) {
-						// Re-run activation for the surviving registrant, bypassing the once-per-tool cache.
-						scheduledToolRegistrations.delete(effective);
-						await scheduleToolRegistration(effective);
-						continue;
-					}
-					if (!suspendedToolNames.has(name)) continue;
-					await session.runToolRegistryMutation(async () => {
-						const enabledTools = session.getEnabledToolNames();
-						const mounted = session.getMountedToolCommandNames();
-						const native = nativeToolsByName.get(name);
-						session.setExtensionMCPTool(name, undefined);
-						if (native) {
-							// The suspended extension overrode a built-in: restore the native tool.
-							toolRegistry.set(name, new ExtensionToolWrapper(native, extensionRunner));
-							builtInRegistryToolNames.add(name);
-							session.setToolBuiltIn(name, true);
-							await session.setActiveToolPresentation(enabledTools, mounted);
-							return;
-						}
-						toolRegistry.delete(name);
-						await session.setActiveToolPresentation(
-							enabledTools.filter(enabledName => enabledName !== name),
-							mounted.filter(mountedName => mountedName !== name),
-						);
-					});
-				}
-			};
-			const queueProjectScopeReconcile = (): Promise<void> => {
-				const next = extensionReconcile.catch(() => {}).then(reconcileProjectScope);
-				extensionReconcile = next;
-				return next;
-			};
-			cfgExtensionSources.listen(session, () =>
-				queueProjectScopeReconcile().then(() => session.refreshSkillsAndCommands()),
-			);
-			session.setProjectScopeRefresher(async () => {
-				await refreshAgentDiscovery(sessionManager.getCwd(), buildSessionExtensionRoots());
-				await queueProjectScopeReconcile();
-				if (!reloadOwnedMcpServers || session.isDisposed) return;
-				// Servers reconnect in the background; turns wait for them, bounded, like startup.
-				session.setPendingMCPDiscovery(
-					session.reloadMCPServers().then(
-						() => {},
-						error => {
-							logger.error("MCP reload after cwd change failed", {
-								error: error instanceof Error ? error.message : String(error),
-							});
-						},
-					),
-				);
-			});
-		}
-		session.yieldQueue.register<McpNotificationEntry>("mcp-notification", {
-			build: buildMcpNotificationBatchMessage,
-		});
-		session.yieldQueue.register<DeferredDiagnosticsEntry>(LSP_LATE_DIAGNOSTIC_MESSAGE_TYPE, {
-			build: buildLateDiagnosticsBatchMessage,
-			isStale: entry => entry.isStale(),
-		});
-
-		// Attach the live session to the pre-registered ref so peers can route IRC
-		// messages here. Refresh sessionFile in case it was unavailable at pre-register
-		// time. The dispose wrapper below unregisters on teardown (unless parked).
-		if (
-			!registeredAgentRef ||
-			!agentRegistry.attachSession(
-				resolvedAgentId,
-				session,
-				sessionManager.getSessionFile() ?? null,
-				registeredAgentRef,
-			) ||
-			!agentRegistry.setStatus(resolvedAgentId, "running", registeredAgentRef)
-		) {
-			throw new Error(`Agent "${resolvedAgentId}" was replaced during session initialization.`);
-		}
-		hasRegistered = true;
-		// MCP notification bridge cleanup — assigned when the bridge is wired below,
-		// invoked from the dispose wrapper AND registered as a postmortem so both
-		// explicit-dispose (SDK embedders that reuse the process across sessions) and
-		// process-exit paths tear the listener down. Nulled after use so the closure
-		// graph (`extensionRunner`, `session`) can be GC'd instead of retained by the
-		// process-global postmortem list.
-		let unsubscribeMcpNotifications: (() => void) | undefined;
-		let unregisterMcpPostmortem: (() => void) | undefined;
-
-		{
-			const originalDispose = session.dispose.bind(session);
-			let tinyClientReleased = false;
-			session.dispose = async (disposeOptions?: AgentSessionDisposeOptions) => {
-				try {
-					// Reject new session work (eval starts) the moment disposal
-					// begins — the lifecycle await below opens an async gap before
-					// AgentSession.dispose() would otherwise set its guards.
-					session.beginDispose();
-					if (agentKind === "main") {
-						// Top-level teardown owns the global agent lifecycle: park timers,
-						// adopted subagent sessions, revivers. Tear it down while shared
-						// resources (kernels, MCP, LSP) are still live. Subagent disposal
-						// must NOT touch the global lifecycle.
-						const vibeRegistry = VibeSessionRegistry.global();
-						const vibeParentSession = {
-							getAgentId: () => resolvedAgentId,
-							getSessionId: () => sessionManager.getSessionId(),
-							getSessionFile: () => sessionManager.getSessionFile() ?? null,
-							sessionManager,
-							asyncJobManager: scopedAsyncJobManager,
-							settings,
-							getActiveModelString,
-						};
-						await vibeRegistry.suspendScope(vibeRegistry.ownerScope(vibeParentSession), scopedAsyncJobManager);
-						await AgentLifecycleManager.global().dispose();
-					}
-					await originalDispose(disposeOptions);
-				} finally {
-					// The tiny-model client is a process singleton shared by every session.
-					// Only the session that owns process state drops its connections, once:
-					// that fails every request still in flight, and a repeat dispose must not
-					// cancel requests other sessions made since.
-					if (bindsProcessState && !tinyClientReleased) {
-						tinyClientReleased = true;
-						try {
-							await shutdownTinyTitleClient();
-						} catch (error) {
-							logger.warn("Session dispose: tiny-model client shutdown failed", { error: String(error) });
-						}
-					}
-					unregisterUnlessParked();
-					unsubscribeCredentialDisabled();
-					credentialNotices?.close();
-					unbindSessionEffects?.();
-					restoreProviderToggles?.();
-					unsubscribeMcpNotifications?.();
-					unregisterMcpPostmortem?.();
-					try {
-						for (const callback of disposeCallbacks) callback();
-					} finally {
-						disposeCallbacks.clear();
-						await releaseDsmReferences(toolSession);
-					}
-					// Drop refs so the process-global postmortem list doesn't retain
-					// the bridge closure past explicit dispose.
-					unsubscribeMcpNotifications = undefined;
-					unregisterMcpPostmortem = undefined;
-				}
-			};
-		}
-
-		const prewarmModel = session.model;
-		if (prewarmModel?.api === "openai-codex-responses") {
-			// `.api` equality doesn't narrow the generic; the guard makes this cast sound.
-			const codexModel = prewarmModel as Model<"openai-codex-responses">;
-			if (isOpenAICodexWebSocketPreferred(codexModel, { preferWebsockets: session.preferWebsockets })) {
-				void (async () => {
-					try {
-						// Resolve as the first request will, tier included, so the
-						// prewarmed socket belongs to the account that request lands on.
-						const serviceTier = session.effectiveServiceTier(codexModel);
-						const codexPrewarmApiKey = await resolveApiKeyOnce(
-							withRequestServiceTier(
-								// `getApiKey` returns a value-or-promise union; unwrap it first.
-								options.getApiKey
-									? await options.getApiKey(codexModel)
-									: modelRegistry.resolver(codexModel, providerSessionId),
-								serviceTier,
-							),
-						);
-						if (!codexPrewarmApiKey) return;
-						// Load the transport only for an actual Codex prewarm, not unrelated session setup.
-						const { prewarmOpenAICodexResponses } =
-							await import("@oh-my-pi/pi-ai/providers/openai-codex-responses");
-						await logger.time("prewarmOpenAICodexResponses", prewarmOpenAICodexResponses, codexModel, {
-							apiKey: codexPrewarmApiKey,
-							sessionId: providerSessionId,
-							preferWebsockets: session.preferWebsockets,
-							providerSessionState: session.providerSessionState,
-							captureResponseHeaders: extensionRunner.hasHandlers("after_provider_response"),
-							serviceTier,
-						});
-					} catch (error) {
-						const errorMessage = error instanceof Error ? error.message : String(error);
-						logger.debug("Codex websocket prewarm failed", {
-							error: errorMessage,
-							provider: codexModel.provider,
-							model: codexModel.id,
-						});
-					}
-				})();
-			}
-		}
-
-		// Broker-shared language servers (see lsp/mux/protocol.ts). The mode is
-		// process state read on every client cold start, so only a session that binds
-		// process state holds it, until disposed. A subagent or helper session (usually
-		// enableLsp=false) must not switch the parent's later cold starts to private
-		// servers. Re-applied live on `lsp.shared` changes; running clients keep
-		// their transport until they exit or idle out.
-		if (bindsProcessState) {
-			const sharedLsp = holdSharedLsp(enableLsp && cfgLspShared.get(settings));
-			disposeCallbacks.add(sharedLsp.release);
-			if (enableLsp) {
-				cfgLspShared.listen(session, shared => sharedLsp.set(shared));
-			}
-		}
-		// Background CPU sampling (`dev.perfSampling`) runs while a top-level session's run is active.
-		if (bindsProcessState) disposeCallbacks.add(trackPerfSession(session));
-
-		// Re-applied live on `mcp.shared` changes; attached servers stay where they
-		// are until they are reconnected.
-		if (sharedMcp && enableMCP) cfgMcpShared.listen(session, shared => sharedMcp.set(shared));
-
-		// Start LSP warmup in the background so startup does not block on language server initialization.
-		// With `lsp.lazy` (the default) the warmup is skipped: recognized servers are still discovered and
-		// surfaced in the UI as "available", but cold-start on first use — the lsp tool or an edit/write
-		// touching a matching file type — through `getOrCreateClient`.
-		// Print/script invocations (`hasUI=false`) skip it regardless: they don't render the warmup status
-		// indicator AND typically finish before LSP servers would have stabilized — warming them just spends
-		// CPU parsing big `initialize` responses concurrently with the LLM stream consumer, jittering
-		// perceived latency.
-		// Turning `lsp.lazy` off mid-session kicks off the same warmup once.
-		// `lsp.enabled: false` skips discovery and warmup entirely; `lspServers` stays undefined.
-		let lspServers: CreateAgentSessionResult["lspServers"];
-		if (enableLsp && cfgLspEnabled.get(settings) && options.hasUI) {
-			const lspSourcePolicy = cfgOperatorLspSources.get(settings);
-			const startupLspServers = discoverStartupLspServers(
-				cwd,
-				lspSourcePolicy,
-				cfgLspLazy.get(settings) ? "available" : "connecting",
-			);
-			lspServers = startupLspServers;
-			let lspWarmupStarted = false;
-			const startLspWarmup = () => {
-				if (lspWarmupStarted || startupLspServers.length === 0) return;
-				lspWarmupStarted = true;
-				for (const server of startupLspServers) server.status = "connecting";
-				void (async () => {
-					try {
-						const result = await logger.time("warmupLspServers", warmupLspServers, cwd, lspSourcePolicy);
-						const serversByName = new Map(result.servers.map(server => [server.name, server] as const));
-						for (const server of startupLspServers) {
-							const next = serversByName.get(server.name);
-							if (!next) continue;
-							server.status = next.status;
-							server.fileTypes = next.fileTypes;
-							server.error = next.error;
-						}
-						const event: LspStartupEvent = {
-							type: "completed",
-							servers: result.servers,
-						};
-						if (!cfgStartupQuiet.get(settings)) eventBus.emit(LSP_STARTUP_EVENT_CHANNEL, event);
-					} catch (error) {
-						const errorMessage = error instanceof Error ? error.message : String(error);
-						logger.warn("LSP server warmup failed", { cwd, error: errorMessage });
-						for (const server of startupLspServers) {
-							server.status = "error";
-							server.error = errorMessage;
-						}
-						const event: LspStartupEvent = {
-							type: "failed",
-							error: errorMessage,
-						};
-						if (!cfgStartupQuiet.get(settings)) eventBus.emit(LSP_STARTUP_EVENT_CHANNEL, event);
-					}
-				})();
-			};
-			if (cfgLspLazy.get(settings)) {
-				cfgLspLazy.listen(session, lazy => {
-					if (!lazy) startLspWarmup();
-				});
-			} else {
-				startLspWarmup();
-			}
-		}
-
-		const startMemoryBackend = async () => {
-			const memoryBackend = await resolveMemoryBackend(settings);
-			await memoryBackend.start({
-				session,
-				settings,
-				modelRegistry,
-				agentDir,
-				taskDepth,
-				parentHindsightSessionState: options.parentHindsightSessionState,
-				parentMnemopiSessionState: options.parentMnemopiSessionState,
-			});
-		};
-		// Skill mutations the auto-learn capture reports, batched into one notice per run: the capture
-		// is detached from the UI, so without this a mint writes to disk with nothing visible.
-		const skillMutations: string[] = [];
-		let skillNoticeTimer: NodeJS.Timeout | undefined;
-		const scheduleSkillNotice = () => {
-			clearTimeout(skillNoticeTimer);
-			// A short debounce collects the mutations of one capture turn before the single notice.
-			skillNoticeTimer = setTimeout(() => {
-				skillNoticeTimer = undefined;
-				if (skillMutations.length === 0) return;
-				const summary = skillMutations.splice(0);
-				session.emitNotice("info", `${summary.join(", ")}.`, "auto-learn");
-			}, 200);
-		};
-
-		const runAutoLearnCapture = createAutoLearnCaptureRunner({
-			sourceAgent: agent,
-			settings,
-			primaryPromptCacheKey: model => session.sidePromptCacheKey(model),
-			captureTools: () =>
-				(["autolearn_manage_skill", "autolearn_learn"] as const)
-					.map(name => session.getToolByName(name))
-					.filter((tool): tool is AgentTool => tool !== undefined),
-			onPayload,
-			onResponse,
-			// A stopped capture spent requests nobody saw; say why it ended.
-			onCaptureStopped: stop => {
-				const message =
-					stop.reason === "turn-limit"
-						? `Auto-learn capture stopped after ${stop.turns} model requests (autolearn.maxTurns).`
-						: `Auto-learn capture stopped: it repeated ${stop.toolName} ${stop.count} times.`;
-				session.emitNotice("info", message, "auto-learn");
-			},
-			// Auto-learn mints run on the detached capture agent, so their tool cards never reach the
-			// UI. Surface the mutation as a session notice, the same out-of-band signal the TUI shows
-			// for a background condition.
-			onSkillMutated: mutation => {
-				// One capture can mint several skills; collect them and announce once, so the single
-				// status line lists every mutation instead of collapsing to the last.
-				const verb =
-					mutation.action === "create" ? "Created" : mutation.action === "update" ? "Updated" : "Deleted";
-				skillMutations.push(`${verb} "${mutation.name}"`);
-				scheduleSkillNotice();
-			},
-			createAgent: captureOptions => {
-				const captureModel = captureOptions.initialState?.model;
-				const captureSessionId = captureOptions.sessionId;
-				if (!captureModel || !captureSessionId) throw new Error("Auto-learn capture identity is incomplete");
-				return new Agent({
-					...captureOptions,
-					cwd: sessionManager.getCwd(),
-					cwdResolver: () => sessionManager.getCwd(),
-					convertToLlm: convertToLlmFinal,
-					// The primary's context pipeline (extension `context` handlers included), so the replayed
-					// history reaches the provider in the bytes the primary sent.
-					transformContext,
-					// The primary's chain and reminder placements, so the capture matches its cached prompt.
-					transformProviderContext: createTransformProviderContext({
-						...createSessionDateCwdReminderJournal(sessionManager),
-						record: () => {},
-					}),
-					temperature: agent.temperature,
-					topP: agent.topP,
-					topK: agent.topK,
-					minP: agent.minP,
-					presencePenalty: agent.presencePenalty,
-					repetitionPenalty: agent.repetitionPenalty,
-					serviceTierResolver: agent.serviceTierResolver,
-					hideThinkingSummary: agent.hideThinkingSummary,
-					maxRetryDelayMs: agent.maxRetryDelayMs,
-					getToolContext: toolCall => toolContextStore.getContext(toolCall),
-					// A side request over the primary's prefix: the same request shaping, cache-routed to it.
-					streamFn: (streamModel, context, streamOptions) => {
-						const request = session.prepareConversationRequest(streamModel, context, {
-							...streamOptions,
-							parentSessionId: session.sessionId,
-							// The capture keeps its own provider state; the primary's effort updates live in the primary's.
-							parentProviderSessionState: session.providerSessionState,
-						});
-						return primaryStreamFn(streamModel, request.context, request.options);
-					},
-					transformToolCallArguments,
-					prepareToolExecutionArguments,
-					transformToolResult,
-					sanitizeToolText,
-					// No fallback resolver: only `autolearn_learn`/`autolearn_manage_skill` execute here (the rest are refused
-					// copies), and the primary's resolver could reach main-session MCP tools.
-					intentTracing: agent.intentTracing,
-					intentDescription: agent.intentDescription,
-					pruneToolDescriptions: agent.pruneToolDescriptions,
-					dialect: resolveDialect(cfgToolsFormat.get(settings), captureModel),
-					abortOnFabricatedToolResult: cfgToolsAbortOnFabricatedResult.get(settings),
-				});
-			},
-		});
-
-		// Auto-learn can immediately trigger a private capture after the first real
-		// stop. When it is enabled at startup and a memory backend is selected,
-		// install that backend's per-session state first so the capture turn's
-		// `autolearn_learn` tool observes the same initialized state as normal memory tools.
-		// Other sessions keep memory startup in the background to preserve the
-		// existing startup profile; it runs in the session's memory transition
-		// queue, so a prompt sent before it finishes (`omp -p`, RPC) waits for the
-		// backend's state instead of skipping first-turn recall (#22729).
-		//
-		// The controller is installed for every top-level session and gates each
-		// stop on the live `autolearn.enabled`, so enabling or disabling it
-		// mid-session takes effect at the next stop; the tool registry reconciles
-		// `autolearn_learn`/`autolearn_manage_skill` on the same setting, and captures resolve those
-		// tools per run. The subscription lives for the session's lifetime; the
-		// reference is intentionally discarded (the listener retains it).
-		if (!restrictToolNames) {
-			const memoryStartup = logger.time("startMemoryStartupTask", () =>
-				session.startMemoryBackend(startMemoryBackend),
-			);
-			if (cfgAutolearnEnabled.get(settings) && taskDepth === 0) {
-				await memoryStartup;
-			} else {
-				void memoryStartup;
-			}
-			if (taskDepth === 0) {
-				new AutoLearnController({
-					session,
-					settings,
-					capture: content => session.runAutolearnCapture(signal => runAutoLearnCapture(content, signal)),
-				});
-			}
-		}
-
-		// MCP manager wiring has two ownership models:
-		//   * Single-slot callbacks (tools/prompts/resources changed) — exactly one
-		//     owner per manager. When reusing a parent's manager (subagent path,
-		//     see task/executor.ts), the parent already owns these slots so we
-		//     MUST NOT overwrite them. Guarded by `!options.mcpManager`.
-		//   * Notification listener — multi-listener by design. Every session with
-		//     an MCP manager (fresh OR reused) needs its own bridge to its own
-		//     `extensionRunner` so extensions loaded in that session receive frames.
-		//     Guarded only by `mcpManager` (see the second `if` below).
-		if (ownedMcpManager) {
-			const ownedManager = ownedMcpManager;
-			ownedMcpManager.setOnToolsChanged(async tools => {
-				try {
-					await session.refreshMCPTools(tools);
-				} catch (error) {
-					logger.warn("MCP tool refresh failed", {
-						error: error instanceof Error ? error.message : String(error),
-					});
-				}
-			});
-			// Wire prompt refresh → rebuild MCP prompt slash commands
-			ownedMcpManager.setOnPromptsChanged(serverName => {
-				const promptCommands = buildMCPPromptCommands(ownedManager);
-				session.setMCPPromptCommands(promptCommands);
-				logger.debug("MCP prompt commands refreshed", { path: `mcp:${serverName}` });
-			});
-			const notificationDebounceTimers = new Map<string, Timer>();
-			const clearDebounceTimers = () => {
-				for (const timer of notificationDebounceTimers.values()) clearTimeout(timer);
-				notificationDebounceTimers.clear();
-			};
-			// Cancel on dispose: the process-global postmortem list would otherwise pin
-			// this closure's scope (and with it the whole session) forever.
-			const unregisterDebounceCleanup = postmortem.register("mcp-notification-cleanup", clearDebounceTimers);
-			disposeCallbacks.add(() => {
-				clearDebounceTimers();
-				unregisterDebounceCleanup();
-			});
-			ownedMcpManager.setOnResourcesChanged((serverName, uri) => {
-				logger.debug("MCP resources changed", { path: `mcp:${serverName}`, uri });
-				if (!cfgMcpNotifications.get(settings)) return;
-				const debounceMs = cfgMcpNotificationDebounceMs.get(settings);
-				const key = `${serverName}:${uri}`;
-				const existing = notificationDebounceTimers.get(key);
-				if (existing) clearTimeout(existing);
-				notificationDebounceTimers.set(
-					key,
-					setTimeout(() => {
-						notificationDebounceTimers.delete(key);
-						// Re-check: user may have disabled notifications during the debounce window
-						if (!cfgMcpNotifications.get(settings)) return;
-						session.yieldQueue.enqueue<McpNotificationEntry>("mcp-notification", { serverName, uri });
-					}, debounceMs),
-				);
-			});
-			// Live resource subscribe/unsubscribe as `mcp.notifications` flips.
-			cfgMcpNotifications.listen(session, enabled => ownedManager.setNotificationsEnabled(enabled));
-		}
-
-		if (mcpManager) {
-			// Bridge server-initiated notifications to this session's extension
-			// handlers. Multi-listener registration: fresh-manager and reused-manager
-			// sessions both install their own listener here, so a subagent's
-			// extensions get frames even though the parent owns the single-slot
-			// tool/prompt/resource callbacks above. MCPManager fires known
-			// list/update refreshes internally, then invokes all registered
-			// listeners with (server, method, params) for every frame (including
-			// server-custom methods). Two-layer buffering protects the startup
-			// race: MCPManager buffers frames received before the first
-			// `addNotificationListener` subscriber (drains here); ExtensionRunner
-			// buffers frames received before `initialize()` and drains them on
-			// init. Both drop-oldest under pressure at cap 100.
-			unsubscribeMcpNotifications = mcpManager.addNotificationListener((server, method, params) => {
-				void extensionRunner.emitMcpNotification({ server, method, params });
-			});
-			// postmortem.register returns a cancel function; capture it so explicit
-			// session.dispose can remove this from the global list (see finally above).
-			unregisterMcpPostmortem = postmortem.register("mcp-notification-listener-cleanup", () =>
-				unsubscribeMcpNotifications?.(),
-			);
-		}
-
-		if (ownedMcpManager) {
-			// The owning session keeps project `.mcp.json` servers in step with
-			// `mcp.enableProjectConfig` without a `/mcp reload`.
-			const ownedMCPManager = ownedMcpManager;
-			const owningSession = session;
-			cfgMcpEnableProjectConfig.listen(owningSession, async enabled => {
-				if (owningSession.isDisposed) return;
-				await ownedMCPManager.reconcileProjectConfig(enabled);
-				if (owningSession.isDisposed) return;
-				await owningSession.refreshMCPTools(ownedMCPManager.getTools());
-			});
-		}
-
-		if (ownedMcpManager && !deferMCPDiscoveryForUI) {
-			const currentMcpManagerTools = ownedMcpManager.getTools();
-			let sameMcpManagerTools = currentMcpManagerTools.length === initialMcpManagerTools.length;
-			for (let i = 0; sameMcpManagerTools && i < currentMcpManagerTools.length; i++) {
-				sameMcpManagerTools = currentMcpManagerTools[i] === initialMcpManagerTools[i];
-			}
-			if (!sameMcpManagerTools) {
-				await session.refreshMCPTools(currentMcpManagerTools);
-			}
-		}
-
-		if (deferredExtensionPaths.length > 0) {
-			const forwardedPreparedExtensions = extensionsResult.preparedExtensions ?? [];
-			const runtime = extensionsResult.runtime;
-			session.setDeferredExtensionLoader(async () => {
-				const loaded = await logger.time(
-					"loadDeferredExtensions",
-					loadExtensions,
-					[...deferredExtensionPaths],
-					cwd,
-					eventBus,
-					runtime,
-				);
-				const storage = settings.getStorage();
-				if (storage) await recordStartupVerdicts(storage, loaded.extensions);
-				for (const { path, error } of loaded.errors) logger.error("Failed to load extension", { path, error });
-				for (const message of formatExtensionLoadNotifications(loaded.errors)) {
-					session.emitNotice("warning", message, "extensions");
-				}
-				if (session.isDisposed) return;
-				// Providers queue until the runner is initialized; drain them as session creation does.
-				for (const { name, config, sourceId } of runtime.pendingProviderRegistrations.splice(0)) {
-					modelRegistry.registerProvider(name, config, sourceId);
-				}
-				const deferredPrepared = loaded.preparedExtensions ?? [];
-				const deferredPaths = loaded.extensions.map(extension => extension.resolvedPath);
-				forwardedPreparedExtensions.push(...deferredPrepared);
-				extensionPaths.push(...deferredPaths);
-				for (const prepared of deferredPrepared) forwardablePreparedExtensions.set(prepared.resolvedPath, prepared);
-				forwardableExtensionPaths.push(...deferredPaths);
-				await extensionRunner.addExtensions(loaded.extensions);
-			});
-		}
-		if (startDeferredMCPDiscovery) {
-			const startDiscovery = startDeferredMCPDiscovery.bind(undefined, session);
-			session.setPendingMCPDiscovery(options.deferInteractiveStartupWork ? startDiscovery : startDiscovery());
-		}
-
-		startupCleanup.move();
-		return {
-			session,
-			extensionsResult,
-			setToolUIContext,
-			mcpManager: ownedMcpManager ?? (mcpManager instanceof MCPManager ? mcpManager : undefined),
-			modelFallbackMessage,
-			lspServers,
-			startBackgroundModelDiscovery: startRuntimeDiscovery,
-			hydrateDeferredModelCaches: fullStartupModelCaches === undefined ? hydrateFullStartupModelCaches : undefined,
-			startDeferredInteractiveWork: options.deferInteractiveStartupWork
-				? () => {
-						if (session.isDisposed) return;
-						session.startPendingMCPDiscovery();
-						if (session.model) {
-							prefetchCredentialUsage(session.model, options.providerSessionId ?? sessionManager.getSessionId());
-						}
-					}
-				: undefined,
-			eventBus,
-			subagentEventBus,
-		};
-	} catch (error) {
-		try {
-			if (hasSession) {
-				await session.dispose();
-				if (hasRegistered) unregisterUnlessParked();
-			} else {
-				if (hasRegistered) unregisterUnlessParked();
-				if (asyncJobManager) {
-					if (AsyncJobManager.instance() === asyncJobManager) {
-						AsyncJobManager.setInstance(undefined);
-					}
-					await asyncJobManager.dispose({ timeoutMs: 3_000 });
-				}
-				await releaseComputerSessionsForOwner(evalKernelOwnerId);
-				await disposeKernelSessionsByOwner(evalKernelOwnerId);
-				await disposeVmContextsByOwner(evalKernelOwnerId);
-				if (ownsAuthStorage) authStorage.close();
-			}
-		} catch (cleanupError) {
-			logger.warn("Failed to clean up createAgentSession resources after startup error", {
-				error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
-			});
-		}
-		throw error;
-	}
-}
+					Object.keys(initia
