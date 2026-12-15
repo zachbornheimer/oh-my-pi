@@ -166,6 +166,45 @@ async function abortInsideTtsrRetryWindow(s: AgentSession): Promise<void> {
 }
 
 describe("TTSR abort latch", () => {
+	it("delivers one complete answer after a provider sends only the corrected remainder", async () => {
+		const prefix = "## Result\n\nThe parse succeeded.\n\n";
+		const suffix = "Propagate the error with ?.";
+		const { agent, calls } = scriptedAgent([
+			abortableText(prefix + UNWRAP),
+			stream => {
+				stream.push({ type: "start", partial: msg("") });
+				stream.push({ type: "text_delta", contentIndex: 0, delta: suffix, partial: msg(suffix) });
+				stream.push({ type: "done", reason: "stop", message: msg(suffix) });
+			},
+		]);
+		const store = SessionManager.inMemory();
+		const s = new AgentSession({
+			sessionManager: store,
+			settings: Settings.isolated(),
+			modelRegistry: sharedModelRegistry,
+			agent,
+			ttsrManager: ttsr(),
+		});
+		session = s;
+		const delivered: string[] = [];
+		s.subscribe(event => {
+			if (
+				event.type === "message_end" &&
+				event.message.role === "assistant" &&
+				event.message.stopReason === "stop"
+			) {
+				for (const block of event.message.content) if (block.type === "text") delivered.push(block.text);
+			}
+		});
+		await s.prompt("Write some Rust code");
+		await s.waitForIdle();
+		expect(calls.count).toBe(2);
+		expect(delivered).toEqual([prefix + suffix]);
+		const final = s.messages.findLast(m => m.role === "assistant");
+		expect(final?.content).toEqual([{ type: "text", text: prefix + suffix }]);
+		const entry = store.getBranch().findLast(e => e.type === "message" && e.message.role === "assistant");
+		expect(entry).toMatchObject({ message: { content: [{ type: "text", text: prefix + suffix }] } });
+	});
 	it("clears abortPending when a user abort lands inside the TTSR retry delay", async () => {
 		const { agent } = scriptedAgent([abortableText(UNWRAP), abortableText("unused")]);
 		const s = new AgentSession({

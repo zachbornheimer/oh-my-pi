@@ -1,3 +1,4 @@
+import { syncOpenAIResponsesHistoryTexts } from "@oh-my-pi/pi-ai/utils";
 /**
  * AgentSession - Core abstraction for agent lifecycle and session management.
  *
@@ -4510,6 +4511,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return atom;
 	}
 
+	/** Assemble the retry before extensions and persistence see the assistant response. */
+	restoreTtsrProse(message: AssistantMessage): boolean {
+		return this.#ttsr.restoreProse(message);
+	}
 	/** Whether a TTSR abort is pending (stream was aborted to inject rules) */
 	get isTtsrAbortPending(): boolean {
 		return this.#ttsr.abortPending;
@@ -6373,6 +6378,16 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		}
 		// Turn-boundary maintenance awaits this commit before draining steering;
 		// extension notifications must not own or delay the persistence work.
+		// Custom Agents can bypass the SDK transform. Consume the same one-shot checkpoint before persistence.
+		if (
+			event.type === "message_end" &&
+			event.message.role === "assistant" &&
+			this.#ttsr.restoreProse(event.message)
+		) {
+			const texts = event.message.content.flatMap(block => (block.type === "text" ? [block.text] : []));
+			const synced = syncOpenAIResponsesHistoryTexts(event.message.providerPayload, texts);
+			if (synced) event.message.providerPayload = synced;
+		}
 		const messageEndPersistence =
 			event.type === "message_end"
 				? this.#queueMessageEndPersistence(event.message, eventPromptGeneration)
