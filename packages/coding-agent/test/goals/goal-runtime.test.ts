@@ -168,15 +168,17 @@ describe("goal runtime", () => {
 		expect(h.hiddenMessages).toHaveLength(2);
 	});
 
-	it("resuming a paused goal whose budget is spent stays budget-limited instead of reporting active", async () => {
+	it("refuses resuming a paused goal whose budget is spent without changing state", async () => {
 		const h = createHarness(goalState({ status: "budget-limited", tokenBudget: 100_000, tokensUsed: 156_977 }));
 		await h.runtime.pauseGoal();
-		const resumed = await h.runtime.resumeGoal();
-
-		expect(resumed).toMatchObject({ enabled: true, goal: { status: "budget-limited" } });
+		const before = h.getState();
+		await expect(h.runtime.resumeGoal()).rejects.toThrow("out of token budget");
+		expect(h.getState()).toEqual(before);
 		expect(h.runtime.buildContinuationPrompt()).toBeUndefined();
 
 		await h.runtime.onBudgetMutated(200_000);
+		expect(h.getState()?.goal.status).toBe("paused");
+		await h.runtime.resumeGoal();
 		expect(h.getState()?.goal.status).toBe("active");
 	});
 
@@ -236,6 +238,64 @@ describe("goal runtime", () => {
 			goal: { status: "dropped" },
 			state: { enabled: false },
 		});
+	});
+
+	it("refuses to resume a goal that has spent its token budget and leaves state unchanged", async () => {
+		const paused = goalState({ status: "paused", tokenBudget: 10, tokensUsed: 10, updatedAt: 4 }, false);
+		const harness = createHarness(paused);
+		harness.advance(50);
+		const before = harness.getState();
+
+		await expect(harness.runtime.resumeGoal()).rejects.toThrow(
+			"Goal is out of token budget (used 10 of 10); raise the budget first.",
+		);
+
+		expect(harness.getState()).toEqual(before);
+		expect(harness.persists).toHaveLength(0);
+		expect(harness.events).toHaveLength(0);
+	});
+
+	it("reactivates a budget-limited goal when the budget is raised, then an ordinary resume works", async () => {
+		const harness = createHarness(goalState({ status: "budget-limited", tokenBudget: 10, tokensUsed: 10 }));
+
+		const raised = await harness.runtime.onBudgetMutated(25);
+		expect(raised?.enabled).toBe(true);
+		expect(raised?.goal.status).toBe("active");
+		expect(raised?.goal.tokenBudget).toBe(25);
+
+		await harness.runtime.pauseGoal();
+		expect(harness.getState()?.goal.status).toBe("paused");
+		expect(harness.getState()?.enabled).toBe(false);
+
+		const resumed = await harness.runtime.resumeGoal();
+		expect(resumed.enabled).toBe(true);
+		expect(resumed.goal.status).toBe("active");
+		expect(resumed.goal.tokensUsed).toBe(10);
+		expect(harness.getState()?.enabled).toBe(true);
+	});
+
+	it("resumes a spent goal after the budget is raised, and an under-budget paused goal resumes", async () => {
+		const spent = createHarness(goalState({ status: "paused", tokenBudget: 10, tokensUsed: 12 }, false));
+		spent.advance(20);
+		await expect(spent.runtime.resumeGoal()).rejects.toThrow(/out of token budget/);
+
+		await spent.runtime.onBudgetMutated(20);
+		expect(spent.getState()?.goal.tokenBudget).toBe(20);
+		expect(spent.getState()?.goal.status).toBe("paused");
+
+		const resumed = await spent.runtime.resumeGoal();
+		expect(resumed.enabled).toBe(true);
+		expect(resumed.goal.status).toBe("active");
+		expect(resumed.goal.tokensUsed).toBe(12);
+		expect(spent.getState()?.enabled).toBe(true);
+		expect(spent.persists.at(-1)?.mode).toBe("goal");
+
+		const under = createHarness(goalState({ status: "paused", tokenBudget: 10, tokensUsed: 3 }, false));
+		const ordinary = await under.runtime.resumeGoal();
+		expect(ordinary.enabled).toBe(true);
+		expect(ordinary.goal.status).toBe("active");
+		expect(ordinary.goal.tokensUsed).toBe(3);
+		expect(under.getState()?.enabled).toBe(true);
 	});
 
 	it("replaces an active goal with a fresh active goal", async () => {
