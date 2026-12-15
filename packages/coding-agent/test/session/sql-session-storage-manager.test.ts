@@ -110,6 +110,97 @@ describe("SessionManager + SqlSessionStorage (SQLite)", () => {
 		await client.end();
 	});
 
+	it.each(["append", "rewrite", "seal", "title"] as const)(
+		"preserves entries recorded during the first queued SQL publish (%s)",
+		async operation => {
+			const client = new SQL("sqlite::memory:");
+			const heldClient = new HeldSqlClient(client);
+			const storage = await SqlSessionStorage.create({ client: heldClient });
+			const sessionDir = virtualDir("/sessions/first-publish");
+			const manager = SessionManager.create("/cwd", sessionDir, storage);
+			const failures: Error[] = [];
+			manager.onPersistenceError(error => failures.push(error));
+			heldClient.holdNextReplace = true;
+			manager.appendMessage(assistant("first acknowledged reply"));
+			await heldClient.replaceStarted.promise;
+			const sessionFile = manager.getSessionFile() as string;
+			expect(manager.isSessionConfirmedOnDisk()).toBe(false);
+			expect(manager.captureState().expectedDiskSize).toBeNull();
+
+			manager.appendMessage({ role: "user", content: "concurrent first turn", timestamp: Date.now() });
+			manager.appendCustomEntry("session_exit", { reason: "normal" });
+			const rewrite =
+				operation === "rewrite"
+					? manager.rewriteEntries()
+					: operation === "title"
+						? manager.setSessionName("first publish title", "user")
+						: Promise.resolve();
+			// A synchronous shutdown flush must not mistake our queued body for a peer's write.
+			let flushFailure: unknown;
+			try {
+				manager.flushSync();
+			} catch (error) {
+				flushFailure = error;
+			}
+			const failuresBeforeConfirmation = failures.slice();
+			if (operation === "seal") manager.seal();
+			heldClient.allowReplace.resolve();
+			expect(flushFailure).toBeUndefined();
+			await rewrite;
+			if (operation !== "seal") await manager.flush();
+			await manager.close();
+
+			expect(failuresBeforeConfirmation).toEqual([]);
+			expect(failures).toEqual([]);
+			const body = await storage.readText(sessionFile);
+			expect(manager.captureState().expectedDiskSize).toBe(Buffer.byteLength(body, "utf8"));
+			const reopened = await SessionManager.open(sessionFile, sessionDir, storage);
+			expect(reopened.getEntries()).toEqual(manager.getEntries());
+			await reopened.close();
+			await client.end();
+		},
+	);
+
+	it("preserves the first transcript's queued tail when switching sessions", async () => {
+		const client = new SQL("sqlite::memory:");
+		const heldClient = new HeldSqlClient(client);
+		const storage = await SqlSessionStorage.create({ client: heldClient });
+		const sessionDir = virtualDir("/sessions/first-switch");
+		const manager = SessionManager.create("/cwd", sessionDir, storage);
+		heldClient.holdNextReplace = true;
+		manager.appendMessage(assistant("reply before switching"));
+		await heldClient.replaceStarted.promise;
+		manager.appendMessage({ role: "user", content: "tail before switching", timestamp: Date.now() });
+		const sessionFile = manager.getSessionFile() as string;
+		const entries = manager.getEntries().slice();
+		const switched = manager.newSession();
+		heldClient.allowReplace.resolve();
+		await switched;
+		await manager.close();
+
+		const reopened = await SessionManager.open(sessionFile, sessionDir, storage);
+		expect(reopened.getEntries()).toEqual(entries);
+		await reopened.close();
+		await client.end();
+	});
+
+	it("leaves a divergent SQL transcript untouched when the first publish loses to a peer", async () => {
+		const client = new SQL("sqlite::memory:");
+		const storage = await SqlSessionStorage.create({ client });
+		const manager = SessionManager.create("/cwd", virtualDir("/sessions/first-peer"), storage);
+		const sessionFile = manager.getSessionFile() as string;
+		const peerStorage = await SqlSessionStorage.create({ client });
+		const peerBody = "divergent peer transcript\n";
+		await peerStorage.writeTextAtomic(sessionFile, peerBody, { expectedSize: null });
+
+		manager.appendMessage(assistant("our unsaved reply"));
+		manager.appendMessage({ role: "user", content: "our concurrent turn", timestamp: Date.now() });
+		await expect(manager.flush()).rejects.toBeInstanceOf(SessionWriteConflictError);
+		await expect(manager.close()).rejects.toBeInstanceOf(Error);
+		expect(await peerStorage.readText(sessionFile)).toBe(peerBody);
+		await client.end();
+	});
+
 	it("counts a new session as resumable only once SQL confirms its first write", async () => {
 		// The index entry appears before the backend acknowledges the write; an exit-time
 		// resume hint read in that window would advertise a session the exit then loses.
