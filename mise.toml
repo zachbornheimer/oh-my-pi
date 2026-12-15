@@ -57,3 +57,19 @@ run = "bun test packages/coding-agent/test/completion-hooks.test.ts packages/cod
 
 [tasks."test:completion-callers"]
 run = "bun test packages/coding-agent/test/extensions-runner.test.ts packages/coding-agent/test/rpc-prompt-result.test.ts packages/coding-agent/test/silent-abort-print-mode.test.ts packages/coding-agent/test/agent-session-concurrent.test.ts"
+
+[tasks."test:sql-rewrite-conflict"]
+description = "Preserve first SQL publish entries and reject genuine peer rewrite conflicts"
+run = '''
+set -eu
+BUN="$(mise which bun)"
+exec env -u SESSIONS_DB_URL -u OMP_SESSION_DB_URL -u OMP_SESSION_PATH_PREFIX_ALIAS -u OMP_TEST_SQL_POSTGRES_URL -u OMP_TEST_SQL_MYSQL_URL PI_CODING_AGENT_DIR=/tmp PI_CONFIG_DIR=.nonexistent "$BUN" --env-file=/dev/null test --preload ./packages/coding-agent/test/preload-session-store.ts packages/coding-agent/test/session/sql-session-storage-manager.test.ts
+'''
+
+[tasks."test:sql-rewrite-callers"]
+description = "Exercise session rewrite, deferred durability, rollback and shutdown callers"
+run = '''
+set -eu
+BUN="$(mise which bun)"
+exec env -u SESSIONS_DB_URL -u OMP_SESSION_DB_URL -u OMP_SESSION_PATH_PREFIX_ALIAS -u OMP_TEST_SQL_POSTGRES_URL -u OMP_TEST_SQL_MYSQL_URL PI_CODING_AGENT_DIR=/tmp PI_CONFIG_DIR=.nonexistent "$BUN" --env-file=/dev/null test --preload ./packages/coding-agent/test/preload-session-store.ts packages/coding-agent/test/session-manager-atomic-rewrite-race.test.ts packages/coding-agent/test/session/session-manager-indexed-durability.test.ts packages/coding-agent/test/session/session-manager-dispose-recovers-write-race.test.ts packages/coding-agent/test/session/indexed-late-atomic-rollback.test.ts packages/coding-agent/test/session/sql-session-storage.test.ts
+'''

@@ -1200,13 +1200,8 @@ export class SessionManager {
 	#loadedMalformedRecords = 0;
 	/** Byte length this manager last loaded or durably wrote; `null` means the path was absent. */
 	#expectedDiskSize: number | null = null;
-	/**
-	 * Generation of the latest deferred publish queued on a `defersSyncPublish`
-	 * backend. A deferred-rewrite confirmation older than the latest queued
-	 * publish is stale (the backend no longer holds its body) and must record
-	 * nothing (rvEW).
-	 */
-	#deferredPublishGen = 0;
+	/** A queued full body owns its size token until confirmation; concurrent entries wait for it. */
+	#deferredRewrite: { sessionFile: string; confirmed: Promise<void> } | undefined;
 	/** Lazy gate crossed (ensureOnDisk / loaded file): every entry must persist from now on. */
 	#forceFileCreation = false;
 	/**
@@ -1652,6 +1647,8 @@ export class SessionManager {
 		try {
 			await this.#scheduleDiskWork(
 				async () => {
+					// Confirmation may open a writer for entries waiting behind the first body.
+					if (this.#storage.defersSyncPublish) await this.#storage.drain();
 					await this.#closeWriterHandle();
 				},
 				{ ignorePriorError: true, ignoreEpoch: true },
@@ -1851,30 +1848,25 @@ export class SessionManager {
 	}
 
 	/**
-	 * Confirm a publish the backend only queued. The manager's durability state
-	 * (durable size, current-marking) advances only here, never at queue time:
-	 * until the store confirms, the record still describes the last confirmed
-	 * publish. A rejected publish is realigned with the size the store actually
-	 * holds and latched, so the next append retries the transcript instead of
-	 * reusing an `expectedSize` the backend never reached.
-	 *
-	 * `onConfirm` runs only once the backend confirms the queued publish. A
-	 * deferred rewrite must neither record the replacement nor mark the manager
-	 * current before then (hV-oB): an append racing the unconfirmed publish
-	 * would otherwise take the hot path and land a bare append on a body the
-	 * backend may still reject, inflating the CAS token past anything durable.
-	 * A rewrite racing it instead carries the last confirmed token, which the
-	 * store's queue-time size check fail-fasts before a second provisional
-	 * publish can queue behind the unconfirmed one.
+	 * Confirm a queued full body before publishing the entries recorded after it.
+	 * Keeping one pending body avoids comparing the last durable size with the
+	 * storage's optimistic index, without trusting that index as a peer-writer
+	 * CAS token. A rejected publish still latches a real persistence failure.
 	 */
-	#confirmDeferredPublish(sessionFile: string, onConfirm?: () => void): void {
+	#confirmDeferredPublish(sessionFile: string, onConfirm: () => void): void {
 		const confirmed = this.#storage.confirmWrites?.(sessionFile);
 		if (!confirmed) return;
+		const publish = { sessionFile, confirmed };
+		this.#deferredRewrite = publish;
 		void confirmed
 			.then(() => {
-				onConfirm?.();
+				if (this.#deferredRewrite !== publish) return;
+				this.#deferredRewrite = undefined;
+				onConfirm();
 			})
 			.catch(err => {
+				if (this.#deferredRewrite && this.#deferredRewrite !== publish) return;
+				this.#deferredRewrite = undefined;
 				this.#fileIsCurrent = false;
 				this.#rewriteRequired = true;
 				try {
@@ -1961,6 +1953,8 @@ export class SessionManager {
 		if (!this.#persist || !this.#shouldHaveSessionFile()) return;
 		let targetPath = this.#liveRelocationWritePath() ?? this.#sessionFile;
 		if (!targetPath) return;
+		// Its confirmation owns the next publish, including any entries recorded meanwhile.
+		if (this.#deferredRewrite?.sessionFile === targetPath) return;
 
 		try {
 			if (this.#sessionOwnedElsewhere()) targetPath = this.#moveOffSessionFile("open-elsewhere");
@@ -1985,30 +1979,19 @@ export class SessionManager {
 			if (this.#storage.defersSyncPublish) {
 				this.#fileIsCurrent = false;
 				this.#rewriteRequired = true;
-				// The publish is only queued: record nothing and stay non-current
-				// until the backend confirms (hV-oB). A racing rewrite still
-				// carries the last confirmed token, so the store's queue-time
-				// size check fail-fasts it instead of queueing a second
-				// provisional publish behind the unconfirmed one; a racing
-				// append retries the transcript on the cold path instead of
-				// landing a bare append on a body the backend may still reject.
-				// The success handler below is the single place the replacement
-				// becomes durable state.
-				const generation = ++this.#deferredPublishGen;
 				const { bytes, stamp } = body;
 				this.#confirmDeferredPublish(targetPath, () => {
-					// A newer deferred publish owns the durability record now;
-					// this body is no longer on the backend, so record nothing.
-					if (generation !== this.#deferredPublishGen) return;
 					this.#recordFullRewrite(bytes);
-					const bodyIsCurrent = this.#entriesRecordedSince(stamp)?.length === 0;
-					if (!bodyIsCurrent) {
-						// Entries raced the unconfirmed publish: the confirmed
-						// body predates them. Stay non-current and re-issue the
-						// full transcript instead of declaring it durable
-						// (rvEW); the re-issued publish carries the
-						// just-confirmed size token, so its queue-time check
-						// passes.
+					if (this.#released) {
+						if (this.#entriesRecordedSince(stamp)?.length !== 0) this.#sealSupersededWaitingEntries = true;
+						return;
+					}
+					// An atomic rewrite already waiting for this confirmation publishes the whole journal.
+					if (this.#atomicRewriteFenceEpoch === this.#diskEpoch) return;
+					if (
+						this.#entriesRecordedSince(stamp)?.length !== 0 &&
+						!this.#appendEntriesRecordedSince(targetPath, stamp)
+					) {
 						this.#fileIsCurrent = false;
 						this.#rewriteRequired = true;
 						this.#rewriteSynchronously();
@@ -2016,10 +1999,10 @@ export class SessionManager {
 					}
 					if (!this.#sessionFileRelocating || targetPath === this.#sessionFile) {
 						this.#fileIsCurrent = true;
-						this.#materializeBreadcrumb();
 						this.#rewriteRequired = false;
-						this.#hasTitleSlot = true;
 					}
+					this.#materializeBreadcrumb();
+					this.#hasTitleSlot = true;
 				});
 				return;
 			}
@@ -2092,6 +2075,8 @@ export class SessionManager {
 		this.#unsavedWaitingEntry = undefined;
 		let recoveries = 0;
 		try {
+			// Initial synchronous SQL publishes bypass the disk queue; await their durable size token.
+			if (this.#deferredRewrite) await this.#deferredRewrite.confirmed;
 			do {
 				this.#atomicRewriteDirty = false;
 				await this.#closeWriterHandle();
