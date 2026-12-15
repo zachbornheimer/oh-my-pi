@@ -18,7 +18,6 @@
  * Everything renders through the same components, so ctrl+o, theming, and
  * transcript behavior are native by construction.
  */
-import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage, AssistantMessageEvent, ImageContent } from "@oh-my-pi/pi-ai";
@@ -32,7 +31,7 @@ import type { AgentSessionEvent } from "../session/agent-session";
 import { fromWireEvent } from "../session/loop-end-wire";
 import type { SessionEntry } from "../session/session-entries";
 import { mintSessionId, SessionManager } from "../session/session-manager";
-import { FileSessionStorage } from "../session/session-storage";
+import { resolveSessionStorage } from "../session/session-storage-env";
 import { shouldDisableReasoning, toReasoningEffort } from "../thinking/levels";
 import { emitSubagentFrame } from "../utils/event-bus";
 import { GuestLifecycleEmitter } from "../extensibility/extensions/lifecycle-mirror";
@@ -337,6 +336,7 @@ export class CollabGuestLink {
 		this.#ctx.setCollabGuest(this);
 		let key: CryptoKey;
 		try {
+			await resolveSessionStorage();
 			key = await importRoomKey(parsed.key);
 			if (this.#left) throw new Error("Collab join cancelled");
 		} catch (err) {
@@ -556,18 +556,10 @@ export class CollabGuestLink {
 			providerPromptCacheKey: SessionManager.getInheritedProviderPromptCacheKey(pending.header),
 		};
 		const lines = [header, ...pending.entries].map(entry => JSON.stringify(entry)).join("\n");
-		const storage = new FileSessionStorage();
-		this.#replicaLease ??= storage.claimSession(this.#replicaId, replicaPath) ?? undefined;
-		// Published atomically: `omp gc` reads the replica's header to find its
-		// lease, so a resync must never expose a truncated, headerless file.
-		const tempPath = `${replicaPath}.${mintSessionId()}.tmp`;
-		try {
-			await Bun.write(tempPath, `${lines}\n`);
-			await fs.rename(tempPath, replicaPath);
-		} catch (err) {
-			await fs.unlink(tempPath).catch(() => {});
-			throw err;
-		}
+		const storage = await resolveSessionStorage();
+		this.#replicaLease ??= storage.claimSession?.(this.#replicaId, replicaPath) ?? undefined;
+		await storage.writeTextAtomic(replicaPath, `${lines}\n`);
+		await storage.drain();
 		if (this.#left) return;
 
 		// Resume through AgentSession without adopting the host's cwd. The replica
