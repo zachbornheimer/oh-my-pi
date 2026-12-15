@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, spyOn } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { classifySettingReload } from "@oh-my-pi/pi-coding-agent/config/registry";
 import { cfgEditModelVariants } from "@oh-my-pi/pi-coding-agent/edit/settings";
 import { cfgCompactionEnabled } from "@oh-my-pi/pi-coding-agent/session/context-settings";
 import { cfgProvidersMaxInFlightRequests, cfgTemperature } from "@oh-my-pi/pi-coding-agent/session/settings";
@@ -26,6 +27,152 @@ describe("Settings layer refresh", () => {
 	const init = (cwd = box.cwd) => Settings.init({ cwd, agentDir: box.agentDir });
 	const writeProjectSettings = (project: string, settings: Record<string, unknown>) =>
 		Bun.write(path.join(getProjectAgentDir(project), "settings.json"), JSON.stringify(settings));
+
+	it("classifies live, request-boundary and unknown settings conservatively", () => {
+		expect(classifySettingReload("temperature")).toBe("immediate");
+		expect(classifySettingReload("modelRoles")).toBe("next-request");
+		expect(classifySettingReload("retry.usageReservePct")).toBe("next-request");
+		expect(classifySettingReload("unregistered.setting")).toBe("restart-required");
+	});
+
+	it("rejects malformed YAML and primitive documents, deduplicates rejection and announces recovery without values", async () => {
+		await writeConfig({ temperature: 0.1 });
+		const settings = await init();
+		const results: unknown[] = [];
+		settings.onReloadResult(result => results.push(result));
+		await Bun.write(box.configPath, "temperature: [secret-token\n");
+		await expect(settings.reloadFromDisk()).rejects.toThrow();
+		await expect(settings.reloadFromDisk()).rejects.toThrow();
+		expect(results).toHaveLength(1);
+		expect(JSON.stringify(results)).not.toContain("secret-token");
+		expect(results[0]).toMatchObject({ status: "rejected", error: { file: box.configPath } });
+		expect((results[0] as { error: { line?: number } }).error.line).toBeGreaterThan(0);
+		await Bun.write(box.configPath, "42\n");
+		await expect(settings.reloadFromDisk()).rejects.toThrow();
+		expect(cfgTemperature.get(settings)).toBe(0.1);
+		await writeConfig({ temperature: 0.2 });
+		await settings.reloadFromDisk();
+		expect(results.at(-1)).toMatchObject({ status: "applied", changedPaths: ["temperature"], recovered: true });
+	});
+
+	it("retains startup-only and unknown active values while adopting live changes", async () => {
+		await writeConfig({ temperature: 0.1, autoResume: false, futureOption: "first" });
+		const settings = await init();
+		const results: unknown[] = [];
+		settings.onReloadResult(result => results.push(result));
+		await writeConfig({ temperature: 0.2, autoResume: true, futureOption: "next" });
+		await settings.reloadFromDisk();
+		expect(cfgTemperature.get(settings)).toBe(0.2);
+		expect(settings.mirrorState().global).toMatchObject({ autoResume: false, futureOption: "first" });
+		expect(results.at(-1)).toMatchObject({ status: "applied", restartRequiredPaths: ["autoResume", "futureOption"] });
+		cfgTemperature.set(settings, 0.3);
+		await settings.flush();
+		expect(cfgTemperature.get(settings)).toBe(0.3);
+		expect(settings.mirrorState().global).toMatchObject({ autoResume: false, futureOption: "first" });
+		expect(await readYaml(box.configPath)).toMatchObject({
+			autoResume: true,
+			futureOption: "next",
+			temperature: 0.3,
+		});
+	});
+
+	it("reports unchanged active state for a restart-only edit", async () => {
+		await writeConfig({ autoResume: false });
+		const settings = await init();
+		const results: unknown[] = [];
+		settings.onReloadResult(result => results.push(result));
+		await writeConfig({ autoResume: true });
+		await settings.reloadFromDisk();
+		expect(results.at(-1)).toMatchObject({
+			status: "unchanged",
+			changedPaths: [],
+			restartRequiredPaths: ["autoResume"],
+		});
+		expect(settings.mirrorState().global.autoResume).toBe(false);
+	});
+
+	it("defers manual reload through overlays and lets only the last busy session adopt the newest candidate", async () => {
+		await writeConfig({ temperature: 0.1, modelRoles: { smol: "mock/first" } });
+		const settings = await init();
+		const first = settings.overlay({ temperature: 0.7 });
+		const second = settings.overlay({});
+		const results: unknown[] = [];
+		first.onReloadResult(result => results.push(result));
+		first.setReloadDeferred(true);
+		second.setReloadDeferred(true);
+		await writeConfig({ temperature: 0.2, modelRoles: { smol: "mock/second" } });
+		await first.reloadFromDisk({ includeParents: true });
+		expect(results.at(-1)).toMatchObject({ status: "deferred", changedPaths: [] });
+		first.setReloadDeferred(false);
+		await first.flushPendingReload();
+		expect(settings.getModelRole("smol")).toBe("mock/first");
+		await writeConfig({ temperature: 0.3, modelRoles: { smol: "mock/latest" } });
+		await second.flushPendingReload();
+		expect(settings.getModelRole("smol")).toBe("mock/latest");
+		expect(cfgTemperature.get(first)).toBe(0.7);
+		expect(cfgTemperature.get(settings)).toBe(0.3);
+		second.setReloadDeferred(false);
+	});
+
+	it("rejects the full cross-layer candidate even when a runtime override masks the invalid value", async () => {
+		await writeConfig({ temperature: 0.1, modelRoles: { smol: "mock/first" } });
+		const settings = await init();
+		cfgCompactionEnabled.override(settings, true);
+		await writeConfig({ temperature: 0.4, modelRoles: { smol: "mock/second" } });
+		await writeProjectSettings(box.cwd, { compaction: { enabled: "wrong" } });
+		await expect(settings.reloadFromDisk()).rejects.toThrow();
+		expect(cfgTemperature.get(settings)).toBe(0.1);
+		expect(settings.getModelRole("smol")).toBe("mock/first");
+	});
+
+	it("keeps requests running on the last good config when a deferred edit becomes invalid", async () => {
+		await writeConfig({ temperature: 0.1 });
+		const settings = await init();
+		settings.setReloadDeferred(true);
+		await writeConfig({ temperature: 0.2 });
+		await settings.reloadFromDisk();
+		await Bun.write(box.configPath, "temperature: [\n");
+		await settings.flushPendingReload();
+		expect(cfgTemperature.get(settings)).toBe(0.1);
+		settings.setReloadDeferred(false);
+	});
+
+	it("reports only unmasked effective changes to overlay subscribers", async () => {
+		await writeConfig({ temperature: 0.1 });
+		const settings = await init();
+		const overlay = settings.overlay({ temperature: 0.7 });
+		const results: unknown[] = [];
+		overlay.onReloadResult(result => results.push(result));
+		await writeConfig({ temperature: 0.2 });
+		await settings.reloadFromDisk();
+		expect(results.at(-1)).toMatchObject({ status: "applied", changedPaths: [] });
+	});
+
+	it("separates leases for sessions sharing the exact same Settings instance", async () => {
+		await writeConfig({ temperature: 0.1 });
+		const settings = await init();
+		const first = {},
+			second = {};
+		settings.setReloadDeferred(true, first);
+		settings.setReloadDeferred(true, second);
+		await writeConfig({ temperature: 0.2 });
+		await settings.reloadFromDisk();
+		settings.setReloadDeferred(false, first);
+		await settings.flushPendingReload(first);
+		expect(cfgTemperature.get(settings)).toBe(0.1);
+		await settings.flushPendingReload(second);
+		expect(cfgTemperature.get(settings)).toBe(0.2);
+		settings.setReloadDeferred(false, second);
+	});
+
+	it("rejects a mixed valid and wrong-type candidate without adopting either field", async () => {
+		await writeConfig({ temperature: 0.1, compaction: { enabled: false } });
+		const settings = await init();
+		await writeConfig({ temperature: 0.8, compaction: { enabled: "yes" } });
+		await expect(settings.reloadFromDisk()).rejects.toThrow();
+		expect(cfgTemperature.get(settings)).toBe(0.1);
+		expect(cfgCompactionEnabled.get(settings)).toBe(false);
+	});
 
 	it("refuses a re-scope or reload whose settings fail validation, keeping the previous layers through a merging save", async () => {
 		await writeConfig({ providers: { maxInFlightRequests: { openai: 2 } } });
@@ -143,32 +290,34 @@ describe("Settings layer refresh", () => {
 		},
 	);
 
-	it("keeps the last good global layer when a reload's save moves a malformed config aside", async () => {
+	it("rejects malformed global config before flushing pending writes and preserves it for repair", async () => {
 		const globalConfig = { temperature: 0.1, compaction: { enabled: false }, modelRoles: { default: "openai/base" } };
 		await writeConfig(globalConfig);
 		const settings = await init();
 		cfgTemperature.set(settings, 0.5);
 		await Bun.write(box.configPath, "temperature: [\n");
-
-		await settings.reloadFromDisk();
+		await expect(settings.reloadFromDisk()).rejects.toThrow();
 		expect(cfgTemperature.get(settings)).toBe(0.5);
 		expect(cfgCompactionEnabled.get(settings)).toBe(false);
 		expect(settings.getModelRole("default")).toBe("openai/base");
-		await settings.flush();
+		expect(await Bun.file(box.configPath).text()).toBe("temperature: [\n");
+		await writeConfig(globalConfig);
+		await settings.reloadFromDisk();
 		expect(await readYaml(box.configPath)).toEqual({ ...globalConfig, temperature: 0.5 });
 	});
 
-	it("keeps the last good project model roles when a reload's save moves a malformed project config aside", async () => {
+	it("rejects malformed project config before flushing pending roles and preserves it for repair", async () => {
 		const projectConfig = path.join(getProjectAgentDir(box.cwd), "config.yml");
 		await writeYaml(projectConfig, { modelRoles: { plan: "openai/plan" } });
 		const settings = await init();
 		settings.setProjectModelRole("slow", "openai/project");
 		await Bun.write(projectConfig, "modelRoles: [\n");
-
-		await settings.reloadFromDisk();
+		await expect(settings.reloadFromDisk()).rejects.toThrow();
 		expect(settings.getProjectModelRole("plan")).toBe("openai/plan");
 		expect(settings.getProjectModelRole("slow")).toBe("openai/project");
-		await settings.flush();
+		expect(await Bun.file(projectConfig).text()).toBe("modelRoles: [\n");
+		await writeYaml(projectConfig, { modelRoles: { plan: "openai/plan" } });
+		await settings.reloadFromDisk();
 		expect(await readYaml(projectConfig)).toEqual({ modelRoles: { plan: "openai/plan", slow: "openai/project" } });
 	});
 
