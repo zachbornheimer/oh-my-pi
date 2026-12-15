@@ -3351,12 +3351,15 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		};
 		this.yieldQueue.register<AsyncNotifyEntry>(ASYNC_NOTIFY_MESSAGE_TYPE, {
 			isStale: staleNotify,
+			// Watched jobs wake wait through settlement; their output remains queued.
+			interruptsWait: entry => entry.type === "service" || !this.#asyncJobManager?.isJobWatched(entry.id),
 			build: buildAsyncNotifyBatchMessage,
 		});
 		// Observe-only work does not hold a run. In external hosts it can only ride a live step.
 		this.yieldQueue.register<AsyncNotifyEntry>("passive-job-notify", {
 			skipIdleFlush: this.backgroundLifecycle === "externalHost",
 			isStale: staleNotify,
+			interruptsWait: entry => entry.type === "service" || !this.#asyncJobManager?.isJobWatched(entry.id),
 			build: buildAsyncNotifyBatchMessage,
 		});
 		this.yieldQueue.register<LaunchCompletionEntry>(LAUNCH_COMPLETION_MESSAGE_TYPE, {
@@ -3378,10 +3381,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// cut a wait short.
 		this.agent.hasBackgroundCompletions = () =>
 			this.yieldQueue.hasDeliverable(LAUNCH_COMPLETION_MESSAGE_TYPE) ||
-			this.yieldQueue.hasDeliverable(ASYNC_NOTIFY_MESSAGE_TYPE) ||
+			this.yieldQueue.hasInterrupting(ASYNC_NOTIFY_MESSAGE_TYPE) ||
 			this.yieldQueue.hasDeliverable(ASYNC_RESULT_MESSAGE_TYPE) ||
 			this.yieldQueue.hasDeliverable("passive-job-result") ||
-			this.yieldQueue.hasDeliverable("passive-job-notify");
+			this.yieldQueue.hasInterrupting("passive-job-notify");
 		// Passive asides (`deliverAs: "aside"`) also end an interruptible `wait`
 		// instead of sitting behind it. Deferred wakes are not peeked: no
 		// boundary injection would drain them. Foreground tools are unaffected.
