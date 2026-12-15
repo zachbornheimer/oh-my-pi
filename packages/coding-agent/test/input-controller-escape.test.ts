@@ -399,13 +399,14 @@ describe("InputController escape behavior", () => {
 		expect(bash.session.abortBash).toHaveBeenCalledTimes(1);
 	});
 
-	it("preserves typed text on Esc and does not count the next Esc toward a double-Esc", () => {
+	it("shelves typed text on Esc and does not count the next Esc toward a double-Esc", () => {
 		const t = setup();
 		t.esc(); // empty editor: arms double-Esc timer
 		t.editor.setText("draft message");
-		t.esc(); // preserves text, must also reset the timer
-		expect(t.editor.expandedText()).toBe("draft message");
-		t.editor.setText("");
+		t.esc(); // shelves the draft for the next send, must also reset the timer
+		expect(t.editor.expandedText()).toBe("");
+		expect(t.ctx.composer.shelvedDraftCount).toBe(1);
+		expect(t.fn.sessionManager.appendStashRecord).toHaveBeenCalledTimes(1);
 		t.esc(); // empty again: should only re-arm, not trigger
 
 		expect(t.ctx.showTreeSelector).not.toHaveBeenCalled();
