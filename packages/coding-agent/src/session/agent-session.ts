@@ -7756,10 +7756,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			return false;
 		}
 		const generation = this.#promptGeneration;
-		// Read the board even for one-shot assignments. A Stop isn't authority to relaunch their worker.
+		// Observe blocked assignments unless the owner explicitly registered a repeatable check.
 		for (const { spec, result } of this.#nativeTasks.values()) {
 			if (result.status !== "blocked") continue;
-			await this.task(spec, { refresh: !this.#nativeTaskStopRecheck && spec.retryOnStop !== false });
+			await this.task(spec, { refresh: !this.#nativeTaskStopRecheck && spec.retryOnStop === true });
 		}
 		const runner = this.#extensionRunner;
 		const outcome = await settleStopPass({
@@ -12770,7 +12770,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			openPlanReview: async () => false,
 			resolveToolApproval: () => false,
 			getPendingToolApprovals: () => [],
-			task: spec => this.task(spec),
+			task: (spec, options) => this.task(spec, options),
 			getContextUsage: () => this.getContextUsage(),
 			getContextBreakdown: () => computeSessionContextBreakdownWithSavings(this),
 			getAsyncJobSnapshot: () => this.getAsyncJobSnapshot(),

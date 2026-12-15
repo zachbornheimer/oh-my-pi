@@ -67,7 +67,7 @@ function keepGatedItemKeys<T, I>(item: FluentType<T, I>): FluentType<unknown, I>
 	});
 }
 
-const ataskFields = { "ataskId?": "string", "proof?": "string", "regression?": "string" } as const;
+const ataskFields = { "cwd?": "string", "ataskId?": "string", "proof?": "string", "regression?": "string" } as const;
 
 export const taskItemSchema = type({
 	...ataskFields,
