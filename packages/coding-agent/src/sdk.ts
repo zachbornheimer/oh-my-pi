@@ -6321,7 +6321,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		session.addDisposer(
 			settings.onReloadResult(result => {
 				const notice = configReloadNotice(settings, result, reportedModelRoles);
-				if (result.status === "applied" || result.status === "unchanged") reportedModelRoles = settings.getModelRoles();
+				if (result.status === "applied" || result.status === "unchanged")
+					reportedModelRoles = settings.getModelRoles();
 				if (notice) session.emitNotice(notice.level, notice.message, "config");
 			}),
 		);
