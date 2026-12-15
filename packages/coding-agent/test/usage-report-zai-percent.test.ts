@@ -18,6 +18,7 @@ describe("/usage with Z.AI credit quotas", () => {
 		);
 
 		const text = await buildUsageReportText({
+			settings: Settings.isolated(),
 			session: {
 				model: undefined,
 				settings: Settings.isolated(),
