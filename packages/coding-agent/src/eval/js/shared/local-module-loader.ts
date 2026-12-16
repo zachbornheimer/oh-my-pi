@@ -397,7 +397,11 @@ function resolveBareSpecifierWithinProject(source: string, baseDir: string): str
 			throw error;
 		}
 		const message = error instanceof Error ? error.message : String(error);
-		// Bun caches node_modules listings per process: a package installed after this worker
+		// A workspace link that predates this worker but the runtime's resolver still refuses: read
+		// the linked package's own manifest instead of reporting a failure the user cannot fix.
+		const linkedEntry = source === packageNameOf(source).join("/") ? resolveLinkedPackageEntry(installed) : undefined;
+		if (linkedEntry) return linkedEntry;
+		// Bun caches node_modules listings per process
 		// first looked there stays invisible to it until the worker restarts. Only claim that when
 		// this worker actually recorded the package as missing; otherwise the directory predates
 		// the first resolve and a reset cannot help.
@@ -464,6 +468,51 @@ function recordPackageMiss(source: string, baseDir: string): void {
 /** Whether this worker earlier saw `node_modules/<package>` missing on the way up to `installed`. */
 function packageMissWasRecorded(source: string, baseDir: string, installed: string): boolean {
 	return ancestorPackageDirs(source, baseDir, installed).some(dir => missedPackageDirs.has(dir));
+}
+
+const EXPORT_CONDITIONS = ["import", "default", "module", "require"];
+
+function exportsEntryFile(target: unknown): string | undefined {
+	if (typeof target === "string") return target;
+	if (!target || typeof target !== "object") return undefined;
+	for (const condition of EXPORT_CONDITIONS) {
+		if (!(condition in target)) continue;
+		const entry = exportsEntryFile(Reflect.get(target, condition));
+		if (entry) return entry;
+	}
+	return undefined;
+}
+
+/**
+ * The entry file of a symlinked workspace package, read from its own manifest: `exports["."]`,
+ * then `module`, `main`, then `index.{ts,js}`. Undefined for a real (non-linked) directory, so
+ * ordinary installs keep Bun's resolution untouched.
+ */
+export function resolveLinkedPackageEntry(packageDir: string): string | undefined {
+	try {
+		if (!fs.lstatSync(packageDir).isSymbolicLink()) return undefined;
+		const real = fs.realpathSync(packageDir);
+		const manifest: unknown = JSON.parse(fs.readFileSync(path.join(real, "package.json"), "utf8"));
+		if (!manifest || typeof manifest !== "object") return undefined;
+		const exportsField = "exports" in manifest ? manifest.exports : undefined;
+		const rootExport =
+			exportsField && typeof exportsField === "object" && "." in exportsField ? exportsField["."] : exportsField;
+		const declared = [
+			exportsEntryFile(rootExport),
+			"module" in manifest ? manifest.module : undefined,
+			"main" in manifest ? manifest.main : undefined,
+			"index.ts",
+			"index.js",
+		];
+		for (const candidate of declared) {
+			if (typeof candidate !== "string") continue;
+			const file = path.resolve(real, candidate);
+			if (pathIsWithin(real, file) && fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return file;
+		}
+	} catch {
+		// An unreadable manifest falls through to the original resolution error.
+	}
+	return undefined;
 }
 
 /** Why a package directory that exists still cannot be resolved, for errors that must not blame a stale worker. */

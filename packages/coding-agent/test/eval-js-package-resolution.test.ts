@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { TempDir } from "@oh-my-pi/pi-utils";
-import { LocalModuleLoader } from "../src/eval/js/shared/local-module-loader";
+import { LocalModuleLoader, resolveLinkedPackageEntry } from "../src/eval/js/shared/local-module-loader";
 
 const RESET_HINT = "reset: true";
 
@@ -66,6 +66,37 @@ describe("JS eval resolution of workspace-linked packages", () => {
 		} finally {
 			Reflect.set(globalThis, "__omp_get_require__", previous);
 		}
+	});
+
+	it("reads a symlinked workspace package's entry from its own manifest", () => {
+		const { root } = workspace();
+		const link = path.join(root, "node_modules", "@scope", "linked");
+		expect(resolveLinkedPackageEntry(link)).toBe(path.join(root, "packages", "linked", "src", "index.ts"));
+
+		const exportsPkg = path.join(root, "packages", "exp");
+		fs.mkdirSync(path.join(exportsPkg, "src"), { recursive: true });
+		fs.writeFileSync(
+			path.join(exportsPkg, "package.json"),
+			JSON.stringify({
+				name: "@scope/exp",
+				type: "module",
+				exports: { ".": { types: "./src/t.d.ts", import: "./src/entry.ts" } },
+			}),
+		);
+		fs.writeFileSync(path.join(exportsPkg, "src", "entry.ts"), "export const e = 1;\n");
+		fs.symlinkSync("../../packages/exp", path.join(root, "node_modules", "@scope", "exp"), "dir");
+		expect(resolveLinkedPackageEntry(path.join(root, "node_modules", "@scope", "exp"))).toBe(
+			path.join(exportsPkg, "src", "entry.ts"),
+		);
+	});
+
+	it("leaves real (non-linked) package directories to the runtime resolver", () => {
+		const { root } = workspace();
+		const real = path.join(root, "node_modules", "plain");
+		fs.mkdirSync(real, { recursive: true });
+		fs.writeFileSync(path.join(real, "package.json"), JSON.stringify({ name: "plain", main: "./i.js" }));
+		fs.writeFileSync(path.join(real, "i.js"), "module.exports = 1;\n");
+		expect(resolveLinkedPackageEntry(real)).toBeUndefined();
 	});
 
 	it("does not blame a stale worker when the package directory predates the first resolve", async () => {
