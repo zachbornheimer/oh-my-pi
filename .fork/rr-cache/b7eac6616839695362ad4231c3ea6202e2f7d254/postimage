@@ -310,6 +310,7 @@ import {
 import { cfgSecretsEnabled, isSecretsScannerEnabled } from "../secrets/settings";
 import { releaseSharpshooterSession } from "../sharpshooter/backend";
 import { flushSharpshooterExtraction } from "../sharpshooter/extract";
+import { toReasoningEffort as sideReasoningEffort } from "../thinking/levels";
 import { toolReadsSkillUris } from "../system-prompt";
 import {
 	AUTO_THINKING,
@@ -681,7 +682,6 @@ import {
 } from "./session-tools";
 import { resolveWebsocketPreference } from "./settings-stream-fn";
 import { normalizeExtensionShakeCall, type ShakeOptions } from "./extension-shake";
-import { toReasoningEffort as sideReasoningEffort } from "../thinking/levels";
 import {
 	describeCustomToolsRefresh,
 	type CustomToolsRefresher,
