@@ -390,14 +390,24 @@ function resolveBareSpecifierWithinProject(source: string, baseDir: string): str
 	try {
 		resolved = Bun.resolveSync(source, baseDir);
 	} catch (error) {
+		if (!String(error).includes("Cannot find package")) throw error;
 		const installed = findInstalledPackageDir(source, baseDir);
-		if (!installed || !String(error).includes("Cannot find package")) throw error;
+		if (!installed) {
+			recordPackageMiss(source, baseDir);
+			throw error;
+		}
+		const message = error instanceof Error ? error.message : String(error);
 		// Bun caches node_modules listings per process: a package installed after this worker
-		// first looked there stays invisible to it until the worker restarts.
-		throw new Error(
-			`${error instanceof Error ? error.message : String(error)}\n${installed} exists on disk but was installed after this JS worker first resolved packages there; rerun the cell with reset: true to load it.`,
-			{ cause: error },
-		);
+		// first looked there stays invisible to it until the worker restarts. Only claim that when
+		// this worker actually recorded the package as missing; otherwise the directory predates
+		// the first resolve and a reset cannot help.
+		if (packageMissWasRecorded(source, baseDir, installed)) {
+			throw new Error(
+				`${message}\n${installed} exists on disk but was installed after this JS worker first resolved packages there; rerun the cell with reset: true to load it.`,
+				{ cause: error },
+			);
+		}
+		throw new Error(`${message}\n${describeUnresolvablePackageDir(installed)}`, { cause: error });
 	}
 	if (!path.isAbsolute(resolved)) {
 		throw new Error(
@@ -420,6 +430,60 @@ function resolveBareSpecifierWithinProject(source: string, baseDir: string): str
 	throw new Error(
 		`Refusing package ${JSON.stringify(source)} resolved outside the importing project's ancestry: ${resolved}`,
 	);
+}
+
+/**
+ * Package lookups this worker found empty, keyed by the `node_modules/<package>` path that was
+ * missing. Bun's resolver caches those listings for the life of the process, so a later failure
+ * for a directory recorded here really is a package installed after the first resolve.
+ */
+const missedPackageDirs = new Set<string>();
+
+function packageNameOf(source: string): string[] {
+	const segments = source.split("/");
+	return source.startsWith("@") ? segments.slice(0, 2) : segments.slice(0, 1);
+}
+
+function ancestorPackageDirs(source: string, startDir: string, stopDir?: string): string[] {
+	const packageName = packageNameOf(source);
+	const dirs: string[] = [];
+	let ancestor = path.resolve(startDir);
+	for (;;) {
+		dirs.push(path.join(ancestor, "node_modules", ...packageName));
+		if (stopDir && dirs[dirs.length - 1] === stopDir) return dirs;
+		const parent = path.dirname(ancestor);
+		if (parent === ancestor) return dirs;
+		ancestor = parent;
+	}
+}
+
+function recordPackageMiss(source: string, baseDir: string): void {
+	for (const dir of ancestorPackageDirs(source, baseDir)) missedPackageDirs.add(dir);
+}
+
+/** Whether this worker earlier saw `node_modules/<package>` missing on the way up to `installed`. */
+function packageMissWasRecorded(source: string, baseDir: string, installed: string): boolean {
+	return ancestorPackageDirs(source, baseDir, installed).some(dir => missedPackageDirs.has(dir));
+}
+
+/** Why a package directory that exists still cannot be resolved, for errors that must not blame a stale worker. */
+function describeUnresolvablePackageDir(installed: string): string {
+	const facts: string[] = [
+		`${installed} exists on disk and was present before this JS worker first resolved packages there, so restarting the JS context will not change the result.`,
+	];
+	try {
+		const real = fs.realpathSync(installed);
+		if (real !== installed) facts.push(`It is a link to ${real}.`);
+		const manifest: unknown = JSON.parse(fs.readFileSync(path.join(real, "package.json"), "utf8"));
+		const main = manifest && typeof manifest === "object" && "main" in manifest ? manifest.main : undefined;
+		if (typeof main === "string" && !fs.existsSync(path.join(real, main))) {
+			facts.push(`Its package.json main ${JSON.stringify(main)} does not exist.`);
+		}
+	} catch (error) {
+		facts.push(`Reading it failed: ${error instanceof Error ? error.message : String(error)}.`);
+	}
+	facts.push("Check the package's main/exports and link target.");
+	return facts.join(" ");
 }
 
 /** The nearest `node_modules/<package>` directory with a manifest above `baseDir`, if any. */
