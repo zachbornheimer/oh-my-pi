@@ -2,6 +2,7 @@ import { getProviderDefinition } from "../registry";
 import { providerPauseReason } from "../registry/oauth";
 import type { Provider } from "../types";
 import { isWithinUsageReserve, resolveUsedFraction } from "../usage";
+import { usagePace } from "../usage-pace";
 import type {
 	CredentialRankingContext,
 	UsageCredential,
@@ -86,6 +87,20 @@ export class CredentialHealth implements HealthApi {
 	}
 
 	/**
+	 * A model id of the form `<provider>/<id>` served by a provider that has no pool of its own is routed
+	 * through a gateway that spends the named provider's accounts, so its health is that provider's.
+	 * Not a mapping for providers with their own stored or env credentials, or whose head is not a pooled provider.
+	 */
+	#upstreamOf(provider: Provider, modelId: string | undefined): { provider: Provider; modelId: string } | undefined {
+		const slash = modelId?.indexOf("/") ?? -1;
+		if (modelId === undefined || slash <= 0) return undefined;
+		const head = modelId.slice(0, slash);
+		if (head === provider || this.#deps.pool.entries(provider).length > 0) return undefined;
+		if (this.#deps.pool.entries(head).length === 0) return undefined;
+		return { provider: head, modelId: modelId.slice(slash + 1) };
+	}
+
+	/**
 	 * Inspect the credential pool that {@link getApiKey} would use for one model
 	 * without advancing round-robin state or changing session stickiness.
 	 *
@@ -96,6 +111,8 @@ export class CredentialHealth implements HealthApi {
 	 */
 	async model(provider: Provider, options: ModelUsageHealthOptions): Promise<ModelUsageHealth> {
 		options.signal?.throwIfAborted();
+		const upstream = this.#upstreamOf(provider, options.modelId);
+		if (upstream) return this.model(upstream.provider, { ...options, modelId: upstream.modelId });
 		const origin = this.#deps.keys.source(provider);
 		const strategy = this.#deps.strategies(provider);
 		const usageProvider = this.#deps.usage.providerFor(provider);
@@ -224,11 +241,16 @@ export class CredentialHealth implements HealthApi {
 					return { credentialId: entry.id, credentialType, state: "unknown" };
 				}
 				const remainingFraction = Math.max(0, 1 - Math.max(...usedFractions));
+				const entryReserve = resolveReserveFraction(entry);
+				const spareRunways = currentLimits
+					.map(limit => usagePace(limit, nowMs, entryReserve)?.spareRunwayHours)
+					.filter((hours): hours is number => hours !== undefined);
 				return {
 					credentialId: entry.id,
 					credentialType,
-					state: isWithinUsageReserve(remainingFraction, resolveReserveFraction(entry)) ? "reserve" : "healthy",
+					state: isWithinUsageReserve(remainingFraction, entryReserve) ? "reserve" : "healthy",
 					remainingFraction,
+					...(spareRunways.length > 0 ? { spareRunwayHours: Math.min(...spareRunways) } : {}),
 				};
 			}),
 		);
