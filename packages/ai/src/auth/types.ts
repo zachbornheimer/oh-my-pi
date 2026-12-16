@@ -477,6 +477,11 @@ export interface ModelUsageAccountHealth {
 	state: ModelUsageHealthState;
 	remainingFraction?: number;
 	resetsAt?: number;
+	/**
+	 * Hours until the reserve boundary at this account's cycle-average burn, from its binding window.
+	 * Absent when no current window carries a duration and a reset time.
+	 */
+	spareRunwayHours?: number;
 }
 
 /** Aggregate model usage health and account detail. */
