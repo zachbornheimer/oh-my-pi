@@ -38,6 +38,11 @@ it("lets an explicit loadMode win over the name-based default", () => {
 	expect(defaultLoadModeForToolName("some_extension_tool", "essential")).toBe("essential");
 });
 
+it("defaults find and essential built-ins to essential without changing novel extensions", () => {
+	for (const name of ["read", "bash", "edit", "find"]) expect(defaultLoadModeForToolName(name)).toBe("essential");
+	expect(defaultLoadModeForToolName("some_extension_tool")).toBe("discoverable");
+});
+
 it.each([
 	["RegisteredToolAdapter(read)", () => registered("read"), "essential"],
 	["RegisteredToolAdapter(novel)", () => registered("my_ext_tool"), "discoverable"],
