@@ -34,12 +34,8 @@ import {
 	selectChangelogEntries,
 } from "../utils/changelog";
 import { buildContextReportText } from "./helpers/context-report";
-import { formatCoarseDuration } from "../modes/view-model/chrome/format";
-import { shortenEmbeddedPaths } from "../utils/render-utils";
-import { truncateToWidth } from "../utils/text-width";
 import { copyToClipboard } from "../utils/clipboard";
-import { buildJobTree, jobTreeGuide, jobTreeIndent } from "../modes/view-model/overlays/job-tree";
-import { errorMessage, sanitizeText } from "@oh-my-pi/pi-utils";
+import { errorMessage } from "@oh-my-pi/pi-utils";
 import { handleMcpAcp } from "./helpers/mcp";
 import { openLocalFileInEditor } from "../modes/local-file-editor";
 import { sessionModeRows } from "./helpers/session-modes";
@@ -52,7 +48,7 @@ import { clearThen, inlineChoice, subcommands, thenClear } from "./helpers/spec-
 import { launchSessionStats, parseStatsDashboardArgs } from "./helpers/stats-dashboard";
 import { handleTodoAcp } from "./helpers/todo";
 import { buildUsageReportText } from "./helpers/usage-report";
-import type { ParsedSlashCommand, SlashCommandRuntime, SlashCommandSpec, TuiSlashCommandRuntime } from "./types";
+import type { ParsedSlashCommand, SlashCommandSpec, TuiSlashCommandRuntime } from "./types";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import { StatsNotice } from "../ui/overlays/panels/stats-notice";
 
@@ -123,7 +119,6 @@ async function handleScheduleTui(command: ParsedSlashCommand, runtime: TuiSlashC
 	const prompt = scheduler.add(parsed.text, when.dueAt);
 	ctx.showStatus(formatScheduledConfirmation(prompt, Date.now()));
 }
-
 
 /** `/session unpin`: drop this session's pinned OAuth account so OMP picks the provider account again. */
 async function sessionUnpinReply(session: AgentSession): Promise<string> {
