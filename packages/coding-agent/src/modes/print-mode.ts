@@ -800,6 +800,12 @@ async function runPrintModeCore(
 	// text mode exits 1 on (issue #11498). Silent aborts (plan-mode compaction
 	// transitions) and aborts initiated by signal teardown stay non-fatal here;
 	// postmortem owns the signal-specific exit code (130/143/129).
+	const incompleteCompletion = admittedAgentTurn && !session.completionAccepted;
+	if (incompleteCompletion) {
+		writeStderrLine(
+			`Error: completion was not accepted${session.stopObligations.length ? `; ${session.stopObligations.length} stop obligation(s) remain pending` : ""}.`,
+		);
+	}
 	const terminalFailure =
 		invalidYieldLoop === undefined &&
 		!strictMCPFailure &&
@@ -808,7 +814,7 @@ async function runPrintModeCore(
 		(assistantMsg.stopReason === "error" || assistantMsg.stopReason === "aborted") &&
 		!isSilentAbort(assistantMsg) &&
 		!signalTeardownActive();
-	const answered = !terminalFailure && !strictMCPFailure && !asyncWaitExpired && !costCapped;
+	const answered = !terminalFailure && !incompleteCompletion && !strictMCPFailure && !asyncWaitExpired && !costCapped;
 
 	// An --output-schema run reports its yield, never the assistant's prose.
 	let schemaResult: string | undefined;
@@ -950,5 +956,6 @@ async function runPrintModeCore(
 	if (terminalFailure || durabilityFailure || strictMCPFailure || builtinFailed || asyncWaitExpired) return 1;
 	// Required work a stop hook still holds is not a completed run, whatever the model last said.
 	if (pendingObligations.length > 0) return PRINT_MODE_PENDING_OBLIGATIONS_EXIT_CODE;
+	if (incompleteCompletion) return 1;
 	return costCapped ? PRINT_MODE_COST_CAP_EXIT_CODE : 0;
 }

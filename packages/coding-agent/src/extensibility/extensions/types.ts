@@ -213,6 +213,7 @@ export type {
 } from "../../modes/view-model/overlays/ask-dialog";
 
 import type { HtmlFormResult } from "../../tools/html-form/data";
+import { type CompletionHookRegistration } from "./completion-hooks";
 export type { FormImages, HtmlFormData, HtmlFormResult, HtmlFormValue, OptionNote } from "../../tools/html-form/data";
 
 /**
@@ -2317,6 +2318,13 @@ export interface LoadedSourceProvenanceSnapshot {
 	readonly modules: ReadonlyMap<string, string>;
 }
 export interface ExtensionAPI {
+	/** Register an invisible host-owned completion gate. */
+	register(registration: CompletionHookRegistration): void;
+	/** Host-only required-work execution; never enters a model tool registry. */
+	registerStopAction(
+		name: string,
+		execute: (args: Record<string, unknown>, signal: AbortSignal, ctx: ExtensionContext) => Promise<void>,
+	): void;
 	// =========================================================================
 	// Module Access
 	// =========================================================================
