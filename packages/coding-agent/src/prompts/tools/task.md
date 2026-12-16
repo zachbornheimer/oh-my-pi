@@ -9,13 +9,15 @@ BLOCKING agents return inline.
 {% if structured or hasStructuredAgents %}
 
 # Results
+
 {{ "`outputSchema`" if structured else "STRUCTURED agents'" }} parsed payload, even invalid: agent://<id> (field /<field>, nested /reports/0/data); invalid preview inline.
 {% endif %}
 
 {{asyncGuidance}}
 
 # Inputs
-- `ataskId`: reuse an existing objective without changing its checks. Otherwise provide `proof` and `regression`, each a real atask check specification such as `run: mise run test:auth`. Atask verifies completion; successful worker exit alone never completes the task.
+- `ataskId`: reuse an existing objective without changing its checks. While this session holds a live atask claim on its worktree, omit `ataskId`, `proof` and `regression` (or pass that claim's id): the worker edits that worktree under your claim, files no objective, and you keep `atask log`, verification and completion.
+
 - `agent`: most specific{% if batchEnabled %}, inside each `tasks[]` item, NEVER at the top level{% endif %}.
   - Omit only for the default (`{{defaultAgent}}`); NEVER name it.
 {% if scoutAvailable %}
@@ -53,7 +55,7 @@ BLOCKING agents return inline.
   - Only operator-approved models; no roles, arrays, globs or partial IDs.
   - Approved:
 {% for modelRole in perCallModelAdvertisement.roles %}
-    - {{ modelRole.patterns | join("`, `") | wrap("`", "`") }} ({{ modelRole.role }})
+    - {{ modelRole.patterns | join(["`", "`"] | join) | wrap("`", "`") }} ({{ modelRole.role }})
 {% endfor %}
 {% if not perCallModelAdvertisement.parentModelWithheld %}
     - your own current model
@@ -61,7 +63,7 @@ BLOCKING agents return inline.
     - the selected bundled/user agent's own configured model
   - A listed glob approves matching exact IDs; write the exact ID, NEVER the glob.
 {% if perCallModelAdvertisement.allowlist %}
-  - Allowlist: {{ perCallModelAdvertisement.allowlist | join("`, `") | wrap("`", "`") }} (must also be approved).
+  - Allowlist: {{ perCallModelAdvertisement.allowlist | join(["`", "`"] | join) | wrap("`", "`") }} (must also be approved).
 {% endif %}
   - An agent's `task.agentModelOverrides` entry or user-chosen effort conflicts with `model`.
   - Omit unless needed.
@@ -79,10 +81,11 @@ BLOCKING agents return inline.
 {% endif %}
 {% endif %}
 
-Shared edits need one integration owner; give each task its files{% if not batchEnabled %} and interfaces{% endif %}.
+{% if seanceGuidance %}{{ seanceGuidance }}{% endif %}Shared edits need one integration owner; give each task its files{% if not batchEnabled %} and interfaces{% endif %}.
 Tasks NEVER run full builds or whole test suites mid-flight; you run those once at the join. A check scoped to the task's own files that finishes in seconds is fine.
 
 # Available Agents
+
 {% if spawningDisabled %}Agent spawning is currently disabled.
 {% else %}{% if hasModelMentions %}`m<N>` = user-tagged model (`<MDL id="<N>" agent="m<N>" name="…"/>`), not specialist; spawn only when user names it.
 {% endif %}{% for agent in agents %}- `{{ agent.name }}`{% if agent.models %} (configured models: {% if agent.modelRole %}`{{ agent.modelRole }}` = {% endif %}{{ agent.models | join("`, else `") | wrap("`", "`") }}; your model if none is usable){% endif %}{% if agent.readOnly %} (read-only, no edits){% endif %}{% if agent.tools %} (tools: {{ agent.tools | join(", ") }}){% endif %}{% if agent.blocking %} (BLOCKING; inline result){% endif %}{% if agent.structured %} (STRUCTURED; schema result){% endif %}: {{ agent.description }}
