@@ -21,6 +21,7 @@ import {
 	isEnotdir,
 	isEnotempty,
 	isFsError,
+	isRecord,
 	logger,
 	pathIsWithin,
 	spillIdOfFileName,
@@ -189,9 +190,6 @@ export interface SessionToolLogEntry {
 	details?: unknown;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 export class SessionMoveRefusedError extends Error {
 	constructor(message: string) {
 		super(message);
