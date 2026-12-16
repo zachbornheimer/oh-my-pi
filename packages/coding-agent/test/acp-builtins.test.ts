@@ -11,6 +11,7 @@ import { cfgMemoryBackend } from "@oh-my-pi/pi-coding-agent/memory-backend/setti
 import type { AgentSession, AsyncJobSnapshotItem, SessionStats } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { cfgExtendedContext } from "@oh-my-pi/pi-coding-agent/session/context-settings";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { FileSessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-storage";
 import { executeAcpBuiltinSlashCommand as run } from "@oh-my-pi/pi-coding-agent/slash-commands/acp-builtins";
 import * as sshConfigWriter from "@oh-my-pi/pi-coding-agent/ssh/config-writer";
 import { cfgOvnfsPath, cfgWorktreeCleanSource } from "@oh-my-pi/pi-coding-agent/task/settings";
@@ -677,7 +678,7 @@ describe("ACP builtin slash commands", () => {
 			const { runtime, setModelTemporary } = withModels();
 			runtime.settings.setModelRole("smol", "anthropic/claude-haiku-4-5");
 			await run("/switch @smol", runtime);
-			expect(setModelTemporary).toHaveBeenCalledWith(haiku, undefined);
+			expect(setModelTemporary).toHaveBeenCalledWith(haiku, undefined, { role: "smol" });
 		});
 
 		it("/switch <unknown> reports the selector and leaves the model alone", async () => {
@@ -692,7 +693,8 @@ describe("ACP builtin slash commands", () => {
 describe("session lifecycle commands", () => {
 	it("/session delete moves the live session and keeps the next turn resumable", async () => {
 		using tempDir = TempDir.createSync("pi-acp-session-delete-");
-		const manager = SessionManager.create(tempDir.path(), tempDir.path());
+		const storage = new FileSessionStorage();
+		const manager = SessionManager.create(tempDir.path(), tempDir.path(), storage);
 		try {
 			manager.appendMessage({ role: "user", content: "first turn", timestamp: 1 });
 			manager.appendMessage(makeAssistantMessage());
@@ -718,12 +720,12 @@ describe("session lifecycle commands", () => {
 			expect(output[0]).toContain(nextFile);
 			// The successor stays lazy: deleting must not leave an empty listed session behind.
 			expect(await Bun.file(nextFile).exists()).toBe(false);
-			expect(await SessionManager.list(tempDir.path(), tempDir.path())).toEqual([]);
+			expect(await SessionManager.list(tempDir.path(), tempDir.path(), storage)).toEqual([]);
 
 			manager.appendMessage({ role: "user", content: "second turn", timestamp: 2 });
 			manager.appendMessage(makeAssistantMessage());
 			await manager.flush();
-			const resumed = await SessionManager.open(nextFile);
+			const resumed = await SessionManager.open(nextFile, undefined, storage);
 			try {
 				const messages = resumed.buildSessionContext().messages;
 				expect(messages.map(message => message.role)).toEqual(["user", "assistant"]);
