@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Extension handlers now share a five-minute default from the registered timeout setting, including configured tool-call handlers and invalid-value fallbacks; explicit positive finite overrides still apply.
+
 ### Breaking Changes
 
 - `/reload-plugins` is replaced by `/reload keep`, which reloads the same sources without breaking the prompt cache.
