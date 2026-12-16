@@ -1147,3 +1147,55 @@ describe("AgentSession TTSR resume gate", () => {
 		expect(reminderTexts(agent.state.messages).join("\n")).toContain('rule="probe-args"');
 	});
 });
+it("resumes exactly once when TTSR cancels required review before dispatch", async () => {
+	const sessionManager = SessionManager.inMemory();
+	const reviewed: string[] = [];
+	const extensionRunner = await realRunner(sessionManager, pi => {
+		pi.on(
+			"assistant_message",
+			event => {
+				reviewed.push(event.message.stopReason);
+			},
+			{ required: true },
+		);
+	});
+	let executed = 0;
+	const tool = makeTool("mock_edit", "edit applied", () => executed++);
+	const { agent, calls } = scriptedAgent(
+		[toolCallTurn([call("blocked", "mock_edit", { snippet: "x.unwrap()" })]), finish()],
+		{ tools: [tool] },
+	);
+	agent.transformAssistantMessage = async (message, signal) => {
+		await extensionRunner.emitAssistantMessage(message, signal);
+	};
+	const s = start({ agent, sessionManager, extensionRunner, ttsrManager: ttsr(testRule) });
+	await s.prompt("Write some Rust code");
+	expect(executed).toBe(0);
+	expect(agent.state.incomplete).toBeUndefined();
+	expect(calls.count).toBe(2);
+	expect(reviewed).toEqual(["stop"]);
+	expect(
+		sessionManager.getEntries().filter(e => e.type === "custom_message" && e.customType === "ttsr-injection"),
+	).toHaveLength(1);
+});
+
+it("a genuine required review rejection stays incomplete and never retries", async () => {
+	const sessionManager = SessionManager.inMemory();
+	const extensionRunner = await realRunner(sessionManager, pi => {
+		pi.on(
+			"assistant_message",
+			() => {
+				throw new Error("review unavailable");
+			},
+			{ required: true },
+		);
+	});
+	const { agent, calls } = scriptedAgent([finish()]);
+	agent.transformAssistantMessage = async (message, signal) => {
+		await extensionRunner.emitAssistantMessage(message, signal);
+	};
+	const s = start({ agent, sessionManager, extensionRunner, ttsrManager: ttsr(testRule) });
+	await s.prompt("Write some Rust code");
+	expect(agent.state.incomplete?.reason).toContain("review unavailable");
+	expect(calls.count).toBe(1);
+});
