@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from "bun
 import { CollabGuestLink } from "@oh-my-pi/pi-coding-agent/collab/guest";
 import type { CollabFrame } from "@oh-my-pi/pi-coding-agent/collab/protocol";
 import type { SessionEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
+import { resolveSessionStorage } from "../../src/session/session-storage-env";
 import {
 	guestContext,
 	hostContext,
@@ -119,7 +120,7 @@ describe("collab chunked welcome (#3144)", () => {
 
 	it("rejects the pending join when snapshot resume fails", async () => {
 		const failure = new Error("replica write failed during snapshot resume");
-		const writeSpy = spyOn(Bun, "write").mockRejectedValue(failure);
+		const writeSpy = spyOn(await resolveSessionStorage(), "writeTextAtomic").mockRejectedValue(failure);
 		cleanups.push(async () => writeSpy.mockRestore());
 		const guest = guestRecording(async () => true, []);
 		await expect(guest.join(link)).rejects.toThrow("replica write failed during snapshot resume");

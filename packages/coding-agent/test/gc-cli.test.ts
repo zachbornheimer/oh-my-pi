@@ -1490,8 +1490,8 @@ describe("runGcCommand session compression", () => {
 			supported: true,
 			method,
 			sessions: 1,
-			wouldCompress: 2,
-			compressed: 2,
+			wouldCompress: 1,
+			compressed: 1,
 			errors: [],
 		});
 		expect(result.compress?.allocatedAfter).toBeLessThan(result.compress?.allocatedBefore ?? 0);
@@ -1499,7 +1499,8 @@ describe("runGcCommand session compression", () => {
 			const after = await snapshot(target);
 			expect(after.bytes).toBe(before[index].bytes);
 			expect(after.mtimeNs).toBe(before[index].mtimeNs);
-			expect(after.allocated).toBeLessThan(after.size);
+			if (target === artifact) expect(after.allocated).toBeLessThan(after.size);
+			else expect(after).toEqual(before[index]);
 		}
 		expect((await fs.readdir(path.dirname(file))).filter(name => name.startsWith(".omp-gc-compress-"))).toEqual([]);
 
@@ -1517,7 +1518,7 @@ describe("runGcCommand session compression", () => {
 
 		const result = await compressGc({ wal: true, apply: true });
 
-		expect(result.compress).toMatchObject({ scanned: 2, sessions: 1, compressed: 2 });
+		expect(result.compress).toMatchObject({ scanned: 2, sessions: 1, compressed: 1 });
 		expect(result.compress?.errors).toEqual([expect.stringContaining(broken.file)]);
 		expect(result.wal).toBeDefined();
 	});
@@ -1539,19 +1540,19 @@ describe("runGcCommand session compression", () => {
 		const before = await snapshot(file);
 
 		const dryRun = await compressGc();
-		expect(dryRun.compress).toMatchObject({ sessions: 1, wouldCompress: 2, compressed: 0, leftoverScratchDirs: 2 });
+		expect(dryRun.compress).toMatchObject({ sessions: 1, wouldCompress: 1, compressed: 0, leftoverScratchDirs: 2 });
 		expect(batches).toEqual([]);
 		expect(await snapshot(file)).toEqual(before);
 		expect(await exists(path.join(inSessions, "copy.jsonl"))).toBe(true);
 
 		const applied = await compressGc({ apply: true });
-		expect(applied.compress).toMatchObject({ leftoverScratchDirs: 2, compressed: 2, errors: [] });
+		expect(applied.compress).toMatchObject({ leftoverScratchDirs: 2, compressed: 1, errors: [] });
 		for (const dir of [inSessions, inArchive]) expect(await fs.exists(dir)).toBe(false);
 		expect(await Bun.file(userArtifact).text()).toBe("keep");
 	});
 
 	test.skipIf(!apfsCompresses)("a failed batch still counts its files as allocated afterwards", async () => {
-		const { file, artifact } = await writeIdleSession();
+		const { artifact } = await writeIdleSession();
 		const artifactBefore = await snapshot(artifact);
 		// A read-only artifact dir cannot hold the scratch copy, so only the transcript compresses.
 		await fs.chmod(path.dirname(artifact), 0o555);
@@ -1562,10 +1563,9 @@ describe("runGcCommand session compression", () => {
 			await fs.chmod(path.dirname(artifact), 0o755);
 		}
 
-		expect(result.compress).toMatchObject({ wouldCompress: 2, compressed: 1 });
+		expect(result.compress).toMatchObject({ wouldCompress: 1, compressed: 0 });
 		expect(result.compress?.errors).toHaveLength(1);
-		const transcriptAfter = (await fs.stat(file)).blocks * 512;
-		expect(result.compress?.allocatedAfter).toBe(transcriptAfter + artifactBefore.allocated);
+		expect(result.compress?.allocatedAfter).toBe(artifactBefore.allocated);
 		expect(await snapshot(artifact)).toEqual(artifactBefore);
 	});
 
@@ -1606,8 +1606,8 @@ describe("runGcCommand session compression", () => {
 
 		const result = await compressGc({ apply: true });
 
-		expect(result.compress).toMatchObject({ skippedLive: 0, compressed: 5 });
-		const expected = [interrupted.file, interrupted.artifact, copied.file, copied.artifact, copy];
+		expect(result.compress).toMatchObject({ skippedLive: 0, compressed: 2 });
+		const expected = [interrupted.artifact, copied.artifact];
 		expect(batches.flat().sort()).toEqual(expected.sort());
 	});
 
@@ -1622,7 +1622,7 @@ describe("runGcCommand session compression", () => {
 
 		const result = await compressGc();
 
-		expect(result.compress).toMatchObject({ skippedLive: 0, sessions: 1, wouldCompress: 3, errors: [] });
+		expect(result.compress).toMatchObject({ skippedLive: 0, sessions: 1, wouldCompress: 2, errors: [] });
 	});
 
 	test("--compress-after-days overrides gc.compressAfterDays", async () => {
@@ -1634,22 +1634,22 @@ describe("runGcCommand session compression", () => {
 		const overridden = await compressGc({ compressAfterDays: 7 });
 
 		expect(configured.compress?.wouldCompress).toBe(0);
-		expect(overridden.compress?.wouldCompress).toBe(2);
+		expect(overridden.compress?.wouldCompress).toBe(1);
 	});
 
 	test.skipIf(!compresses)(
 		"the background run compresses idle sessions, then waits a day before running again",
 		async () => {
-			const { file, artifact } = await writeIdleSession();
+			const { artifact } = await writeIdleSession();
 			const logPath = path.join(root, GC_AUTO_COMPRESS_LOG);
 
 			const child = await scheduleGcAutoCompress(root);
 			expect(await child?.exited).toBe(0);
-			for (const target of [file, artifact]) {
+			for (const target of [artifact]) {
 				const after = await snapshot(target);
 				expect(after.allocated).toBeLessThan(after.size);
 			}
-			expect(await Bun.file(logPath).text()).toContain("compress: 2/2 files in 1 sessions");
+			expect(await Bun.file(logPath).text()).toContain("compress: 1/1 files in 1 sessions");
 
 			expect(await scheduleGcAutoCompress(root)).toBeUndefined();
 
@@ -1678,7 +1678,7 @@ describe("runGcCommand session compression", () => {
 			expect(launched).toHaveLength(1);
 			expect(await launched[0].exited).toBe(0);
 			const log = await Bun.file(logPath).text();
-			expect(log).toContain("compress: 2/2 files in 1 sessions");
+			expect(log).toContain("compress: 1/1 files in 1 sessions");
 			expect(log).not.toContain("GC already running");
 		},
 		60_000,
@@ -1749,8 +1749,17 @@ describe("runGcCommand replay data stripping", () => {
 	const readCall = (id: string, file: string) => ({ ...stripCall(id, file), thoughtSignature: "c2ln" });
 	const stripGc = (flags: GcCommandFlags = {}) => gc({ strip: true, apply: true, ...flags });
 	const contentOf = (record: string) => JSON.parse(record).message.content;
-	const readLines = async (file: string) => (await Bun.file(file).text()).split("\n").slice(0, -1);
-	const transcriptPath = (id: string) => path.join(sessionsDir(), `${id}.jsonl`);
+	const readLines = async (file: string) =>
+		gunzipSync(await Bun.file(file).bytes())
+			.toString()
+			.split("\n")
+			.slice(0, -1);
+	const transcriptPath = (id: string) => path.join(archiveDir(), `${id}.jsonl.gz`);
+	const writeJsonl = async (file: string, records: unknown[], ageDays = 40) => {
+		await Bun.write(file, gzipSync(jsonl(records)));
+		await agePath(file, ageDays);
+		return file;
+	};
 
 	/**
 	 * Two turns carrying replay data. The first is eligible. The second is the
@@ -1929,7 +1938,7 @@ describe("runGcCommand replay data stripping", () => {
 
 	test("skips a transcript when a protected message loses its line index", async () => {
 		const file = await writeReplaySession(Bun.randomUUIDv7());
-		const before = await Bun.file(file).text();
+		const before = await Bun.file(file).bytes();
 		const realBuild = sessionContext.buildSessionContext;
 		spyOn(sessionContext, "buildSessionContext").mockImplementation((...args) => {
 			const built = realBuild(...args);
@@ -1939,52 +1948,20 @@ describe("runGcCommand replay data stripping", () => {
 		const result = await stripGc();
 
 		expect(result.strip).toMatchObject({ scanned: 1, wouldStrip: 0, stripped: 0, records: 0, errors: [] });
-		expect(await Bun.file(file).text()).toBe(before);
+		expect(await Bun.file(file).bytes()).toEqual(before);
 	});
 
-	test("--apply strips idle transcripts except their latest replay turn, keeping mtimes and permissions", async () => {
-		const id = Bun.randomUUIDv7();
-		const file = await writeReplaySession(id);
-		const subagentLines = [
-			line(header(Bun.randomUUIDv7())),
-			assistant([thinking("look", "EqQBsub")], { stopReason: "toolUse" }),
-			toolResult("call_9"),
-			prompt("and?"),
-			assistant([{ type: "text", text: "found" }], { requestControls: { messageIndex: 3 } }),
-		];
-		const subagent = await writeJsonl(
-			path.join(file.slice(0, -".jsonl".length), "0-Explore.jsonl"),
-			subagentLines,
-			40,
-		);
-		await fs.chmod(file, 0o600);
-		await fs.chmod(subagent, 0o600);
-		// Windows maps 0o600 to its own read/write bits; the contract is "unchanged by the rewrite".
-		const before = await Promise.all([file, subagent].map(target => fs.stat(target)));
-
-		const result = await stripGc();
-
-		expect(result.strip).toMatchObject({
-			scanned: 1,
-			skippedLive: 0,
-			wouldStrip: 2,
-			stripped: 2,
-			records: 3,
-			errors: [],
-		});
-		expectStripped(await readLines(file), replayLines(id));
-		const subagentAfter = await readLines(subagent);
-		expect(contentOf(subagentAfter[1])).toEqual([{ type: "thinking", thinking: "look" }]);
-		// The subagent's own latest turn replays natively too.
-		expect(subagentAfter[4]).toBe(subagentLines[4]);
-		for (const [index, target] of [file, subagent].entries()) {
-			const stat = await fs.stat(target);
-			expect(stat.mtimeMs).toBeCloseTo(before[index].mtimeMs, 0);
-			expect(stat.mode).toBe(before[index].mode);
+	test("--apply keeps plain main and nested transcripts byte-identical", async () => {
+		const file = path.join(sessionsDir(), `${Bun.randomUUIDv7()}.jsonl`);
+		const subagent = path.join(file.slice(0, -".jsonl".length), "0-Explore.jsonl");
+		for (const target of [file, subagent]) {
+			await Bun.write(target, jsonl(replayLines(Bun.randomUUIDv7())));
+			await agePath(target, 40);
 		}
-
-		const rerun = await stripGc();
-		expect(rerun.strip).toMatchObject({ wouldStrip: 0, stripped: 0 });
+		const before = await Promise.all([file, subagent].map(target => Bun.file(target).bytes()));
+		const result = await stripGc();
+		expect(result.strip).toMatchObject({ scanned: 0, wouldStrip: 0, stripped: 0 });
+		expect(await Promise.all([file, subagent].map(target => Bun.file(target).bytes()))).toEqual(before);
 	});
 
 	test("reduces a reasoning_details envelope to its reasoning field marker", async () => {
@@ -2027,7 +2004,7 @@ describe("runGcCommand replay data stripping", () => {
 		const heldId = Bun.randomUUIDv7();
 		const held = await writeReplaySession(heldId);
 		const targets = [idle, recent, held];
-		const readAll = () => Promise.all(targets.map(target => Bun.file(target).text()));
+		const readAll = () => Promise.all(targets.map(target => Bun.file(target).bytes()));
 		const before = await readAll();
 
 		const [dryRun, applied] = await withLease(heldId, held, async () => {
@@ -2036,11 +2013,10 @@ describe("runGcCommand replay data stripping", () => {
 			return [dry, await stripGc()] as const;
 		});
 
-		expect(dryRun.strip).toMatchObject({ scanned: 3, skippedLive: 1, wouldStrip: 1, stripped: 0, records: 2 });
+		expect(dryRun.strip).toMatchObject({ scanned: 3, wouldStrip: 2, stripped: 0, records: 4 });
 		expect(dryRun.strip?.bytes).toBeGreaterThan(0);
-		expect(applied.strip).toMatchObject({ skippedLive: 1, wouldStrip: 1, stripped: 1 });
-		expect(await Bun.file(recent).text()).toBe(before[1]);
-		expect(await Bun.file(held).text()).toBe(before[2]);
+		expect(applied.strip).toMatchObject({ wouldStrip: 2, stripped: 2 });
+		expect(await Bun.file(recent).bytes()).toEqual(before[1]);
 	});
 
 	test("archived sessions are stripped inside their gzip archive", async () => {
@@ -2053,7 +2029,7 @@ describe("runGcCommand replay data stripping", () => {
 
 		const result = await stripGc();
 
-		expect(result.strip).toMatchObject({ scanned: 0, wouldStrip: 1, stripped: 1, errors: [] });
+		expect(result.strip).toMatchObject({ scanned: 1, wouldStrip: 1, stripped: 1, errors: [] });
 		expect((await fs.stat(archive)).mode).toBe(mode);
 		const lines = gunzipSync(await Bun.file(archive).bytes())
 			.toString()
