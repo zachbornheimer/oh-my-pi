@@ -681,6 +681,7 @@ import {
 } from "./session-tools";
 import { resolveWebsocketPreference } from "./settings-stream-fn";
 import { normalizeExtensionShakeCall, type ShakeOptions } from "./extension-shake";
+import { toReasoningEffort as sideReasoningEffort } from "../thinking/levels";
 import {
 	describeCustomToolsRefresh,
 	type CustomToolsRefresher,
@@ -17227,7 +17228,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					promptCacheKey: this.getPromptCacheKeyForModel(requestModel) ?? this.agent.sessionId,
 					preferWebsockets: resolveWebsocketPreference(this.settings, requestModel),
 					providerSessionState: this.#providerSessionState,
-					reasoning: toReasoningEffort(route.thinkingLevel),
+					reasoning: sideReasoningEffort(route.thinkingLevel),
 					minimizeEffort: args.minimizeEffort,
 					disableReasoning:
 						shouldDisableReasoning(route.thinkingLevel) ||
