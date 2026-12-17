@@ -722,6 +722,42 @@ describe("isolated auto-learn capture", () => {
 		expect(providerState?.size).toBe(0);
 	});
 
+	it("ends capture on a confirmed lesson instead of repeating successful saves to the turn limit", async () => {
+		const mock = createMockModel({
+			handler: () => ({ content: [{ type: "toolCall", name: "learn", arguments: {} }] }),
+		});
+		const execute = spyFunction(async () => ({ content: text("Lesson queued"), details: { skill: null } }));
+		const learn = tool("learn", "Remember a fact", { execute });
+		const stops: AutoLearnCaptureStop[] = [];
+		await captureRunner(mock.stream, source(mock, [learn]), [learn], {
+			onCaptureStopped: stop => stops.push(stop),
+		})("Capture");
+		expect(execute).toHaveBeenCalledTimes(1);
+		expect(mock.calls).toHaveLength(1);
+		expect(stops).toEqual([]);
+	});
+
+	it("allows a refused skill to be corrected, then stops on the mutation receipt", async () => {
+		const mock = createMockModel({
+			responses: ["taken", "available"].map(name => ({
+				content: [{ type: "toolCall" as const, name: manageSkillTool.name, arguments: { name } }],
+			})),
+		});
+		const manage = tool(manageSkillTool.name, "Manage skills", {
+			parameters: type({ name: "string" }),
+			execute: async (_id, params) => {
+				const { name } = params as { name: string };
+				const shadowed = name === "taken";
+				return { content: text(name), isError: shadowed, details: { name, action: "create", shadowed } };
+			},
+		});
+		const saved: string[] = [];
+		await captureRunner(mock.stream, source(mock, [manage]), [manage], {
+			onSkillMutated: mutation => saved.push(mutation.name),
+		})("Capture");
+		expect(saved).toEqual(["available"]);
+		expect(mock.calls).toHaveLength(2);
+	});
 	it("stops a capture whose model keeps repeating the same learn call", async () => {
 		const learnCall = { type: "toolCall", name: "learn", arguments: { memory: "Capture complete; stop." } } as const;
 		const mock = createMockModel({ handler: () => ({ content: [".", learnCall] }) });
