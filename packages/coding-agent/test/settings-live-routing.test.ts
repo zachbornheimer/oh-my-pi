@@ -179,7 +179,7 @@ describe("live routing config files", () => {
 		await waitForRole("third");
 	});
 
-	it("keeps a value this build cannot read at its last good value while the rest of the edit applies", async () => {
+	it("rejects the whole edit when any configured value is unreadable", async () => {
 		// A newer omp wrote an `edit.mode` this build lacks. Reading it would fall back to the
 		// default and switch every running session's edit tool, rewriting its cached tool prefix.
 		delete process.env.PI_EDIT_VARIANT;
@@ -188,8 +188,11 @@ describe("live routing config files", () => {
 		await start(file);
 		expect(cfgEditMode.get(settings)).toBe("replace");
 
+		let rejected = false;
+		settings.onReloadResult(result => { if (result.status === "rejected") rejected = true; });
 		await Bun.write(file, YAML.stringify({ ...routing("second"), edit: { mode: "from-a-newer-omp" } }));
-		await waitForRole("second");
+		await waitFor(() => rejected);
+		expect(settings.getModelRole("smol")).toBe("anthropic/first");
 		expect(cfgEditMode.get(settings)).toBe("replace");
 
 		await Bun.write(file, YAML.stringify({ ...routing("third"), edit: { mode: "patch" } }));
