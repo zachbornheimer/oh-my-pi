@@ -18,12 +18,7 @@ import {
 	resolveFindCall,
 	scopeWithGlob,
 } from "./modes";
-import type {
-	AgentTool,
-	AgentToolContext,
-	AgentToolResult,
-	AgentToolUpdateCallback,
-} from "@oh-my-pi/pi-agent-core";
+import type { AgentTool, AgentToolContext, AgentToolResult, AgentToolUpdateCallback } from "@oh-my-pi/pi-agent-core";
 import type { FindToolDetails } from "../details/find";
 import { earlierCalls, OBSERVED_BY } from "../earlier-calls";
 import { ToolError } from "../tool-errors";

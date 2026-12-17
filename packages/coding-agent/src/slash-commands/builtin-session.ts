@@ -37,13 +37,8 @@ import {
 	selectChangelogEntries,
 } from "../utils/changelog";
 import { buildContextReportText } from "./helpers/context-report";
-import { jobDisplayLabel } from "../async/job-label";
-import { formatCoarseDuration } from "../modes/view-model/chrome/format";
-import { shortenEmbeddedPaths } from "../utils/render-utils";
 import { truncateToWidth } from "../utils/text-width";
 import { copyToClipboard } from "../utils/clipboard";
-import { buildJobTree, jobTreeGuide, jobTreeIndent } from "../modes/view-model/overlays/job-tree";
-import { markdownFenceFor } from "@oh-my-pi/pi-utils/template";
 import { errorMessage, sanitizeText } from "@oh-my-pi/pi-utils";
 import { handleMcpAcp } from "./helpers/mcp";
 import { openLocalFileInEditor } from "../modes/local-file-editor";
@@ -59,10 +54,11 @@ import {
 import { deleteCurrentSession } from "./helpers/session-delete";
 import { matchSessionPinAccounts, toSessionPinAccounts } from "./helpers/session-pin";
 import { clearThen, inlineChoice, subcommands, thenClear } from "./helpers/spec-handlers";
-import { launchSessionStats, launchStatsDashboard, parseStatsDashboardArgs, type StatsDashboardArgs } from "./helpers/stats-dashboard";
+import { renderJobsText } from "./helpers/jobs-text";
+import { launchSessionStats, parseStatsDashboardArgs } from "./helpers/stats-dashboard";
 import { handleTodoAcp } from "./helpers/todo";
 import { buildUsageReportText } from "./helpers/usage-report";
-import type { ParsedSlashCommand, SlashCommandRuntime, SlashCommandSpec, TuiSlashCommandRuntime } from "./types";
+import type { ParsedSlashCommand, SlashCommandSpec, TuiSlashCommandRuntime } from "./types";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import { StatsNotice } from "../ui/overlays/panels/stats-notice";
 
@@ -239,65 +235,6 @@ async function sessionUnpinReply(session: AgentSession): Promise<string> {
 	return pinned
 		? `Unpinned ${pinned.label}; ${providerName} account selection is automatic again.`
 		: `Unpinned the ${providerName} account; selection is automatic again.`;
-}
-
-/**
- * Start (or reuse) the stats dashboard for this session. The Frustration page
- * judges through this session's settings and registry; its cost lands on this
- * session's ledger.
- */
-function launchSessionStatsDashboard(
-	args: StatsDashboardArgs,
-	owner: Pick<SlashCommandRuntime, "settings" | "session" | "sessionManager">,
-) {
-	const judge = resolveJudge({
-		settings: owner.settings,
-		registry: owner.session.modelRegistry,
-		sessionModel: owner.session.model,
-		sessionId: owner.session.sessionId,
-		purpose: "stats_frustration",
-		onUsage: journalJudgmentUsage(owner.sessionManager),
-		telemetry: owner.session.agent.telemetry,
-		cache: sharedJudgmentCache(),
-	});
-	return launchStatsDashboard(args, async () => judge);
-}
-
-/** `/jobs [full]` as plain text: one fenced block keeps the tree rails aligned. */
-function renderJobsText(session: AgentSession, full: boolean): string {
-	if (full) session.requestJobCaptions();
-	const tree = session.getAsyncJobTree();
-	if (!tree || (tree.running.length === 0 && tree.recent.length === 0)) {
-		return "No background jobs running. (Background jobs run async tools — e.g. long-running bash, debug, or task subagents that would otherwise tie up a turn. They appear here while alive and briefly after (until their result is delivered; at most ~5 minutes).)";
-	}
-	const now = Date.now();
-	const rows: string[] = [];
-	for (const row of buildJobTree([...tree.running, ...tree.recent], tree.agents, tree.rootId)) {
-		const guide = jobTreeGuide(row, currentTheme().symbols);
-		if (row.kind === "agent") {
-			rows.push(`${guide}${row.agent.id}`);
-			continue;
-		}
-		const { job } = row;
-		// A spawned subagent's task job takes the agent's id as its id and label: name it once.
-		const agent = row.agent && row.agent.id !== job.id ? ` ${row.agent.id}` : "";
-		rows.push(
-			`${guide}[${job.id}] ${job.type} (${job.status}) — ${formatCoarseDuration((job.endTime ?? now) - job.startTime)}${agent}`,
-		);
-		// What the job is for leads; full mode follows it with what the command does and the whole command.
-		const lines = full ? [job.intent, job.caption, job.command ?? job.label] : [jobDisplayLabel(job)];
-		const indent = jobTreeIndent(row, currentTheme().symbols);
-		for (const entry of lines) {
-			if (!entry) continue;
-			const text = shortenEmbeddedPaths(sanitizeText(entry));
-			if (text === job.id) continue;
-			for (const line of text.split("\n")) rows.push(`${indent}${line}`);
-		}
-	}
-	// The fence outgrows any run inside a command.
-	const body = rows.join("\n");
-	const fence = markdownFenceFor(body);
-	return ["Background Jobs", `Running: ${tree.running.length}`, "", `${fence}text`, body, fence].join("\n");
 }
 
 async function handleSecretsTui(command: ParsedSlashCommand, runtime: TuiSlashCommandRuntime): Promise<void> {
@@ -652,7 +589,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			const session = ctx.commandSession();
 			if (!session) return;
 			try {
-				const result = await launchSessionStatsDashboard(parsed, {
+				const result = await launchSessionStats(parsed, {
 					session,
 					settings: session.settings,
 					sessionManager: session.sessionManager,
