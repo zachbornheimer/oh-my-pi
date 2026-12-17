@@ -2070,8 +2070,8 @@ export class InputController {
 		// expansion, `/queue`, mode commands), the same as for the follow-up key. The returned promise
 		// settles when this submission's dispatch ends.
 		this.ctx.composer.onSubmit = (text, richText) =>
-			this.#trackSubmission(text, richText, async (submitted, submittedRich) => {
-				await submit(submitted, submittedRich);
+			this.#trackSubmission(text, richText, async (submitted, submittedRichText) => {
+				await submit(submitted, submittedRichText);
 				this.#draftStash.restoreAfterSend(submitted);
 			});
 	}
