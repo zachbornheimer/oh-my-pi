@@ -62,3 +62,4 @@ fix/sql-first-publish
 fix/openrouter-key-limit-usage-limit
 local/relay-zys-14514-7e832a6659
 feat/quota-aware-fallback
+fix/format-acp-tool-approvals
