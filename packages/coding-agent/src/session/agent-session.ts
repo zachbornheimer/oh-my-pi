@@ -1837,6 +1837,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return this.rawSseDebugBuffer.toRawText();
 	}
 
+	#beforeRequest: AgentSessionConfig["beforeRequest"];
+
+	async #prepareRequestBoundary(): Promise<void> {
+		await this.#beforeRequest?.();
+		await this.#models.reconcileRole();
+		this.#recovery.captureRequestPolicy();
+	}
 	#resetPromptMaintenanceState(): void {
 		this.#recovery.resetForNewPrompt();
 		this.#maintenance.resetForNewPrompt();
@@ -2363,7 +2370,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// advertise one yield schema while the runtime enforces the other, so join
 		// the transition before building the turn from a consistent contract.
 		void this.whenWorkPoolYieldSettled()
-			.then(() => {
+			.then(async () => {
+				await this.#prepareRequestBoundary();
 				// Synchronous ownership check, atomic with the dispatch below:
 				// agent.prompt() claims streaming with no await in between, and the
 				// yield contract above mutates synchronously, so no install can
@@ -2925,7 +2933,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			emit: event => this.#emit(event),
 			emitSessionEvent: event => this.#emitSessionEvent(event),
 		};
+		this.#beforeRequest = config.beforeRequest;
 		this.#models = new ModelControls(modelControlsHost, {
+			modelRole: config.modelRole,
 			scopedModels: config.scopedModels,
 			thinkingLevel: config.thinkingLevel,
 			thinkingLevelCeiling: config.thinkingLevelCeiling,
@@ -3009,6 +3019,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			unexpectedStopJudgeTimeoutMs: config.unexpectedStopJudgeTimeoutMs,
 		});
 		this.#detachUsageBeforeQueueDequeue = this.agent.addBeforeQueuedMessageDequeueHook(async signal => {
+			if (!this.#recovery.isRetrying) await this.#prepareRequestBoundary();
 			if (
 				!cfgRetryUsageAwareFallback.get(this.settings) ||
 				(this.#usagePreflightReadyForNextModelCall && this.#usagePreflightReadyModel === this.model)
@@ -6715,6 +6726,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			// for retries; the primary can still be restored on the next user
 			// prompt or after the saga terminates.
 			const isAutomaticRetry = request.options.source === "automatic-retry";
+			if (request.options.source === "manual-continue" || request.options.source === "manual-retry") {
+				await this.#prepareRequestBoundary();
+			}
 			let reverted = false;
 			if (!isAutomaticRetry) {
 				try {
@@ -11525,6 +11539,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#promptSetupAbortController = setupAbort;
 		try {
 			options?.onPromptAdmitted?.();
+			await this.#prepareRequestBoundary();
 			await this.#recovery.maybeRestoreRetryFallbackPrimary(setupAbort.signal);
 			// Auto-prewalk: return from the previous task's handoff before the usage preflight checks the model,
 			// then judge this task alongside the rest of setup; the decision is applied right before dispatch.
@@ -12880,6 +12895,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		let turnError: unknown;
 		let observation: TurnObservation | undefined;
 		try {
+			await this.#prepareRequestBoundary();
 			if (!(await this.#runUsageAwarePreflightForNextModelCall())) return false;
 			const acceptTerminalEmptyStop = options?.acceptTerminalEmptyStop === true;
 			if (acceptTerminalEmptyStop) {

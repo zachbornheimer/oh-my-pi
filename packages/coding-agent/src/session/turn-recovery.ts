@@ -121,10 +121,6 @@ import {
 	cfgFeaturesUnexpectedStopDetection,
 	cfgRetry,
 	cfgRetryEnabled,
-	cfgRetryModelFallback,
-	cfgRetryUsageAwareFallback,
-	cfgRetryUsageReservePct,
-	cfgRetryUsageReservePolicy,
 } from "./settings";
 
 const UNEXPECTED_STOP_MAX_RETRIES = 3;
@@ -465,6 +461,24 @@ type IssuedProviderAssistantMessage = AssistantMessage & { [kUsageLimitRequestPr
 /** Owns terminal-stop recovery, automatic retries, and fallback routing. */
 export class TurnRecovery {
 	readonly #host: TurnRecoveryHost;
+	#requestRetry: ReturnType<typeof cfgRetry.get> | undefined;
+	#requestChains: RetryFallbackChains | undefined;
+	#requestRoles: Record<string, string | undefined> | undefined;
+	#requestRevertPolicy: RetryFallbackRevertPolicy | undefined;
+
+	/** Capture only retry inputs. Every automatic continuation retains this prompt's view. */
+	captureRequestPolicy(): void {
+		this.#requestRetry = { ...cfgRetry.get(this.#host.settings) };
+		this.#requestChains = Object.fromEntries(
+			Object.entries(getRetryFallbackChains(this.#host.settings)).map(([role, chain]) => [role, [...chain]]),
+		);
+		this.#requestRoles = { ...this.#host.settings.getModelRoles() };
+		this.#requestRevertPolicy = getRetryFallbackRevertPolicy(this.#host.settings);
+	}
+
+	#getRequestRetry(): ReturnType<typeof cfgRetry.get> {
+		return this.#requestRetry ?? cfgRetry.get(this.#host.settings);
+	}
 	readonly #unexpectedStopJudgeTimeoutMs: number;
 	#retryAbortController: AbortController | undefined;
 	#retryAttempt = 0;
@@ -1984,7 +1998,7 @@ export class TurnRecovery {
 			if (!replayUnsafe) this.removeAssistantMessageFromActiveContext(message, "request-body-timeout-terminal");
 			return "handled-terminal";
 		};
-		const retrySettings = cfgRetry.get(this.#host.settings);
+		const retrySettings = this.#getRequestRetry();
 		if (
 			this.#requestBodyReadTimeoutRecoveryPromptSequence === promptSequence ||
 			!retrySettings.enabled ||
@@ -2238,12 +2252,12 @@ export class TurnRecovery {
 	#getRetryFallbackResolutionContext(): RetryFallbackResolutionContext {
 		return {
 			chains: this.#getRetryFallbackChains(),
-			getModelRole: role => this.#host.settings.getModelRole(role),
+			getModelRole: role => this.#requestRoles ? this.#requestRoles[role] : this.#host.settings.getModelRole(role),
 			modelLookup: this.#host.modelRegistry,
 		};
 	}
 	#getRetryFallbackChains(): RetryFallbackChains {
-		return getRetryFallbackChains(this.#host.settings);
+		return this.#requestChains ?? getRetryFallbackChains(this.#host.settings);
 	}
 
 	/**
@@ -2313,7 +2327,7 @@ export class TurnRecovery {
 	}
 
 	#getRetryFallbackRevertPolicy(): RetryFallbackRevertPolicy {
-		return getRetryFallbackRevertPolicy(this.#host.settings);
+		return this.#requestRevertPolicy ?? getRetryFallbackRevertPolicy(this.#host.settings);
 	}
 
 	/** Clears fallback ownership after an explicit model change or a restore. */
@@ -2409,7 +2423,7 @@ export class TurnRecovery {
 	#liveRetryRoleHint(currentModel: Model | null | undefined): string | undefined {
 		const role = this.#host.sessionManager?.getLastModelChangeRole?.({ skipEphemeral: true });
 		if (!role || !currentModel) return undefined;
-		const configured = this.#host.settings.getModelRole(role);
+		const configured = this.#requestRoles ? this.#requestRoles[role] : this.#host.settings.getModelRole(role);
 		if (!configured) return undefined;
 		const resolved = resolveModelOverride([configured], this.#host.modelRegistry, this.#host.settings);
 		return resolved.model && routedModelsAreEqual(resolved.model, currentModel) ? role : undefined;
@@ -2435,7 +2449,7 @@ export class TurnRecovery {
 	}
 
 	async #maybeApplyUsageAwareFallback(signal: AbortSignal, confirmer?: UsageFallbackConfirmer): Promise<boolean> {
-		if (!cfgRetryUsageAwareFallback.get(this.#host.settings)) return false;
+		if (!this.#getRequestRetry().usageAwareFallback) return false;
 		const currentModel = this.#host.model();
 		if (!currentModel) return false;
 		const sessionId = this.#host.sessionManager.getSessionId();
@@ -2446,7 +2460,7 @@ export class TurnRecovery {
 				modelId: currentModel.id,
 				sessionId: this.#host.sessionId(),
 				baseUrl: currentModel.baseUrl,
-				reserveFraction: cfgRetryUsageReservePct.get(this.#host.settings) / 100,
+				reserveFraction: this.#getRequestRetry().usageReservePct / 100,
 				signal,
 			});
 		} catch (error) {
@@ -2476,7 +2490,7 @@ export class TurnRecovery {
 		if (health.state === "unknown") return false;
 		if (health.state !== "reserve") this.#usageReserveApproval = undefined;
 
-		const reservePolicy = cfgRetryUsageReservePolicy.get(this.#host.settings);
+		const reservePolicy = this.#getRequestRetry().usageReservePolicy;
 		if (reservePolicy === "fail-closed") {
 			const condition = health.state === "reserve" ? "reserve reached" : "usage depleted";
 			throw new Error(
@@ -2491,7 +2505,7 @@ export class TurnRecovery {
 		) {
 			return false;
 		}
-		if (!cfgRetryModelFallback.get(this.#host.settings) || this.#host.modelFallbackDisabled?.()) return false;
+		if (!this.#getRequestRetry().modelFallback || this.#host.modelFallbackDisabled?.()) return false;
 
 		const fallback = await this.#findKeyedRetryFallback(currentSelector, currentModel, signal);
 		if (!fallback) return false;
@@ -2532,7 +2546,7 @@ export class TurnRecovery {
 			signal,
 			cause: {
 				trigger: "usage-preflight",
-				reason: describeUsageFallback(health, cfgRetryUsageReservePct.get(this.#host.settings)),
+				reason: describeUsageFallback(health, this.#getRequestRetry().usageReservePct),
 			},
 		});
 	}
@@ -2543,7 +2557,7 @@ export class TurnRecovery {
 	 * credential returns.
 	 */
 	async applyMissingCredentialFallback(signal: AbortSignal): Promise<boolean> {
-		if (!cfgRetryModelFallback.get(this.#host.settings) || this.#host.modelFallbackDisabled?.()) return false;
+		if (!this.#getRequestRetry().modelFallback || this.#host.modelFallbackDisabled?.()) return false;
 		const currentModel = this.#host.model();
 		if (!currentModel) return false;
 		const currentSelector = formatRetryFallbackSelector(currentModel, this.#host.thinkingLevel());
@@ -2582,7 +2596,7 @@ export class TurnRecovery {
 							modelId: candidateModel.id,
 							sessionId: this.#host.sessionId(),
 							baseUrl: candidateModel.baseUrl,
-							reserveFraction: cfgRetryUsageReservePct.get(this.#host.settings) / 100,
+							reserveFraction: this.#getRequestRetry().usageReservePct / 100,
 							signal,
 						},
 					);
@@ -2973,7 +2987,7 @@ export class TurnRecovery {
 		const model = this.#host.model();
 		if (!model) return false;
 		if (AIError.isSignedContentRejection(model.api, message)) return false;
-		const retrySettings = cfgRetry.get(this.#host.settings);
+		const retrySettings = this.#getRequestRetry();
 		if (!retrySettings.enabled || !retrySettings.modelFallback) return false;
 		if (this.isClassifierRefusal(message)) return false;
 		const id = this.#classifyRetryMessage(message);
@@ -3161,7 +3175,7 @@ export class TurnRecovery {
 	 * its dead ends leaves the saga for the caller to close.
 	 */
 	async #applyRetryPolicy(message: AssistantMessage, options?: RetryPolicyOptions): Promise<boolean> {
-		const retrySettings = cfgRetry.get(this.#host.settings);
+		const retrySettings = this.#getRequestRetry();
 		if (this.#host.abortInProgress() || this.#host.isDisposed()) return false;
 		// The Fireworks Fast→base degrade is an intrinsic model-selection safety net,
 		// not a retry loop, so it runs even when the user disabled retries: it switches
@@ -4030,7 +4044,7 @@ export class TurnRecovery {
 
 	/** Whether auto-retry is enabled */
 	get autoRetryEnabled(): boolean {
-		return cfgRetryEnabled.get(this.#host.settings);
+		return this.#getRequestRetry().enabled;
 	}
 
 	/**
@@ -4040,6 +4054,7 @@ export class TurnRecovery {
 	 * mutating the machine-global `config.yml`.
 	 */
 	setAutoRetryEnabled(enabled: boolean, persist = false): void {
+		if (this.#requestRetry) this.#requestRetry = { ...this.#requestRetry, enabled };
 		if (persist) {
 			cfgRetryEnabled.set(this.#host.settings, enabled);
 			cfgRetryEnabled.clearOverride(this.#host.settings);
