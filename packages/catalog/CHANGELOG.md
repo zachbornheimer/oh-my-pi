@@ -31,6 +31,8 @@
 - Added the `streamFunctionCallArguments` compatibility flag for on-request streaming of tool-call arguments on Gemini 3+ through Vertex AI (except Gemini 3.1 Flash-Lite) and the Gemini Interactions API.
 - Added the `drop-unparsed-tool-calls` compatibility flag. It is enabled for Gemini so replayed conversations omit tool calls whose arguments could not be parsed.
 - Added the `supports-additional-tools` compatibility flag for GPT-5.4 and later on OpenAI and OpenCode Go, enabling `additional_tools` input items.
+- Added Verda Inference provider: `/login verda` or `VERDA_INFERENCE_API_KEY`, with Kimi K3.1 Pro and DeepSeek V4.1 Flash 1017 ([#19496](https://github.com/can1357/oh-my-pi/pull/19496) by [@EzgiTastan](https://github.com/EzgiTastan))
+- Added `sort` (`price`, `throughput` or `latency`) to the `OpenRouterRouting` type.
 
 ### Fixed
 
