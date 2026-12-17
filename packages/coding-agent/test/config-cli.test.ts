@@ -162,3 +162,26 @@ describe("config list --scope", () => {
 		await expectConfigExit({ action: "set", key: "compaction.enabled", value: "false", flags: { scope: "project" } });
 	});
 });
+
+
+describe("config get dotted record subkeys", () => {
+	it("names the enclosing record setting for a subkey of retry.fallbackChains", async () => {
+		const errors = await expectConfigExit({ action: "get", key: "retry.fallbackChains.systemone", flags: { json: true } });
+		expect(errors.join("\n")).toContain("'retry.fallbackChains'");
+		expect(errors.join("\n")).not.toContain("Unknown setting: retry.fallbackChains.systemone");
+	});
+
+	it("names the enclosing record setting for a subkey of modelRoles", async () => {
+		const errors = await expectConfigExit({ action: "get", key: "modelRoles.memory", flags: { json: true } });
+		expect(errors.join("\n")).toContain("'modelRoles'");
+		expect(errors.join("\n")).not.toContain("Unknown setting: modelRoles.memory");
+	});
+
+	it("still reports a genuinely unknown key as unknown", async () => {
+		const errors = await expectConfigExit(
+			{ action: "get", key: "does.not.exist", flags: { json: true } },
+			"Unknown setting: does.not.exist",
+		);
+		expect(errors.join("\n")).toContain("config list");
+	});
+});

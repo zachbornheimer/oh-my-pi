@@ -69,13 +69,17 @@ export async function runConfigJson<T = Record<string, unknown>>(command: Config
 	return JSON.parse(await runConfig({ ...command, flags: { ...command.flags, json: true } })) as T;
 }
 
-/** Expects a `config` command to exit with status 1, optionally printing `message` to stderr. */
-export async function expectConfigExit(command: ConfigCommandArgs, message?: string): Promise<void> {
-	const error = vi.spyOn(console, "error").mockImplementation(() => {});
+/** Expects a `config` command to exit with status 1, optionally printing `message` to stderr; returns the stderr lines. */
+export async function expectConfigExit(command: ConfigCommandArgs, message?: string): Promise<string[]> {
+	const errors: string[] = [];
+	const error = vi.spyOn(console, "error").mockImplementation((line?: unknown) => {
+		errors.push(String(line ?? ""));
+	});
 	const exit = vi.spyOn(process, "exit").mockImplementation((() => {
 		throw new Error("process.exit");
 	}) as typeof process.exit);
 	await expect(runConfig(command)).rejects.toThrow("process.exit");
 	expect(exit).toHaveBeenCalledWith(1);
 	if (message) expect(error).toHaveBeenCalledWith(expect.stringContaining(message));
+	return errors;
 }

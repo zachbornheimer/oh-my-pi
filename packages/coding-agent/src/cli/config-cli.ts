@@ -156,10 +156,34 @@ async function handleListLayer(scope: ConfigScope, json: boolean | undefined): P
 	await printEntries(entries, json);
 }
 
+/**
+ * The longest registered record setting whose id is a dot-prefix of `key`, or `undefined`. Only record
+ * settings qualify: their fields are not addressable by `config get`, which accepts top-level ids only,
+ * and matching another type's id would turn a typo (`retryx.fallbackChains`) into a misleading hint.
+ */
+function enclosingRecordSetting(key: string): AnySetting | undefined {
+	let match: AnySetting | undefined;
+	for (const setting of orderedSettings()) {
+		if (setting.type === "record" && key.startsWith(`${setting.id}.`) && (!match || setting.id.length > match.id.length))
+			match = setting;
+	}
+	return match;
+}
+
 /** The setting named by `key`, or exit with `usage` / an unknown-setting error. */
 function requireSetting(key: string | undefined, usage: string): AnySetting {
 	if (!key) fail(`Usage: ${APP_NAME} config ${usage}`, LIST_HINT);
-	return lookup(key) ?? fail(`Unknown setting: ${key}`, LIST_HINT);
+	const setting = lookup(key);
+	if (setting) return setting;
+	const record = enclosingRecordSetting(key);
+	if (record) {
+		const field = key.slice(record.id.length + 1);
+		fail(
+			`'${key}' is not a setting: '${field}' is a field of the record setting '${record.id}', which ${APP_NAME} config get reads as a whole`,
+			`Run '${APP_NAME} config get ${record.id} --json' to read the record`,
+		);
+	}
+	return fail(`Unknown setting: ${key}`, LIST_HINT);
 }
 
 /** `get <key>` is an explicit single-value request, so credentials are not redacted. */
