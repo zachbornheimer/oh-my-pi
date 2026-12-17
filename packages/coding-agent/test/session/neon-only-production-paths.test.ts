@@ -68,6 +68,7 @@ test("session mention refresh rejects an undeclared store", async () => {
 		mentions.queryAsync(
 			{ trigger: "@", prefix: "@chat:", query: "", rawBody: "chat:", syntaxLock: "chat" },
 			new AbortController().signal,
+			new Set<string>(),
 		),
 	).rejects.toThrow("SESSIONS_DB_URL");
 	await expectNoTranscript();
