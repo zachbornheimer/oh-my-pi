@@ -245,8 +245,8 @@ export function copilotLongContextPair(baseId: string): [Model<Api>, Model<Api>]
  * an id the online refresh supplies; `publishVariant` stands in for that refresh writing the row.
  */
 export async function hydrateCopilotCacheWithoutVariant(dir: TempDir, auth: AuthStorage) {
-	const cachedPair = copilotLongContextPair("claude-opus-5");
-	const laterPair = copilotLongContextPair("gpt-5.6-terra");
+	const cachedPair = copilotLongContextPair("claude-opus-5.5");
+	const laterPair = copilotLongContextPair("gpt-5.3-codex");
 	auth.keys.setRuntime("github-copilot", "ghp_startup_validation_token");
 	const cacheDbPath = path.join(dir.path(), "models.db");
 	const cacheProviderId = resolveModelCacheProviderId("github-copilot", { apiKey: "ghp_startup_validation_token" });
