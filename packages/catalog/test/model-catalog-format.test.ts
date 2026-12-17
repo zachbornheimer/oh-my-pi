@@ -26,7 +26,8 @@ describe("compact model catalog", () => {
 		const decoded = getCatalogProvider(catalog, "openrouter")!;
 		expect(decoded).toEqual(JSON.parse(JSON.stringify(input.openrouter)));
 		const decodedHash = Bun.hash(JSON.stringify(Object.values(decoded))).toString(36);
-		expect(catalog.data.providerHashes?.openrouter).toBe(decodedHash);
+		const openrouterHash = catalog.data.providerHashes?.find(entry => entry.provider === "openrouter")?.hash;
+		expect(openrouterHash).toBe(decodedHash);
 		expect(getCatalogProvider(catalog, "missing")).toBeUndefined();
 	});
 });
