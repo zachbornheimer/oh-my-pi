@@ -132,6 +132,17 @@ describe("interactive mode status prediction", () => {
 		expect(own?.facts.model?.id).toBe("claude-opus-4-5");
 		expect(elsewhere).toBeUndefined();
 	});
+
+	it("keeps a project-scoped default out of other folders' first frame", async () => {
+		h.session.modelRegistry.authStorage.keys.setRuntime("anthropic", "test-key");
+		h.session.settings.setProjectModelRole("default", "anthropic/claude-opus-4-5");
+		const cache = await predictOnStartup();
+		const own = cache.read(getProjectDir()).status;
+		const elsewhere = cache.read(h.dir.join("never-ran")).status;
+		cache.close();
+		expect(own?.facts.model?.id).toBe("claude-opus-4-5");
+		expect(elsewhere).toBeUndefined();
+	});
 });
 
 describe("startup frame appearance", () => {
