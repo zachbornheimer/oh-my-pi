@@ -41,6 +41,7 @@ import { jobDisplayLabel } from "../async/job-label";
 import { formatCoarseDuration } from "../modes/view-model/chrome/format";
 import { shortenEmbeddedPaths } from "../utils/render-utils";
 import { truncateToWidth } from "../utils/text-width";
+import { copyToClipboard } from "../utils/clipboard";
 import { buildJobTree, jobTreeGuide, jobTreeIndent } from "../modes/view-model/overlays/job-tree";
 import { markdownFenceFor } from "@oh-my-pi/pi-utils/template";
 import { errorMessage, sanitizeText } from "@oh-my-pi/pi-utils";
@@ -535,6 +536,20 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			else ctx.showStatus(SESSION_USAGE);
 			clearSubmittedText(runtime);
 		},
+	},
+	{
+		name: "omp",
+		icon: "session",
+		description: "Copy this session's ID to the clipboard",
+		acpDescription: "Show the current session ID",
+		handle: async (_command, runtime) => {
+			await runtime.output(runtime.session.sessionId);
+		},
+		handleTui: clearThen(async ctx => {
+			const sessionId = ctx.session.sessionId;
+			await copyToClipboard(sessionId);
+			ctx.showStatus(`Session ID copied: ${sessionId}`);
+		}),
 	},
 	{
 		name: "jobs",
