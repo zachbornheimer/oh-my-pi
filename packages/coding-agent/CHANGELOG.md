@@ -5,6 +5,8 @@
 ### Fixed
 
 - Fixed the browser relay cursor lagging behind drags and still reading "Dragging" after a cancelled drag ([#22967](https://github.com/can1357/oh-my-pi/pull/22967) by [@will-bogusz](https://github.com/will-bogusz))
+- Extension handlers now share a five-minute default from the registered timeout setting, including configured tool-call handlers and invalid-value fallbacks; explicit positive finite overrides still apply.
+
 ### Breaking Changes
 
 - `/reload-plugins` is replaced by `/reload keep`, which reloads the same sources without breaking the prompt cache.
