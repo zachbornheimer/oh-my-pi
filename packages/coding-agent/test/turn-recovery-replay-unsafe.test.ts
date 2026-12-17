@@ -722,6 +722,66 @@ describe("TurnRecovery replay-unsafe output classification", () => {
 		expect(recovery.resolveRetryFallbackRole(`${current.provider}/${current.id}`, current)).toBe(expected);
 	});
 
+	describe("whitespace tool-call continuation", () => {
+		function whitespaceTurn(content: Block[]) {
+			const errorMessage = "Bounded tool input guard interrupted generation";
+			return msg(
+				content,
+				{ errorMessage, errorId: AIError.classify(new AIError.CodexWhitespaceToolCallLoopError(errorMessage)) },
+				codex,
+			);
+		}
+
+		it.each(["executed", "unexecuted"])("preserves %s call results when continuing malformed output", kind => {
+			const message = whitespaceTurn([call()]);
+			const result = kind === "executed" ? real() : synthetic();
+			const messages: AgentMessage[] = [message, result];
+			const host = createHost(codex, { messages });
+			const continues: string[] = [];
+			host.scheduleAgentContinue = options => continues.push(options.source);
+			const recovery = new TurnRecovery(host);
+			expect(recovery.handleMalformedFunctionCallStop(message)).toBe(true);
+			expect(messages.slice(0, 2)).toEqual([message, result]);
+			expect(reminderText(messages[2])).toContain("do not repeat completed calls or restart pending jobs");
+			expect(reminderText(messages[2])).toContain("await their existing handles");
+			expect(continues).toEqual(["malformed-function-call-retry"]);
+		});
+
+		it.each(["unresolved", "abort", "disposed", "streaming edit abort", "disabled"])(
+			"does not continue when %s owns the turn",
+			reason => {
+				const message = whitespaceTurn([call()]);
+				const messages: AgentMessage[] = reason === "unresolved" ? [message] : [message, real()];
+				const host = createHost(codex, { messages });
+				host.abortInProgress = () => reason === "abort";
+				host.isDisposed = () => reason === "disposed";
+				host.streamingEditAbortTriggered = () => reason === "streaming edit abort";
+				const continues: string[] = [];
+				host.scheduleAgentContinue = options => continues.push(options.source);
+				const recovery = new TurnRecovery(host);
+				if (reason === "disabled") recovery.setAutoRetryEnabled(false);
+				expect(recovery.handleMalformedFunctionCallStop(message)).toBe(false);
+				expect(continues).toEqual([]);
+			},
+		);
+
+		it("keeps the continuation cap spent until a new prompt", () => {
+			const message = whitespaceTurn([TEXT]);
+			const { recovery, continues } = continuationHost(message, {}, codex);
+			expect(Array.from({ length: 6 }, () => recovery.handleMalformedFunctionCallStop(message))).toEqual([
+				true,
+				true,
+				true,
+				false,
+				false,
+				false,
+			]);
+			expect(continues).toHaveLength(3);
+			recovery.resetForNewPrompt();
+			expect(recovery.handleMalformedFunctionCallStop(message)).toBe(true);
+		});
+	});
+
 	it("does not inherit the main session's active fallback role for an explicitly unpinned owner (#15101)", () => {
 		const recovery = new TurnRecovery(
 			createHost(model, {
