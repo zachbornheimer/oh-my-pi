@@ -102,6 +102,7 @@ Both modes follow the session's continuations: when its conversation went on in 
 
 If a matched session's recorded cwd no longer exists, CLI prompts `Move (re-root) it into the current directory? [Y/n]`. Acceptance opens it and `moveTo(cwd)` relocates it; decline exits cleanly. A non-TTY cannot answer and raises `SessionResolutionError`. Under `--mode rpc`, `--mode rpc-ui` and `--mode acp` no question is asked, with or without a TTY: the session opens where it is stored, with the launch directory as its working directory. A session recorded in a since-removed worktree of the launch checkout's repository is moved into the launch directory without a question, in every mode.
 
+Setting `session.reRootMissingDirectory` to `true` answers the prompt for good: the missing-directory session is re-rooted without asking, and a non-interactive run no longer fails.
 Otherwise the session is opened in its recorded project, including global matches; startup switches process cwd, reloads project-scoped settings/plugins, and re-resolves enabled models before constructing the agent. It does **not** fork merely because the match is cross-project.
 
 No match, and no unlisted replaced file with a continuation, throws `Session "..." not found.`.
