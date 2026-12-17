@@ -1,4 +1,13 @@
-import { describe, expect, it, vi } from "bun:test";
+import * as ataskModule from "@oh-my-pi/pi-coding-agent/task/atask";
+import * as ataskRestoreModule from "@oh-my-pi/pi-coding-agent/task/atask-restore";
+const ROUTING_TASK_ID = "at-carry-routing-fixture";
+beforeEach(() => {
+	vi.spyOn(ataskRestoreModule, "recordAtaskTaskRestore").mockResolvedValue(undefined);
+	vi.spyOn(ataskModule, "runAtaskTask").mockImplementation(async (options, body) =>
+		body(options.task, options.cwd, options.taskId ?? ROUTING_TASK_ID, options.signal ?? new AbortController().signal),
+	);
+});
+import { beforeEach, describe, expect, it, vi } from "bun:test";
 import { TextTap } from "@oh-my-pi/pi-coding-agent/job-widgets/text-tap";
 import { TaskTool } from "@oh-my-pi/pi-coding-agent/task";
 import * as executorModule from "@oh-my-pi/pi-coding-agent/task/executor";
@@ -14,7 +23,7 @@ describe("task job widget inputs", () => {
 		const midRun = Promise.withResolvers<void>();
 		const finish = Promise.withResolvers<void>();
 		vi.spyOn(executorModule, "runSubprocess").mockImplementation(async options => {
-			const progress: AgentProgress = {
+			const progress: AgentProgress = { ataskId: ROUTING_TASK_ID,
 				index: options.index,
 				id: options.id,
 				agent: options.agent.name,
@@ -56,7 +65,7 @@ describe("task job widget inputs", () => {
 			options.onProgress?.(progress);
 			midRun.resolve();
 			await finish.promise;
-			return taskResult(options.id, options.agent.name, {
+			return taskResult(options.id, options.agent.name, { ataskId: ROUTING_TASK_ID,
 				index: options.index,
 				task: options.task,
 				output: "done",
@@ -74,7 +83,7 @@ describe("task job widget inputs", () => {
 		const tool = await TaskTool.create(session);
 		const started = await tool.execute("tc-bench", {
 			context: "Decoder throughput work.",
-			tasks: [{ name: "Bencher", task: "Benchmark the streaming decoder." }],
+			tasks: [{ ataskId: ROUTING_TASK_ID, name: "Bencher", task: "Benchmark the streaming decoder." }],
 		} as TaskParams);
 		const job = manager.getJob(started.details!.async!.jobId)!;
 		await midRun.promise;
