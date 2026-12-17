@@ -87,6 +87,7 @@ describe("auth-gateway POST /v1/embeddings", () => {
 			expect(harness.calls.at(-1)).toMatchObject({ url, auth, json: { model: id, input: "hello", dimensions: 3 } });
 		}
 	});
+
 	it.each([
 		{
 			name: "forwards OpenAI float requests and records calculated usage",
