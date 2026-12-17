@@ -3181,6 +3181,7 @@ export class AcpAgent implements Agent {
 		clearPluginRootsAndCaches(projectPath ? [projectPath] : undefined);
 		await refreshAgentDiscovery(cwd, record.session.effectiveExtensionRoots);
 		await record.session.refreshSkillsAndCommands();
+		recordHostLoad(record.session.sessionManager, "skills", "reload-plugins");
 		await this.#trackCommandDelivery(turn, () => this.#emitAvailableCommandsUpdate(record));
 	}
 
