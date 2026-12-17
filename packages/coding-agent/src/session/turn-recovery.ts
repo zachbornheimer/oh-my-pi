@@ -105,6 +105,7 @@ import {
 	failedTurnFallbackCause,
 	type RetryFallbackCause,
 } from "./retry-fallback-reason";
+import { quotaGroupOf } from "./quota-blocks";
 import { demotedReasoningRefusals } from "./provider-refusal";
 import { getLatestCompactionEntry } from "./session-context";
 import { orderBySpareRunway } from "./fallback-usage-rank";
@@ -130,6 +131,7 @@ import {
 	cfgRetry,
 	cfgRetryEnabled,
 	cfgRetryModelFallback,
+	cfgRetryQuotaGateways,
 	cfgRetryUsageAwareFallback,
 	cfgRetryUsageReservePct,
 	cfgRetryUsageReservePolicy,
@@ -2287,7 +2289,53 @@ export class TurnRecovery {
 
 	/** Checks whether a fallback selector remains in cooldown. */
 	isRetryFallbackSelectorSuppressed(selector: RetryFallbackSelector): boolean {
-		return this.#host.modelRegistry.isSelectorSuppressed(selector.raw);
+		return (
+			this.#host.modelRegistry.isSelectorSuppressed(selector.raw) ||
+			this.#host.modelRegistry.quotaBlocks.get(this.#quotaGroup(selector.provider, selector.id)) !== undefined
+		);
+	}
+
+	/** The upstream key a model spends; models sharing it share one usage limit (`retry.quotaGateways`). */
+	#quotaGroup(provider: string, modelId: string): string {
+		return quotaGroupOf(provider, modelId, cfgRetryQuotaGateways.get(this.#host.settings));
+	}
+
+	/**
+	 * When the chain can next serve the session after `currentModel` hit a usage limit: the earliest moment
+	 * any other entry stops being suppressed or quota-blocked. Undefined when an entry is free now (the walk
+	 * passed it over for a reason waiting cannot fix) or when no entry is usable at all.
+	 */
+	#soonestChainAvailability(
+		currentSelector: string,
+		currentModel: Model,
+		nowMs: number,
+	): { atMs: number; authoritative: boolean } | undefined {
+		const registry = this.#host.modelRegistry;
+		let soonest: { atMs: number; authoritative: boolean } | undefined;
+		for (const role of this.retryFallbackChainKeys(currentSelector, currentModel)) {
+			for (const selector of this.findRetryFallbackCandidates(role, currentSelector, currentModel, {
+				wrapAround: true,
+			})) {
+				const resolved = resolveModelOverride([selector.raw], registry, this.#host.settings);
+				const model = resolved.model ?? registry.find(selector.provider, selector.id);
+				if (!model || !registry.hasConfiguredAuth(model)) continue;
+				const ceiling = this.#host.thinkingLevelCeiling(model);
+				if (ceiling !== undefined && !modelSupportsEffortCeiling(model, ceiling)) continue;
+				if (!this.#host.contextFitsModel(model)) continue;
+				const block = registry.quotaBlocks.get(this.#quotaGroup(selector.provider, selector.id), nowMs);
+				const suppressedUntilMs = registry.selectorSuppressedUntil(selector.raw);
+				const atMs = Math.max(block?.untilMs ?? 0, suppressedUntilMs ?? 0);
+				if (atMs <= nowMs) return undefined;
+				if (!soonest || atMs < soonest.atMs) {
+					soonest = {
+						atMs,
+						authoritative:
+							block !== undefined && block.authoritative && block.untilMs >= (suppressedUntilMs ?? 0),
+					};
+				}
+			}
+		}
+		return soonest;
 	}
 
 	/** Records the cooldown that should suppress a failing selector. */
@@ -2460,6 +2508,22 @@ export class TurnRecovery {
 		if (!currentModel) return false;
 		const sessionId = this.#host.sessionManager.getSessionId();
 		const currentSelector = formatRetryFallbackSelector(currentModel, this.#host.thinkingLevel());
+		// A key a previous failure (this session, another one, or an earlier process) found exhausted: move off it
+		// before spending a request on it. Unpinned, so the primary returns once the block lapses.
+		const quotaGroup = this.#quotaGroup(currentModel.provider, currentModel.id);
+		const quotaBlock = this.#host.modelRegistry.quotaBlocks.get(quotaGroup);
+		if (quotaBlock && cfgRetryModelFallback.get(this.#host.settings) && !this.#host.modelFallbackDisabled?.()) {
+			const fallback = await this.#findKeyedRetryFallback(currentSelector, currentModel, signal);
+			if (!fallback) return false;
+			return this.applyRetryFallbackCandidate(fallback.role, fallback.selector, currentSelector, {
+				apiKey: fallback.apiKey,
+				signal,
+				cause: {
+					trigger: "usage-preflight",
+					reason: `Usage limit on ${quotaGroup} until ${new Date(quotaBlock.untilMs).toISOString()}: ${quotaBlock.reason}. No request was sent to the source model for this attempt.`,
+				},
+			});
+		}
 		let health: ModelUsageHealth;
 		try {
 			health = await this.#host.modelRegistry.authStorage.health.model(currentModel.provider, {
@@ -3356,6 +3420,8 @@ export class TurnRecovery {
 		let switchedCredential = false;
 		let poolUnavailableReason: string | undefined;
 		let switchedModel = false;
+		// Set when every chain entry is out of quota and the session waits for the soonest one to return.
+		let chainWait: { ms: number; authoritative: boolean } | undefined;
 		this.#contextFitRejections = [];
 		// Set when a usage-limit error pinned the wait to credential
 		// availability — suppresses the generic retry-after bump below.
@@ -3592,7 +3658,9 @@ export class TurnRecovery {
 				(parsedRetryAfterMs !== undefined || recordedUsageLimitOutcome.reportResetAtMs !== undefined) &&
 				effectiveUsageLimitWaitMs !== undefined &&
 				waitMs <= effectiveUsageLimitWaitMs;
-			return maxDelayMs > 0 && waitMs > maxDelayMs && !waitForUsageReset;
+			const chainWaitAllowed =
+				retrySettings.waitForUsageReset === true && chainWait?.authoritative === true && waitMs <= chainWait.ms;
+			return maxDelayMs > 0 && waitMs > maxDelayMs && !waitForUsageReset && !chainWaitAllowed;
 		};
 
 		// A `reasoning_extraction` refusal of a request that replayed other models'
@@ -3674,6 +3742,35 @@ export class TurnRecovery {
 				!refusalWalkRepeats &&
 				!this.#isFirstAttemptMidStreamSocketDrop(message, id, retryBudgetExhausted)
 			) {
+				// Remember the exhausted key so no chain entry on it takes over, now or in a later session.
+				// Only a quota window blocks a key: a per-minute rate limit clears on its own, a model-scoped limit leaves
+				// the key's other models usable, and a free sibling credential means the key still serves. A plain provider
+				// keeps its existing per-credential handling; only a declared gateway key groups models that share a limit.
+				if (
+					AIError.is(id, AIError.Flag.UsageLimit) &&
+					currentModel &&
+					this.#quotaGroup(currentModel.provider, currentModel.id) !== currentModel.provider &&
+					!AIError.isModelScopedLimit(message) &&
+					!recordedUsageLimitOutcome?.switchedCredential &&
+					siblingAvailabilityWaitMs === undefined &&
+					(rateLimitReason === "QUOTA_EXHAUSTED" || recordedUsageLimitOutcome?.reportResetAtMs !== undefined)
+				) {
+					const quotaWaitMs =
+						usageLimitWaitMs ??
+						recordedUsageLimitOutcome?.retryAfterMs ??
+						parsedRetryAfterMs ??
+						calculateRateLimitBackoffMs(rateLimitReason);
+					this.#host.modelRegistry.quotaBlocks.block(
+						this.#quotaGroup(currentModel.provider, currentModel.id),
+						Date.now() + quotaWaitMs,
+						{
+							authoritative:
+								!billingCap &&
+								(parsedRetryAfterMs !== undefined || recordedUsageLimitOutcome?.reportResetAtMs !== undefined),
+							reason: errorMessage,
+						},
+					);
+				}
 				if (classifierRefusal) {
 					this.#refusalWalkTried.add(refusalWalkKey);
 				} else {
@@ -3690,7 +3787,8 @@ export class TurnRecovery {
 					pinFallback: classifierRefusal,
 					refusalWalk: classifierRefusal,
 					preserveFailedTurn,
-					wrapAround: longUsageLimitFallback,
+					// An entry before this one may have recovered; a blocked key is skipped, so the walk cannot cycle.
+					wrapAround: longUsageLimitFallback || AIError.is(id, AIError.Flag.UsageLimit),
 					// Deferring a chain candidate only pays when the code below makes
 					// another attempt on this model that can succeed. Each term is a
 					// branch below that, with no switch, ends the turn instead (a spent
@@ -3726,6 +3824,27 @@ export class TurnRecovery {
 				delayMs = 0;
 			} else if (usageLimitWaitMs === undefined && parsedRetryAfterMs && parsedRetryAfterMs > delayMs) {
 				delayMs = parsedRetryAfterMs;
+			}
+			// Nothing in the chain could take over. Wait only as long as the soonest entry needs to recover, which
+			// can be sooner than this model's own reset, and switch to it afterwards.
+			if (
+				!switchedModel &&
+				currentModel &&
+				allowModelFallback &&
+				retrySettings.modelFallback &&
+				retryFallbackAdmits(retrySettings.fallbackOn, true) &&
+				AIError.is(id, AIError.Flag.UsageLimit) &&
+				!staleUsageLimit &&
+				!billingCap
+			) {
+				const soonest = this.#soonestChainAvailability(currentSelector, currentModel, Date.now());
+				if (soonest && soonest.atMs - Date.now() < delayMs) {
+					chainWait = {
+						ms: Math.max(0, soonest.atMs - Date.now()) + SIBLING_UNBLOCK_BUFFER_MS,
+						authoritative: soonest.authoritative,
+					};
+					delayMs = chainWait.ms;
+				}
 			}
 		}
 
@@ -3918,6 +4037,17 @@ export class TurnRecovery {
 		}
 		if (this.#retryAbortController === retryAbortController) {
 			this.#retryAbortController = undefined;
+		}
+		// The soonest chain entry has recovered: move onto it instead of re-hitting the exhausted model.
+		if (chainWait && currentSelector) {
+			const walked = await this.#tryRetryModelFallback(currentSelector, message, {
+				wrapAround: true,
+				preserveFailedTurn,
+			});
+			if (walked) {
+				this.#retryAttempt = 1;
+				this.#genericAbortStreak = 0;
+			}
 		}
 
 		// The identity-keyed removal above can miss when a context rebuild
