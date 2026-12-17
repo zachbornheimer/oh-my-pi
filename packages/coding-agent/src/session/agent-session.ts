@@ -2169,6 +2169,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 *  Runs whenever the session settles; the guard makes it a no-op when the
 	 *  queue was consumed normally or a new turn already started. */
 	#drainStrandedQueuedMessages(): void {
+		if (this.agent.state.incomplete) return;
 		if (this.#abortInProgress) return;
 		// Session transitions (newSession/`/new`, compact, model-switch, session-switch,
 		// dispose) call #disconnectFromAgent() BEFORE `await abort()`, so abort's own
@@ -4745,7 +4746,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * on its own), folds every delivery into context instead.
 	 */
 	#agentInitiatedTurnsSuppressed(): boolean {
-		if (this.#projectMoveInput || this.#clientBridge?.deferAgentInitiatedTurns) return true;
+		if (this.agent.state.incomplete || this.#projectMoveInput || this.#clientBridge?.deferAgentInitiatedTurns) return true;
 		return this.#advisors.autoResumeSuppressed && !this.#turnSettledSinceUserInterrupt;
 	}
 
@@ -4785,6 +4786,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	}
 
 	#wakeAfterTurn(): PendingWake {
+		if (this.agent.state.incomplete) return false;
 		if (this.agent.hasQueuedMessages() || this.#irc.hasPending()) return true;
 		if (this.#evalToolSession && hasLiveOwnedService(this.#evalToolSession)) return true;
 		if (this.#agentInitiatedTurnsSuppressed()) return false;
@@ -6737,6 +6739,14 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 		// Check auto-retry and auto-compaction after agent completes
 		if (event.type === "agent_end") {
+			if (event.incomplete) {
+				this.sessionManager.appendCustomEntry("assistant_message_rejected", event.incomplete);
+				await this.#goalRuntime.onAgentEnd({ turnCompleted: false, currentUsage: () => this.#goalUsage() });
+				await this.#goalRuntime.onTaskAborted({ reason: "interrupted" });
+				this.#lastAssistantMessage = undefined;
+				this.#endLoop(event, this.agent.state.messages, loopEpoch);
+				return;
+			}
 			const settledMessages = event.messages;
 			const activeMessages = this.agent.state.messages;
 			// TTSR retry work runs concurrently and clears the live flag before
@@ -7328,7 +7338,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			async signal => {
 				try {
 					// Foreground compaction may be replacing history or reconnecting persistence.
-					if (signal.aborted || this.#isDisposed || this.#abortInProgress || this.isCompacting) {
+					if (
+						signal.aborted ||
+						this.#isDisposed ||
+						this.#abortInProgress ||
+						this.isCompacting ||
+						this.agent.state.incomplete
+					) {
 						this.#skipAgentContinue("session-unavailable", request);
 						return;
 					}
@@ -7356,7 +7372,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 						// A request made by the active turn's agent_end is its next step,
 						// not a duplicate of that turn. Wait until it settles before starting.
 						await active.promise;
-						if (signal.aborted || this.#isDisposed || this.isCompacting) {
+						if (signal.aborted || this.#isDisposed || this.isCompacting || this.agent.state.incomplete) {
 							this.#skipAgentContinue("session-unavailable", request);
 							return;
 						}
@@ -13808,6 +13824,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * Gate for idle-path queued-message auto-continue (see `#scheduleQueuedMessageDrain`).
 	 */
 	#canAutoContinueForFollowUp(): boolean {
+		if (this.agent.state.incomplete) return false;
 		if (this.isRetrying) return false;
 		// An ACP client that defers agent-initiated turns owns turn
 		// lifecycle, and a queued steer/follow-up may only resume while a
