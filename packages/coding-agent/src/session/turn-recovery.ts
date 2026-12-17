@@ -2439,12 +2439,14 @@ export class TurnRecovery {
 		if (!currentModel) return false;
 		const sessionId = this.#host.sessionManager.getSessionId();
 		const currentSelector = formatRetryFallbackSelector(currentModel, this.#host.thinkingLevel());
+		const reservePolicy = cfgRetryUsageReservePolicy.get(this.#host.settings);
+		const admitReserve = reservePolicy !== "fail-closed";
 		// A key a previous failure (this session, another one, or an earlier process) found exhausted: move off it
 		// before spending a request on it. Unpinned, so the primary returns once the block lapses.
 		const quotaGroup = this.#quotaGroup(currentModel.provider, currentModel.id);
 		const quotaBlock = this.#host.modelRegistry.quotaBlocks.get(quotaGroup);
 		if (quotaBlock && cfgRetryModelFallback.get(this.#host.settings) && !this.#host.modelFallbackDisabled?.()) {
-			const fallback = await this.#findKeyedRetryFallback(currentSelector, currentModel, signal);
+			const fallback = await this.#findKeyedRetryFallback(currentSelector, currentModel, signal, { admitReserve });
 			if (!fallback) return false;
 			return this.applyRetryFallbackCandidate(fallback.role, fallback.selector, currentSelector, {
 				apiKey: fallback.apiKey,
@@ -2491,7 +2493,6 @@ export class TurnRecovery {
 		if (health.state === "unknown") return false;
 		if (health.state !== "reserve") this.#usageReserveApproval = undefined;
 
-		const reservePolicy = cfgRetryUsageReservePolicy.get(this.#host.settings);
 		if (reservePolicy === "fail-closed") {
 			const condition = health.state === "reserve" ? "reserve reached" : "usage depleted";
 			throw new Error(
@@ -2508,7 +2509,7 @@ export class TurnRecovery {
 		}
 		if (!cfgRetryModelFallback.get(this.#host.settings) || this.#host.modelFallbackDisabled?.()) return false;
 
-		const fallback = await this.#findKeyedRetryFallback(currentSelector, currentModel, signal);
+		const fallback = await this.#findKeyedRetryFallback(currentSelector, currentModel, signal, { admitReserve });
 		if (!fallback) return false;
 
 		let shouldFallback = health.state === "depleted" || reservePolicy === "auto" || !confirmer;
@@ -2576,8 +2577,12 @@ export class TurnRecovery {
 		currentSelector: string,
 		currentModel: Model,
 		signal: AbortSignal,
+		options?: { admitReserve?: boolean },
 	): Promise<{ role: string; selector: RetryFallbackSelector; apiKey: string } | undefined> {
 		const stale = () => signal.aborted || !routedModelsAreEqual(this.#host.model(), currentModel);
+		// A candidate inside its reserve margin is held back while any entry still has room; it is
+		// the last resort when the primary key is already blocked or depleted.
+		let reserved: { role: string; selector: RetryFallbackSelector; candidateModel: Model } | undefined;
 		for (const role of this.retryFallbackChainKeys(currentSelector, currentModel)) {
 			const { ordered: ranked, probes } = await this.#rankByUsage(
 				this.findRetryFallbackCandidates(role, currentSelector, currentModel),
@@ -2598,9 +2603,15 @@ export class TurnRecovery {
 				// Skip a candidate whose window cannot hold the live context so we
 				// never switch onto an oversized request (issue #8065).
 				if (!this.#host.contextFitsModel(candidateModel)) continue;
-				const usageAdmitted = await this.#candidateHasUsageRoom(candidateModel, signal, probes.get(candidate));
+				const probe = probes.get(candidate) ?? (await this.#probeUsageRoom(candidateModel, signal));
 				if (stale()) return undefined;
-				if (!usageAdmitted) continue;
+				const usageAdmitted = await this.#candidateHasUsageRoom(candidateModel, signal, probe);
+				if (!usageAdmitted) {
+					if (options?.admitReserve && !reserved && probe.health?.state === "reserve") {
+						reserved = { role, selector: candidate, candidateModel };
+					}
+					continue;
+				}
 				let apiKey: string | undefined;
 				try {
 					apiKey = await this.#host.modelRegistry.getApiKey(candidateModel, this.#host.sessionId(), { signal });
@@ -2613,7 +2624,15 @@ export class TurnRecovery {
 				return { role, selector: candidate, apiKey };
 			}
 		}
-		return undefined;
+		if (!reserved) return undefined;
+		let apiKey: string | undefined;
+		try {
+			apiKey = await this.#host.modelRegistry.getApiKey(reserved.candidateModel, this.#host.sessionId(), { signal });
+		} catch {
+			return undefined;
+		}
+		if (stale() || !apiKey) return undefined;
+		return { role: reserved.role, selector: reserved.selector, apiKey };
 	}
 
 	/**
@@ -2870,8 +2889,58 @@ export class TurnRecovery {
 			!!sourceModel &&
 			sourceModel.provider === latestAssistant.provider &&
 			sourceModel.id === latestAssistant.model;
+		const applyCandidate = async (
+			role: string,
+			selector: RetryFallbackSelector,
+			candidate: Model,
+			apiKey: string,
+			canRedeemFallbackCredit: boolean,
+		): Promise<boolean> => {
+			const previousEditMode = this.#host.resolveActiveEditMode();
+			const previousSystemPrompt = [...this.#host.agent.state.systemPrompt];
+			const previousTools = [...this.#host.agent.state.tools];
+			const applied = await this.applyRetryFallbackCandidate(role, selector, currentSelector, {
+				...options,
+				apiKey,
+				cause: failedTurnFallbackCause(failedMessage),
+			});
+			// Redemption replays the refused request's frozen `system` and `tools`. If the
+			// swap rebuilt either, the fallback model would be prompted with, and call tools
+			// through, a surface the agent no longer runs: send a fresh request instead.
+			const { systemPrompt, tools } = this.#host.agent.state;
+			const requestSurfaceUnchanged =
+				this.#host.resolveActiveEditMode() === previousEditMode &&
+				Bun.deepEquals(systemPrompt, previousSystemPrompt) &&
+				tools.length === previousTools.length &&
+				tools.every((tool, index) => tool === previousTools[index]);
+			if (
+				applied &&
+				options?.pinFallback === true &&
+				creditHandle !== undefined &&
+				canRedeemFallbackCredit &&
+				requestSurfaceUnchanged
+			) {
+				this.#activeFallbackCreditRedemption = {
+					targetSelector: `${candidate.provider}/${candidate.id}`,
+					handle: creditHandle,
+				};
+			}
+			return applied;
+		};
+		// A candidate inside its reserve margin is held back while any other entry has room; a
+		// usage-limit failure with no other entry left takes the reserved one.
+		const reserveFallbackAllowed =
+			AIError.is(this.#classifyRetryMessage(failedMessage), AIError.Flag.UsageLimit) &&
+			cfgRetryUsageReservePolicy.get(this.#host.settings) !== "fail-closed";
+		let reserved: {
+			role: string;
+			selector: RetryFallbackSelector;
+			candidate: Model;
+			apiKey: string;
+			canRedeemFallbackCredit: boolean;
+		} | undefined;
 		for (const role of this.retryFallbackChainKeys(currentSelector)) {
-			const { ordered: rankedSelectors } = await this.#rankByUsage(
+			const { ordered: rankedSelectors, probes } = await this.#rankByUsage(
 				this.findRetryFallbackCandidates(role, currentSelector, undefined, options),
 				model =>
 					options?.excludeProvider !== model.provider &&
@@ -2967,42 +3036,31 @@ export class TurnRecovery {
 					if (!(error instanceof AIError.MissingApiKeyError)) throw error;
 				}
 				if (!apiKey) continue;
-				// Last read before the swap: the key is prepared, so nothing awaits between this and setModel.
-				if (cfgRetryUsageAwareFallback.get(this.#host.settings) && !(await this.#candidateHasUsageRoom(candidate)))
+				// A candidate inside its reserve margin is held back while any other entry has
+				// room; a usage-limit failure with no other entry left takes the reserved one.
+				const probe = cfgRetryUsageAwareFallback.get(this.#host.settings)
+					? (probes.get(selector) ?? (await this.#probeUsageRoom(candidate)))
+					: undefined;
+				const usageAdmitted = !probe || (await this.#candidateHasUsageRoom(candidate, undefined, probe));
+				if (!usageAdmitted) {
+					if (reserveFallbackAllowed && !reserved && probe?.health?.state === "reserve") {
+						reserved = { role, selector, candidate, apiKey, canRedeemFallbackCredit };
+					}
 					continue;
-				const previousEditMode = this.#host.resolveActiveEditMode();
-				const previousSystemPrompt = [...this.#host.agent.state.systemPrompt];
-				const previousTools = [...this.#host.agent.state.tools];
-				const applied = await this.applyRetryFallbackCandidate(role, selector, currentSelector, {
-					...options,
-					apiKey,
-					cause: failedTurnFallbackCause(failedMessage),
-				});
-				// Redemption replays the refused request's frozen `system` and `tools`. If the
-				// swap rebuilt either, the fallback model would be prompted with, and call tools
-				// through, a surface the agent no longer runs: send a fresh request instead.
-				const { systemPrompt, tools } = this.#host.agent.state;
-				const requestSurfaceUnchanged =
-					this.#host.resolveActiveEditMode() === previousEditMode &&
-					Bun.deepEquals(systemPrompt, previousSystemPrompt) &&
-					tools.length === previousTools.length &&
-					tools.every((tool, index) => tool === previousTools[index]);
-				if (
-					applied &&
-					options?.pinFallback === true &&
-					creditHandle !== undefined &&
-					canRedeemFallbackCredit &&
-					requestSurfaceUnchanged
-				) {
-					this.#activeFallbackCreditRedemption = {
-						targetSelector: `${candidate.provider}/${candidate.id}`,
-						handle: creditHandle,
-					};
 				}
-				return applied;
+				return applyCandidate(role, selector, candidate, apiKey, canRedeemFallbackCredit);
 			}
 		}
 
+		if (reserved) {
+			return applyCandidate(
+				reserved.role,
+				reserved.selector,
+				reserved.candidate,
+				reserved.apiKey,
+				reserved.canRedeemFallbackCredit,
+			);
+		}
 		return false;
 	}
 

@@ -498,6 +498,42 @@ describe("AgentSession retry fallback", () => {
 		expect(session.model?.provider).toBe("google");
 	});
 
+	it("falls back from a primary at reserve to the only fallback at reserve under auto policy", async () => {
+		stubUsageHealth(h.registry, () => reserveUsage());
+		const { session, requested, events } = h.fallback({
+			chains: [MINI],
+			settings: RESERVE_AUTO,
+		});
+
+		await turn(session, "Recover from reserve when every entry is inside reserve");
+
+		expect(events("retry_fallback_applied").map(event => event.to)).toEqual([MINI]);
+		expect(requested).toEqual([MINI]);
+		expect(sel(session.model!)).toBe(MINI);
+	});
+
+	it("walks a usage-limit failure onto a reserve entry when no other fallback has room", async () => {
+		stubUsageHealth(h.registry, (_provider, modelId) =>
+			modelId === bundled(MINI).id ? reserveUsage() : healthyUsage(),
+		);
+		const { session, requested, events } = h.fallback({
+			chains: [MINI],
+			settings: { ...RESERVE_AUTO, "retry.usageReservePct": 10 },
+			respond: {
+				[SONNET]: {
+					throw:
+						'429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your account\'s rate limit. Please try again later."}}',
+				},
+			},
+		});
+
+		await turn(session, "Recover from a usage limit onto the only remaining fallback");
+
+		expect(events("retry_fallback_applied").map(event => event.to)).toEqual([MINI]);
+		expect(requested).toEqual([SONNET, MINI]);
+		expect(sel(session.model!)).toBe(MINI);
+	});
+
 	/** Runs one overload recovery over `chain`, answering each provider's usage health from `healthOf`. */
 	async function recoverOverBudgetChain(
 		chain: Model[],

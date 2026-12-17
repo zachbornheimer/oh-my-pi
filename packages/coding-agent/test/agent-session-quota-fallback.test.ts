@@ -11,6 +11,7 @@ import {
 	turn,
 	useRetryFallbackHarness,
 } from "./helpers/retry-fallback-harness";
+import { healthyUsage, reserveUsage, stubUsageHealth } from "./helpers/retry-fallback-fixtures";
 
 const HOUR = 3_600_000;
 const GW_ANTHROPIC_SONNET = "gw/anthropic/claude-sonnet-5-5";
@@ -88,6 +89,23 @@ describe("quota-aware retry fallback", () => {
 		expect(second.events("retry_fallback_applied")).toEqual([
 			applied(GW_ANTHROPIC_FABLE, GW_XAI, "default", "Usage limit on gw/anthropic"),
 		]);
+	});
+
+	it("falls back to a reserve key when the primary key is blocked and every other key sits inside its reserve", async () => {
+		const registry = gatewayRegistry(h);
+		registry.quotaBlocks.block(GROUPS.anthropic, Date.now() + HOUR, { authoritative: true, reason: "daily limit" });
+		stubUsageHealth(registry, (_provider, modelId) =>
+			modelId === "xai-oauth/grok-4.7" ? reserveUsage() : healthyUsage(),
+		);
+		const run = gwSession(registry, "anthropic/claude-sonnet-5-5", {
+			chains: [GW_ANTHROPIC_FABLE, GW_XAI],
+			settings: { ...gateway, "retry.usageAwareFallback": true, "retry.usageReservePolicy": "auto" },
+		});
+
+		await turn(run.session, "Move off a blocked key even when the next key is at reserve");
+
+		expect(run.requested).toEqual([GW_XAI]);
+		expect(sel(run.session.model!)).toBe(GW_XAI);
 	});
 
 	it("remembers nothing about a key when the provider is not declared a gateway", async () => {
