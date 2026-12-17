@@ -2740,12 +2740,12 @@ export function alibabaTokenPlanModelManagerOptions(
 	});
 }
 
-export function vercelAiGatewayModelManagerOptions(config?: ProviderConfig): ModelManagerOptions<"anthropic-messages"> {
+export function vercelAiGatewayModelManagerOptions(config?: ProviderConfig): ModelManagerOptions<Api> {
 	const apiKey = config?.apiKey;
 	const gatewayUrl = (config?.baseUrl?.trim() || "https://ai-gateway.vercel.sh").replace(/\/+$/, "");
 	const catalogBaseUrl = gatewayUrl === "" || gatewayUrl.endsWith("/v1") ? gatewayUrl : `${gatewayUrl}/v1`;
 	const baseUrl = withoutV1Suffix(gatewayUrl);
-	return createOpenAICompatibleModelManagerOptions({
+	return createOpenAICompatibleModelManagerOptions<Api>({
 		api: "anthropic-messages",
 		providerId: "vercel-ai-gateway",
 		baseUrl: catalogBaseUrl,
@@ -2754,10 +2754,25 @@ export function vercelAiGatewayModelManagerOptions(config?: ProviderConfig): Mod
 		withoutBundledReferences: true,
 		skipPublishedEffortLadders: true,
 		discovery: { retryWithoutApiKeyOnUnauthorized: true },
-		filterModel: entry => Array.isArray(entry.tags) && entry.tags.includes("tool-use"),
+		filterModel: entry =>
+			entry.type === "embedding" || (Array.isArray(entry.tags) && entry.tags.includes("tool-use")),
 		mapModel: (entry, defaults) => {
 			const pricing = isRecord(entry.pricing) ? entry.pricing : {};
 			const rate = (key: string): number => (toNumber(pricing[key]) ?? 0) * 1_000_000;
+			if (entry.type === "embedding") {
+				return {
+					...defaults,
+					api: "openai-embeddings",
+					kind: "embedding",
+					baseUrl: catalogBaseUrl,
+					reasoning: false,
+					supportsTools: false,
+					input: ["text"],
+					cost: { input: rate("input"), output: 0, cacheRead: 0, cacheWrite: 0 },
+					contextWindow: toPositiveNumber(entry.context_window, null),
+					maxTokens: null,
+				};
+			}
 			const tags = Array.isArray(entry.tags) ? (entry.tags as string[]) : [];
 			const reportedMaxTokens = typeof entry.max_tokens === "number" ? entry.max_tokens : defaults.maxTokens;
 			const modelId = typeof entry.id === "string" ? entry.id : defaults.id;
