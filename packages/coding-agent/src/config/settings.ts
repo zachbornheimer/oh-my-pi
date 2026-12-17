@@ -2066,7 +2066,7 @@ export class Settings {
 				}
 				const recovered = this.#reloadRejected;
 				this.#reloadRejected = false;
-				this.#publishReload({ status: changedPaths.length || restart.size ? "applied" : "unchanged", changedPaths, restartRequiredPaths: [...restart], recovered }, fingerprint);
+				this.#publishReload({ status: changedPaths.length ? "applied" : "unchanged", changedPaths, restartRequiredPaths: [...restart], recovered }, fingerprint);
 				return;
 			}
 		} catch (error) {

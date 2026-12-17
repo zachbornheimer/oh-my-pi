@@ -1,6 +1,6 @@
 [tasks."test:config-reload"]
 description = "Transactional settings and request-boundary reload tests"
-run = "bun test packages/coding-agent/test/config/settings-reload.test.ts packages/coding-agent/test/settings-live-routing.test.ts packages/coding-agent/test/session/config-reload-session.test.ts packages/coding-agent/test/sdk-config-reload.test.ts packages/coding-agent/test/rpc-config-reload.test.ts"
+run = "bun test packages/coding-agent/test/config/settings-reload.test.ts packages/coding-agent/test/settings-live-routing.test.ts packages/coding-agent/test/session/config-reload-session.test.ts packages/coding-agent/test/sdk-config-reload.test.ts packages/coding-agent/test/rpc-config-reload.test.ts packages/coding-agent/src/session-config-reload.test.ts"
 
 [tasks."test:config-reload-regression"]
 description = "Settings and request consumers affected by configuration reload"

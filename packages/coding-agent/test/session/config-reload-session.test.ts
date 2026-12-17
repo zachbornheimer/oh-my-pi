@@ -151,6 +151,38 @@ describe("config reload at session request boundaries", () => {
 		expect(run.requested).toEqual([]);
 	});
 
+	it("restores literal provenance when navigating to a different branch in the same session", async () => {
+		const run = h.fallback({ roles: { slow: SONNET }, session: { modelRole: "slow" } });
+		await run.session.setModel(bundled(SONNET));
+		const literalLeaf = run.sessionManager.getLeafId()!;
+		run.sessionManager.appendCustomEntry("model-role-binding", { role: "slow", resolution: "old" });
+		// Restore the explicitly role-bound branch in the existing controls.
+		run.sessionManager.branch(run.sessionManager.getLeafId()!);
+		await turn(run.session, "role branch");
+		run.sessionManager.branch(literalLeaf);
+		run.settings.setModelRole("slow", HAIKU);
+		await turn(run.session, "literal branch");
+		expect(run.requested).toEqual([SONNET, SONNET]);
+	});
+
+	it("captures the installed role receipt before asynchronous model metadata refresh", async () => {
+		const run = h.fallback({ roles: { slow: SONNET }, session: { modelRole: "slow" } });
+		const registry = run.session.modelRegistry;
+		const refresh = registry.refreshSelectedModelMetadata.bind(registry);
+		let edited = false;
+		registry.refreshSelectedModelMetadata = async model => {
+			if (!edited && sel(model) === HAIKU) {
+				edited = true;
+				run.settings.setModelRole("slow", MINI);
+			}
+			return refresh(model);
+		};
+		run.settings.setModelRole("slow", HAIKU);
+		await turn(run.session, "install first edit");
+		await turn(run.session, "follow second edit");
+		expect(run.requested).toEqual([HAIKU, MINI]);
+	});
+
 	it("respects an explicit retry disable inside a captured prompt", async () => {
 		const run = h.fallback({ chains: [MINI], respond: model => {
 			run.session.setAutoRetryEnabled(false);

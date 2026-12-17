@@ -72,6 +72,17 @@ describe("Settings layer refresh", () => {
 		expect(await readYaml(box.configPath)).toMatchObject({ autoResume: true, futureOption: "next", temperature: 0.3 });
 	});
 
+	it("reports unchanged active state for a restart-only edit", async () => {
+		await writeConfig({ autoResume: false });
+		const settings = await init();
+		const results: unknown[] = [];
+		settings.onReloadResult(result => results.push(result));
+		await writeConfig({ autoResume: true });
+		await settings.reloadFromDisk();
+		expect(results.at(-1)).toMatchObject({ status: "unchanged", changedPaths: [], restartRequiredPaths: ["autoResume"] });
+		expect(settings.mirrorState().global.autoResume).toBe(false);
+	});
+
 	it("defers manual reload through overlays and lets only the last busy session adopt the newest candidate", async () => {
 		await writeConfig({ temperature: 0.1, modelRoles: { smol: "mock/first" } });
 		const settings = await init();

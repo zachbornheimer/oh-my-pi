@@ -160,6 +160,7 @@ export class ModelControls {
 	#modelRole: string | undefined;
 	#roleResolution: string | undefined;
 	#bindingSessionId: string;
+	#bindingBranchRevision = -1;
 
 	#restoreRoleBinding(role?: string | null): void {
 		const entry = this.#host.sessionManager.getBranch().findLast(
@@ -170,21 +171,23 @@ export class ModelControls {
 			: undefined;
 		this.#modelRole = (role === undefined ? stored?.role : role) ?? undefined;
 		this.#bindingSessionId = this.#host.sessionId();
+		this.#bindingBranchRevision = this.#host.sessionManager.branchNavigationRevision;
 		this.#roleResolution = role === undefined ? stored?.resolution : this.#roleFingerprint();
 	}
 
-	#roleFingerprint(): string | undefined {
-		if (!this.#modelRole) return undefined;
-		const resolved = this.resolveRoleModelWithThinking(this.#modelRole);
+	#roleFingerprint(role = this.#modelRole): string | undefined {
+		if (!role) return undefined;
+		const resolved = this.resolveRoleModelWithThinking(role);
 		return resolved.model
 			? JSON.stringify([formatModelStringWithRouting(resolved.model), resolved.explicitThinkingLevel, resolved.thinkingLevel])
 			: undefined;
 	}
 
-	#bindRole(role: string | undefined): void {
+	#bindRole(role: string | undefined, resolution?: string): void {
 		this.#modelRole = role;
 		this.#bindingSessionId = this.#host.sessionId();
-		this.#roleResolution = this.#roleFingerprint();
+		this.#bindingBranchRevision = this.#host.sessionManager.branchNavigationRevision;
+		this.#roleResolution = resolution ?? this.#roleFingerprint();
 		this.#host.sessionManager.appendCustomEntry("model-role-binding", {
 			role: role ?? null, resolution: this.#roleResolution,
 		});
@@ -192,7 +195,8 @@ export class ModelControls {
 
 	/** Reconcile at a new request boundary, never during a turn or its automatic retries. */
 	async reconcileRole(): Promise<void> {
-		if (this.#bindingSessionId !== this.#host.sessionId()) this.#restoreRoleBinding();
+		if (this.#bindingSessionId !== this.#host.sessionId() ||
+			this.#bindingBranchRevision !== this.#host.sessionManager.branchNavigationRevision) this.#restoreRoleBinding();
 		const role = this.#modelRole;
 		if (!role) return;
 		const resolved = this.resolveRoleModelWithThinking(role);
@@ -335,12 +339,14 @@ export class ModelControls {
 			throw new Error(`No API key for ${model.provider}/${model.id}`);
 		}
 
+		const selectedRole = options?.selector?.startsWith("@") ? options.selector.slice(1) : undefined;
+		const roleResolution = selectedRole ? this.#roleFingerprint(selectedRole) : undefined;
 		const targetModel = await this.#host.modelRegistry.refreshSelectedModelMetadata(model);
 
 		this.#host.modelRegistry.clearSuppressedSelector(formatModelStringWithRouting(targetModel));
 		this.#host.clearActiveRetryFallback();
 		await this.#host.setModelWithProviderSessionReset(targetModel);
-		this.#bindRole(options?.selector?.startsWith("@") ? options.selector.slice(1) : undefined);
+		this.#bindRole(selectedRole, roleResolution);
 		this.#host.sessionManager.appendModelChange(formatModelStringWithRouting(targetModel), role);
 		if (options?.persist) {
 			this.#host.settings.setModelRole(
