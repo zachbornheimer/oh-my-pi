@@ -36,7 +36,7 @@ export async function readConfigOverlay(filePath: string): Promise<Record<string
 	try {
 		parsed = YAML.parse(content);
 	} catch (error) {
-		throw new Error(`Failed to parse config overlay ${filePath}: ${String(error)}`);
+		throw new Error(`Failed to parse config overlay ${filePath}: ${String(error)}`, { cause: error });
 	}
 	if (parsed === null || parsed === undefined) return {};
 	if (!isRecord(parsed)) throw new Error(`Config overlay must be a YAML mapping: ${filePath}`);
