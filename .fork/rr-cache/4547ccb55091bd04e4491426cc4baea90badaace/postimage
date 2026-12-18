@@ -121,7 +121,6 @@ import { scheduler } from "node:timers/promises";
 import { writeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
 import { resolveModelCacheProviderId } from "@oh-my-pi/pi-catalog/provider-models";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { setAgentDir } from "@oh-my-pi/pi-utils";
 import { restoreEnvValue } from "./helpers/settings-test-state";
 
 const USAGE_AWARE = { "retry.usageAwareFallback": true };
