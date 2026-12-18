@@ -242,7 +242,7 @@ export class CredentialHealth implements HealthApi {
 				}
 				const remainingFraction = Math.max(0, 1 - Math.max(...usedFractions));
 				const entryReserve = resolveReserveFraction(entry);
-				const spareRunways = currentLimits
+				const spareRunways = limits
 					.map(limit => usagePace(limit, nowMs, entryReserve)?.spareRunwayHours)
 					.filter((hours): hours is number => hours !== undefined);
 				return {
