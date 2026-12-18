@@ -204,7 +204,10 @@ test("switching native checkbox notes saves the draft without checking either bo
 	const armNote = ui.node("editor", "input");
 	expect(armNote.parent).not.toBeNull();
 	expect(ui.get(list.id).c).toEqual([arm.id, armNote.parent!, leg.id, other.id]);
-	expect(ui.get(leg.id).p.detail).toEqual([{ s: "em", t: "repair" }]);
+	expect(ui.get(leg.id).p.detail).toEqual([
+		{ s: "dim", t: "  ✎ " },
+		{ s: "em", t: "repair" },
+	]);
 	ui.send({ ev: "edit", sf: ui.sf, id: armNote.id, from: 0, to: 0, len: 0, text: "spare", cursor: 5 });
 	model.action("save-note", note.id);
 	expect(model.note()?.line.text).toBe("spare");
@@ -213,7 +216,10 @@ test("switching native checkbox notes saves the draft without checking either bo
 	claimKeys.mockClear();
 	ui.send({ ev: "action", sf: ui.sf, id: armNote.id, act: "save-note" });
 	expect(claimKeys).not.toHaveBeenCalled();
-	expect(ui.get(arm.id).p.detail).toEqual([{ s: "em", t: "spare" }]);
+	expect(ui.get(arm.id).p.detail).toEqual([
+		{ s: "dim", t: "  ✎ " },
+		{ s: "em", t: "spare" },
+	]);
 	ui.send({ ev: "select", sf: ui.sf, id: list.id, item: ui.node("item", "o1").id });
 	ui.send({ ev: "activate", sf: ui.sf, id: list.id, item: ui.node("item", "o1").id });
 	expect(ui.node("item", "o1").p.icon).toBe("check");
