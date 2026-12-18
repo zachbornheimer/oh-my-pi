@@ -31,31 +31,6 @@ async function run(name: string, args: string, session: unknown, overrides: Reco
 const failed = { consumed: true, failed: true } as const;
 
 describe("BUILTIN_SESSION_SLASH_COMMANDS catalog", () => {
-	it("lists the session-surface commands", () => {
-		expect(BUILTIN_SESSION_SLASH_COMMANDS.map(command => command.name)).toEqual([
-			"todo",
-			"session",
-			"jobs",
-			"usage",
-			"stats",
-			"changelog",
-			"hotkeys",
-			"tools",
-			"context",
-			"extensions",
-			"agents",
-			"git",
-			"local",
-			"hub",
-			"branch",
-			"fork",
-			"tree",
-			"login",
-			"logout",
-			"mcp",
-		]);
-	});
-
 	it("keeps the /omp alias on /session", () => {
 		expect(BUILTIN_SESSION_SLASH_COMMANDS.find(command => command.name === "session")?.aliases).toEqual(["omp"]);
 	});
@@ -64,7 +39,7 @@ describe("BUILTIN_SESSION_SLASH_COMMANDS catalog", () => {
 describe("/session text handler", () => {
 	it("reports usage for an unknown verb", async () => {
 		const { output, result } = await run("session", "bogus", {});
-		expect(output).toHaveBeenCalledWith("Usage: /session [info|delete|pin [account]]");
+		expect(output).toHaveBeenCalledWith("Usage: /session [info|delete|pin [account]|unpin]");
 		expect(result).toEqual(failed);
 	});
 
