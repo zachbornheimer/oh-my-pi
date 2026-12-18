@@ -7,5 +7,5 @@ description = "Settings and request consumers affected by configuration reload"
 run = "bun test packages/coding-agent/test/session/agent-session-live-settings.test.ts packages/coding-agent/test/agent-session-retry-fallback.test.ts packages/coding-agent/test/retry-fallback.test.ts"
 
 [tasks."check:config-reload"]
-description = "Lint the configuration reload implementation"
-run = "bun x oxlint packages/coding-agent/src/config/settings.ts packages/coding-agent/src/config/registry.ts packages/coding-agent/src/session-config-reload.ts packages/coding-agent/src/sdk.ts packages/coding-agent/src/session/model-controls.ts packages/coding-agent/src/session/turn-recovery.ts packages/coding-agent/src/session/agent-session.ts packages/coding-agent/test/sdk-config-reload.test.ts"
+description = "Lint the configuration reload implementation and notice fixtures"
+run = "bun x oxlint packages/coding-agent/src/config/settings.ts packages/coding-agent/src/config/registry.ts packages/coding-agent/src/session-config-reload.ts packages/coding-agent/src/session-config-reload.test.ts packages/coding-agent/src/sdk.ts packages/coding-agent/src/session/model-controls.ts packages/coding-agent/src/session/turn-recovery.ts packages/coding-agent/src/session/agent-session.ts packages/coding-agent/test/sdk-config-reload.test.ts"

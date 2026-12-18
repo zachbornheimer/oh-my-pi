@@ -2,7 +2,7 @@ import type { Settings, SettingsReloadResult } from "./config/settings";
 
 /** Session-facing report of an already validated Settings transaction. Never renders setting values except model roles. */
 export function configReloadNotice(
-	settings: Settings,
+	settings: Pick<Settings, "getModelRoles">,
 	result: SettingsReloadResult,
 	previousRoles?: Readonly<Record<string, string | undefined>>,
 ): { level: "info" | "warning" | "error"; message: string } | undefined {
@@ -14,9 +14,10 @@ export function configReloadNotice(
 	const parts: string[] = [];
 	if (result.changedPaths.length > 0) {
 		const roles = Object.entries(settings.getModelRoles())
-			.filter(([role, selector]) =>
-				previousRoles?.[role] !== selector &&
-				result.changedPaths.some(key => key === "modelRoles" || key === `modelRoles.${role}`),
+			.filter(
+				([role, selector]) =>
+					previousRoles?.[role] !== selector &&
+					result.changedPaths.some(key => key === "modelRoles" || key === `modelRoles.${role}`),
 			)
 			.map(([role, selector]) => `@${role} → ${selector}`);
 		parts.push(roles.length > 0 ? `Config reloaded: ${roles.join("; ")}` : "Config reloaded");

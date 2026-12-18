@@ -1,13 +1,15 @@
 import { describe, expect, it } from "bun:test";
+import type { Settings, SettingsReloadResult } from "./config/settings";
 import { configReloadNotice } from "./session-config-reload";
 
-type Notice = { level: "info" | "warning" | "error"; message: string } | undefined;
+type Notice = ReturnType<typeof configReloadNotice>;
+type AppliedReloadResult = Exclude<SettingsReloadResult, { status: "rejected" }> & { status: "applied" };
 
-function noticeFor(roles: Record<string, unknown>, result: Record<string, unknown>): Notice {
-	return configReloadNotice({ getModelRoles: () => roles } as never, result as never);
+function noticeFor(roles: ReturnType<Settings["getModelRoles"]>, result: SettingsReloadResult): Notice {
+	return configReloadNotice({ getModelRoles: () => roles }, result);
 }
 
-function applied(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+function applied(overrides: Partial<AppliedReloadResult> = {}): AppliedReloadResult {
 	return {
 		status: "applied",
 		changedPaths: [],
@@ -24,6 +26,9 @@ describe("configReloadNotice", () => {
 				{ default: "anthropic/claude" },
 				{
 					status: "rejected",
+					changedPaths: [],
+					restartRequiredPaths: [],
+					recovered: false,
 					error: { file: "/home/user/.omp/config.yml", line: 12, message: "invalid yaml" },
 				},
 			);
@@ -39,6 +44,9 @@ describe("configReloadNotice", () => {
 				{},
 				{
 					status: "rejected",
+					changedPaths: [],
+					restartRequiredPaths: [],
+					recovered: false,
 					error: { file: "/home/user/.omp/config.yml", message: "unreadable" },
 				},
 			);
@@ -54,6 +62,9 @@ describe("configReloadNotice", () => {
 				{},
 				{
 					status: "rejected",
+					changedPaths: [],
+					restartRequiredPaths: [],
+					recovered: false,
 					error: { file: "config.yml", line: 0, message: "bad" },
 				},
 			);
@@ -69,9 +80,10 @@ describe("configReloadNotice", () => {
 				{ default: "model/a" },
 				{
 					status: "rejected",
-					error: { file: "config.yml", line: 3, message: "bad" },
 					changedPaths: ["modelRoles"],
 					restartRequiredPaths: ["theme"],
+					recovered: false,
+					error: { file: "config.yml", line: 3, message: "bad" },
 				},
 			);
 
@@ -89,11 +101,14 @@ describe("configReloadNotice", () => {
 						reads++;
 						return { default: "model/a" };
 					},
-				} as never,
+				},
 				{
 					status: "rejected",
+					changedPaths: [],
+					restartRequiredPaths: [],
+					recovered: false,
 					error: { file: "config.yml", message: "bad" },
-				} as never,
+				},
 			);
 
 			expect(notice?.level).toBe("error");
@@ -109,8 +124,8 @@ describe("configReloadNotice", () => {
 					reads++;
 					return { default: "model/a" };
 				},
-			} as never,
-			{ status: "deferred" } as never,
+			},
+			{ status: "deferred", changedPaths: [], restartRequiredPaths: [], recovered: false },
 		);
 
 		expect(notice).toBeUndefined();
@@ -163,10 +178,7 @@ describe("configReloadNotice", () => {
 
 		it("does not duplicate a role matched by both the parent and leaf paths", () => {
 			expect(
-				noticeFor(
-					{ default: "opus" },
-					applied({ changedPaths: ["modelRoles", "modelRoles.default"] }),
-				),
+				noticeFor({ default: "opus" }, applied({ changedPaths: ["modelRoles", "modelRoles.default"] })),
 			).toEqual({
 				level: "info",
 				message: "Config reloaded: @default → opus.",
@@ -174,22 +186,14 @@ describe("configReloadNotice", () => {
 		});
 
 		it("falls back to a generic reload when the changed role is absent from effective roles", () => {
-			expect(
-				noticeFor(
-					{ default: "opus" },
-					applied({ changedPaths: ["modelRoles.removed"] }),
-				),
-			).toEqual({
+			expect(noticeFor({ default: "opus" }, applied({ changedPaths: ["modelRoles.removed"] }))).toEqual({
 				level: "info",
 				message: "Config reloaded.",
 			});
 		});
 
-
 		it("reports restart-required paths as a warning", () => {
-			expect(
-				noticeFor({}, applied({ restartRequiredPaths: ["theme", "keybindings"] })),
-			).toEqual({
+			expect(noticeFor({}, applied({ restartRequiredPaths: ["theme", "keybindings"] }))).toEqual({
 				level: "warning",
 				message: "Restart required: theme, keybindings.",
 			});
@@ -218,21 +222,14 @@ describe("configReloadNotice", () => {
 		});
 
 		it("prefers the reloaded message over recovery when paths also changed", () => {
-			expect(
-				noticeFor({}, applied({ changedPaths: ["theme"], recovered: true })),
-			).toEqual({
+			expect(noticeFor({}, applied({ changedPaths: ["theme"], recovered: true }))).toEqual({
 				level: "info",
 				message: "Config reloaded.",
 			});
 		});
 
 		it("combines recovery with restart-required paths as a warning", () => {
-			expect(
-				noticeFor(
-					{},
-					applied({ recovered: true, restartRequiredPaths: ["theme"] }),
-				),
-			).toEqual({
+			expect(noticeFor({}, applied({ recovered: true, restartRequiredPaths: ["theme"] }))).toEqual({
 				level: "warning",
 				message: "Config valid again. Restart required: theme.",
 			});
