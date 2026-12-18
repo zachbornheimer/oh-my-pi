@@ -194,14 +194,16 @@ test("switching native checkbox notes saves the draft without checking either bo
 	ui.send({ ev: "action", sf: ui.sf, id: leg.id, act: menu[0]! });
 	const note = ui.node("editor", "input");
 	ui.send({ ev: "edit", sf: ui.sf, id: note.id, from: 0, to: 0, len: 0, text: "repair", cursor: 6 });
-	expect(ui.get(list.id).c).toEqual([arm.id, leg.id, note.parent, other.id]);
+	expect(note.parent).not.toBeNull();
+	expect(ui.get(list.id).c).toEqual([arm.id, leg.id, note.parent!, other.id]);
 	expect(ui.get(leg.id).p.actions).toBeUndefined();
 	expect(ui.get(arm.id).p.actions).toEqual({ menu: ["note"] });
 
 	// Another note's cue can arrive before the old editor's outside action.
 	ui.send({ ev: "action", sf: ui.sf, id: arm.id, act: "note" });
 	const armNote = ui.node("editor", "input");
-	expect(ui.get(list.id).c).toEqual([arm.id, armNote.parent, leg.id, other.id]);
+	expect(armNote.parent).not.toBeNull();
+	expect(ui.get(list.id).c).toEqual([arm.id, armNote.parent!, leg.id, other.id]);
 	expect(ui.get(leg.id).p.detail).toEqual([{ s: "em", t: "repair" }]);
 	ui.send({ ev: "edit", sf: ui.sf, id: armNote.id, from: 0, to: 0, len: 0, text: "spare", cursor: 5 });
 	model.action("save-note", note.id);
@@ -244,7 +246,8 @@ test.each([
 	const open = (option: number) => {
 		ui.send({ ev: "action", sf: ui.sf, id: before[option]!, act: "note" });
 		const editor = ui.node("editor", "input");
-		expect(ui.get(list.id).c).toEqual([...before.slice(0, option + 1), editor.parent, ...before.slice(option + 1)]);
+		expect(editor.parent).not.toBeNull();
+		expect(ui.get(list.id).c).toEqual([...before.slice(0, option + 1), editor.parent!, ...before.slice(option + 1)]);
 		expect(ui.surface().focus).toBe(editor.id);
 		return editor;
 	};
