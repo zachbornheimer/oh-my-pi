@@ -137,7 +137,7 @@ describe("configuration reload over the public RPC entrypoint", () => {
 		} finally {
 			child.kill();
 			await child.exited;
-			await lines.return?.();
+			await lines.return?.(undefined);
 			server.stop(true);
 		}
 	}, 20000);

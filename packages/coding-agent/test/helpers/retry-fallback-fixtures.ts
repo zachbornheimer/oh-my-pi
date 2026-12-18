@@ -1,6 +1,9 @@
 import * as path from "node:path";
 import { expect, vi } from "bun:test";
-import type { Agent } from "@oh-my-pi/pi-agent-core";
+import type { Agent, AgentTool } from "@oh-my-pi/pi-agent-core";
+import { type } from "@oh-my-pi/omptype";
+import type { ToolCall } from "@oh-my-pi/pi-ai";
+import { fixedAdvisorTools } from "./agent-session-setup";
 import type { Api, AssistantMessage, Context, FetchImpl, Message, Model, ModelUsageHealth } from "@oh-my-pi/pi-ai";
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
@@ -22,6 +25,10 @@ import {
 	type FallbackRun,
 	type FallbackSetup,
 	GPT4O,
+	emptyUsage,
+	HAIKU,
+	FLASH,
+	type Reply,
 	MINI,
 	type Responder,
 	type RetryFallbackHarness,
@@ -313,6 +320,95 @@ export function expectSingleNativeReplay(advisor: Agent, context: Context) {
 
 export const ADVISOR_HIGH = `${SONNET}:high`;
 
+export const ADVISOR_QUOTA_1S =
+	"Devin stream error failed_precondition: Your daily usage quota has been exhausted. Your quota will reset after 1s.";
+
+export function readLoopAdvisorRun(h: RetryFallbackHarness, flash: Reply[]) {
+	vi.spyOn(h.authStorage.limits, "markReached").mockResolvedValue({ switched: false });
+	const { tool, moves } = clockTool(frozenClock(), "read");
+	const run = advisorRun(h, {
+		chains: { advisor: [FLASH] },
+		roles: { advisor: ADVISOR_HIGH },
+		respond: { [SONNET]: [{ throw: ADVISOR_QUOTA_1S }], [FLASH]: flash },
+		session: { advisorTools: fixedAdvisorTools(tool) },
+	});
+	return { ...run, moves };
+}
+
+export function registryOf(tools: AgentTool[]): Map<string, AgentTool> {
+	return new Map(tools.map(tool => [tool.name, tool]));
+}
+
+export function frozenClock(): (ms: number) => void {
+	let now = Date.now();
+	vi.spyOn(Date, "now").mockImplementation(() => now);
+	return ms => {
+		now += ms;
+	};
+}
+
+export function clockTool(advance: (ms: number) => void, name = "wait") {
+	const toolSchema = type({ ms: type("number") });
+	const moves: number[] = [];
+	const tool: AgentTool<typeof toolSchema, { ms: number }> = {
+		name,
+		label: "Wait",
+		description: "Let time pass",
+		parameters: toolSchema,
+		async execute(_toolCallId, params) {
+			advance(params.ms);
+			moves.push(params.ms);
+			return { content: [{ type: "text", text: `waited ${params.ms}ms` }], details: params };
+		},
+	};
+	return { tool, moves };
+}
+
+export function finishedReply(model: Model<Api>, fields: Partial<AssistantMessage>): AssistantMessageEventStream {
+	const message: AssistantMessage = {
+		role: "assistant",
+		content: [],
+		api: model.api,
+		provider: model.provider,
+		model: model.id,
+		usage: emptyUsage(),
+		stopReason: "stop",
+		timestamp: Date.now(),
+		...fields,
+	};
+	const stream = new AssistantMessageEventStream();
+	stream.push({ type: "start", partial: message });
+	stream.push({ type: "done", reason: message.stopReason === "length" ? "length" : "stop", message });
+	stream.end();
+	return stream;
+}
+export function waitCall(ms: number, name = "wait"): ToolCall {
+	return { type: "toolCall", id: `${name}-${ms}`, name, arguments: { ms } };
+}
+
+export async function primedFallback(
+	h: RetryFallbackHarness,
+	reply: (run: FallbackRun, model: Model<Api>, advance: (ms: number) => void) => Reply,
+	setup: { fallback?: string; settings?: Readonly<Record<string, unknown>>; tools?: AgentTool[] } = {},
+): Promise<FallbackRun> {
+	const advance = frozenClock();
+	const fallback = setup.fallback ?? HAIKU;
+	const run: FallbackRun = h.fallback({
+		chains: [fallback],
+		settings: { "retry.fallbackRevertPolicy": "cooldown-expiry", "retry.maxRetries": 1, ...setup.settings },
+		agent: { state: { tools: setup.tools ?? [] } },
+		session: { toolRegistry: registryOf(setup.tools ?? []) },
+		respond: (model, { attempt }) => {
+			if (sel(model) === SONNET) return attempt === 0 ? RATE_LIMITED : { content: ["answer"] };
+			return attempt === 1 ? reply(run, model, advance) : { content: ["answer"] };
+		},
+	});
+	await turn(run.session, "Fall back inside the primary's cooldown");
+	expect(run.requested).toEqual([SONNET, fallback]);
+	expect(sel(run.session.model!)).toBe(fallback);
+	return run;
+}
+
 // --- Prompt worlds ----------------------------------------------------------------------------
 
 /** SONNET→MINI fallback whose rebuilt system prompt is `render(run)`, counting rebuilds after the initial render. */
@@ -334,7 +430,7 @@ export async function promptRenderingFallback(
 			},
 		},
 	});
-	await run.session.refreshBaseSystemPrompt();
+	await run.session.proposeHeadRefresh();
 	stats.promptRebuilds = 0;
 	return { ...run, stats };
 }
