@@ -6784,7 +6784,12 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			// Live skills/commands discovery settings: rediscover skills and file slash
 			// commands, rebuild the prompt, and notify command pickers (TUI/RPC/ACP).
 			// `disabledProviders` gates provider sources.
-			cfgSkillsAndCommandsDiscovery.listen(session, () => session.refreshSkillsAndCommands());
+			combine({
+				skills: cfgSkills,
+				commandsClaudeProject: cfgCommandsEnableClaudeProject,
+				commandsOpencodeProject: cfgCommandsEnableOpencodeProject,
+				disabledProviders: cfgDisabledProviders,
+			}).listen(session, () => session.refreshSkillsAndCommands());
 			// Project scope: extensions and file custom tools follow the session cwd (`/move`,
 			// cross-project resume) and the live `extensions` / `disabledExtensions` / `enabledExtensions` settings.
 			// A governed extension whose source leaves the rediscovered set is suspended
@@ -7042,13 +7047,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 					// AgentSession.dispose() would otherwise set its guards.
 					session.beginDispose();
 					if (agentKind === "main") {
-						// Live skills/commands discovery settings: rediscover skills and file slash commands.
-						combine({
-							skills: cfgSkills,
-							commandsClaudeProject: cfgCommandsEnableClaudeProject,
-							commandsOpencodeProject: cfgCommandsEnableOpencodeProject,
-							disabledProviders: cfgDisabledProviders,
-						}).listen(session, () => session.refreshSkillsAndCommands());
 						// Top-level teardown owns the global agent lifecycle: park timers,
 						// adopted subagent sessions, revivers. Tear it down while shared
 						// resources (kernels, MCP, LSP) are still live. Subagent disposal
