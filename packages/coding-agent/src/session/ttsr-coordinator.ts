@@ -28,12 +28,7 @@ import ttsrToolReminderTemplate from "../prompts/system/ttsr-tool-reminder.md" w
 import ttsrWarningTemplate from "../prompts/system/ttsr-warning.md" with { type: "text" };
 import type { AgentSessionEvent } from "./agent-session-events";
 import { escapeHarnessTags } from "./harness-tags";
-import {
-	displayRulePath,
-	extractToolCallId,
-	formatAbortReason,
-	matchedExcerpts,
-} from "./ttsr-coordinator.owner";
+import { displayRulePath, extractToolCallId, formatAbortReason, matchedExcerpts } from "./ttsr-coordinator.owner";
 import type { SessionManager } from "./session-manager";
 import { TtsrToolInspector } from "./ttsr-outputs";
 
@@ -458,7 +453,6 @@ export class TtsrCoordinator {
 		this.#resumeResolve = resolve;
 	}
 
-
 	/**
 	 * Renders the pending rules with `template`. The template must describe the
 	 * real lifecycle: the abort path interrupts the output, the deferred path
@@ -485,7 +479,6 @@ export class TtsrCoordinator {
 		this.#pendingExcerpts = {};
 		return { content, rules, matched };
 	}
-
 
 	#addPendingInjections(rules: Rule[], context: TtsrMatchContext): void {
 		const seen = new Set(this.#pendingInjections.map(rule => rule.name));
@@ -516,14 +509,6 @@ export class TtsrCoordinator {
 		for (const ruleName of ruleNames) {
 			if (this.#deferredReservations.get(ruleName) === deliveryId) this.#deferredReservations.delete(ruleName);
 		}
-	}
-
-	#extractToolCallId(matchContext: TtsrMatchContext): string | undefined {
-		if (matchContext.source !== "tool") return undefined;
-		const key = matchContext.streamKey;
-		if (typeof key !== "string" || !key.startsWith("toolcall:")) return undefined;
-		const id = key.slice("toolcall:".length);
-		return id.length > 0 ? id : undefined;
 	}
 
 	/**
