@@ -3,8 +3,14 @@ import type { Rule } from "../capability/rule";
 import { TtsrManager } from "./ttsr";
 
 function rule(name: string, overrides: Partial<Rule> = {}): Rule {
-	return { name, path: `${name}.md`, content: "Avoid forbidden output", condition: ["FORBIDDEN"],
-		_source: { provider: "test", providerName: "test", path: `${name}.md`, level: "project" }, ...overrides };
+	return {
+		name,
+		path: `${name}.md`,
+		content: "Avoid forbidden output",
+		condition: ["FORBIDDEN"],
+		_source: { provider: "test", providerName: "test", path: `${name}.md`, level: "project" },
+		...overrides,
+	};
 }
 const text = { source: "text" } as const;
 

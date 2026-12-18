@@ -5,9 +5,14 @@ import { TtsrManager } from "../export/ttsr";
 import { TtsrCoordinator, type TtsrCoordinatorHost } from "./ttsr-coordinator";
 
 function setup(interruptMode: "never" | "always" = "never") {
-	const guard: Rule = { name: "bridge-guard", path: "/tmp/bridge-guard.md", content: "Do not emit FORBIDDEN",
-		condition: ["FORBIDDEN"], scope: ["tool"],
-		_source: { provider: "test", providerName: "test", path: "/tmp/bridge-guard.md", level: "project" } };
+	const guard: Rule = {
+		name: "bridge-guard",
+		path: "/tmp/bridge-guard.md",
+		content: "Do not emit FORBIDDEN",
+		condition: ["FORBIDDEN"],
+		scope: ["tool"],
+		_source: { provider: "test", providerName: "test", path: "/tmp/bridge-guard.md", level: "project" },
+	};
 	const manager = new TtsrManager({ interruptMode });
 	manager.addRule(guard);
 	const host = {
@@ -40,7 +45,10 @@ describe("TTSR bridged tool delivery contract", () => {
 		expect(manager.getInjectedRuleNames()).toEqual([]);
 		coordinator.onTurnEnd();
 		const delivered = coordinator.afterBridgedToolCall("call", result);
-		expect(delivered?.content[0]).toMatchObject({ type: "text", text: expect.stringContaining("Do not emit FORBIDDEN") });
+		expect(delivered?.content[0]).toMatchObject({
+			type: "text",
+			text: expect.stringContaining("Do not emit FORBIDDEN"),
+		});
 		expect(delivered?.content.slice(1)).toEqual(result.content);
 		expect(delivered?.details).toBe(result.details);
 		expect(result.content).toEqual([{ type: "text", text: "original result" }]);
@@ -52,7 +60,11 @@ describe("TTSR bridged tool delivery contract", () => {
 		const { coordinator } = setup();
 		await coordinator.beforeBridgedToolCall("call", tool, "FORBIDDEN");
 		const addAdditionalContext = vi.fn();
-		expect(coordinator.afterBridgedToolCall("call", result, { addAdditionalContext } as Parameters<TtsrCoordinator["afterBridgedToolCall"]>[2])).toBeUndefined();
+		expect(
+			coordinator.afterBridgedToolCall("call", result, { addAdditionalContext } as Parameters<
+				TtsrCoordinator["afterBridgedToolCall"]
+			>[2]),
+		).toBeUndefined();
 		expect(addAdditionalContext).toHaveBeenCalledWith(expect.stringContaining("Do not emit FORBIDDEN"));
 		expect(result.content).toEqual([{ type: "text", text: "original result" }]);
 	});
@@ -64,7 +76,9 @@ describe("TTSR bridged tool delivery contract", () => {
 		expect(coordinator.afterBridgedToolCall("cancelled", result)).toBeUndefined();
 		expect(manager.getInjectedRuleNames()).toEqual([]);
 		await coordinator.beforeBridgedToolCall("next", tool, "FORBIDDEN");
-		expect(coordinator.afterBridgedToolCall("next", result)?.content[0]).toMatchObject({ text: expect.stringContaining("Do not emit FORBIDDEN") });
+		expect(coordinator.afterBridgedToolCall("next", result)?.content[0]).toMatchObject({
+			text: expect.stringContaining("Do not emit FORBIDDEN"),
+		});
 	});
 
 	it("does not leak raw argument buffers from a completed bridge into the next call", async () => {

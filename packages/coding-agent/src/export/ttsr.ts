@@ -33,7 +33,14 @@ import {
 	type TtsrOutput,
 } from "./ttsr.owner";
 
-export { JUDGED_CONTENT_MAX_TOKENS, JUDGED_RULE_THRESHOLD, jevPrefix, judgeRules, type JudgedCandidate, type TtsrOutput };
+export {
+	JUDGED_CONTENT_MAX_TOKENS,
+	JUDGED_RULE_THRESHOLD,
+	jevPrefix,
+	judgeRules,
+	type JudgedCandidate,
+	type TtsrOutput,
+};
 
 export type TtsrMatchSource = "text" | "thinking" | "tool";
 
@@ -65,8 +72,6 @@ export interface TtsrCheckOptions {
 	 */
 	deferredOnly?: boolean;
 }
-
-
 
 interface TtsrScope {
 	allowText: boolean;
