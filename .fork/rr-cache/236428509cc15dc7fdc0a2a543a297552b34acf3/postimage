@@ -244,13 +244,10 @@ function choiceControls(model: HtmlFormModel, index: number, field: ChoiceField)
 	const items: JSXNode[] = [];
 	for (const [i, option] of field.options.entries()) {
 		const checked = answer.checked.has(i);
-		// Any option takes a note, chosen or not: a remark on what it proposes. The one being written shows in its editor.
 		const editing = noting?.option === i;
 		const saved = editing ? undefined : answer.notes.get(i);
-		const detail: TspSpan[] | undefined =
-			saved === undefined
-				? undefined
-				: [{ s: "dim", t: "  ✎ " }, ...(chipSpans(answer.noteDocuments.get(i), "em") ?? [{ s: "em", t: saved }])];
+		const detail =
+			saved === undefined ? undefined : (chipSpans(answer.noteDocuments.get(i), "em") ?? [{ s: "em", t: saved }]);
 		items.push(
 			<item
 				key={`o${i}`}
