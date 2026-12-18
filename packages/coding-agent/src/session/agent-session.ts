@@ -1837,10 +1837,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return this.rawSseDebugBuffer.toRawText();
 	}
 
-	#beforeRequest: AgentSessionConfig["beforeRequest"];
+	readonly #configReloadLease = {};
 
 	async #prepareRequestBoundary(): Promise<void> {
-		await this.#beforeRequest?.();
+		this.settings.setReloadDeferred(true, this.#configReloadLease);
+		await this.settings.flushPendingReload(this.#configReloadLease);
 		await this.#models.reconcileRole();
 		this.#recovery.captureRequestPolicy();
 	}
@@ -1897,6 +1898,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// finishing has its bracket reset by it and ends here.
 		if (epoch === this.#inFlightEpoch) this.#promptInFlightCount = Math.max(0, this.#promptInFlightCount - 1);
 		if (this.#promptInFlightCount !== 0) return;
+		this.#releaseIdleConfigReloadLease();
 		this.yieldQueue.requestIdleFlush();
 		this.#releasePowerAssertion();
 		this.#endComputerTurn();
@@ -1912,6 +1914,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#settleInFlight();
 	}
 
+	#releaseIdleConfigReloadLease(): void {
+		// Preflight may settle without agent_start (and therefore without an idle event).
+		// An older aborted setup must not release a successor's or a paused run's lease.
+		if (!this.#runActive && !this.isStreaming) {
+			this.settings.setReloadDeferred(false, this.#configReloadLease);
+		}
+	}
 	#wakeInFlightDrainWaiters(): void {
 		this.#projectMoveWake?.();
 		for (const wake of this.#inFlightDrainWaiters) wake();
@@ -2600,6 +2609,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#inFlightEpoch++;
 		this.#promptInFlightCount = 0;
 		this.#clientPromptInFlightCount = 0;
+		this.#releaseIdleConfigReloadLease();
 		this.yieldQueue.requestIdleFlush();
 		this.#releasePowerAssertion();
 		this.#endComputerTurn();
@@ -2933,7 +2943,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			emit: event => this.#emit(event),
 			emitSessionEvent: event => this.#emitSessionEvent(event),
 		};
-		this.#beforeRequest = config.beforeRequest;
+		this.addDisposer(() => this.settings.setReloadDeferred(false, this.#configReloadLease));
 		this.#models = new ModelControls(modelControlsHost, {
 			modelRole: config.modelRole,
 			scopedModels: config.scopedModels,
@@ -4972,6 +4982,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	}
 
 	#emitRunState(state: "running" | "idle"): void {
+		this.settings.setReloadDeferred(state === "running" || this.isStreaming, this.#configReloadLease);
 		this.#invalidateOwnerWake();
 		if (state === "idle") this.#runStartedAt = undefined;
 		else this.#runStartedAt ??= Date.now();

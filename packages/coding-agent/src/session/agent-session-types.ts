@@ -211,8 +211,6 @@ export interface AgentSessionConfig {
 	settings: Settings;
 	/** Explicit role provenance; null pins a literal model, undefined restores stored provenance. */
 	modelRole?: string | null;
-	/** Drain staged settings after reserving a request, before role reconciliation and retry capture. */
-	beforeRequest?: () => void | Promise<void>;
 	/**
 	 * Live extension-root policy inherited from the owning session. Subagents use
 	 * this provider so explicit roots, discovery mode, configured roots, and

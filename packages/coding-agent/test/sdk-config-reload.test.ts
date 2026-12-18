@@ -106,6 +106,83 @@ describe("SDK configuration reload", () => {
 		expect(cfgTemperature.get(settings)).toBe(0.7);
 	});
 
+	it.each(["credentials", "role", "cost-cap", "abort"] as const)(
+		"releases a %s preflight lease for this session and a Settings-sharing session",
+		async failure => {
+			const { session, settings, config } = await start("role");
+			const sibling = await kit!.start({ settings, model: first.model, cacheWarming: "off" });
+			sibling.agent.streamFn = first.stream;
+			if (failure === "credentials") {
+				vi.spyOn(kit!.modelRegistry, "getApiKey").mockResolvedValue(undefined);
+				await expect(session.prompt("rejected")).rejects.toThrow("No API key");
+			} else if (failure === "role") {
+				await Bun.write(config, "modelRoles:\n  slow: mock/unavailable\n");
+				await settings.reloadFromDisk();
+				await expect(session.prompt("rejected")).rejects.toThrow("Model role @slow is unavailable");
+			} else if (failure === "cost-cap") {
+				vi.spyOn(session.costGate, "check").mockReturnValue({ spent: 1, cap: 1, message: "Cost cap reached" });
+				await session.prompt("refused");
+			} else {
+				const entered = Promise.withResolvers<void>();
+				const release = Promise.withResolvers<void>();
+				vi.spyOn(kit!.modelRegistry, "getApiKey").mockImplementation(async () => {
+					entered.resolve();
+					await release.promise;
+					return "test-key";
+				});
+				const pending = session.prompt("dropped");
+				await entered.promise;
+				await session.abort();
+				release.resolve();
+				await pending;
+			}
+			vi.restoreAllMocks();
+			vi.spyOn(kit!.modelRegistry, "getAvailable").mockReturnValue([first.model, second.model]);
+			vi.spyOn(kit!.modelRegistry, "getAll").mockReturnValue([first.model, second.model]);
+			vi.spyOn(kit!.modelRegistry, "getApiKey").mockResolvedValue("test-key");
+			await Bun.write(config, `modelRoles:\n  slow: ${selector(first.model.id)}\ntemperature: 0.7\n`);
+			await settings.reloadFromDisk();
+			expect(cfgTemperature.get(settings)).toBe(0.7);
+			await sibling.prompt("sibling adopts reload");
+			await sibling.waitForIdle();
+			await session.prompt("rejected session recovers");
+			await session.waitForIdle();
+			expect(cfgTemperature.get(session.settings)).toBe(0.7);
+			expect(cfgTemperature.get(sibling.settings)).toBe(0.7);
+		},
+	);
+
+	it("does not release an active session's lease when a sharing session rejects preflight", async () => {
+		const { session, settings, config } = await start("role");
+		const sibling = await kit!.start({ settings, model: first.model, cacheWarming: "off" });
+		const opened = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		session.agent.streamFn = createMockModel({
+			provider: "mock",
+			id: first.model.id,
+			handler: async () => {
+				opened.resolve();
+				await finish.promise;
+				return { content: ["done"] };
+			},
+		}).stream;
+		const pending = session.prompt("active request");
+		try {
+			await opened.promise;
+			vi.spyOn(sibling.costGate, "check").mockReturnValue({ spent: 1, cap: 1, message: "Cost cap reached" });
+			await sibling.prompt("refused");
+			await Bun.write(config, `modelRoles:\n  slow: ${selector(first.model.id)}\ntemperature: 0.8\n`);
+			await settings.reloadFromDisk();
+			expect(cfgTemperature.get(settings)).toBe(0.1);
+		} finally {
+			finish.resolve();
+			await pending;
+		}
+		await session.waitForIdle();
+		await settings.flushPendingReload();
+		expect(cfgTemperature.get(settings)).toBe(0.8);
+	});
+
 	it("keeps the last valid configuration after an atomic invalid replacement and recovers", async () => {
 		const { session, settings, config } = await start("role");
 		await Bun.write(`${config}.new`, "modelRoles: [\n");
