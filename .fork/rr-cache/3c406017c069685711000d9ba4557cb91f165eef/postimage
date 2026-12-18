@@ -188,7 +188,6 @@ export async function compressFilesInPlace(
 	candidates: CompressCandidate[],
 	method: CompressMethod,
 	transcripts: ReadonlySet<string>,
-	profile?: string,
 ): Promise<CompressBatchResult> {
 	const result: CompressBatchResult = { compressed: 0, allocatedAfter: 0, errors: [] };
 	// Session transcripts are exclusively in Neon; only filesystem artifacts are eligible.
