@@ -96,9 +96,24 @@ export function classifySettingReload(id: string): SettingReloadClass {
 	if (!setting) return "restart-required";
 	if (setting.definition.reload) return setting.definition.reload;
 	const within = (prefix: string) => id === prefix || id.startsWith(`${prefix}.`);
-	if (["modelRoles", "modelPresets", "retry", "task.agentModelOverrides", "defaultThinkingLevel", "compaction"].some(within))
+	if (
+		["modelRoles", "modelPresets", "retry", "task.agentModelOverrides", "defaultThinkingLevel", "compaction"].some(
+			within,
+		)
+	)
 		return "next-request";
-	if (["temperature", "theme", "symbolPreset", "tui", "edit", "providers.maxInFlightRequests", "auth.accountPolicies", "auth.unpausedProviders"].some(within))
+	if (
+		[
+			"temperature",
+			"theme",
+			"symbolPreset",
+			"tui",
+			"edit",
+			"providers.maxInFlightRequests",
+			"auth.accountPolicies",
+			"auth.unpausedProviders",
+		].some(within)
+	)
 		return "immediate";
 	return "restart-required";
 }

@@ -189,7 +189,9 @@ describe("live routing config files", () => {
 		expect(cfgEditMode.get(settings)).toBe("replace");
 
 		let rejected = false;
-		settings.onReloadResult(result => { if (result.status === "rejected") rejected = true; });
+		settings.onReloadResult(result => {
+			if (result.status === "rejected") rejected = true;
+		});
 		await Bun.write(file, YAML.stringify({ ...routing("second"), edit: { mode: "from-a-newer-omp" } }));
 		await waitFor(() => rejected);
 		expect(settings.getModelRole("smol")).toBe("anthropic/first");

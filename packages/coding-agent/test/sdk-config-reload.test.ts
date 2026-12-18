@@ -22,7 +22,10 @@ describe("SDK configuration reload", () => {
 	async function start(selection: "role" | "literal" | "deferred-role" | "implicit-default") {
 		kit = new LeanSessionKit("pi-sdk-config-reload-", { keys: ["mock"] });
 		const config = kit.dir.join("config.yml");
-		await Bun.write(config, `modelRoles:\n  slow: ${selector(first.model.id)}\n  default: ${selector(first.model.id)}\ntemperature: 0.1\n`);
+		await Bun.write(
+			config,
+			`modelRoles:\n  slow: ${selector(first.model.id)}\n  default: ${selector(first.model.id)}\ntemperature: 0.1\n`,
+		);
 		const settings = await Settings.loadIsolated({ cwd: kit.dir.path(), agentDir: kit.dir.path() });
 		vi.spyOn(kit.modelRegistry, "getAvailable").mockReturnValue([first.model, second.model]);
 		vi.spyOn(kit.modelRegistry, "getAll").mockReturnValue([first.model, second.model]);
@@ -46,7 +49,10 @@ describe("SDK configuration reload", () => {
 		async selection => {
 			const { session, settings, config } = await start(selection);
 			expect(session.model?.id).toBe(first.model.id);
-			await Bun.write(config, `modelRoles:\n  slow: ${selector(second.model.id)}\n  default: ${selector(second.model.id)}\n`);
+			await Bun.write(
+				config,
+				`modelRoles:\n  slow: ${selector(second.model.id)}\n  default: ${selector(second.model.id)}\n`,
+			);
 			await settings.reloadFromDisk();
 			expect(session.model?.id).toBe(first.model.id);
 			await session.prompt("hello");
@@ -57,7 +63,10 @@ describe("SDK configuration reload", () => {
 
 	it("keeps an explicit literal pinned even when it initially equals a role", async () => {
 		const { session, settings, config } = await start("literal");
-		await Bun.write(config, `modelRoles:\n  default: ${selector(second.model.id)}\n  slow: ${selector(second.model.id)}\n`);
+		await Bun.write(
+			config,
+			`modelRoles:\n  default: ${selector(second.model.id)}\n  slow: ${selector(second.model.id)}\n`,
+		);
 		await settings.reloadFromDisk();
 		await session.prompt("hello");
 		await session.waitForIdle();

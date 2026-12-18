@@ -16,38 +16,80 @@ describe("configuration reload over the public RPC entrypoint", () => {
 			async fetch(request) {
 				if (request.method === "GET") {
 					return Response.json({
-						data: [first, second].map(id => ({ id, type: "model", display_name: id, created_at: "2025-09-29T00:00:00Z" })),
+						data: [first, second].map(id => ({
+							id,
+							type: "model",
+							display_name: id,
+							created_at: "2025-09-29T00:00:00Z",
+						})),
 						has_more: false,
 					});
 				}
 				const body = (await request.json()) as { model: string };
 				requests.push(body.model);
 				const sse = [
-					{ type: "message_start", message: { id: `m${requests.length}`, type: "message", role: "assistant", model: body.model, content: [], usage: { input_tokens: 8 } } },
+					{
+						type: "message_start",
+						message: {
+							id: `m${requests.length}`,
+							type: "message",
+							role: "assistant",
+							model: body.model,
+							content: [],
+							usage: { input_tokens: 8 },
+						},
+					},
 					{ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
 					{ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "OK" } },
 					{ type: "content_block_stop", index: 0 },
 					{ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 1 } },
 					{ type: "message_stop" },
-				].map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join("");
+				]
+					.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+					.join("");
 				return new Response(sse, { headers: { "Content-Type": "text/event-stream" } });
 			},
 		});
 		const home = dir.path();
 		const agentDir = join(home, ".omp/agent");
 		const configPath = join(agentDir, "config.yml");
-		const config = (model: string) => `modelRoles:\n  slow: anthropic/${model}\ncompaction:\n  enabled: false\nretry:\n  enabled: false\n`;
+		const config = (model: string) =>
+			`modelRoles:\n  slow: anthropic/${model}\ncompaction:\n  enabled: false\nretry:\n  enabled: false\n`;
 		await Bun.write(configPath, config(first));
-		await Bun.write(join(agentDir, "models.yml"), `providers:\n  anthropic:\n    baseUrl: http://127.0.0.1:${server.port}\n    apiKey: test-dummy-key\n`);
-		const child = Bun.spawn([
-			process.execPath,
-			join(import.meta.dir, "../src/cli.ts"),
-			"--mode", "rpc", "--no-ui", "--no-extensions", "--no-skills", "--no-rules", "--no-session", "--model", "@slow",
-		], {
-			cwd: home,
-			env: { HOME: home, PATH: process.env.PATH, XDG_CONFIG_HOME: home, XDG_DATA_HOME: home, PI_CODING_AGENT_DIR: agentDir, PI_TEST_RUNTIME: "1", NO_COLOR: "1" },
-			stdin: "pipe", stdout: "pipe", stderr: "pipe",
-		});
+		await Bun.write(
+			join(agentDir, "models.yml"),
+			`providers:\n  anthropic:\n    baseUrl: http://127.0.0.1:${server.port}\n    apiKey: test-dummy-key\n`,
+		);
+		const child = Bun.spawn(
+			[
+				process.execPath,
+				join(import.meta.dir, "../src/cli.ts"),
+				"--mode",
+				"rpc",
+				"--no-ui",
+				"--no-extensions",
+				"--no-skills",
+				"--no-rules",
+				"--no-session",
+				"--model",
+				"@slow",
+			],
+			{
+				cwd: home,
+				env: {
+					HOME: home,
+					PATH: process.env.PATH,
+					XDG_CONFIG_HOME: home,
+					XDG_DATA_HOME: home,
+					PI_CODING_AGENT_DIR: agentDir,
+					PI_TEST_RUNTIME: "1",
+					NO_COLOR: "1",
+				},
+				stdin: "pipe",
+				stdout: "pipe",
+				stderr: "pipe",
+			},
+		);
 		const stderr = new Response(child.stderr).text();
 		const lines = readLines(child.stdout, AbortSignal.timeout(15000));
 		const decoder = new TextDecoder();
@@ -70,7 +112,8 @@ describe("configuration reload over the public RPC entrypoint", () => {
 			await until(frame => frame.type === "response" && frame.id === id && frame.success === true);
 			await until(frame => frame.type === "session_settled");
 		}
-		const notice = (frame: Record<string, unknown>, text: string) => frame.type === "notice" && String(frame.message).includes(text);
+		const notice = (frame: Record<string, unknown>, text: string) =>
+			frame.type === "notice" && String(frame.message).includes(text);
 		try {
 			await until(frame => frame.type === "ready");
 			await prompt();

@@ -181,21 +181,28 @@ type ProjectSettingsDiscovery = {
 type LayerRefreshKind = "strict" | "watch" | "rescope";
 
 /** Notifications never contain configured values or parser excerpts. */
-export type SettingsReloadResult = {
-	status: "applied" | "unchanged" | "deferred";
-	changedPaths: string[];
-	restartRequiredPaths: string[];
-	recovered: boolean;
-} | {
-	status: "rejected";
-	changedPaths: string[];
-	restartRequiredPaths: string[];
-	recovered: false;
-	error: { file: string; line?: number; message: string };
-};
+export type SettingsReloadResult =
+	| {
+			status: "applied" | "unchanged" | "deferred";
+			changedPaths: string[];
+			restartRequiredPaths: string[];
+			recovered: boolean;
+	  }
+	| {
+			status: "rejected";
+			changedPaths: string[];
+			restartRequiredPaths: string[];
+			recovered: false;
+			error: { file: string; line?: number; message: string };
+	  };
 
 class SettingsCandidateError extends Error {
-	constructor(readonly file: string, readonly problem: unknown, readonly line?: number, readonly reason = "Invalid settings candidate") {
+	constructor(
+		readonly file: string,
+		readonly problem: unknown,
+		readonly line?: number,
+		readonly reason = "Invalid settings candidate",
+	) {
 		super(String(problem));
 	}
 }
@@ -425,7 +432,6 @@ export interface SettingsMirrorSource {
 	/** The main instance's {@link Settings.getStorage}, as a remote handle; absent keeps the parent's (or none). */
 	readonly storage?: AgentStorageApi | null;
 }
-
 
 /**
  * Dotted-path prefixes that name settings groups (e.g. "tui" for "tui.*").
@@ -1713,10 +1719,14 @@ export class Settings {
 				const watcher = fs.watch(directory, { persistent: false }, (_event, filename) => {
 					if (!filename || files.has(path.join(directory, String(filename)))) this.#scheduleWatchReload();
 				});
-				watcher.on("error", () => { watcher.close(); this.#directoryWatches.delete(directory); });
+				watcher.on("error", () => {
+					watcher.close();
+					this.#directoryWatches.delete(directory);
+				});
 				this.#directoryWatches.set(directory, watcher);
 			} catch (error) {
-				if (!isEnoent(error)) logger.warn("Settings: directory watch unavailable; polling remains active", { path: directory });
+				if (!isEnoent(error))
+					logger.warn("Settings: directory watch unavailable; polling remains active", { path: directory });
 			}
 		}
 		for (const [file, stop] of this.#configPolls) {
@@ -1910,11 +1920,16 @@ export class Settings {
 		const owner = this.#reloadOwner();
 		if (owner === this) {
 			owner.#reloadListeners.add(listener);
-			return () => { owner.#reloadListeners.delete(listener); };
+			return () => {
+				owner.#reloadListeners.delete(listener);
+			};
 		}
 		let previous = allSettings().map(setting => setting.get(this));
 		const forward = (result: SettingsReloadResult) => {
-			if (result.status !== "applied" && result.status !== "unchanged") { listener(result); return; }
+			if (result.status !== "applied" && result.status !== "unchanged") {
+				listener(result);
+				return;
+			}
 			const current = allSettings().map(setting => setting.get(this));
 			const changedPaths = result.changedPaths.filter(id => {
 				const index = allSettings().findIndex(setting => setting.id === id);
@@ -1924,7 +1939,9 @@ export class Settings {
 			listener({ ...result, changedPaths });
 		};
 		owner.#reloadListeners.add(forward);
-		return () => { owner.#reloadListeners.delete(forward); };
+		return () => {
+			owner.#reloadListeners.delete(forward);
+		};
 	}
 	/** Re-read the latest candidate, but never interrupt another session sharing this owner. */
 	async flushPendingReload(holder: object = this): Promise<void> {
@@ -1933,16 +1950,22 @@ export class Settings {
 		if ([...owner.#reloadDeferrals].some(active => active !== holder)) return;
 		clearTimeout(owner.#watchReloadTimer);
 		owner.#watchReloadTimer = undefined;
-		try { await owner.#exclusive("watch", () => owner.#reloadPersistedLayers(holder)); }
-		catch { /* Rejection was published; requests retain the last good configuration. */ }
+		try {
+			await owner.#exclusive("watch", () => owner.#reloadPersistedLayers(holder));
+		} catch {
+			/* Rejection was published; requests retain the last good configuration. */
+		}
 	}
 
 	#reloadFingerprint(): string {
 		const hash = createHash("sha256");
 		for (const file of this.#configWatchPaths()) {
 			hash.update(file);
-			try { hash.update(fs.readFileSync(file)); }
-			catch (error) { hash.update(isEnoent(error) ? "missing" : "unreadable"); }
+			try {
+				hash.update(fs.readFileSync(file));
+			} catch (error) {
+				hash.update(isEnoent(error) ? "missing" : "unreadable");
+			}
 		}
 		return hash.digest("hex");
 	}
@@ -1951,10 +1974,14 @@ export class Settings {
 		const identity = `${fingerprint}:${JSON.stringify(result)}`;
 		if (identity === this.#lastReloadNotification) return;
 		this.#lastReloadNotification = identity;
-		if (result.status === "rejected") logger.warn("Settings: keeping last good config; on-disk change rejected", result.error);
+		if (result.status === "rejected")
+			logger.warn("Settings: keeping last good config; on-disk change rejected", result.error);
 		for (const listener of this.#reloadListeners) {
-			try { listener(result); }
-			catch { logger.warn("Settings: reload-result listener failed"); }
+			try {
+				listener(result);
+			} catch {
+				logger.warn("Settings: reload-result listener failed");
+			}
 		}
 	}
 
@@ -1971,28 +1998,44 @@ export class Settings {
 							const value = configuredValue(settings, setting, this.#cwd);
 							if (value !== undefined && value !== null) setting.assertWritable(value);
 						} catch (error) {
-							throw new SettingsCandidateError(source, error, undefined, `Invalid ${setting.type} setting: ${id}`);
+							throw new SettingsCandidateError(
+								source,
+								error,
+								undefined,
+								`Invalid ${setting.type} setting: ${id}`,
+							);
 						}
 					} else if (isRecord(raw)) visit(raw, id);
-					else if (Object.hasOwn(settingsGroupOnlyPrefixes(), id)) throw new Error(`Settings group ${id} must be a mapping`);
+					else if (Object.hasOwn(settingsGroupOnlyPrefixes(), id))
+						throw new Error(`Settings group ${id} must be a mapping`);
 				}
 			};
 			visit(settings);
-		} catch (error) { throw error instanceof SettingsCandidateError ? error : new SettingsCandidateError(source, error); }
+		} catch (error) {
+			throw error instanceof SettingsCandidateError ? error : new SettingsCandidateError(source, error);
+		}
 	}
 
 	#retainStartupValues(before: RawSettings, candidate: RawSettings, restart: Set<string>, prefix = ""): void {
 		for (const key of new Set([...Object.keys(before), ...Object.keys(candidate)])) {
 			const id = prefix ? `${prefix}.${key}` : key;
-			const old = before[key], next = candidate[key];
+			const old = before[key],
+				next = candidate[key];
 			if (settingValuesEqual(old, next)) continue;
-			if (!lookupSetting(id) && isRecord(old ?? next) && (old === undefined || isRecord(old)) && (next === undefined || isRecord(next))) {
+			if (
+				!lookupSetting(id) &&
+				isRecord(old ?? next) &&
+				(old === undefined || isRecord(old)) &&
+				(next === undefined || isRecord(next))
+			) {
 				const child = isRecord(next) ? { ...next } : {};
 				this.#retainStartupValues(isRecord(old) ? old : {}, child, restart, id);
-				if (Object.keys(child).length) setOwn(candidate, key, child); else delete candidate[key];
+				if (Object.keys(child).length) setOwn(candidate, key, child);
+				else delete candidate[key];
 			} else if (classifySettingReload(id) === "restart-required") {
 				restart.add(id);
-				if (Object.hasOwn(before, key)) setOwn(candidate, key, old); else delete candidate[key];
+				if (Object.hasOwn(before, key)) setOwn(candidate, key, old);
+				else delete candidate[key];
 			}
 		}
 	}
@@ -2008,7 +2051,11 @@ export class Settings {
 			for (let attempt = 0; attempt < 3; attempt++) {
 				const generation = this.#persistedMutationGeneration;
 				fingerprint = this.#reloadFingerprint();
-				const results = await Promise.allSettled([this.#readExistingMainYaml(false), this.#readProjectSettings(false, { rejectNewWarnings: true }), this.#readConfigOverlays(false)]);
+				const results = await Promise.allSettled([
+					this.#readExistingMainYaml(false),
+					this.#readProjectSettings(false, { rejectNewWarnings: true }),
+					this.#readConfigOverlays(false),
+				]);
 				if (generation !== this.#persistedMutationGeneration || fingerprint !== this.#reloadFingerprint()) {
 					if (attempt < 2) continue;
 					this.#pendingReload = true;
@@ -2017,14 +2064,23 @@ export class Settings {
 				}
 				const [globalResult, projectResult, overlayResult] = results;
 				for (const result of results) if (result.status === "rejected") throw result.reason;
-				if (globalResult.status !== "fulfilled" || projectResult.status !== "fulfilled" || overlayResult.status !== "fulfilled") return;
+				if (
+					globalResult.status !== "fulfilled" ||
+					projectResult.status !== "fulfilled" ||
+					overlayResult.status !== "fulfilled"
+				)
+					return;
 				const { configPath } = globalResult.value;
 				const quarantined = this.#configPath !== null && this.#quarantinedYamlTargets.has(this.#configPath);
 				const global = globalResult.value.settings ?? (quarantined ? structuredClone(this.#global) : {});
 				this.#validateReloadLayer(global, configPath ?? this.#agentDir);
 				for (const source of overlayResult.value) this.#validateReloadLayer(source.settings, source.path);
-				this.#validateReloadLayer(projectResult.value.fileSettings, path.join(getProjectAgentDir(this.#cwd), "config.yml"));
-				for (const item of projectResult.value.items) this.#validateReloadLayer(item.data as RawSettings, item.path);
+				this.#validateReloadLayer(
+					projectResult.value.fileSettings,
+					path.join(getProjectAgentDir(this.#cwd), "config.yml"),
+				);
+				for (const item of projectResult.value.items)
+					this.#validateReloadLayer(item.data as RawSettings, item.path);
 				this.#applyPendingGlobalWrites(global);
 				const overlay = this.#mergeConfigOverlays(overlayResult.value, global, configPath);
 				let layers = { ...this.#ownLayers(), global, configOverlay: overlay.settings };
@@ -2039,11 +2095,23 @@ export class Settings {
 					layers[layer] = { ...layers[layer] };
 					this.#retainStartupValues(previousLayers[layer], layers[layer], restart);
 				}
-				const before = this.#mergedView(), after = this.#mergeOverParent(this.#mergeOwnLayers(layers));
-				const changedPaths = allSettings().filter(setting => !settingValuesEqual(configuredValue(before, setting, this.#cwd), configuredValue(after, setting, this.#cwd))).map(setting => setting.id);
+				const before = this.#mergedView(),
+					after = this.#mergeOverParent(this.#mergeOwnLayers(layers));
+				const changedPaths = allSettings()
+					.filter(
+						setting =>
+							!settingValuesEqual(
+								configuredValue(before, setting, this.#cwd),
+								configuredValue(after, setting, this.#cwd),
+							),
+					)
+					.map(setting => setting.id);
 				if ([...this.#reloadDeferrals].some(holder => holder !== boundary)) {
 					this.#pendingReload = true;
-					this.#publishReload({ status: "deferred", changedPaths: [], restartRequiredPaths: [...restart], recovered: false }, fingerprint);
+					this.#publishReload(
+						{ status: "deferred", changedPaths: [], restartRequiredPaths: [...restart], recovered: false },
+						fingerprint,
+					);
 					return;
 				}
 				const previous = this.#snapshot();
@@ -2061,23 +2129,46 @@ export class Settings {
 				this.#fireChangesSince(previous);
 				// Rejected candidates never reach persistence, so invalid files remain untouched.
 				if (this.#modified.size || this.#modifiedGlobalModelRoles.size || this.#modifiedProjectModelRoles.size) {
-					try { await this.flush(); }
-					catch { /* Pending session writes remain active until a later save. */ }
+					try {
+						await this.flush();
+					} catch {
+						/* Pending session writes remain active until a later save. */
+					}
 				}
 				const recovered = this.#reloadRejected;
 				this.#reloadRejected = false;
-				this.#publishReload({ status: changedPaths.length ? "applied" : "unchanged", changedPaths, restartRequiredPaths: [...restart], recovered }, fingerprint);
+				this.#publishReload(
+					{
+						status: changedPaths.length ? "applied" : "unchanged",
+						changedPaths,
+						restartRequiredPaths: [...restart],
+						recovered,
+					},
+					fingerprint,
+				);
 				return;
 			}
 		} catch (error) {
 			this.#reloadRejected = true;
 			this.#pendingReload = false;
 			const problem = error instanceof SettingsCandidateError ? error : undefined;
-			this.#publishReload({ status: "rejected", changedPaths: [], restartRequiredPaths: [], recovered: false, error: { file: problem?.file ?? this.#configPath ?? this.#agentDir, ...(problem?.line ? { line: problem.line } : {}), message: problem?.reason ?? "Invalid settings candidate" } }, fingerprint);
+			this.#publishReload(
+				{
+					status: "rejected",
+					changedPaths: [],
+					restartRequiredPaths: [],
+					recovered: false,
+					error: {
+						file: problem?.file ?? this.#configPath ?? this.#agentDir,
+						...(problem?.line ? { line: problem.line } : {}),
+						message: problem?.reason ?? "Invalid settings candidate",
+					},
+				},
+				fingerprint,
+			);
 			throw error;
 		}
 	}
-
 
 	/**
 	 * Re-scope this instance to a new working directory *in place*: reload the
@@ -3145,8 +3236,14 @@ export class Settings {
 			case "loaded":
 				return result.settings;
 			case "invalid": {
-				const line = result.error instanceof SyntaxError ? (result.error as SyntaxError & { line?: number }).line : undefined;
-				throw new SettingsCandidateError(filePath, result.error, line, result.error instanceof SyntaxError ? "Invalid YAML" : "Settings document must be a mapping");
+				const line =
+					result.error instanceof SyntaxError ? (result.error as SyntaxError & { line?: number }).line : undefined;
+				throw new SettingsCandidateError(
+					filePath,
+					result.error,
+					line,
+					result.error instanceof SyntaxError ? "Invalid YAML" : "Settings document must be a mapping",
+				);
 			}
 			case "unreadable":
 				throw new SettingsCandidateError(filePath, result.error);
@@ -3345,7 +3442,12 @@ export class Settings {
 			} catch (error) {
 				const cause = error instanceof Error ? error.cause : undefined;
 				const line = cause instanceof SyntaxError ? (cause as SyntaxError & { line?: number }).line : undefined;
-				throw new SettingsCandidateError(filePath, error, line, cause instanceof SyntaxError ? "Invalid YAML" : "Invalid config overlay");
+				throw new SettingsCandidateError(
+					filePath,
+					error,
+					line,
+					cause instanceof SyntaxError ? "Invalid YAML" : "Invalid config overlay",
+				);
 			}
 		}
 		return sources;
@@ -4745,9 +4847,15 @@ export class Settings {
 	 */
 	#adoptSavedGlobal(saved: RawSettings, source: string): void {
 		this.#applyPendingGlobalWrites(saved);
-		try { this.#validateReloadLayer(saved, source); }
-		catch { return; }
-		if (this.#reloadDeferrals.size) { this.#pendingReload = true; return; }
+		try {
+			this.#validateReloadLayer(saved, source);
+		} catch {
+			return;
+		}
+		if (this.#reloadDeferrals.size) {
+			this.#pendingReload = true;
+			return;
+		}
 		this.#retainStartupValues(this.#global, saved, new Set());
 		const overlay = this.#writableConfigOverlay(saved);
 		const layers = { ...this.#ownLayers(), global: saved, configOverlay: overlay?.settings ?? this.#configOverlay };
