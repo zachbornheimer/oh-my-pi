@@ -66,8 +66,8 @@ describe("TTSR observable matching contract", () => {
 	});
 
 	it("binds repeat cooldown to the delivery turn and never moves it backwards", () => {
-		const manager = new TtsrManager({ repeatMode: "always" });
-		const guard = rule("cooldown");
+		const manager = new TtsrManager();
+		const guard = { ...rule("cooldown"), repeatMode: "always" as const };
 		manager.addRule(guard);
 		manager.markInjectedByNames([guard.name], 2);
 		manager.markInjectedByNames([guard.name], 0);
