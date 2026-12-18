@@ -69,3 +69,4 @@ fix/ttsr-prose-resume
 feat/vercel-embeddings
 feat/transactional-config-reload
 feat/vercel-embeddings-catalog
+fix/release-ui-formatting
