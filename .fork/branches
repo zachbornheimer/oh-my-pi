@@ -67,3 +67,4 @@ feat/openscale-provider
 feat/vercel-ai-gateway-jev-systemone
 fix/ttsr-prose-resume
 feat/vercel-embeddings
+feat/transactional-config-reload
