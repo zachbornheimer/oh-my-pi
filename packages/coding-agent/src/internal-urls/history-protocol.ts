@@ -46,6 +46,7 @@ import {
 	type PythonExecutionMessage,
 } from "../session/messages";
 import { loadSessionMessagesReadOnly } from "../session/session-loader";
+import { loadSessionMessagesReadOnly as loadSeanceMessagesReadOnly } from "../session/session-loader";
 import type { SessionEntry } from "../session/session-entries";
 import historyPromptDoc from "../prompts/internal-urls/history.md" with { type: "text" };
 import { artifactsDirsFromRegistry, sessionFilesFromDisk } from "./registry-helpers";
@@ -524,7 +525,7 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 				`Historical agent "${id}" is ${matches.length ? "ambiguous" : "not in the consulted source"}.`,
 			);
 		const file = matches[0]!;
-		const messages = await loadSessionMessagesReadOnly(file);
+		const messages = await loadSeanceMessagesReadOnly(file, storage);
 		const content = renderTranscriptMessages(messages, historyViewOptions(url, `# ${id}`)).text;
 		return {
 			url: url.href,
