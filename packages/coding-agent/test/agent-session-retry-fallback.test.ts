@@ -12,6 +12,7 @@ import {
 	type AnthropicFallbackCreditHandle,
 	type ProviderSessionState,
 } from "@oh-my-pi/pi-ai";
+import { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { ExtensionRuntime, loadExtensionFromFactory } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
 import { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/runner";
@@ -70,6 +71,7 @@ import {
 	depleteUsageOf,
 	healthyUsage,
 	finalizeAnthropic429,
+	finalizeVetoed503,
 	gatedFirstReply,
 	gatedTextStream,
 	hangUsageProbeUntilAborted,

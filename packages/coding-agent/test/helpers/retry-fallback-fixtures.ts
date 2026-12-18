@@ -473,6 +473,18 @@ export function finalizeAnthropic429(message: string): () => Promise<AIError.Fin
 		});
 }
 
+/** Finalize an Anthropic-wire 503 whose gateway vetoed retries with `x-should-retry: false`. */
+export function finalizeVetoed503(message: string): () => Promise<AIError.FinalizeResult> {
+	return () =>
+		AIError.finalize(
+			new AIError.AnthropicApiError(
+				503,
+				`503 {"type":"error","error":{"type":"api_error","message":"${message}"}}`,
+				new Headers({ "x-should-retry": "false" }),
+			),
+			{ api: "anthropic-messages", provider: "anthropic", model: "claude-sonnet-4-5" },
+		);
+}
 /** A `cyber` classifier refusal declining with `explanation`. */
 export function cyberRefusal(explanation = "Declined.", fields: Partial<MockResponse> = {}): MockResponse {
 	return {
