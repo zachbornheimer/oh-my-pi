@@ -43,9 +43,8 @@ describe("config reload at session request boundaries", () => {
 	});
 
 	it("drains staged settings before resolving the role", async () => {
-		let adopt: (() => void) | undefined;
-		const run = h.fallback({ roles: { slow: SONNET }, session: { modelRole: "slow", beforeRequest: () => adopt?.() } });
-		adopt = () => run.settings.setModelRole("slow", HAIKU);
+		const run = h.fallback({ roles: { slow: SONNET }, session: { modelRole: "slow", beforeRequest: () => adopt() } });
+		const adopt: () => void = () => run.settings.setModelRole("slow", HAIKU);
 		await turn(run.session);
 		expect(run.requested).toEqual([HAIKU]);
 	});

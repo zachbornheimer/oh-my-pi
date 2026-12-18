@@ -8,4 +8,4 @@ run = "bun test packages/coding-agent/test/session/agent-session-live-settings.t
 
 [tasks."check:config-reload"]
 description = "Lint the configuration reload implementation and notice fixtures"
-run = "bun x oxlint packages/coding-agent/src/config/settings.ts packages/coding-agent/src/config/registry.ts packages/coding-agent/src/session-config-reload.ts packages/coding-agent/src/session-config-reload.test.ts packages/coding-agent/src/sdk.ts packages/coding-agent/src/session/model-controls.ts packages/coding-agent/src/session/turn-recovery.ts packages/coding-agent/src/session/agent-session.ts packages/coding-agent/test/sdk-config-reload.test.ts"
+run = "bun x oxlint packages/coding-agent/src/config/settings.ts packages/coding-agent/src/config/registry.ts packages/coding-agent/src/session-config-reload.ts packages/coding-agent/src/session-config-reload.test.ts packages/coding-agent/src/sdk.ts packages/coding-agent/src/session/model-controls.ts packages/coding-agent/src/session/turn-recovery.ts packages/coding-agent/src/session/agent-session.ts packages/coding-agent/test/sdk-config-reload.test.ts packages/coding-agent/test/session/config-reload-session.test.ts"
