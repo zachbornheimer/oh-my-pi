@@ -735,10 +735,10 @@ describe("isolated auto-learn capture", () => {
 	it("allows a refused skill to be corrected, then stops on the mutation receipt", async () => {
 		const mock = createMockModel({
 			responses: ["taken", "available"].map(name => ({
-				content: [{ type: "toolCall" as const, name: "manage_skill", arguments: { name } }],
+				content: [{ type: "toolCall" as const, name: manageSkillTool.name, arguments: { name } }],
 			})),
 		});
-		const manage = tool("manage_skill", "Manage skills", {
+		const manage = tool(manageSkillTool.name, "Manage skills", {
 			parameters: type({ name: "string" }),
 			execute: async (_id, params) => {
 				const { name } = params as { name: string };
