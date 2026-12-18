@@ -1,0 +1,10 @@
+modelRoles:
+  default: anthropic/claude-sonnet-5-5:auto
+retry:
+  enabled: true
+  modelFallback: true
+  fallbackOn: any
+  fallbackChains:
+    default:
+      - anthropic/claude-sonnet-5-5:auto
+      - gw/anthropic/claude-sonnet-5-5:auto
