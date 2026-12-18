@@ -1,5 +1,3 @@
-import * as os from "node:os";
-import * as path from "node:path";
 import {
 	type AfterToolCallContext,
 	type AfterToolCallResult,
@@ -14,7 +12,7 @@ import {
 	createToolScopedAbortReason,
 } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage, Judge, ToolCall } from "@oh-my-pi/pi-ai";
-import { logger, prompt, relativePathWithinRoot, withTimeout } from "@oh-my-pi/pi-utils";
+import { logger, prompt, withTimeout } from "@oh-my-pi/pi-utils";
 import { BUILTIN_DEFAULTS_PROVIDER_ID, type Rule } from "../capability/rule";
 import type { Settings } from "../config/settings";
 import {
@@ -30,6 +28,12 @@ import ttsrToolReminderTemplate from "../prompts/system/ttsr-tool-reminder.md" w
 import ttsrWarningTemplate from "../prompts/system/ttsr-warning.md" with { type: "text" };
 import type { AgentSessionEvent } from "./agent-session-events";
 import { escapeHarnessTags } from "./harness-tags";
+import {
+	displayRulePath,
+	extractToolCallId,
+	formatAbortReason,
+	matchedExcerpts,
+} from "./ttsr-coordinator.owner";
 import type { SessionManager } from "./session-manager";
 import { TtsrToolInspector } from "./ttsr-outputs";
 
@@ -243,7 +247,7 @@ export class TtsrCoordinator {
 		const matches = await this.#checkAstStream(matchContext, toolCall);
 		if (matches.length > 0 && this.#handleMatches(matches, matchContext, ctx.assistantMessage.timestamp)) {
 			// Generation already ended: stop the tool turn before TTSR recovery retries it.
-			const reason = this.#formatAbortReason(matches);
+			const reason = formatAbortReason(matches);
 			ctx.assistantMessage.stopReason = "aborted";
 			ctx.assistantMessage.errorMessage = reason;
 			return { block: true, reason };
@@ -264,7 +268,7 @@ export class TtsrCoordinator {
 		let matched: Record<string, string>;
 		try {
 			const regexMatches = this.#checkStream("", matchContext, toolCall, FINAL_CHECK);
-			matched = this.#matchedExcerpts(regexMatches, matchContext);
+			matched = matchedExcerpts(this.#manager, regexMatches, matchContext);
 			matches = [...regexMatches, ...(await this.#checkAstStream(matchContext, toolCall))].filter(
 				(rule, index, all) => all.findIndex(candidate => candidate.name === rule.name) === index,
 			);
@@ -284,7 +288,7 @@ export class TtsrCoordinator {
 			.map(rule =>
 				prompt.render(ttsrInterruptTemplate, {
 					name: rule.name,
-					path: this.#displayRulePath(rule.path),
+					path: displayRulePath(this.#host.sessionManager.getCwd(), rule.path),
 					matched:
 						matched[rule.name] === undefined ? undefined : escapeHarnessTags(JSON.stringify(matched[rule.name])),
 					content: rule.content,
@@ -292,7 +296,7 @@ export class TtsrCoordinator {
 			)
 			.join("\n\n");
 		this.#markInjected(matches.map(rule => rule.name));
-		return { block: true, reason: this.#formatAbortReason(matches) + "\n" + reminder };
+		return { block: true, reason: formatAbortReason(matches) + "\n" + reminder };
 	}
 
 	/** Settles the previous resume gate, queues any deferred injection, and starts judged-rule checks. */
@@ -409,7 +413,7 @@ export class TtsrCoordinator {
 			.map(rule =>
 				prompt.render(ttsrToolReminderTemplate, {
 					name: rule.name,
-					path: this.#displayRulePath(rule.path),
+					path: displayRulePath(this.#host.sessionManager.getCwd(), rule.path),
 					content: rule.content,
 					builtin: rule._source?.provider === BUILTIN_DEFAULTS_PROVIDER_ID,
 				}),
@@ -454,10 +458,6 @@ export class TtsrCoordinator {
 		this.#resumeResolve = resolve;
 	}
 
-	#formatAbortReason(rules: Rule[]): string {
-		const label = rules.length === 1 ? "rule" : "rules";
-		return `TTSR matched ${label}: ${rules.map(rule => rule.name).join(", ")}`;
-	}
 
 	/**
 	 * Renders the pending rules with `template`. The template must describe the
@@ -474,7 +474,7 @@ export class TtsrCoordinator {
 			.map(rule =>
 				prompt.render(template, {
 					name: rule.name,
-					path: this.#displayRulePath(rule.path),
+					path: displayRulePath(this.#host.sessionManager.getCwd(), rule.path),
 					matched:
 						matched[rule.name] === undefined ? undefined : escapeHarnessTags(JSON.stringify(matched[rule.name])),
 					content: rule.content,
@@ -486,28 +486,6 @@ export class TtsrCoordinator {
 		return { content, rules, matched };
 	}
 
-	#matchedExcerpts(rules: Rule[], context: TtsrMatchContext): Record<string, string> {
-		const matched: Record<string, string> = {};
-		for (const rule of rules) {
-			const excerpt = this.#manager?.matchExcerpt(rule.name, context);
-			if (excerpt) matched[rule.name] = excerpt;
-		}
-		return matched;
-	}
-
-	#displayRulePath(rulePath: string): string {
-		const cwd = this.#host.sessionManager.getCwd();
-		const cwdRelative = relativePathWithinRoot(cwd, rulePath) ?? this.#displayPathWithinRoot(cwd, rulePath);
-		if (cwdRelative) return cwdRelative;
-		const homeRelative = relativePathWithinRoot(os.homedir(), rulePath);
-		if (homeRelative) return `~/${homeRelative}`;
-		return rulePath;
-	}
-
-	#displayPathWithinRoot(root: string, candidate: string): string | null {
-		const relative = path.relative(path.resolve(root), path.resolve(candidate));
-		return relative && !relative.startsWith("..") && !path.isAbsolute(relative) ? relative : null;
-	}
 
 	#addPendingInjections(rules: Rule[], context: TtsrMatchContext): void {
 		const seen = new Set(this.#pendingInjections.map(rule => rule.name));
@@ -716,7 +694,7 @@ export class TtsrCoordinator {
 			.map(rule =>
 				prompt.render(ttsrWarningTemplate, {
 					name: rule.name,
-					path: this.#displayRulePath(rule.path),
+					path: displayRulePath(this.#host.sessionManager.getCwd(), rule.path),
 					subject: output.subject,
 					content: rule.content,
 				}),
@@ -817,7 +795,7 @@ export class TtsrCoordinator {
 
 	#handleMatches(matches: Rule[], matchContext: TtsrMatchContext, targetTimestamp: number | undefined): boolean {
 		const shouldInterrupt = this.#shouldInterrupt(matches, matchContext);
-		const matchedToolId = this.#extractToolCallId(matchContext);
+		const matchedToolId = extractToolCallId(matchContext);
 		const perToolId = shouldInterrupt ? undefined : matchedToolId;
 		if (perToolId) {
 			this.#addPerToolInjections(perToolId, matches);
@@ -833,7 +811,7 @@ export class TtsrCoordinator {
 				: "";
 		this.#abortPending = true;
 		this.#ensureResumePromise();
-		const abortReason = this.#formatAbortReason(matches);
+		const abortReason = formatAbortReason(matches);
 		this.#host.agent.abort(
 			matchedToolId
 				? createToolScopedAbortReason(
