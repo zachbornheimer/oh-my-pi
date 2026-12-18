@@ -5275,19 +5275,6 @@ function createDispatchModelGuard(inputs: DispatchModelGuardInputs): (model: Mod
  * this path too. Built at module scope and handed nothing but `capture`: JSC keeps an enclosing
  * function's `arguments` reachable from its arrow closures, so any extra parameter would be pinned.
  */
-/** Opens a subagent's session file in the process-wide session store. */
-async function openSubagentSession(
-	sessionFile: string,
-	initialCwd: string,
-	parentSession: string | undefined,
-): Promise<SessionManager> {
-	const storage = await resolveSessionStorage();
-	return SessionManager.open(sessionFile, undefined, storage, {
-		initialCwd,
-		parentSession,
-		suppressBreadcrumb: true,
-	});
-}
 
 function createWarmSubagentReviver(capture: WarmReviveCapture): AgentReviver {
 	return async expectedAgentRef => {
