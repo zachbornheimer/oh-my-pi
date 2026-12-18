@@ -26,13 +26,11 @@ import {
 	bundled,
 	errorStream,
 	type FallbackRun,
-	type FallbackSetup,
 	GPT4O,
 	HAIKU,
 	lastAssistant,
 	MINI,
 	type Responder,
-	type RetryFallbackHarness,
 	retriesExhaustedErrorStream,
 	retrySettings,
 	SONNET,
@@ -58,12 +56,10 @@ import {
 	codexDiscoveryFetch,
 	hydrateCopilotCacheWithoutVariant,
 	catalogModel,
-	copilotLongContextPair,
 	cyberRefusal,
 	developerText,
 	depleteUsageOf,
 	healthyUsage,
-	depletedUsage,
 	finalizeAnthropic429,
 	gatedFirstReply,
 	gatedTextStream,
@@ -91,8 +87,6 @@ import {
 	servedBy,
 	stubAnthropicUsageHealth as stubAnthropicUsage,
 	stubUsageHealth,
-	subscriptionAtReserve,
-	subscriptionWithRunway,
 	turnAfterSignedSeed,
 	untilEvent,
 	usageReport,
@@ -103,7 +97,7 @@ import {
 import { type } from "@oh-my-pi/omptype";
 import { Agent, type AgentTool } from "@oh-my-pi/pi-agent-core";
 import * as compactionModule from "@oh-my-pi/pi-agent-core/compaction";
-import type { AgentSession, AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { type MockResponse, createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { mockSchedulerWaitWithClock } from "./helpers/mock-scheduler-clock";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
