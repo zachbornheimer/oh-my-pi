@@ -169,6 +169,8 @@ export interface FileChangeReport {
 export interface NativeTaskSpec {
 	name: string;
 	task: string;
+	/** False for one-shot assignments: Stop may observe completion, but only the owner may retry. */
+	retryOnStop?: boolean;
 	proof: () => Promise<boolean>;
 	regression: () => Promise<boolean>;
 	/**
