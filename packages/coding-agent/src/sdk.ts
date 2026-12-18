@@ -6194,7 +6194,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		session.addDisposer(
 			settings.onReloadResult(result => {
 				const notice = configReloadNotice(settings, result, reportedModelRoles);
-				if (result.status === "applied" || result.status === "unchanged") reportedModelRoles = settings.getModelRoles();
+				if (result.status === "applied" || result.status === "unchanged")
+					reportedModelRoles = settings.getModelRoles();
 				if (notice) session.emitNotice(notice.level, notice.message, "config");
 			}),
 		);
@@ -6626,7 +6627,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 							toolRegistry.set(name, new ExtensionToolWrapper(native, extensionRunner));
 							builtInRegistryToolNames.add(name);
 							session.setToolBuiltIn(name, true);
-							await session.setActiveToolPresentation(enabledTools, mounted, true);
+							await session.setActiveToolPresentation(enabledTools, mounted);
+							await session.proposeHeadRefresh();
 							return;
 						}
 						toolRegistry.delete(name);
