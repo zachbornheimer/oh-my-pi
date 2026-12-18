@@ -36,7 +36,7 @@ import type { FileEntry, SessionEntry, SessionHeader } from "./session-entries";
 import { findSessionFiles } from "./session-listing";
 import { loadEntriesFromFile, parseSessionContent, readSessionHeaderId } from "./session-loader";
 import { SessionManager } from "./session-manager";
-import { FileSessionStorage } from "./session-storage";
+import { requireResolvedSessionStorage, resolveSessionStorage } from "./session-storage-env";
 
 /** Archive format version written by {@link packSession} and the only one {@link unpackSession} reads. */
 export const SESSION_ARCHIVE_VERSION = 1;
@@ -208,7 +208,9 @@ async function requireSessionId(file: string): Promise<string> {
  * writes it.
  */
 function claimSessionOrRefuse(id: string, file: string, action: string): () => void {
-	const release = new FileSessionStorage().claimSession(id, file);
+	// A shared store has no per-process lease; its writes are serialized by the store itself.
+	const storage = requireResolvedSessionStorage();
+	const release = storage.claimSession ? storage.claimSession(id, file) : () => {};
 	if (!release) {
 		throw new SessionTransferError(
 			`Cannot ${action} ${file}: another live omp process writes this session. Exit it first. Nothing was changed.`,
@@ -608,8 +610,9 @@ export async function unpackSession(archivePath: string, options: UnpackSessionO
 		}
 
 		if (diverged) {
+			const storage = await resolveSessionStorage();
 			const placed = await placeSession(
-				() => SessionManager.forkFrom(stagedFile, cwd, sessionDir, undefined, { trigger: "transfer" }),
+				() => SessionManager.forkFrom(stagedFile, cwd, sessionDir, storage),
 				arrival,
 			);
 			logger.info("Unpacked session as a fork of a diverged local copy", { parent: id, ...placed });
@@ -658,7 +661,7 @@ export async function markSessionMoved(sessionFile: string, label: string): Prom
 	const id = await requireSessionId(target);
 	const release = claimSessionOrRefuse(id, target, "mark moved");
 	try {
-		const manager = await SessionManager.open(target, path.dirname(target), undefined, {
+		const manager = await SessionManager.open(target, path.dirname(target), await resolveSessionStorage(), {
 			throwIfMissing: true,
 			suppressBreadcrumb: true,
 		});
@@ -685,8 +688,7 @@ export async function forkIfMovedAway(manager: SessionManager, sessionDir?: stri
 	if (!source) return manager;
 	const cwd = manager.getCwd();
 	await manager.close();
-	const fork = await SessionManager.forkFrom(source, cwd, sessionDir, undefined, {
-		trigger: "transfer",
+	const fork = await SessionManager.forkFrom(source, cwd, sessionDir, await resolveSessionStorage(), {
 		repairInterruptedTail: true,
 	});
 	await appendTransferNotice(fork, { kind: "forked", source, to: marker.to });
