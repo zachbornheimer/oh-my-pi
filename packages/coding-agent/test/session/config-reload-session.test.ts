@@ -3,7 +3,17 @@ import { Effort } from "@oh-my-pi/pi-ai";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import { cfgRetryFallbackChains, cfgRetryMaxRetries } from "../../src/session/settings";
 import {
-	bundled, emptyUsage, errorStream, GPT4O, HAIKU, MINI, sel, SONNET, textStream, turn, scriptedAgent,
+	bundled,
+	emptyUsage,
+	errorStream,
+	GPT4O,
+	HAIKU,
+	MINI,
+	sel,
+	SONNET,
+	textStream,
+	turn,
+	scriptedAgent,
 	useRetryFallbackHarness,
 } from "../helpers/retry-fallback-harness";
 
@@ -21,9 +31,16 @@ describe("config reload at session request boundaries", () => {
 				const stream = new AssistantMessageEventStream();
 				started.resolve();
 				void finish.promise.then(() => {
-					const message = { role: "assistant" as const, content: [{ type: "text" as const, text: "done" }],
-						api: model.api, provider: model.provider, model: model.id, usage: emptyUsage(),
-						stopReason: "stop" as const, timestamp: Date.now() };
+					const message = {
+						role: "assistant" as const,
+						content: [{ type: "text" as const, text: "done" }],
+						api: model.api,
+						provider: model.provider,
+						model: model.id,
+						usage: emptyUsage(),
+						stopReason: "stop" as const,
+						timestamp: Date.now(),
+					};
 					stream.push({ type: "done", reason: "stop", message });
 					stream.end();
 				});
@@ -43,19 +60,25 @@ describe("config reload at session request boundaries", () => {
 	});
 
 	it("drains staged settings before resolving the role", async () => {
-		const run = h.fallback({ roles: { slow: SONNET }, session: { modelRole: "slow", beforeRequest: () => adopt() } });
-		const adopt: () => void = () => run.settings.setModelRole("slow", HAIKU);
+		const run = h.fallback({
+			roles: { slow: SONNET },
+			session: { modelRole: "slow", beforeRequest: () => adopt?.() },
+		});
+		const adopt = () => run.settings.setModelRole("slow", HAIKU);
 		await turn(run.session);
 		expect(run.requested).toEqual([HAIKU]);
 	});
 
-	it.each([undefined, null])("keeps a concrete selection pinned even when initially equal to a role (%s)", async modelRole => {
-		const run = h.fallback({ roles: { slow: SONNET, default: SONNET }, session: { modelRole } });
-		run.settings.setModelRole("slow", HAIKU);
-		run.settings.setModelRole("default", MINI);
-		await turn(run.session);
-		expect(run.requested).toEqual([SONNET]);
-	});
+	it.each([undefined, null])(
+		"keeps a concrete selection pinned even when initially equal to a role (%s)",
+		async modelRole => {
+			const run = h.fallback({ roles: { slow: SONNET, default: SONNET }, session: { modelRole } });
+			run.settings.setModelRole("slow", HAIKU);
+			run.settings.setModelRole("default", MINI);
+			await turn(run.session);
+			expect(run.requested).toEqual([SONNET]);
+		},
+	);
 
 	it("keeps the original retry policy, chain and role assignment until the next prompt", async () => {
 		const run = h.fallback({
@@ -85,9 +108,10 @@ describe("config reload at session request boundaries", () => {
 	it("keeps a retry chain frozen when a steer is dequeued during the saga", async () => {
 		const run = h.fallback({
 			chains: [MINI, GPT4O],
-			respond: model => sel(model) === SONNET || sel(model) === MINI
-				? errorStream(model, { errorMessage: "503 overloaded_error" })
-				: textStream(model, "done"),
+			respond: model =>
+				sel(model) === SONNET || sel(model) === MINI
+					? errorStream(model, { errorMessage: "503 overloaded_error" })
+					: textStream(model, "done"),
 		});
 		let queued = false;
 		run.session.subscribe(event => {
@@ -102,7 +126,9 @@ describe("config reload at session request boundaries", () => {
 
 	it("preserves an unchanged role's pinned fallback", async () => {
 		const run = h.fallback({
-			roles: { slow: SONNET }, chains: { slow: [MINI] }, session: { modelRole: "slow" },
+			roles: { slow: SONNET },
+			chains: { slow: [MINI] },
+			session: { modelRole: "slow" },
 			settings: { "retry.fallbackRevertPolicy": "never" },
 			respond: { [SONNET]: { throw: "503 overloaded_error" } },
 		});
@@ -137,7 +163,12 @@ describe("config reload at session request boundaries", () => {
 		const run = h.fallback({ roles: { slow: SONNET }, session: { modelRole: "slow" } });
 		run.settings.setModelRole("slow", HAIKU);
 		const resumed = scriptedAgent(bundled(SONNET));
-		const session = h.session({ agent: resumed.agent, settings: run.settings, sessionManager: run.sessionManager, modelRole: null });
+		const session = h.session({
+			agent: resumed.agent,
+			settings: run.settings,
+			sessionManager: run.sessionManager,
+			modelRole: null,
+		});
 		await turn(session);
 		expect(resumed.requested).toEqual([SONNET]);
 	});
@@ -183,10 +214,13 @@ describe("config reload at session request boundaries", () => {
 	});
 
 	it("respects an explicit retry disable inside a captured prompt", async () => {
-		const run = h.fallback({ chains: [MINI], respond: model => {
-			run.session.setAutoRetryEnabled(false);
-			return errorStream(model, { errorMessage: "503 overloaded_error" });
-		} });
+		const run = h.fallback({
+			chains: [MINI],
+			respond: model => {
+				run.session.setAutoRetryEnabled(false);
+				return errorStream(model, { errorMessage: "503 overloaded_error" });
+			},
+		});
 		await turn(run.session);
 		expect(run.requested).toEqual([SONNET]);
 	});
