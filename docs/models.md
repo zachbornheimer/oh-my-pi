@@ -990,6 +990,9 @@ Role aliases like `@smol` expand through `settings.modelRoles`; `*` selects `@de
 Role values can contain comma-separated selectors; selection uses the first available match,
 not a per-request retry chain. Request-failure fallbacks are configured separately under
 `retry.fallbackChains` (role, exact model, or provider-wildcard keys; see [Settings](./settings.md)).
+An entry naming a model — bare or provider-prefixed — is tried on every provider `modelProviderOrder`
+lists that serves it, mirror first (`gw/anthropic/claude-sonnet-5-5`, then
+`anthropic/claude-sonnet-5-5`); see [`modelProviderMirrors`](./settings.md#models).
 Custom role names
 can be introduced through `modelRoles`, `modelTags`, or `cycleOrder`; they use chat models.
 Unset `smol` and `slow` inherit an explicitly configured `default` before their built-in priority
@@ -1033,6 +1036,7 @@ Related settings:
 - `modelRoles` (record)
 - `enabledModels` (scoped pattern list)
 - `modelProviderOrder` (provider precedence when equivalent concrete choices share an id)
+- `modelProviderMirrors` (providers serving other providers' models under a prefixed id, e.g. `gw`)
 - `providers.kimiApiFormat` (`auto|openai|anthropic`; `auto` follows server-declared model metadata)
 - `providers.openaiWebsockets` (`auto|off|on` websocket preference for OpenAI Codex transport)
 - `providers.openaiResponsesWebsockets` (opt-in standard Responses transport; see [Standard Responses WebSockets](#standard-responses-websockets))

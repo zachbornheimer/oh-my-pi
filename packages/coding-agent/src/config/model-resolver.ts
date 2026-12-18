@@ -5,6 +5,7 @@ import {
 	parseModelString,
 	splitSpeedSuffix,
 	splitUpstreamRouting,
+	formatModelSelectorValue,
 } from "./model-selector";
 import type { ModelSpeed } from "./service-tier";
 /**
@@ -65,7 +66,12 @@ import {
 } from "./model-roles";
 import type { Settings } from "./settings";
 
-import { cfgDisabledProviders, cfgEnabledModels, cfgModelProviderOrder } from "./model-settings";
+import {
+	cfgDisabledProviders,
+	cfgEnabledModels,
+	cfgModelProviderMirrors,
+	cfgModelProviderOrder,
+} from "./model-settings";
 import { cfgRetryFallbackChains } from "../session/settings";
 
 /**
@@ -1507,6 +1513,119 @@ export function resolveConfiguredModelPatterns(
 		return resolved ?? [];
 	});
 }
+/** One concrete `provider/model-id` route: a chain entry or a provider-order sibling. */
+export interface FallbackChainRoute {
+	provider: string;
+	id: string;
+	thinkingLevel: ConfiguredThinkingLevel | undefined;
+}
+
+/** Inputs for expanding one configured fallback-chain entry. */
+export interface FallbackChainExpansionOptions {
+	/** Provider preference order; the providers consulted for every entry. */
+	providerOrder?: readonly string[];
+	/** Providers serving other providers' models under a prefixed id (the auth gateway). */
+	mirrorProviders?: readonly string[];
+	/** Whether an id segment names a provider, for reading a mirror's upstream. */
+	isProvider?: (provider: string) => boolean;
+	/** Catalog lookup used to adopt the spelling of a dotted revision id. */
+	lookup?: { find(provider: string, id: string): Model<Api> | undefined };
+}
+
+/** Model ids are `[provider/…]model`; the trailing segment names the model itself. */
+function fallbackRouteTail(id: string): string {
+	const slash = id.lastIndexOf("/");
+	return slash < 0 ? id : id.slice(slash + 1);
+}
+
+/** Provider named by the leading segment of a mirror's model id. */
+function fallbackRouteHost(id: string, isProvider: (provider: string) => boolean): string | undefined {
+	const slash = id.indexOf("/");
+	if (slash <= 0) return undefined;
+	const host = id.slice(0, slash);
+	return isProvider(host) ? host : undefined;
+}
+
+/**
+ * Expand one configured fallback-chain entry into the routes it is tried
+ * through, in attempt order.
+ *
+ * The entry's own route comes first: written configuration is never reordered.
+ * Then every provider `providerOrder` lists that serves the same model
+ * contributes a route, in that order, mirror-first when the provider mirrors
+ * other providers (`mirrorProviders`). `gw/openai-codex/gpt-6.3-astra` is
+ * therefore tried through the gateway, then on `openai-codex` itself, then on
+ * every further provider serving `gpt-6.3-astra`; a bare `gpt-6.3-astra`
+ * expands the same way with no written route to lead. Providers are matched by
+ * the model id's trailing segment, and a provider that does not serve the model
+ * contributes no route — nothing has to exist everywhere.
+ */
+export function expandFallbackChainRoutes(
+	entry: string,
+	pool: readonly Model<Api>[],
+	options?: FallbackChainExpansionOptions,
+): FallbackChainRoute[] {
+	const trimmed = entry.trim();
+	if (!trimmed) return [];
+	const { base, level } = splitThinkingSuffix(trimmed, -1, MAX_THINKING_SUFFIX_OPTIONS);
+	const parsed = parseModelString(base, MAX_THINKING_SUFFIX_OPTIONS);
+	const tailKey = revisionSpellingKey(fallbackRouteTail(parsed ? parsed.id : base));
+	if (!tailKey) return [];
+	const mirrorProviders = options?.mirrorProviders ?? [];
+	const mirrors = new Set(mirrorProviders.map(provider => provider.toLocaleLowerCase()));
+	const providerOrder = options?.providerOrder ?? [];
+	const isProvider =
+		options?.isProvider ?? ((provider: string) => pool.some(model => model.provider === provider));
+	const byProvider = new Map<string, Model<Api>[]>();
+	for (const model of pool) {
+		const bucket = byProvider.get(model.provider);
+		if (bucket) bucket.push(model);
+		else byProvider.set(model.provider, [model]);
+	}
+	const rank = buildModelProviderPriorityRank(providerOrder);
+	const providers = providerOrder.length > 0 ? [...new Set([...providerOrder, ...mirrorProviders])] : [...byProvider.keys()];
+	const ranked: { route: FallbackChainRoute; rank: number; mirror: number; order: number }[] = [];
+	let order = 0;
+	for (const provider of providers) {
+		const models = byProvider.get(provider);
+		if (!models) continue;
+		const isMirror = mirrors.has(provider.toLocaleLowerCase());
+		for (const model of models) {
+			if (revisionSpellingKey(fallbackRouteTail(model.id)) !== tailKey) continue;
+			// A mirror serves another provider's model; the model's own provider
+			// ranks the route, so the mirror sits next to what it fronts.
+			const host = (isMirror ? fallbackRouteHost(model.id, isProvider) : undefined) ?? provider;
+			ranked.push({
+				route: { provider, id: model.id, thinkingLevel: level },
+				rank: rank.get(host.toLocaleLowerCase()) ?? Number.POSITIVE_INFINITY,
+				mirror: isMirror ? 0 : 1,
+				order: order++,
+			});
+		}
+	}
+	ranked.sort((a, b) => a.rank - b.rank || a.mirror - b.mirror || a.order - b.order);
+	const routes: FallbackChainRoute[] = [];
+	const seen = new Set<string>();
+	const push = (route: FallbackChainRoute) => {
+		const key = `${route.provider}\u0000${route.id}`;
+		if (seen.has(key)) return;
+		seen.add(key);
+		routes.push(route);
+	};
+	if (parsed) {
+		// A dotted revision spelling (`claude-sonnet-5.5`) adopts the catalog id
+		// the lookup validated it against, exactly like a configured entry does.
+		const found = options?.lookup?.find(parsed.provider, parsed.id);
+		const id =
+			found && found.id !== parsed.id && revisionSpellingKey(found.id) === revisionSpellingKey(parsed.id)
+				? found.id
+				: parsed.id;
+		push({ provider: parsed.provider, id, thinkingLevel: level });
+	}
+	for (const { route } of ranked) push(route);
+	return routes;
+}
+
 export interface AgentModelPatternResolutionOptions {
 	/** Highest-priority request selector, when supplied by a caller. */
 	requestModel?: string | string[];
@@ -1834,9 +1953,26 @@ export function resolveRoleChain(role: string, settings: Settings, pool: Model<A
 	const configuredFallbacks = cfgRetryFallbackChains.get(settings)[role];
 	const hasConfiguredFallbackChain = Array.isArray(configuredFallbacks);
 	const fallbackSelectors = hasConfiguredFallbackChain ? configuredFallbacks : rolePriorityDefaults(role);
+	// Chain entries expand across the provider order, so a
+	// `gw/<provider>/<model>` entry also tries the model's own provider and every
+	// other provider serving it, mirror first. The written entry keeps its
+	// position and stays the explicitly configured attempt; routes derived from
+	// it are implicit. An entry the expansion cannot read keeps its own text.
+	const expansionOptions: FallbackChainExpansionOptions = {
+		providerOrder: cfgModelProviderOrder.get(settings),
+		mirrorProviders: cfgModelProviderMirrors.get(settings),
+	};
+	const expandedFallbackSelectors = fallbackSelectors.flatMap(selector => {
+		const routes = expandFallbackChainRoutes(selector, pool, expansionOptions);
+		if (routes.length === 0) return [{ selector, explicit: hasConfiguredFallbackChain }];
+		return routes.map((route, index) => ({
+			selector: formatModelSelectorValue(`${route.provider}/${route.id}`, route.thinkingLevel),
+			explicit: hasConfiguredFallbackChain && index === 0,
+		}));
+	});
 	const selectors = [
 		{ selector: primarySelector, explicit: Object.hasOwn(configuredRoles, role) },
-		...fallbackSelectors.map(selector => ({ selector, explicit: hasConfiguredFallbackChain })),
+		...expandedFallbackSelectors,
 	];
 	const candidates: RoleChainCandidate[] = [];
 	const candidateByRoute = new Map<string, RoleChainCandidate>();

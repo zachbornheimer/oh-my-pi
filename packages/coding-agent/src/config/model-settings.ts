@@ -198,4 +198,16 @@ export const cfgModelTags = register({ id: "modelTags", type: "record", default:
 
 export const cfgModelProviderOrder = register({ id: "modelProviderOrder", type: "array", default: EMPTY_STRING_ARRAY });
 
+/**
+ * Providers that serve other providers' models under a prefixed model id, such
+ * as the auth gateway (`gw/anthropic/claude-sonnet-5-5` for
+ * `anthropic/claude-sonnet-5-5`). Fallback-chain entries that name a model try
+ * the mirror's route together with the model's own provider route.
+ */
+export const cfgModelProviderMirrors = register({
+	id: "modelProviderMirrors",
+	type: "array",
+	default: EMPTY_STRING_ARRAY,
+});
+
 export const cfgCycleOrder = register({ id: "cycleOrder", type: "array", default: DEFAULT_CYCLE_ORDER });

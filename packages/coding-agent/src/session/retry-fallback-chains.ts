@@ -1,13 +1,15 @@
 import type { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { Model } from "@oh-my-pi/pi-ai";
 import type { ModelRegistry } from "../config/model-registry";
-import { cfgModelRoles } from "../config/model-settings";
+import { cfgModelProviderMirrors, cfgModelProviderOrder, cfgModelRoles } from "../config/model-settings";
 import { formatModelSelectorValue, parseModelString } from "../config/model-selector";
 import { formatModelString, formatModelStringWithRouting } from "../config/model-resolver";
 import type { Settings } from "../config/settings";
 import { AUTO_THINKING, concreteThinkingLevel, resolveThinkingLevelForModel } from "../thinking/levels";
 import { type ConfiguredThinkingLevel } from "../utils/render-utils";
 import {
+	expandFallbackChainRoutes,
+	type FallbackChainExpansionOptions,
 	resolveConfiguredModelPatterns,
 	resolveModelRoleValue,
 	resolveRoutedModelSelector,
@@ -39,6 +41,8 @@ export interface RetryFallbackSelector {
 export interface RetryFallbackModelLookup {
 	find(provider: string, id: string): Model | undefined;
 	hasProvider(provider: string): boolean;
+	/** Provider catalog slices, when available, so entries can expand across providers. */
+	getProviderModels?(provider: string): Model[];
 }
 
 /**
@@ -50,6 +54,10 @@ export interface RetryFallbackResolutionContext {
 	chains: RetryFallbackChains;
 	getModelRole(role: string): string | undefined;
 	modelLookup: RetryFallbackModelLookup;
+	/** Provider preference order for chain-entry expansion (`modelProviderOrder`). */
+	providerOrder?: readonly string[];
+	/** Providers serving other providers' models under a prefixed id (`modelProviderMirrors`). */
+	mirrorProviders?: readonly string[];
 }
 
 /** Active retry fallback state retained until the primary can be restored. */
@@ -339,6 +347,9 @@ export function validateRetryFallbackChains(
 			pool !== undefined &&
 			kindRole !== undefined &&
 			resolveModelRoleValue(selectorStr, pool.filter(kindRole.accepts), { settings }).model !== undefined;
+		const providerOrder = cfgModelProviderOrder.get(settings);
+		const mirrorProviders = cfgModelProviderMirrors.get(settings);
+		let configuredPool: Model[] | undefined;
 		for (const selectorStr of chain) {
 			if (typeof selectorStr !== "string") {
 				report(`Fallback chain for ${keyKind} '${key}' contains a non-string selector.`);
@@ -371,13 +382,30 @@ export function validateRetryFallbackChains(
 				continue;
 			}
 			const parsed = parseRetryFallbackSelector(selectorStr, modelRegistry);
-			if (!parsed) {
-				report(`Invalid fallback selector format in ${keyKind} '${key}': ${selectorStr}`);
+			if (parsed) {
+				if (!resolveRoutedModelSelector(modelRegistry, parsed.raw) && !isDiscoveryPending(parsed.provider)) {
+					report(`Fallback chain for ${keyKind} '${key}' references unknown model: ${selectorStr}`);
+				}
 				continue;
 			}
-			if (!resolveRoutedModelSelector(modelRegistry, parsed.raw) && !isDiscoveryPending(parsed.provider)) {
-				report(`Fallback chain for ${keyKind} '${key}' references unknown model: ${selectorStr}`);
+			// A bare model id names the model itself: it resolves on every listed
+			// provider serving it, so it needs no provider prefix. An unresolvable
+			// pattern is only a mistake when nothing serves it.
+			if (!selectorStr.includes("/")) {
+				const pool = (configuredPool ??= configuredRoutePool(modelRegistry, { providerOrder, mirrorProviders }));
+				const routes = expandFallbackChainRoutes(selectorStr, pool, {
+					providerOrder,
+					mirrorProviders,
+					isProvider: provider => isKnownProvider(modelRegistry, provider),
+				});
+				if (routes.length === 0) {
+					report(
+						`Fallback chain for ${keyKind} '${key}' names a model no configured provider serves: ${selectorStr}`,
+					);
+				}
+				continue;
 			}
+			report(`Invalid fallback selector format in ${keyKind} '${key}': ${selectorStr}`);
 		}
 	}
 }
@@ -573,20 +601,62 @@ export function resolveRetryFallbackChainKey(
 	return undefined;
 }
 
+/** Provider slices for every provider the entry expansion consults. */
+function configuredRoutePool(lookup: RetryFallbackModelLookup, expansion: FallbackChainExpansionOptions): Model[] {
+	const getProviderModels = lookup.getProviderModels;
+	if (!getProviderModels) return [];
+	const pool: Model[] = [];
+	for (const provider of new Set([...(expansion.providerOrder ?? []), ...(expansion.mirrorProviders ?? [])])) {
+		pool.push(...getProviderModels.call(lookup, provider));
+	}
+	return pool;
+}
+
 /**
- * Parse one configured chain entry. A `provider/*` entry keeps the failing
- * model's id and swaps the provider (openrouter/x → google/x); an
- * id-prefixed `provider/prefix/*` entry re-prefixes the failing model's
- * bare id instead (openrouter/google/* : google-vertex/x →
- * openrouter/google/x). Ids the target provider lacks are skipped by the
- * candidate loop's registry lookup.
+ * Expand one configured chain entry into the routes it is tried through. An
+ * entry naming a model is tried on every provider the configured order lists
+ * that serves that model — mirror first (`gw/anthropic/opus`, then
+ * `anthropic/opus`) — while the entry's own route keeps its written position.
+ * An entry the expansion cannot read (role alias, unknown text) keeps today's
+ * single-route behavior.
  */
-function parseRetryFallbackChainEntry(
+function parseRetryFallbackChainEntries(
+	context: RetryFallbackResolutionContext,
+	entry: string,
+	current: RetryFallbackSelector | undefined,
+	expansion: FallbackChainExpansionOptions,
+	pool: () => Model[],
+): RetryFallbackSelector[] {
+	if (isRetryFallbackWildcardKey(entry)) {
+		const wildcard = parseRetryFallbackWildcardEntry(context, entry, current);
+		return wildcard ? [wildcard] : [];
+	}
+	const written = parseRetryFallbackSelector(entry, context.modelLookup);
+	const expands = (expansion.providerOrder?.length ?? 0) > 0 || (expansion.mirrorProviders?.length ?? 0) > 0;
+	if (!expands || !context.modelLookup.getProviderModels) return written ? [written] : [];
+	const routes = expandFallbackChainRoutes(entry, pool(), expansion);
+	if (routes.length === 0) return written ? [written] : [];
+	return routes.map((route, index) => ({
+		// The written entry keeps its own text; derived routes use their catalog spelling.
+		raw: index === 0 && written ? written.raw : `${route.provider}/${route.id}`,
+		provider: route.provider,
+		id: route.id,
+		thinkingLevel: route.thinkingLevel,
+	}));
+}
+
+/**
+ * A `provider/*` entry keeps the failing model's id and swaps the provider
+ * (openrouter/x → google/x); an id-prefixed `provider/prefix/*` entry
+ * re-prefixes the failing model's bare id instead (openrouter/google/* :
+ * google-vertex/x → openrouter/google/x). Ids the target provider lacks are
+ * skipped by the candidate loop's registry lookup.
+ */
+function parseRetryFallbackWildcardEntry(
 	context: RetryFallbackResolutionContext,
 	entry: string,
 	current: RetryFallbackSelector | undefined,
 ): RetryFallbackSelector | undefined {
-	if (!isRetryFallbackWildcardKey(entry)) return parseRetryFallbackSelector(entry, context.modelLookup);
 	if (!current) return undefined;
 	const { provider, idPrefix } = parseRetryFallbackWildcard(entry, candidate =>
 		context.modelLookup.hasProvider(candidate),
@@ -650,11 +720,20 @@ function getRetryFallbackEffectiveChain(
 			return [];
 		}
 	}
+	const expansion: FallbackChainExpansionOptions = {
+		providerOrder: context.providerOrder,
+		mirrorProviders: context.mirrorProviders,
+		isProvider: provider => context.modelLookup.hasProvider(provider),
+		lookup: { find: (provider, id) => context.modelLookup.find(provider, id) },
+	};
+	let routePool: Model[] | undefined;
+	const chainPool = () => (routePool ??= configuredRoutePool(context.modelLookup, expansion));
 	for (const selector of resolveConfiguredModelPatterns(context.chains[chainKey], context)) {
-		const parsed = parseRetryFallbackChainEntry(context, selector, parsedCurrent);
-		if (!parsed || seen.has(identity(parsed))) continue;
-		seen.add(identity(parsed));
-		chain.push(parsed);
+		for (const parsed of parseRetryFallbackChainEntries(context, selector, parsedCurrent, expansion, chainPool)) {
+			if (seen.has(identity(parsed))) continue;
+			seen.add(identity(parsed));
+			chain.push(parsed);
+		}
 	}
 	return chain;
 }

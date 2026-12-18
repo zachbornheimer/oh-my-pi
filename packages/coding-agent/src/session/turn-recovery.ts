@@ -30,6 +30,7 @@ import { isUnexpectedSocketCloseMessage, logger, prompt, sleepLong, sleepUntil }
 import { cfgOffline } from "../config/auxiliary-model-policy";
 import type { ModelRegistry } from "../config/model-registry";
 import { formatModelStringWithRouting, resolveModelOverride } from "../config/model-resolver";
+import { cfgModelProviderMirrors, cfgModelProviderOrder } from "../config/model-settings";
 
 import type { Settings } from "../config/settings";
 import type { RetryErrorUpdate } from "../extensibility/shared-events";
@@ -1859,6 +1860,8 @@ export class TurnRecovery {
 			chains: this.#getRetryFallbackChains(),
 			getModelRole: role => this.#host.settings.getModelRole(role),
 			modelLookup: this.#host.modelRegistry,
+				providerOrder: cfgModelProviderOrder.get(this.#host.settings),
+				mirrorProviders: cfgModelProviderMirrors.get(this.#host.settings),
 		};
 	}
 	#getRetryFallbackChains(): RetryFallbackChains {
