@@ -2739,9 +2739,7 @@ export function vercelAiGatewayModelManagerOptions(config?: ProviderConfig): Mod
  * Vercel Token Pass: the restricted key is only valid for Token Pass models, so
  * never discover the metered Gateway catalog. The authored seed is the roster.
  */
-export function vercelTokenPassModelManagerOptions(
-	config?: ProviderConfig,
-): ModelManagerOptions<"openai-completions"> {
+export function vercelTokenPassModelManagerOptions(config?: ProviderConfig): ModelManagerOptions<"openai-completions"> {
 	const gatewayUrl = (config?.baseUrl?.trim() || "https://ai-gateway.vercel.sh").replace(/\/+$/, "");
 	const baseUrl = gatewayUrl === "" || gatewayUrl.endsWith("/v1") ? gatewayUrl : `${gatewayUrl}/v1`;
 	return {
