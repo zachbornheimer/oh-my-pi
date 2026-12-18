@@ -431,7 +431,7 @@ export async function promptRenderingFallback(
 			},
 		},
 	});
-	await run.session.refreshBaseSystemPrompt();
+	await run.session.proposeHeadRefresh();
 	stats.promptRebuilds = 0;
 	return { ...run, stats };
 }
