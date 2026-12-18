@@ -69,7 +69,11 @@ describe("Settings layer refresh", () => {
 		await settings.flush();
 		expect(cfgTemperature.get(settings)).toBe(0.3);
 		expect(settings.mirrorState().global).toMatchObject({ autoResume: false, futureOption: "first" });
-		expect(await readYaml(box.configPath)).toMatchObject({ autoResume: true, futureOption: "next", temperature: 0.3 });
+		expect(await readYaml(box.configPath)).toMatchObject({
+			autoResume: true,
+			futureOption: "next",
+			temperature: 0.3,
+		});
 	});
 
 	it("reports unchanged active state for a restart-only edit", async () => {
@@ -79,7 +83,11 @@ describe("Settings layer refresh", () => {
 		settings.onReloadResult(result => results.push(result));
 		await writeConfig({ autoResume: true });
 		await settings.reloadFromDisk();
-		expect(results.at(-1)).toMatchObject({ status: "unchanged", changedPaths: [], restartRequiredPaths: ["autoResume"] });
+		expect(results.at(-1)).toMatchObject({
+			status: "unchanged",
+			changedPaths: [],
+			restartRequiredPaths: ["autoResume"],
+		});
 		expect(settings.mirrorState().global.autoResume).toBe(false);
 	});
 
@@ -143,7 +151,8 @@ describe("Settings layer refresh", () => {
 	it("separates leases for sessions sharing the exact same Settings instance", async () => {
 		await writeConfig({ temperature: 0.1 });
 		const settings = await init();
-		const first = {}, second = {};
+		const first = {},
+			second = {};
 		settings.setReloadDeferred(true, first);
 		settings.setReloadDeferred(true, second);
 		await writeConfig({ temperature: 0.2 });
@@ -156,7 +165,7 @@ describe("Settings layer refresh", () => {
 		settings.setReloadDeferred(false, second);
 	});
 
-it("rejects a mixed valid and wrong-type candidate without adopting either field", async () => {
+	it("rejects a mixed valid and wrong-type candidate without adopting either field", async () => {
 		await writeConfig({ temperature: 0.1, compaction: { enabled: false } });
 		const settings = await init();
 		await writeConfig({ temperature: 0.8, compaction: { enabled: "yes" } });

@@ -163,12 +163,13 @@ export class ModelControls {
 	#bindingBranchRevision = -1;
 
 	#restoreRoleBinding(role?: string | null): void {
-		const entry = this.#host.sessionManager.getBranch().findLast(
-			entry => entry.type === "custom" && entry.customType === "model-role-binding",
-		);
-		const stored = entry?.type === "custom"
-			? entry.data as { role?: string | null; resolution?: string } | undefined
-			: undefined;
+		const entry = this.#host.sessionManager
+			.getBranch()
+			.findLast(entry => entry.type === "custom" && entry.customType === "model-role-binding");
+		const stored =
+			entry?.type === "custom"
+				? (entry.data as { role?: string | null; resolution?: string } | undefined)
+				: undefined;
 		this.#modelRole = (role === undefined ? stored?.role : role) ?? undefined;
 		this.#bindingSessionId = this.#host.sessionId();
 		this.#bindingBranchRevision = this.#host.sessionManager.branchNavigationRevision;
@@ -179,7 +180,11 @@ export class ModelControls {
 		if (!role) return undefined;
 		const resolved = this.resolveRoleModelWithThinking(role);
 		return resolved.model
-			? JSON.stringify([formatModelStringWithRouting(resolved.model), resolved.explicitThinkingLevel, resolved.thinkingLevel])
+			? JSON.stringify([
+					formatModelStringWithRouting(resolved.model),
+					resolved.explicitThinkingLevel,
+					resolved.thinkingLevel,
+				])
 			: undefined;
 	}
 
@@ -189,18 +194,23 @@ export class ModelControls {
 		this.#bindingBranchRevision = this.#host.sessionManager.branchNavigationRevision;
 		this.#roleResolution = resolution ?? this.#roleFingerprint();
 		this.#host.sessionManager.appendCustomEntry("model-role-binding", {
-			role: role ?? null, resolution: this.#roleResolution,
+			role: role ?? null,
+			resolution: this.#roleResolution,
 		});
 	}
 
 	/** Reconcile at a new request boundary, never during a turn or its automatic retries. */
 	async reconcileRole(): Promise<void> {
-		if (this.#bindingSessionId !== this.#host.sessionId() ||
-			this.#bindingBranchRevision !== this.#host.sessionManager.branchNavigationRevision) this.#restoreRoleBinding();
+		if (
+			this.#bindingSessionId !== this.#host.sessionId() ||
+			this.#bindingBranchRevision !== this.#host.sessionManager.branchNavigationRevision
+		)
+			this.#restoreRoleBinding();
 		const role = this.#modelRole;
 		if (!role) return;
 		const resolved = this.resolveRoleModelWithThinking(role);
-		if (!resolved.model) throw new Error(`Model role @${role} is unavailable${resolved.warning ? `: ${resolved.warning}` : "."}`);
+		if (!resolved.model)
+			throw new Error(`Model role @${role} is unavailable${resolved.warning ? `: ${resolved.warning}` : "."}`);
 		// Fallback ownership survives until the resolved role assignment changes.
 		if (this.#roleFingerprint() === this.#roleResolution) return;
 		await this.applyRoleModel({ ...resolved, model: resolved.model, role });
