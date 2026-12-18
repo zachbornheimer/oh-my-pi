@@ -1,7 +1,7 @@
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { transcriptMessages, type TranscriptRecord } from "@oh-my-pi/pi-natives";
+import { transcriptMessages, TranscriptRecordKind, type TranscriptRecord } from "@oh-my-pi/pi-natives";
 import { type } from "@oh-my-pi/omptype";
 import { ToolError } from "../tools/tool-errors";
 import { readSessionInfo } from "../session/session-listing";
@@ -241,7 +241,11 @@ export class NeonArchive {
 					sessions.set(row.path, loaded);
 				}
 				if (row.role && row.text)
-					loaded.records.push({ kind: row.role, at: row.at ? Date.parse(row.at) : 0, text: row.text });
+					loaded.records.push({
+						kind: row.role === "user" ? TranscriptRecordKind.User : TranscriptRecordKind.Assistant,
+						at: row.at ? Date.parse(row.at) : 0,
+						text: row.text,
+					});
 			}
 		}
 		return [...sessions.values()].sort((a, b) => Date.parse(b.session.modified) - Date.parse(a.session.modified));
@@ -377,7 +381,7 @@ export class NeonArchive {
 		return this.snapshot(file, true, async local => {
 			const found = await transcriptMessages({
 				path: local,
-				kinds: options.kinds as string[] | undefined,
+				kinds: options.kinds as TranscriptRecordKind[] | undefined,
 				...options.window,
 				limit: options.limit,
 				signal: options.signal,
