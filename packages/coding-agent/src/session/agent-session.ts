@@ -7208,11 +7208,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			return false;
 		}
 		const generation = this.#promptGeneration;
-		// Every stop re-reads a blocked native task: a recheck reads atask's board without re-running the proof, and a
-		// first stop dispatches the task so its own checks decide. A completed task then reports no hold at all.
+		// Automatic stops observe the board, never retry a failed assignment. Its owner requests recovery explicitly.
 		for (const { spec, result } of this.#nativeTasks.values()) {
 			if (result.status !== "blocked") continue;
-			await this.task(spec, this.#nativeTaskStopRecheck ? { refresh: false } : undefined);
+			await this.task(spec, { refresh: false });
 		}
 		const runner = this.#extensionRunner;
 		const outcome = await settleStopPass({
@@ -11689,7 +11688,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			openPlanReview: async () => false,
 			resolveToolApproval: () => false,
 			getPendingToolApprovals: () => [],
-			task: spec => this.task(spec),
+			task: (spec, options) => this.task(spec, options),
 			getContextUsage: () => this.getContextUsage(),
 			getAsyncJobSnapshot: () => this.getAsyncJobSnapshot(),
 			cancelAsyncJob: id => this.cancelAsyncJob(id),
