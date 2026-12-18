@@ -6755,7 +6755,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 					toolRegistry.set(name, new ExtensionToolWrapper(native, extensionRunner));
 					builtInRegistryToolNames.add(name);
 					session.setToolBuiltIn(name, true);
-					await session.setActiveToolPresentation(enabledTools, mounted, true);
+					await session.setActiveToolPresentation(enabledTools, mounted);
 					return;
 				}
 				toolRegistry.delete(name);

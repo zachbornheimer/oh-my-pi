@@ -1,4 +1,5 @@
 import * as path from "node:path";
+import { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async";
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import { createCodexProviderStreamError } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import { describe, expect, it, vi } from "bun:test";
@@ -121,9 +122,19 @@ import { scheduler } from "node:timers/promises";
 import { writeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
 import { resolveModelCacheProviderId } from "@oh-my-pi/pi-catalog/provider-models";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { setAgentDir } from "@oh-my-pi/pi-utils";
 import { restoreEnvValue } from "./helpers/settings-test-state";
 
+function finalizeVetoed503(message: string): () => Promise<AIError.FinalizeResult> {
+	return () =>
+		AIError.finalize(
+			new AIError.AnthropicApiError(
+				503,
+				`503 {"type":"error","error":{"type":"api_error","message":"${message}"}}`,
+				new Headers({ "x-should-retry": "false" }),
+			),
+			{ api: "anthropic-messages", provider: "anthropic", model: "claude-sonnet-4-5" },
+		);
+}
 const USAGE_AWARE = { "retry.usageAwareFallback": true };
 const RESERVE_CONFIRM = { ...USAGE_AWARE, "retry.usageReservePolicy": "confirm" };
 const RESERVE_AUTO = { ...USAGE_AWARE, "retry.usageReservePolicy": "auto" };
