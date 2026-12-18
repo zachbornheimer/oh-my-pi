@@ -60,11 +60,8 @@ describe("TTSR bridged tool delivery contract", () => {
 		const { coordinator } = setup();
 		await coordinator.beforeBridgedToolCall("call", tool, "FORBIDDEN");
 		const addAdditionalContext = vi.fn();
-		expect(
-			coordinator.afterBridgedToolCall("call", result, { addAdditionalContext } as Parameters<
-				TtsrCoordinator["afterBridgedToolCall"]
-			>[2]),
-		).toBeUndefined();
+		const context = { addAdditionalContext } as unknown as Parameters<TtsrCoordinator["afterBridgedToolCall"]>[2];
+		expect(coordinator.afterBridgedToolCall("call", result, context)).toBeUndefined();
 		expect(addAdditionalContext).toHaveBeenCalledWith(expect.stringContaining("Do not emit FORBIDDEN"));
 		expect(result.content).toEqual([{ type: "text", text: "original result" }]);
 	});
