@@ -1,3 +1,5 @@
+import * as path from "node:path";
+import { Settings } from "../../src/config/settings";
 import { describe, expect, it } from "bun:test";
 import { Effort } from "@oh-my-pi/pi-ai";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
@@ -60,11 +62,17 @@ describe("config reload at session request boundaries", () => {
 	});
 
 	it("drains staged settings before resolving the role", async () => {
-		const run = h.fallback({
-			roles: { slow: SONNET },
-			session: { modelRole: "slow", beforeRequest: () => adopt?.() },
-		});
-		const adopt = () => run.settings.setModelRole("slow", HAIKU);
+		const agentDir = path.join(h.tempDir.path(), "reload-agent");
+		const configPath = path.join(agentDir, "config.yml");
+		const config = (role: string) => JSON.stringify({ compaction: { enabled: false }, modelRoles: { slow: role } });
+		await Bun.write(configPath, config(SONNET));
+		const settings = await Settings.init({ agentDir, cwd: h.tempDir.path() });
+		const run = h.fallback({ session: { settings, modelRole: "slow" } });
+		settings.setReloadDeferred(true);
+		await Bun.write(configPath, config(HAIKU));
+		await settings.reloadFromDisk();
+		expect(settings.getModelRole("slow")).toBe(SONNET);
+		settings.setReloadDeferred(false);
 		await turn(run.session);
 		expect(run.requested).toEqual([HAIKU]);
 	});
