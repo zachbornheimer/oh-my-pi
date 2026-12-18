@@ -10,7 +10,12 @@ const embeddingModel = (provider: string, id: string, api: Api = "openai-embeddi
 		name: id,
 		api,
 		provider,
-		baseUrl: provider === "openrouter" ? "https://openrouter.ai/api/v1" : "https://api.openai.com/v1",
+		baseUrl:
+			provider === "openrouter"
+				? "https://openrouter.ai/api/v1"
+				: provider === "vercel-ai-gateway"
+					? "https://ai-gateway.vercel.sh/v1"
+					: "https://api.openai.com/v1",
 		reasoning: false,
 		input: ["text"],
 		cost: { input: 0.02, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -42,16 +47,21 @@ describe("auth-gateway POST /v1/embeddings", () => {
 	const boot = async (trustProxyHeaders = false) => {
 		gw = await startGateway({
 			trustProxyHeaders,
-			keys: { openai: "openai-secret", openrouter: "openrouter-secret" },
+			keys: { openai: "openai-secret", openrouter: "openrouter-secret", "vercel-ai-gateway": "vercel-secret" },
 			models: [
 				embeddingModel("openai", "text-embedding-3-small"),
 				embeddingModel("openrouter", "qwen/qwen3-embedding-8b"),
+				...(["vercel-ai-gateway", "openrouter"] as const).flatMap(provider =>
+					["openai/text-embedding-3-small", "openai/text-embedding-3-large"].map(id =>
+						embeddingModel(provider, id),
+					),
+				),
 				embeddingModel("openai", "gpt-5.5", "openai-responses"),
 			],
 			upstream: call =>
 				(call.json as { encoding_format?: string }).encoding_format === "base64"
 					? Response.json({ ...BASE64_ANSWER, model: "qwen/qwen3-embedding-8b" })
-					: Response.json({ ...FLOAT_ANSWER, model: "text-embedding-3-small" }),
+					: Response.json({ ...FLOAT_ANSWER, model: (call.json as { model: string }).model }),
 		});
 		return gw;
 	};
@@ -63,6 +73,20 @@ describe("auth-gateway POST /v1/embeddings", () => {
 		});
 		return { events, dispose };
 	};
+
+	it.each([
+		["vercel-ai-gateway", "https://ai-gateway.vercel.sh/v1/embeddings", "Bearer vercel-secret"],
+		["openrouter", "https://openrouter.ai/api/v1/embeddings", "Bearer openrouter-secret"],
+	])("routes fully qualified %s embedding model ids", async (provider, url, auth) => {
+		const harness = await boot();
+		for (const id of ["openai/text-embedding-3-small", "openai/text-embedding-3-large"]) {
+			const model = `${provider}/${id}`;
+			const response = await harness.post("/v1/embeddings", { model, input: "hello", dimensions: 3 });
+			expect(response.status).toBe(200);
+			expect(await response.json()).toEqual({ ...FLOAT_ANSWER, model });
+			expect(harness.calls.at(-1)).toMatchObject({ url, auth, json: { model: id, input: "hello", dimensions: 3 } });
+		}
+	});
 
 	it.each([
 		{
