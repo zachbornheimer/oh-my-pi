@@ -27,7 +27,6 @@ import {
 	emptyUsage,
 	errorStream,
 	type FallbackRun,
-	type FallbackSetup,
 	GPT4O,
 	HAIKU,
 	lastAssistant,
@@ -59,12 +58,10 @@ import {
 	codexDiscoveryFetch,
 	hydrateCopilotCacheWithoutVariant,
 	catalogModel,
-	copilotLongContextPair,
 	cyberRefusal,
 	developerText,
 	depleteUsageOf,
 	healthyUsage,
-	depletedUsage,
 	finalizeAnthropic429,
 	gatedFirstReply,
 	gatedTextStream,
@@ -108,7 +105,7 @@ import { createCodexProviderStreamError } from "@oh-my-pi/pi-ai/providers/openai
 import { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async";
 import { Agent, type AgentTool } from "@oh-my-pi/pi-agent-core";
 import * as compactionModule from "@oh-my-pi/pi-agent-core/compaction";
-import type { AgentSession, AgentSessionEvent } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { type MockResponse, createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { mockSchedulerWaitWithClock } from "./helpers/mock-scheduler-clock";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
@@ -512,26 +509,6 @@ describe("AgentSession retry fallback", () => {
 		await turn(session, "Recover from the overload on the subscription with the most room");
 		return requested.filter(requested => !requested.startsWith("anthropic/"));
 	}
-
-	const subscriptionWithRunway = (spareRunwayHours: number): ModelUsageHealth => ({
-		state: "healthy",
-		accounts: [
-			{
-				credentialId: 1,
-				credentialType: "oauth",
-				selected: true,
-				state: "healthy",
-				remainingFraction: 0.5,
-				spareRunwayHours,
-			},
-		],
-	});
-	const subscriptionAtReserve: ModelUsageHealth = {
-		state: "reserve",
-		accounts: [
-			{ credentialId: 1, credentialType: "oauth", selected: true, state: "reserve", remainingFraction: 0.04 },
-		],
-	};
 
 	it("falls back onto the subscription with the most spare runway, not the first in the chain", async () => {
 		const short = bundled(MINI);
