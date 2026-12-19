@@ -78,7 +78,21 @@ export async function settleStopPass(host: StopPassHost, mode: StopPassMode = "s
 				actionAttempted: record.actionAttempted,
 			})),
 			state.cancelled.map(({ issuer, id, progress }) => ({ issuer, id, progress })),
-			run => runs.push(run),
+			run => {
+				if (!run.started) {
+					runs.push(run);
+					return;
+				}
+				// A gate is recorded as owed before its judgment is awaited: an interrupted one never reads as accepted.
+				if (state.records.some(existing => existing.issuer === run.issuer)) return;
+				state = record(
+					state,
+					run.issuer,
+					{ id: "completion", progress: "pending" },
+					"Completion judgment is pending",
+				).state;
+				host.writeState(state);
+			},
 		);
 		if (host.aborted?.()) {
 			// A cancelled handler reports no block and no error, which would read as a clean run.

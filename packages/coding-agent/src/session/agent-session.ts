@@ -2019,6 +2019,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#stopActionToolContext?: AgentSessionConfig["stopActionToolContext"];
 	readonly #hostStopHolds = new Set<() => readonly HostStopHold[]>();
 	#sessionStopHookActive = false;
+	#completionAccepted = false;
 	readonly #secrets: SessionSecrets;
 
 	get #obfuscator(): SecretObfuscator | undefined {
@@ -5919,6 +5920,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * the recovery wait always sees the in-flight handler and blocks until it — and
 	 * everything it schedules — settles. */
 	#dispatchAgentEvent = async (event: AgentEvent): Promise<void> => {
+		if (event.type === "agent_start") this.#completionAccepted = false;
 		// Revoke before the first await: delayed end-of-turn maintenance must
 		// never revoke a foreground-control grant acquired by a later prompt.
 		const computerControlRevocation =
@@ -6983,7 +6985,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				} else {
 					maintenanceRoute("post-yield-trailing-stop-suppressed");
 				}
-				endLoop();
+				const continuing = await this.#emitSessionStopEvent(activeMessages, successfulYieldMessage ?? msg);
+				endLoop(continuing ? { continuing: true } : undefined);
 				return;
 			}
 			this.#lastSuccessfulYieldToolCallId = undefined;
@@ -7955,6 +7958,15 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		ended?.resolve();
 	}
 
+	/** Latest completion passed every stop hook; pending obligations survive reload. */
+	get completionAccepted(): boolean {
+		return this.stopObligations.length === 0 && (!this.hasStopHooks || this.#completionAccepted);
+	}
+
+	get hasStopHooks(): boolean {
+		return this.#extensionRunner?.hasHandlers("session_stop") ?? false;
+	}
+
 	/** Obligations `session_stop` hooks raised that no hook has cleared; any of them means the work is not done. */
 	get stopObligations(): readonly StopObligationRecord[] {
 		return this.#readStopObligationState().records;
@@ -8051,6 +8063,15 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	): Promise<StopPassOutcome> {
 		// One signal for the whole pass: an abort swaps the controller, and a pass it cancelled must stay cancelled.
 		const signal = this.#postPromptTasksAbortController.signal;
+		const generation = this.#promptGeneration;
+		const epoch = this.#runEpoch;
+		// A pass outlived by an abort, a new prompt or a newer loop is no verdict: it writes nothing.
+		const current = () =>
+			this.#promptGeneration === generation &&
+			this.#runEpoch === epoch &&
+			!this.#abortInProgress &&
+			!this.#isDisposed &&
+			!signal.aborted;
 		// Automatic stops observe the board, never retry a failed assignment. Its owner requests recovery explicitly.
 		for (const { spec, result } of this.#nativeTasks.values()) {
 			if (result.status !== "blocked") continue;
@@ -8059,23 +8080,36 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		const host: StopPassHost = {
 			readState: () => this.#readStopObligationState(),
 			openHolds: () => [...this.#hostStopHolds].flatMap(provide => provide()),
-			writeState: state => this.#writeStopObligationState(state),
-			aborted: () => signal.aborted,
-			emit: (pending, cancelled, onHandlerRun) =>
-				runner.emitSessionStop(
-					{
-						messages,
-						turn_id: Math.max(0, this.#turnIndex - 1),
-						last_assistant_message: lastAssistantMessage,
-						session_id: this.sessionId,
-						session_file: this.sessionFile,
-						stop_hook_active: this.#sessionStopHookActive,
-						pending_obligations: pending,
-						cancelled_obligations: cancelled,
-						signal,
-					},
-					onHandlerRun,
-				),
+			writeState: state => {
+				if (current()) this.#writeStopObligationState(state);
+			},
+			aborted: () => !current(),
+			emit: async (pending, cancelled, onHandlerRun) => {
+				try {
+					return await runner.emitSessionStop(
+						{
+							messages,
+							turn_id: Math.max(0, this.#turnIndex - 1),
+							last_assistant_message: lastAssistantMessage,
+							session_id: this.sessionId,
+							session_file: this.sessionFile,
+							stop_hook_active: this.#sessionStopHookActive,
+							pending_obligations: pending,
+							cancelled_obligations: cancelled,
+							signal,
+						},
+						onHandlerRun,
+					);
+				} catch (error) {
+					// A runner that throws cannot judge: the stop pauses instead of reading as a clean pass.
+					return {
+						decision: "block",
+						issuer: "(stop-runner)",
+						reason: toError(error).message,
+						obligation: { id: "unavailable", unavailable: true },
+					};
+				}
+			},
 			runAction: (issuer, action) =>
 				runStopObligationAction({
 					action,
@@ -8092,7 +8126,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return await settleStopPass(host, mode);
 	}
 
-	/** @returns true when a hidden session_stop continuation turn was scheduled. */
+	/** True when a hidden corrective turn was queued. An unfinished pass remains unaccepted. */
 	async #emitSessionStopEvent(
 		messages: AgentMessage[],
 		lastAssistantMessage = this.getLastAssistantMessage(),
@@ -8101,15 +8135,16 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	): Promise<boolean> {
 		// A manual recheck in flight writes the same ledger: it finishes before this stop judges.
 		while (this.#stopRecheck) await this.#stopRecheck;
+		this.#completionAccepted = false;
 		if (this.#abortInProgress || this.#isDisposed || this.#activeAgentPromptGeneration !== this.#promptGeneration) {
 			this.#resetSessionStopContinuationState();
 			return false;
 		}
 		const runner = this.#extensionRunner;
-		if (this.#agentKind === "sub" || !runner?.hasHandlers("session_stop")) {
-			return false;
-		}
+		// Subagents are judged too: a task's completion passes the same hooks as the main session's.
+		if (!runner?.hasHandlers("session_stop")) return false;
 		const generation = this.#promptGeneration;
+		const epoch = this.#runEpoch;
 		let outcome: StopPassOutcome;
 		this.#stopPasses++;
 		try {
@@ -8121,6 +8156,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.#resetSessionStopContinuationState();
 			return false;
 		}
+		// A newer loop started while the hooks judged: its own stop decides, this one queues nothing.
+		if (this.#runEpoch !== epoch) return false;
 		if (outcome.kind === "paused") {
 			this.#resetSessionStopContinuationState();
 			this.emitNotice(
@@ -8167,6 +8204,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// A failed native task is a host-held obligation (settleStopPass), so only a hook's own block reaches here.
 		const additionalContext = this.#sessionStopContinuationContext(result);
 		if (!additionalContext) {
+			this.#completionAccepted =
+				outcome.kind === "settled" &&
+				lastAssistantMessage?.stopReason !== "error" &&
+				lastAssistantMessage?.stopReason !== "aborted";
 			this.#resetSessionStopContinuationState();
 			return false;
 		}
@@ -8177,6 +8218,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				providerSessionId: this.sessionId,
 				cap: SESSION_STOP_CONTINUATION_CAP,
 			});
+			this.#completionAccepted =
+				outcome.kind === "settled" &&
+				lastAssistantMessage?.stopReason !== "error" &&
+				lastAssistantMessage?.stopReason !== "aborted";
 			this.#resetSessionStopContinuationState();
 			return false;
 		}
