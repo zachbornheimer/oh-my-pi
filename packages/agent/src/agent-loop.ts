@@ -2524,6 +2524,10 @@ async function streamAssistantResponse(
 								throw new HarmonyLeakInterruption(detection, removed, recovered);
 							}
 						}
+						// A rule can abort on toolcall_end while the terminal event is already
+						// buffered. Settle the abort before a cancelled required rewrite can
+						// mark the session incomplete and prevent the rule's continuation.
+						if (requestSignal?.aborted) return await finishAbortedStream();
 						finalMessage = snapshotAssistantMessage(finalMessage);
 						if (dsmlLeakRecoveryEnabled && removeDsmlLeak(finalMessage)) dsmlLeakMessages.add(finalMessage);
 						// Expand inline macros (and any other registered rewrite) on the
@@ -2790,6 +2794,7 @@ async function streamAssistantResponse(
 						throw new HarmonyLeakInterruption(detection, removed, recovered);
 					}
 				}
+				if (requestSignal?.aborted) return await finishAbortedStream();
 				const dsmlLeakNudge = dsmlLeakRecoveryEnabled && removeDsmlLeak(trailing);
 				if (config.transformAssistantMessage) {
 					await config.transformAssistantMessage(trailing, requestSignal);
