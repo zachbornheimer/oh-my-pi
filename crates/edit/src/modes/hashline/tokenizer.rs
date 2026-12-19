@@ -177,19 +177,19 @@ impl Tokenizer {
 }
 
 /// Split LF/CRLF text without retaining a terminal empty sentinel.
-pub fn split_hashline_lines(text: &str) -> Vec<String> {
+pub fn split_hashline_lines(text: &str) -> Vec<&str> {
 	if text.is_empty() {
-		return vec![String::new()];
+		return vec![""];
 	}
-	let mut lines: Vec<String> = text
+	let mut lines: Vec<&str> = text
 		.split_inclusive('\n')
 		.map(|line| {
 			let line = line.strip_suffix('\n').unwrap_or(line);
-			line.strip_suffix('\r').unwrap_or(line).to_string()
+			line.strip_suffix('\r').unwrap_or(line)
 		})
 		.collect();
 	if !text.ends_with('\n') && lines.is_empty() {
-		lines.push(text.trim_end_matches('\r').to_string());
+		lines.push(text.trim_end_matches('\r'));
 	}
 	lines
 }
