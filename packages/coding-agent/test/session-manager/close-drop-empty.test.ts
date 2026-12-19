@@ -11,6 +11,8 @@ import { DAEMON_DIR_ENV } from "../../src/daemon/protocol";
 import { IsolatedDaemon } from "../fixtures/daemon-harness";
 
 const MODEL = "hai-proxy/anthropic--claude-4.6-opus";
+// This suite exercises filesystem deletion and locks, not process storage selection.
+const storage = new FileSessionStorage();
 
 async function fileExists(p: string): Promise<boolean> {
 	try {
@@ -35,7 +37,7 @@ class SignalingDeleteStorage extends FileSessionStorage {
 
 /** Session with a model change whose JSONL was materialized by saving (and then clearing) a draft. */
 async function materialized(dir: string, opts: { keepDraft?: string; storage?: FileSessionStorage } = {}) {
-	const session = SessionManager.create(dir, dir, opts.storage);
+	const session = SessionManager.create(dir, dir, opts.storage ?? storage);
 	session.appendModelChange(MODEL);
 	await session.saveDraft(opts.keepDraft ?? "materialize");
 	if (opts.keepDraft === undefined) await session.saveDraft("");
@@ -95,7 +97,7 @@ describe("SessionManager close() drops empty metadata-only sessions", () => {
 	// cleared draft is as empty as one holding only model changes, and must not leave a file behind.
 	it("drops the session file when only host events precede a cleared draft", async () => {
 		using tempDir = TempDir.createSync("@pi-session-close-drop-host-event-");
-		const session = SessionManager.create(tempDir.path(), tempDir.path());
+		const session = SessionManager.create(tempDir.path(), tempDir.path(), storage);
 		session.appendModelChange("hai-proxy/anthropic--claude-4.6-opus");
 		session.appendHostEvent("skills", "reload-plugins");
 
@@ -112,7 +114,7 @@ describe("SessionManager close() drops empty metadata-only sessions", () => {
 
 	it("drops a resumed draft-only session after consumeDraft removes the sidecar", async () => {
 		using tempDir = TempDir.createSync("@pi-session-close-drop-resumed-draft-");
-		const firstRun = SessionManager.create(tempDir.path(), tempDir.path());
+		const firstRun = SessionManager.create(tempDir.path(), tempDir.path(), storage);
 		firstRun.appendModelChange("hai-proxy/anthropic--claude-4.6-opus");
 		await firstRun.saveDraft("resume me");
 
@@ -121,7 +123,7 @@ describe("SessionManager close() drops empty metadata-only sessions", () => {
 		await firstRun.close();
 		expect(await fileExists(sessionFile)).toBe(true);
 
-		const resumed = SessionManager.create(tempDir.path(), tempDir.path());
+		const resumed = SessionManager.create(tempDir.path(), tempDir.path(), storage);
 		await resumed.setSessionFile(sessionFile);
 		expect(await resumed.consumeDraft()).toBe("resume me");
 		await resumed.saveDraft("");
@@ -136,7 +138,7 @@ describe("SessionManager close() drops empty metadata-only sessions", () => {
 	])("resumed draft-only session after consumeDraft (ensureOnDisk=%p) kept=%p", async (ensured, kept) => {
 		using tempDir = TempDir.createSync("pi-session-close-resumed-");
 		const dir = tempDir.path();
-		const first = SessionManager.create(dir, dir);
+		const first = SessionManager.create(dir, dir, storage);
 		if (ensured) await first.ensureOnDisk();
 		else first.appendModelChange(MODEL);
 		await first.saveDraft("resume me");
@@ -144,7 +146,7 @@ describe("SessionManager close() drops empty metadata-only sessions", () => {
 		await first.close();
 		expect(fs.existsSync(file)).toBe(true);
 
-		const resumed = SessionManager.create(dir, dir);
+		const resumed = SessionManager.create(dir, dir, storage);
 		await resumed.setSessionFile(file);
 		expect(await resumed.consumeDraft()).toBe("resume me");
 		await resumed.saveDraft("");
@@ -154,12 +156,12 @@ describe("SessionManager close() drops empty metadata-only sessions", () => {
 
 	it("keeps an explicitly ensured empty session; never materializes one that was not", async () => {
 		using tempDir = TempDir.createSync("pi-session-close-explicit-");
-		const ensured = SessionManager.create(tempDir.path(), tempDir.path());
+		const ensured = SessionManager.create(tempDir.path(), tempDir.path(), storage);
 		await ensured.ensureOnDisk();
 		await ensured.close();
 		expect(fs.existsSync(ensured.getSessionFile()!)).toBe(true);
 
-		const lazy = SessionManager.create(tempDir.path(), tempDir.path());
+		const lazy = SessionManager.create(tempDir.path(), tempDir.path(), storage);
 		lazy.appendModelChange(MODEL);
 		await lazy.close();
 		expect(fs.existsSync(lazy.getSessionFile()!)).toBe(false);
@@ -175,7 +177,7 @@ describe("SessionManager close() drops empty metadata-only sessions", () => {
 			keepDraft: "draft A",
 			storage: new SignalingDeleteStorage(attemptPath),
 		});
-		const termB = SessionManager.create(tempDir.path(), tempDir.path());
+		const termB = SessionManager.create(tempDir.path(), tempDir.path(), storage);
 		await termB.setSessionFile(file);
 		expect(await termB.consumeDraft()).toBe("draft A");
 
