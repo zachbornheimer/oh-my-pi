@@ -176,6 +176,16 @@ const MAX_SOFT_TOOL_ESCALATIONS = 3;
  * tool requirement. `Agent` marks the turn's error message `errorFromAgentLoop`
  * so recovery does not report it as a failed request.
  */
+/** A host rewrite rejection must not be classified or retried as a provider failure. */
+export class AssistantMessageRejectedError extends Error {
+	constructor(
+		readonly messageSnapshot: AssistantMessage,
+		reason: string,
+	) {
+		super(reason);
+		this.name = "AssistantMessageRejectedError";
+	}
+}
 export class AgentLoopError extends Error {
 	constructor(message: string) {
 		super(message);
@@ -2567,7 +2577,10 @@ async function streamAssistantResponse(
 			let providerStreamSettled = false;
 			let speculationSettled = false;
 			const responseIterator = response[Symbol.asyncIterator]();
-			const finishAbortedStream = async (): Promise<AssistantMessage> => {
+			// `finalMessage` carries the settled text when the abort lands after the
+			// provider stream finished (e.g. during a required rewrite); the partial
+			// snapshot may still be one delta behind it.
+			const finishAbortedStream = async (finalMessage?: AssistantMessage): Promise<AssistantMessage> => {
 				try {
 					const cleanup = responseIterator.return?.();
 					if (cleanup) void cleanup.catch(() => {});
@@ -2577,7 +2590,7 @@ async function streamAssistantResponse(
 				await speculationCoordinator?.close("run aborted");
 				speculationSettled = true;
 				const aborted = emitAbortedAssistantMessage(
-					partialMessage,
+					finalMessage ?? partialMessage,
 					addedPartial,
 					completedToolCallIds,
 					context,
@@ -2657,15 +2670,28 @@ async function streamAssistantResponse(
 								throw new HarmonyLeakInterruption(detection, removed, recovered);
 							}
 						}
+						// A rule can abort on toolcall_end while the terminal event is already
+						// buffered. Settle the abort before a cancelled required rewrite can
+						// mark the session incomplete and prevent the rule's continuation.
+						if (requestSignal?.aborted) return await finishAbortedStream();
 						finalMessage = snapshotAssistantMessage(finalMessage);
 						// Expand inline macros (and any other registered rewrite) on the
 						// finalized message before it reaches the context, the UI, or tool
 						// dispatch — so a single mutation is the source of truth for all three.
 						if (config.transformAssistantMessage) {
-							await config.transformAssistantMessage(finalMessage, requestSignal, {
-								model,
-								dialect: promptToolWireTools ? ownedDialect : undefined,
-							});
+							try {
+								await config.transformAssistantMessage(finalMessage, requestSignal, {
+									model,
+									dialect: promptToolWireTools ? ownedDialect : undefined,
+								});
+							} catch (error) {
+								// Esc (or a rule) cancelling a pending required review is an
+								// interrupt: settle through normal abort handling so the
+								// finalized text stands instead of a rejected empty message.
+								if (requestSignal?.aborted) return await finishAbortedStream(finalMessage);
+								throw error;
+							}
+							if (requestSignal?.aborted) return await finishAbortedStream(finalMessage);
 						}
 						restoreReply(
 							finalMessage,
@@ -2931,11 +2957,20 @@ async function streamAssistantResponse(
 						throw new HarmonyLeakInterruption(detection, removed, recovered);
 					}
 				}
+				if (requestSignal?.aborted) return await finishAbortedStream();
 				if (config.transformAssistantMessage) {
-					await config.transformAssistantMessage(trailing, requestSignal, {
-						model,
-						dialect: promptToolWireTools ? ownedDialect : undefined,
-					});
+					try {
+						await config.transformAssistantMessage(trailing, requestSignal, {
+							model,
+							dialect: promptToolWireTools ? ownedDialect : undefined,
+						});
+					} catch (error) {
+						// Same as the terminal path: an interrupt settles the aborted
+						// message with its finalized text instead of rejecting it.
+						if (requestSignal?.aborted) return await finishAbortedStream(trailing);
+						throw error;
+					}
+					if (requestSignal?.aborted) return await finishAbortedStream(trailing);
 				}
 				restoreReply(
 					trailing,
