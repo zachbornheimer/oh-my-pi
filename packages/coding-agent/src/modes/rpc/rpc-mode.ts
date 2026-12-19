@@ -2720,6 +2720,12 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 				const queuedMessages = session.getQueuedMessages();
 				const advisorOverview = session.getAdvisorStatusOverview();
 				const state: RpcSessionState = {
+					stopObligations: session.stopObligations.map(({ issuer, id, status, detail }) => ({
+						issuer,
+						id,
+						status,
+						detail,
+					})),
 					model: session.model,
 					thinkingLevel: session.thinkingLevel,
 					configuredThinkingLevel: session.configuredThinkingLevel(),
