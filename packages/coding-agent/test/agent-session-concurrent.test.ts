@@ -1181,3 +1181,35 @@ it("a genuine required review rejection stays incomplete and never retries", asy
 	expect(agent.state.incomplete?.reason).toContain("review unavailable");
 	expect(calls.count).toBe(1);
 });
+
+it("keeps the finalized text when the user aborts a pending required review", async () => {
+	const sessionManager = SessionManager.inMemory();
+	const reviewStarted = Promise.withResolvers<void>();
+	const extensionRunner = await realRunner(sessionManager, pi => {
+		pi.on(
+			"assistant_message",
+			() => {
+				reviewStarted.resolve();
+				return new Promise<void>(() => {});
+			},
+			{ required: true },
+		);
+	});
+	const { agent, calls } = scriptedAgent([finish()]);
+	agent.transformAssistantMessage = async (message, signal) => {
+		await extensionRunner.emitAssistantMessage(message, signal);
+	};
+	const s = start({ agent, sessionManager, extensionRunner });
+	const promptPromise = s.prompt("Write some Rust code");
+	await reviewStarted.promise;
+	await s.abort();
+	await promptPromise;
+	await s.waitForIdle();
+
+	const assistants = agent.state.messages.filter(message => message.role === "assistant");
+	expect(assistants).toHaveLength(1);
+	expect(assistants[0]?.stopReason).toBe("aborted");
+	expect(assistants[0]?.content).toEqual([{ type: "text", text: "ok" }]);
+	expect(agent.state.incomplete).toBeUndefined();
+	expect(calls.count).toBe(1);
+});
