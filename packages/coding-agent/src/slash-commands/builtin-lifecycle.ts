@@ -25,7 +25,7 @@ import { completedCompactionMethod } from "../session/compaction/presentation";
 import { saveLocalHandoff } from "../session/compaction/local-handoff";
 import type { SessionEntry } from "../session/session-entries";
 import type { SessionManager } from "../session/session-manager";
-import { formatStopObligations } from "../session/stop-obligations";
+import { formatStopObligationListing } from "../session/stop-obligations";
 import { resolveResumableSession, resolveResumeTarget } from "../session/session-listing";
 import { announceSessionMove, isEmptySession } from "../session/session-move-notice";
 import { toggleSessionPin, unpinSession } from "../session/session-pins";
@@ -738,7 +738,8 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 	{
 		name: "obligations",
 		icon: "todo",
-		description: "Show required work a stop hook is still holding; `cancel [id]` is the user's explicit waiver",
+		description:
+			"Show what the session still owes and what already settled; `cancel [id]` is the user's explicit waiver",
 		inlineHint: "[cancel [id]]",
 		allowArgs: true,
 		handle: async (command, runtime) => {
@@ -753,8 +754,10 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 				return commandConsumed();
 			}
 			if (verb !== "") return usage("Usage: /obligations [cancel [id]]", runtime);
-			const records = runtime.session.stopObligations;
-			await runtime.output(records.length > 0 ? formatStopObligations(records) : "No pending obligations.");
+			if (verb !== "") return usage("Usage: /obligations [cancel [id]]", runtime);
+			const listing = formatStopObligationListing(runtime.session.stopObligationState);
+			if (runtime.report) runtime.report("Obligations", listing);
+			else await runtime.output(listing);
 			return commandConsumed();
 		},
 	},
