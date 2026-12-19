@@ -2446,7 +2446,10 @@ async function streamAssistantResponse(
 			let providerStreamSettled = false;
 			let speculationSettled = false;
 			const responseIterator = response[Symbol.asyncIterator]();
-			const finishAbortedStream = async (): Promise<AssistantMessage> => {
+			// `finalMessage` carries the settled text when the abort lands after the
+			// provider stream finished (e.g. during a required rewrite); the partial
+			// snapshot may still be one delta behind it.
+			const finishAbortedStream = async (finalMessage?: AssistantMessage): Promise<AssistantMessage> => {
 				try {
 					const cleanup = responseIterator.return?.();
 					if (cleanup) void cleanup.catch(() => {});
@@ -2456,7 +2459,7 @@ async function streamAssistantResponse(
 				await speculationCoordinator?.close("run aborted");
 				speculationSettled = true;
 				const aborted = emitAbortedAssistantMessage(
-					partialMessage,
+					finalMessage ?? partialMessage,
 					addedPartial,
 					completedToolCallIds,
 					context,
@@ -2534,7 +2537,16 @@ async function streamAssistantResponse(
 						// finalized message before it reaches the context, the UI, or tool
 						// dispatch — so a single mutation is the source of truth for all three.
 						if (config.transformAssistantMessage) {
-							await config.transformAssistantMessage(finalMessage, requestSignal);
+							try {
+								await config.transformAssistantMessage(finalMessage, requestSignal);
+							} catch (error) {
+								// Esc (or a rule) cancelling a pending required review is an
+								// interrupt: settle through normal abort handling so the
+								// finalized text stands instead of a rejected empty message.
+								if (requestSignal?.aborted) return await finishAbortedStream(finalMessage);
+								throw error;
+							}
+							if (requestSignal?.aborted) return await finishAbortedStream(finalMessage);
 						}
 						// A pre-dispatch hook may request approval or change external state, so
 						// do not run it until the outer loop has established this tool turn can
@@ -2797,7 +2809,15 @@ async function streamAssistantResponse(
 				if (requestSignal?.aborted) return await finishAbortedStream();
 				const dsmlLeakNudge = dsmlLeakRecoveryEnabled && removeDsmlLeak(trailing);
 				if (config.transformAssistantMessage) {
-					await config.transformAssistantMessage(trailing, requestSignal);
+					try {
+						await config.transformAssistantMessage(trailing, requestSignal);
+					} catch (error) {
+						// Same as the terminal path: an interrupt settles the aborted
+						// message with its finalized text instead of rejecting it.
+						if (requestSignal?.aborted) return await finishAbortedStream(trailing);
+						throw error;
+					}
+					if (requestSignal?.aborted) return await finishAbortedStream(trailing);
 				}
 				trailing = snapshotAssistantMessage(trailing);
 				if (dsmlLeakNudge) dsmlLeakMessages.add(trailing);
