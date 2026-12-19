@@ -102,6 +102,8 @@ import { getAgentDir, isBunTestRuntime, logger, wrapFetchForExtraCa } from "@oh-
 import { groupModelCandidates, resolveProviderModelReference } from "../config/model-resolver";
 import { generateCodexAttestation } from "../live/attestation";
 import type { AuthStorage } from "../session/auth-storage";
+import { QuotaBlockStore, quotaGroupOf } from "../session/quota-blocks";
+import { cfgRetryQuotaGateways } from "../session/settings";
 import { redactUrlForLog } from "../utils/redact-url";
 import { END_SLICE, runSlicedWork } from "../utils/sliced-work";
 import type { SearchParams } from "../web/search/providers/base";
@@ -763,6 +765,13 @@ export class ModelRegistry {
 	#ignoreLocalModelConfig: boolean;
 	#fetch: FetchImpl;
 	#settings: Settings | undefined;
+	/**
+	 * Upstream keys that hit a usage limit, shared by every session of this process and, outside tests,
+	 * persisted so a later process does not spend a request rediscovering the same limit.
+	 */
+	readonly quotaBlocks = new QuotaBlockStore(
+		isBunTestRuntime() ? undefined : path.join(getAgentDir(), "state", "quota-blocks.json"),
+	);
 	/** Registry this one mirrors (on another thread); see the constructor option. */
 	#owner: ModelRegistryOwner | undefined;
 	#mirrorInputs: ModelRegistryMirrorInputs;
@@ -6257,6 +6266,13 @@ export class ModelRegistry {
 	/**
 	 * Check if a model selector is currently suppressed due to rate limits.
 	 */
+	/** When a suppressed selector's cooldown ends (epoch ms); undefined when it is not suppressed. */
+	selectorSuppressedUntil(selector: string): number | undefined {
+		const until = this.#suppressedSelectors.get(
+			normalizeSuppressedSelector(selector, (provider, id) => this.find(provider, id) !== undefined),
+		);
+		return until !== undefined && until > Date.now() ? until : undefined;
+	}
 	isSelectorSuppressed(selector: string): boolean {
 		const normalizedSelector = normalizeSuppressedSelector(
 			selector,
@@ -6275,17 +6291,23 @@ export class ModelRegistry {
 	 * Clear the cooldown suppression for one selector after an explicit user selection.
 	 */
 	clearSuppressedSelector(selector: string): void {
-		this.#suppressedSelectors.delete(
-			normalizeSuppressedSelector(selector, (provider, id) => this.find(provider, id) !== undefined),
-		);
+		const normalized = normalizeSuppressedSelector(selector, (provider, id) => this.find(provider, id) !== undefined);
+		this.#suppressedSelectors.delete(normalized);
+		// Choosing a model by hand overrides what an earlier failure remembered about its key.
+		const split = normalized.indexOf("/");
+		if (split > 0) {
+			const gateways = this.#settings ? cfgRetryQuotaGateways.get(this.#settings) : [];
+			this.quotaBlocks.clear(quotaGroupOf(normalized.slice(0, split), normalized.slice(split + 1), gateways));
+		}
 	}
 
 	/**
-	 * Clear all cooldown suppressions recorded via {@link suppressSelector}.
+	 * Clear all cooldown suppressions recorded via {@link suppressSelector} and every remembered quota block.
 	 * Used to reset retry-fallback cooldown state without a full {@link refresh}.
 	 */
 	clearSuppressedSelectors(): void {
 		this.#suppressedSelectors.clear();
+		this.quotaBlocks.clearAll();
 	}
 }
 
