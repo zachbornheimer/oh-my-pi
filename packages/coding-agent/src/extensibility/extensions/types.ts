@@ -2518,6 +2518,19 @@ export interface ExtensionAPI {
 	 */
 	registerFileDeleteFallback(handler: FileDeleteFallbackHandler): void;
 
+	/**
+	 * Register a `read` scheme this extension owns, such as `screenshot://`.
+	 *
+	 * `read`'s path schema and description name every registered scheme, so a model given a path of
+	 * that form is offered `read` instead of guessing a filesystem path or another tool. Register it
+	 * in the factory: the advertisement is built when the session starts, and a scheme registered
+	 * later is invisible until the next session. The scheme must be a new internal URL, not a
+	 * built-in (`skill`, `local`, `ssh`, …) and not a web, file or mail scheme. `read` dispatches it
+	 * through the same router as every other internal URL; this extension's `tool_call` handler still
+	 * owns what the path means.
+	 */
+	registerReadScheme(scheme: string, description: string): void;
+
 	// =========================================================================
 	// Command, Shortcut, Flag Registration
 	// =========================================================================
@@ -3072,6 +3085,8 @@ export interface Extension {
 	transcriptPresenters: TranscriptPresenter[];
 	/** Link schemes claimed with `registerLinkScheme`, lowercase. */
 	linkSchemes: string[];
+	/** Read schemes registered with `registerReadScheme`, lowercase, each with its one-line advertisement. */
+	readSchemes: Array<{ scheme: string; description: string }>;
 	fileWriteFallbackHandlers: FileWriteFallbackHandler[];
 	fileDeleteFallbackHandlers: FileDeleteFallbackHandler[];
 	messageRenderers: Map<string, MessageRenderer>;
