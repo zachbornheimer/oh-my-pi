@@ -259,7 +259,10 @@ function describeArchiveCall(parameters: unknown): string | undefined {
  * Create the read-only archive prelude: prompt history, recent projects, past
  * sessions, recaps, session search, and tool-call activity.
  */
-export function createArchivePrelude(session: ToolSession, database?: ArchiveDatabase): HostEvalPreludeDefinition {
+export function createArchivePrelude(
+	session: ToolSession,
+	database?: ArchiveDatabase | "local",
+): HostEvalPreludeDefinition {
 	return {
 		name: "archive",
 		documentation: archiveDocumentation,
@@ -280,11 +283,14 @@ export function createArchivePrelude(session: ToolSession, database?: ArchiveDat
 			const read = (durable?: NeonArchive) =>
 				archiveView(parsed, session.cwd, recapJournal, visibility, context.signal, durable);
 			const dsn = process.env.SESSIONS_DB_URL?.trim();
-			const view = database
-				? await read(new NeonArchive(database))
-				: dsn
-					? await withNeonArchive(dsn, read)
-					: await read();
+			const view =
+				database === "local"
+					? await read()
+					: database
+						? await read(new NeonArchive(database))
+						: dsn
+							? await withNeonArchive(dsn, read)
+							: await read();
 			return { content: [{ type: "text", text: view.text }], details: view.records };
 		},
 		status: describeArchiveCall,
