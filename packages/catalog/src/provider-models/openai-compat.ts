@@ -3634,6 +3634,20 @@ function mapOpenRouterThinking(entry: OpenAICompatibleModelRecord): ThinkingConf
 	};
 }
 
+/**
+ * Embeddings-only OpenRouter key: its workspace guardrail admits only
+ * embedding models, so never discover chat models with it.
+ */
+export function openrouterEmbeddingsModelManagerOptions(
+	config?: OpenRouterModelManagerConfig,
+): ModelManagerOptions<"openai-embeddings"> {
+	const baseUrl = (config?.baseUrl?.trim() || "https://openrouter.ai/api/v1").replace(/\/+$/, "");
+	return {
+		providerId: "openrouter-embeddings",
+		staticModels: seedModels<"openai-embeddings">("openrouter-embeddings").map(model => ({ ...model, baseUrl })),
+	};
+}
+
 export function openrouterModelManagerOptions(config?: OpenRouterModelManagerConfig): ModelManagerOptions<Api> {
 	const apiKey = config?.apiKey;
 	const baseUrl = (config?.baseUrl ?? "https://openrouter.ai/api/v1").replace(/\/+$/g, "");

@@ -70,6 +70,7 @@ export type KnownProvider =
 	| "opencode-go"
 	| "opencode-zen"
 	| "openrouter"
+	| "openrouter-embeddings"
 	| "otari"
 	| "qianfan"
 	| "qwen-portal"
