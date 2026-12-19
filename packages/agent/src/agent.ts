@@ -43,6 +43,7 @@ import {
 	resolveOwnedDialectFromEnv,
 	steeringQueueState,
 	unpairedToolCallTail,
+	AssistantMessageRejectedError,
 } from "./agent-loop";
 import { agentPauseGate } from "./pause";
 import lateToolResultPrompt from "./prompts/late-tool-result.md" with { type: "text" };
@@ -1994,6 +1995,7 @@ export class Agent {
 		this.#state.streamMessage = null;
 		this.#state.pendingToolCalls.clear();
 		this.#state.error = undefined;
+		this.#state.incomplete = undefined;
 		this.clearAllQueues();
 	}
 
@@ -2177,6 +2179,7 @@ export class Agent {
 		this.#state.isStreaming = true;
 		this.#state.streamMessage = null;
 		this.#state.error = undefined;
+		this.#state.incomplete = undefined;
 		this.#isPaused = false;
 
 		// Clear Cursor tool result buffer at start of each run
@@ -2538,6 +2541,27 @@ export class Agent {
 			}
 		} catch (err) {
 			if (this.#abortController !== loopAbortController) return;
+			if (err instanceof AssistantMessageRejectedError) {
+				const incomplete = {
+					kind: "assistant_message_rejected" as const,
+					reason: err.message,
+					message: err.messageSnapshot,
+				};
+				this.#state.incomplete = incomplete;
+				const rejected = {
+					...err.messageSnapshot,
+					content: [],
+					providerPayload: undefined,
+					stopReason: loopSignal.aborted ? ("aborted" as const) : ("error" as const),
+					errorMessage: err.message,
+					errorFromAgentLoop: true,
+				};
+				if (!turnOpen) this.#emit({ type: "turn_start" });
+				this.#publishRunErrorMessage(rejected, err.message, partial != null);
+				this.#emit({ type: "turn_end", message: rejected, toolResults: [] });
+				this.#emit({ type: "agent_end", messages: [rejected], incomplete });
+				return;
+			}
 			const stoppedForAbort = loopSignal.aborted;
 			const rawErrorMessage = stoppedForAbort
 				? abortReasonText(loopSignal)
