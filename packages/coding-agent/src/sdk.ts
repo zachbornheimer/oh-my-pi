@@ -2123,8 +2123,29 @@ export function createAutoLearnCaptureRunner(
 		let turns = 0;
 		captureAgent.setOnTurnEnd((_messages, turnSignal, context) => {
 			if (turnSignal?.aborted || !context?.willContinue) return;
+			// Wait for the whole batch: a successful sibling must not hide a correctable failure.
+			const results = context.toolResults;
+			if (
+				results.length > 0 &&
+				!context.continuesTurn &&
+				results.every(result => {
+					if (result.isError || !captureTools.some(tool => tool.name === result.toolName)) return false;
+					const details = toolResultDetails(result);
+					return details && !details.shadowed && (details.skill === null || skillMutationFromDetails(details));
+				})
+			) {
+				captureAgent.abort();
+				return;
+			}
 			if (++turns >= maxTurns) {
-				logger.warn("Auto-learn capture reached its model-turn limit; stopping capture", { turns });
+				logger.warn("Auto-learn capture reached its model-turn limit; stopping capture", {
+					turns,
+					lastBatch: results.map(result => ({
+						tool: result.toolName,
+						allowed: captureTools.some(tool => tool.name === result.toolName),
+						failed: result.isError,
+					})),
+				});
 				captureAgent.abort(new Error("Auto-learn capture reached its model-turn limit"));
 				options.onCaptureStopped?.({ reason: "turn-limit", turns });
 				return;
@@ -2146,7 +2167,7 @@ export function createAutoLearnCaptureRunner(
 		const captureMessage: CustomMessage = {
 			role: "custom",
 			customType: "autolearn-nudge",
-			content,
+			content: `${content}\nOnly these capture tools are available: ${captureTools.map(tool => tool.name).join(", ")}. Submit all independent saves in one batch. A confirmed batch ends capture.`,
 			display: false,
 			attribution: "agent",
 			timestamp: Date.now(),
