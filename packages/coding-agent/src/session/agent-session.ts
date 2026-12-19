@@ -298,6 +298,7 @@ import { type ConfiguredThinkingLevel } from "../utils/render-utils";
 import { isAttachmentOnlyTitleInput, isLowSignalTitleInput } from "../tiny/text";
 import type { ImageAttachmentEntry, NativeTaskOptions, NativeTaskResult, NativeTaskSpec, ToolSession } from "../tools";
 import { resolveApproval } from "../tools/approval";
+import { registerParkedSession } from "../tools/broker-register";
 import { type AskToolDetails } from "../tools/details/ask";
 import { recoverAskHtml } from "../tools/ask";
 import {
@@ -7299,6 +7300,18 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		if (!current()) return false;
 		if (outcome.kind === "paused") {
 			this.#resetSessionStopContinuationState();
+			if (outcome.unavailable) {
+				// The hook cannot judge. Keep the obligation paused and unverified: a model turn cannot
+				// discharge it, and the terminal not-a-success notice would end the session with no alarm.
+				// Register with the session broker so a later resume rechecks it (park-resume wake).
+				await this.sessionManager.ensureOnDisk();
+				const parked = await registerParkedSession(Bun.env, this.sessionId);
+				// Park only after the broker holds the row. A failed registration keeps the process:
+				// nothing could wake it. The no-runner shutdown exits the process, so only a host
+				// runner may tear down here.
+				if (parked === "registered") this.#extensionRunner?.createCommandContext().shutdown();
+				return false;
+			}
 			this.emitNotice(
 				"error",
 				`Required work is still pending and the session stopped without completing it (not a success): ${outcome.detail}. Run /obligations to review or cancel.`,

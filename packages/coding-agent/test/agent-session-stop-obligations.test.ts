@@ -3,6 +3,8 @@
  * Drives a real AgentSession with a hook double that always blocks the same required work.
  */
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import * as fs from "node:fs/promises";
+import * as os from "node:os";
 import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
@@ -18,6 +20,30 @@ import { STOP_OBLIGATIONS_CUSTOM_TYPE } from "@oh-my-pi/pi-coding-agent/session/
 import { TempDir } from "@oh-my-pi/pi-utils";
 
 const HOOK = "/ext/review.ts";
+
+async function listenBroker(reply: (line: string) => string | undefined): Promise<{
+	sock: string;
+	dir: string;
+	lines: string[];
+	stop: () => void;
+}> {
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), "stop-obligation-wake-"));
+	const sock = path.join(dir, "b.sock");
+	const lines: string[] = [];
+	const server = Bun.listen({
+		unix: sock,
+		socket: {
+			data(connection, chunk) {
+				for (const line of chunk.toString().split("\n").filter(Boolean)) {
+					lines.push(line);
+					const out = reply(line);
+					if (out !== undefined) connection.write(`${out}\n`);
+				}
+			},
+		},
+	});
+	return { sock, dir, lines, stop: () => server.stop(true) };
+}
 
 describe("AgentSession stop obligations", () => {
 	let tempDir: TempDir;
@@ -126,6 +152,58 @@ describe("AgentSession stop obligations", () => {
 		await session?.waitForIdle();
 		expect(session?.stopObligations).toEqual([]);
 		expect(mock.calls.length).toBeGreaterThan(3);
+	});
+
+	it("an unavailable judge parks with a broker wake and does not emit the terminal notice", async () => {
+		const broker = await listenBroker(line => `OK ${line.split(" ")[1]} parked`);
+		const previous = process.env.OMP_BROKER_SOCK;
+		process.env.OMP_BROKER_SOCK = broker.sock;
+		try {
+			const { mock } = createSession(1, () => ({
+				decision: "block",
+				issuer: HOOK,
+				reason: "Completion review unavailable: the required OutcomeReview could not run in this environment",
+				obligation: { id: "outcome-review", unavailable: true },
+			}));
+			const notices: string[] = [];
+			session?.subscribe(event => {
+				if (event.type === "notice") notices.push(event.message);
+			});
+			await session?.prompt("do the thing");
+			await session?.waitForIdle();
+			expect(session?.stopObligations.map(record => record.status)).toEqual(["paused"]);
+			expect(notices.some(message => message.includes("not a success"))).toBe(false);
+			expect(mock.calls).toHaveLength(1);
+			expect(broker.lines).toEqual([`REGISTER ${session?.sessionId}`]);
+		} finally {
+			if (previous === undefined) delete process.env.OMP_BROKER_SOCK;
+			else process.env.OMP_BROKER_SOCK = previous;
+			broker.stop();
+			await fs.rm(broker.dir, { recursive: true, force: true });
+		}
+	});
+
+	it("a paused obligation for unfinished work still emits the terminal notice", async () => {
+		const broker = await listenBroker(line => `OK ${line.split(" ")[1]} parked`);
+		const previous = process.env.OMP_BROKER_SOCK;
+		process.env.OMP_BROKER_SOCK = broker.sock;
+		try {
+			createSession(4, refuse);
+			const notices: string[] = [];
+			session?.subscribe(event => {
+				if (event.type === "notice") notices.push(event.message);
+			});
+			await session?.prompt("do the thing");
+			await session?.waitForIdle();
+			expect(session?.stopObligations.map(record => record.status)).toEqual(["paused"]);
+			expect(notices.some(message => message.includes("not a success"))).toBe(true);
+			expect(broker.lines).toEqual([]);
+		} finally {
+			if (previous === undefined) delete process.env.OMP_BROKER_SOCK;
+			else process.env.OMP_BROKER_SOCK = previous;
+			broker.stop();
+			await fs.rm(broker.dir, { recursive: true, force: true });
+		}
 	});
 
 	it("is cleared by an explicit user cancel and the issuer hears exactly what was waived", async () => {

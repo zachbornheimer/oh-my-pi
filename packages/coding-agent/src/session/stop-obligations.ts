@@ -86,7 +86,7 @@ export const MAX_STOP_OBLIGATION_SETTLEMENTS = 20;
 export type StopObligationPlan =
 	| { kind: "continue" }
 	| { kind: "action"; action: StopObligationAction }
-	| { kind: "pause"; detail: string };
+	| { kind: "pause"; detail: string; unavailable?: true };
 
 export function stopObligationKey(issuer: string, id: string): string {
 	return `${issuer}\u0000${id}`;
@@ -124,7 +124,7 @@ export function recordStopBlock(
 	if (claim.unavailable === true) {
 		const detail = `${reason} (hook cannot judge right now)`;
 		const record: StopObligationRecord = { ...base, stops: (previous?.stops ?? 0) + 1, status: "paused", detail };
-		return { state: upsert(state, record), plan: { kind: "pause", detail } };
+		return { state: upsert(state, record), plan: { kind: "pause", detail, unavailable: true } };
 	}
 
 	// New obligation or changed progress: counting restarts.

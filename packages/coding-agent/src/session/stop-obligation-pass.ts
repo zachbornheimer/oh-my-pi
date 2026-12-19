@@ -47,7 +47,7 @@ export type StopPassOutcome =
 	| { kind: "settled"; result: SessionStopEventResult | undefined }
 	| { kind: "blocked"; result: SessionStopEventResult }
 	| { kind: "held"; detail: string }
-	| { kind: "paused"; detail: string };
+	| { kind: "paused"; detail: string; unavailable?: true };
 
 /**
  * Settle one stop: ask the hooks, apply who cleared / failed / blocked, and run a stuck obligation's
@@ -86,6 +86,7 @@ export async function settleStopPass(host: StopPassHost): Promise<StopPassOutcom
 		const blocked = result?.decision === "block";
 		const blockIssuer = blocked ? (result.issuer ?? UNATTRIBUTED_STOP_ISSUER) : undefined;
 		let failure: string | undefined;
+		let unavailablePause = false;
 		for (const [issuer, error] of runOutcomesByIssuer(runs)) {
 			if (error !== undefined) {
 				const paused = pauseIssuerObligations(state, issuer, `hook failed while re-judging: ${error}`);
@@ -100,6 +101,7 @@ export async function settleStopPass(host: StopPassHost): Promise<StopPassOutcom
 						error,
 					);
 					state = unavailable.state;
+					unavailablePause = unavailable.plan.unavailable === true;
 					failure = formatStopObligations(state.records.filter(record => record.issuer === issuer));
 				}
 			} else if (issuer !== blockIssuer) {
@@ -108,7 +110,9 @@ export async function settleStopPass(host: StopPassHost): Promise<StopPassOutcom
 		}
 		if (failure !== undefined) {
 			host.writeState(state);
-			return { kind: "paused", detail: failure };
+			return unavailablePause
+				? { kind: "paused", detail: failure, unavailable: true }
+				: { kind: "paused", detail: failure };
 		}
 
 		if (!blocked) {
@@ -137,7 +141,11 @@ export async function settleStopPass(host: StopPassHost): Promise<StopPassOutcom
 		host.writeState(recorded.state);
 		const { plan } = recorded;
 		if (plan.kind === "continue") return { kind: "blocked", result };
-		if (plan.kind === "pause") return { kind: "paused", detail: plan.detail };
+		if (plan.kind === "pause") {
+			return plan.unavailable
+				? { kind: "paused", detail: plan.detail, unavailable: true }
+				: { kind: "paused", detail: plan.detail };
+		}
 
 		host.notice("info", `Stop obligation ${claim.id} is stuck; running its required action.`);
 		const outcome = await host.runAction(issuer, plan.action);
