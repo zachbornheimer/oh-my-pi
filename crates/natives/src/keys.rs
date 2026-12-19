@@ -431,7 +431,7 @@ const fn is_symbol_key(cp: i32) -> bool {
 /// Parse terminal input and return a normalized key identifier.
 ///
 /// Returns a key id like "escape" or "ctrl+c", or None if unrecognized.
-#[napi]
+#[napi(ts_return_type = "string | null")]
 pub fn parse_key(
 	data: JsString,
 	kitty_protocol_active: bool,
