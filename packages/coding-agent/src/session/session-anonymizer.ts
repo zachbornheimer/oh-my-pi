@@ -86,6 +86,7 @@ const FIELD_RULES: Record<string, Rule> = {
 	...fields("num", [
 		"version",
 		"resolvedModelIsFallback",
+		"explicit",
 		"perCallModel",
 		"display",
 		"synthetic",

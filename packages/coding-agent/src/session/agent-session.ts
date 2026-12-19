@@ -14804,7 +14804,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	async setModelTemporary(
 		model: Model,
 		thinkingLevel?: ConfiguredThinkingLevel,
-		options?: { ephemeral?: boolean; role?: string },
+		options?: { ephemeral?: boolean; role?: string; explicit?: boolean },
 	): Promise<void> {
 		await this.#models.setModelTemporary(model, thinkingLevel, options);
 	}

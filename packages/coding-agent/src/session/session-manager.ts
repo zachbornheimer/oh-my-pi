@@ -4281,14 +4281,20 @@ export class SessionManager {
 	 * @param model Model in "provider/modelId" format
 	 * @param role Optional role (default: "default")
 	 * @param options.fallback Why a retry fallback selected this model; it marks the entry `resolvedModelIsFallback`
+	 * @param options.explicit True when the user selected this exact model, not a role or automatic switch
 	 */
-	appendModelChange(model: string, role?: string, options?: { fallback?: ModelFallbackCause }): string {
+	appendModelChange(
+		model: string,
+		role?: string,
+		options?: { fallback?: ModelFallbackCause; explicit?: boolean },
+	): string {
 		const entry: ModelChangeEntry = {
 			type: "model_change",
 			...this.#freshEntryFields(),
 			model,
 			role,
 			resolvedModelIsFallback: options?.fallback !== undefined,
+			...(options?.explicit !== undefined ? { explicit: options.explicit } : {}),
 			fallback: options?.fallback,
 		};
 		this.#recordEntry(entry);

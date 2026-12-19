@@ -331,6 +331,8 @@ export interface ModelChangeEntry extends SessionEntryBase {
 	role?: string;
 	/** True when this transition selected a retry-fallback model rather than the configured model. */
 	resolvedModelIsFallback?: boolean;
+	/** True when the user explicitly selected this exact model, not a role or automatic switch. */
+	explicit?: boolean;
 	/** Why the retry fallback that wrote this entry switched models. */
 	fallback?: ModelFallbackCause;
 }

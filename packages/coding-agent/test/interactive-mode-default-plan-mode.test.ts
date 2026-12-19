@@ -223,7 +223,7 @@ describe("InteractiveMode plan.defaultOnStartup", () => {
 		const setModel = vi.spyOn(session, "setModelTemporary").mockResolvedValue(undefined);
 		session.settings.setModelRole("plan", `anthropic/${replacement.id}`);
 		await Promise.resolve();
-		expect(setModel).toHaveBeenCalledWith(replacement, undefined);
+		expect(setModel).toHaveBeenCalledWith(replacement, undefined, { explicit: false });
 
 		setModel.mockClear();
 		let streaming = true;

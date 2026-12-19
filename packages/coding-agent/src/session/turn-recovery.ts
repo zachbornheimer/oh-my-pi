@@ -82,7 +82,12 @@ import { demotedReasoningRefusals } from "./provider-refusal";
 import { getLatestCompactionEntry } from "./session-context";
 import { orderBySpareRunway } from "./fallback-usage-rank";
 import { isPaidRouteModel } from "./paid-route-spend";
-import { type CustomMessageEntry, EPHEMERAL_MODEL_CHANGE_ROLE, type SessionEntry } from "./session-entries";
+import {
+	type CustomMessageEntry,
+	EPHEMERAL_MODEL_CHANGE_ROLE,
+	type SessionEntry,
+	TEMPORARY_MODEL_CHANGE_ROLE,
+} from "./session-entries";
 import type { SessionManager } from "./session-manager";
 import { sameMessageContent, sessionMessagePersistenceKey } from "./turn-persistence";
 import { journalJudgmentUsage } from "../judgment";
@@ -2049,6 +2054,19 @@ export class TurnRecovery {
 		return resolved.model && routedModelsAreEqual(resolved.model, currentModel) ? role : undefined;
 	}
 
+	/** True when the latest model change is a concrete model the user selected explicitly. */
+	#hasExplicitModelSelection(): boolean {
+		const branch = this.#host.sessionManager.getBranch();
+		for (let index = branch.length - 1; index >= 0; index--) {
+			const entry = branch[index];
+			if (entry.type !== "model_change") continue;
+			if (entry.explicit !== undefined) return entry.explicit;
+			// Legacy transcripts had no flag: `/model` concrete picks landed as `temporary`.
+			return entry.role === TEMPORARY_MODEL_CHANGE_ROLE;
+		}
+		return false;
+	}
+
 	/** Finds fallback candidates that follow the active selector. */
 	findRetryFallbackCandidates(
 		role: string,
@@ -2257,6 +2275,7 @@ export class TurnRecovery {
 		currentModel: Model,
 		signal: AbortSignal,
 	): Promise<{ role: string; selector: RetryFallbackSelector; apiKey: string } | undefined> {
+		if (this.#hasExplicitModelSelection()) return undefined;
 		const stale = () => signal.aborted || !routedModelsAreEqual(this.#host.model(), currentModel);
 		for (const role of this.retryFallbackChainKeys(currentSelector, currentModel)) {
 			const { ordered: ranked, probes } = await this.#rankByUsage(
@@ -2522,6 +2541,7 @@ export class TurnRecovery {
 			sameModelRetryAvailable?: boolean;
 		},
 	): Promise<boolean> {
+		if (this.#hasExplicitModelSelection()) return false;
 		const latestAssistant = options?.preserveFailedTurn
 			? failedMessage
 			: this.#host.agent.state.messages.findLast(
@@ -2738,6 +2758,7 @@ export class TurnRecovery {
 		if (this.#isUsagePreflightBlocked(message)) return false;
 		const model = this.#host.model();
 		if (!model) return false;
+		if (this.#hasExplicitModelSelection()) return false;
 		if (AIError.isSignedContentRejection(model.api, message)) return false;
 		const retrySettings = cfgRetry.get(this.#host.settings);
 		if (!retrySettings.enabled || !retrySettings.modelFallback) return false;
@@ -2788,6 +2809,7 @@ export class TurnRecovery {
 	 * model is not a fast variant, the base id is missing, or it has no key.
 	 */
 	async #tryFireworksFastFallback(currentSelector: string, failedMessage: AssistantMessage): Promise<boolean> {
+		if (this.#hasExplicitModelSelection()) return false;
 		const model = this.#activeFireworksFastModel();
 		if (!model) return false;
 		const baseModel = this.#host.modelRegistry.find("fireworks", toFireworksBaseModelId(model.id));
