@@ -12,6 +12,9 @@ describe("SqlSessionStorage (dialect-specific SQL)", () => {
 		const loadIndex = queries.find(q => q.sql.startsWith("SELECT path"));
 		expect(loadIndex?.sql).toContain("octet_length(content)");
 		expect(loadIndex?.sql).not.toMatch(/SELECT\s+path,\s*content\b/i);
+		const scanAt = queries.findIndex(q => q.sql.startsWith("SELECT path") && q.sql.includes("octet_length(content)"));
+		expect(queries[scanAt - 1]?.sql).toBe("SET LOCAL statement_timeout = '60s'");
+		expect(queries.some(q => /^SET\s+statement_timeout\b/.test(q.sql))).toBe(false);
 
 		const append = queries.find(q => q.sql.startsWith("WITH prev AS"));
 		for (const placeholder of ["$1", "$2", "$3", "$4"]) expect(append?.sql).toContain(placeholder);
@@ -30,6 +33,7 @@ describe("SqlSessionStorage (dialect-specific SQL)", () => {
 		const loadIndex = queries.find(q => q.sql.startsWith("SELECT path"));
 		expect(loadIndex?.sql).toContain("length(content)");
 		expect(loadIndex?.sql).not.toMatch(/SELECT\s+path,\s*content\b/i);
+		expect(queries.some(q => q.sql.includes("statement_timeout"))).toBe(false);
 
 		const replace = queries.find(
 			q => q.sql.includes("ON DUPLICATE KEY UPDATE") && q.sql.includes("title_updated_at"),

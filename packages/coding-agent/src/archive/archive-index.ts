@@ -4,7 +4,7 @@ import type { ArchiveDatabase } from "./neon-archive";
 /** Explicit migration, not a side effect of an archive read. Triggers own every later append/rewrite/delete. */
 export async function installArchiveIndex(database: ArchiveDatabase): Promise<void> {
 	await database.unsafe(
-		`BEGIN; SET LOCAL lock_timeout='5s'; LOCK TABLE public.omp_session_files IN SHARE ROW EXCLUSIVE MODE; LOCK TABLE public.omp_session_files_entries IN SHARE ROW EXCLUSIVE MODE; ${schema} COMMIT;`,
+		`BEGIN; SET LOCAL lock_timeout='5s'; SET LOCAL statement_timeout='15s'; LOCK TABLE public.omp_session_files IN SHARE ROW EXCLUSIVE MODE; LOCK TABLE public.omp_session_files_entries IN SHARE ROW EXCLUSIVE MODE; ${schema} COMMIT;`,
 	);
 }
 
@@ -60,13 +60,20 @@ if (import.meta.main) {
 	if (!dsn) throw new Error("Archive index maintenance needs SESSIONS_DB_URL");
 	const database = new Bun.SQL(dsn, { max: 1, connectionTimeout: 10 });
 	try {
-		await database.unsafe("SET statement_timeout=15000");
+		// `install` owns its transaction. Every other statement gets a bound that ends with its own, so a timeout never leaks onto the pooled connection.
+		const bounded: ArchiveDatabase = {
+			unsafe: (query, values) =>
+				database.begin(async tx => {
+					await tx.unsafe("SET LOCAL statement_timeout = '15s'");
+					return tx.unsafe(query, values);
+				}),
+		};
 		const [operation, ...paths] = process.argv.slice(2);
 		if (operation === "install") await installArchiveIndex(database);
 		else if (operation === "backfill" && paths.length)
-			for (const file of paths) await backfillArchivePath(database, file);
+			for (const file of paths) await backfillArchivePath(bounded, file);
 		else if (operation === "tick" && paths.length === 1)
-			console.log({ backfilled: await backfillArchiveBatch(database, Date.parse(paths[0])) });
+			console.log({ backfilled: await backfillArchiveBatch(bounded, Date.parse(paths[0])) });
 		else throw new Error("Usage: archive-index.ts install | backfill <exact-storage-path> [...] | tick <since-date>");
 	} finally {
 		await database.close();
