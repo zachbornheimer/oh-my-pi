@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:te
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Agent, ASIDE_MESSAGE_DISCARD, type AgentMessage, type AgentOptions, type CommittableAsideMessage } from "@oh-my-pi/pi-agent-core";
+import { Agent, ASIDE_MESSAGE_DISCARD, type AgentOptions, type CommittableAsideMessage } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage, Context } from "@oh-my-pi/pi-ai";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
@@ -58,9 +58,9 @@ afterEach(async () => {
 	vi.restoreAllMocks();
 });
 
-type Turn = (stream: AssistantMessageEventStream, signal: AbortSignal | undefined, context: Context) => void;
+type ScriptedTurn = (stream: AssistantMessageEventStream, signal: AbortSignal | undefined, context: Context) => void;
 
-function scriptedAgent(turns: Turn[]): { agent: Agent } {
+function scriptedAgent(turns: ScriptedTurn[]): { agent: Agent } {
 	let calls = 0;
 	const streamFn: AgentOptions["streamFn"] = (_model, context, options) => {
 		const turn = turns[Math.min(calls++, turns.length - 1)]!;
@@ -77,7 +77,7 @@ function scriptedAgent(turns: Turn[]): { agent: Agent } {
 	return { agent };
 }
 
-const msg = (text: string): AssistantMessage => ({
+const assistantMessage = (text: string): AssistantMessage => ({
 	role: "assistant",
 	content: [{ type: "text", text }],
 	api: "anthropic-messages",
@@ -89,10 +89,10 @@ const msg = (text: string): AssistantMessage => ({
 });
 
 /** Streams `text` to a normal stop. A match must not abort this stream. */
-function completingText(text: string): Turn {
+function completingText(text: string): ScriptedTurn {
 	return stream => {
-		const message = msg(text);
-		stream.push({ type: "start", partial: msg("") });
+		const message = assistantMessage(text);
+		stream.push({ type: "start", partial: assistantMessage("") });
 		stream.push({ type: "text_delta", contentIndex: 0, delta: text, partial: message });
 		stream.push({ type: "text_end", contentIndex: 0, content: text, partial: message });
 		stream.push({ type: "done", reason: "stop", message });
@@ -108,7 +108,7 @@ const testRule: Rule = {
 	_source: { provider: "test", providerName: "test", path: rulePath, level: "project" },
 };
 
-function ttsr(): TtsrManager {
+function createTtsrManager(): TtsrManager {
 	const manager = new TtsrManager({
 		enabled: true,
 		contextMode: "discard",
@@ -128,7 +128,7 @@ describe("TTSR interject", () => {
 			settings: Settings.isolated(),
 			modelRegistry: sharedModelRegistry,
 			agent,
-			ttsrManager: ttsr(),
+			ttsrManager: createTtsrManager(),
 		});
 		session = s;
 
@@ -144,23 +144,25 @@ describe("TTSR interject", () => {
 		expect(injection?.content).toContain("Your turn continues");
 		expect(injection?.content).not.toContain("Output interrupted");
 	});
-});
 	for (const droppedBy of ["discard", "rewind"] as const) {
 		it(`allows a once rule to match again after its interjection is dropped by ${droppedBy}`, async () => {
 			const queueAside = IrcBridge.prototype.queueAside;
-			let pending: { bridge: IrcBridge; messages: AgentMessage[] } | undefined;
-			let dropped = false;
+			let rewind: Promise<void> | undefined;
+			let interjectionDropped = false;
 			vi.spyOn(IrcBridge.prototype, "queueAside").mockImplementation(function (this: IrcBridge, messages) {
-				if (dropped || !messages.some(message => message.role === "custom" && message.customType === "ttsr-injection")) {
+				if (interjectionDropped || !messages.some(message => message.role === "custom" && message.customType === "ttsr-injection")) {
 					queueAside.call(this, messages);
 					return;
 				}
-				dropped = true;
+				interjectionDropped = true;
 				if (droppedBy === "discard") {
 					for (const message of messages) {
 						(message as CommittableAsideMessage)[ASIDE_MESSAGE_DISCARD]?.(new Error("aborted"));
 					}
-				} else pending = { bridge: this, messages };
+				} else {
+					queueAside.call(this, messages);
+					rewind = session!.abortForRewind();
+				}
 			});
 			const { agent } = scriptedAgent([completingText(UNWRAP), completingText(UNWRAP), completingText("ok")]);
 			const s = new AgentSession({
@@ -168,19 +170,17 @@ describe("TTSR interject", () => {
 				settings: Settings.isolated(),
 				modelRegistry: sharedModelRegistry,
 				agent,
-				ttsrManager: ttsr(),
+				ttsrManager: createTtsrManager(),
 			});
 			session = s;
 			await s.prompt("Write some Rust code");
 			await s.waitForIdle();
 			expect(s.messages.some(message => message.role === "custom" && message.customType === "ttsr-injection")).toBe(false);
-			if (pending) {
-				queueAside.call(pending.bridge, pending.messages);
-				await s.abortForRewind();
-			}
+			await rewind;
 			await s.prompt("Try again");
 			await s.waitForIdle();
 			const injection = s.messages.find(message => message.role === "custom" && message.customType === "ttsr-injection");
 			expect(injection?.content).toContain("Your turn continues");
 		});
 	}
+});
