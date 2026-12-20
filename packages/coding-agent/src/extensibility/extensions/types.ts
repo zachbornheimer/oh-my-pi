@@ -114,7 +114,8 @@ import type { AsyncJobManagerApi } from "../../async/job-manager";
 import type { AsyncJobSnapshot, SendUserMessageOptions } from "../../session/agent-session";
 import type { ExtensionAgentAccess } from "./agent-run";
 import type { EphemeralTurnOptions, EphemeralTurnResult } from "../../session/agent-session-types";
-import type { CompactMode } from "../../session/compaction";
+import type { CompactMode, ShakeMode, ShakeResult } from "../../session/compaction";
+import type { ExtensionShakeOptions, ShakeOptions } from "../../session/extension-shake";
 import type { CustomMessagePayload } from "../../session/messages";
 import type { ReadonlySessionManager, SessionManager } from "../../session/session-manager";
 import type { BashToolInput, GlobToolInput, GrepToolInput, ReadToolInput, WriteToolInput } from "../../tools";
@@ -175,6 +176,7 @@ export type { Theme };
 export type { KeybindingsManager } from "../../config/keybindings/keybindings";
 export type { AppKeybinding, Keybinding } from "../../config/keybindings/app-keybindings";
 export type { ExecOptions, ExecResult } from "../../exec/exec";
+export type { ExtensionShakeOptions, ShakeMode, ShakeOptions, ShakeResult };
 export type { AgentToolResult, AgentToolUpdateCallback };
 
 // ============================================================================
@@ -1053,6 +1055,9 @@ export interface ExtensionContext {
 	cancelAsyncJob(id: string): boolean;
 	/** Compact the session context (interactive mode shows UI). */
 	compact(instructionsOrOptions?: string | CompactOptions): Promise<void>;
+	/** Await artifact-backed elision. Safe in retry_fallback_applied, before the next request. */
+	shake(options?: ExtensionShakeOptions): Promise<ShakeResult>;
+	shake(mode: ShakeMode, options?: ExtensionShakeOptions): Promise<ShakeResult>;
 	/** Whether UI is available (false in print/RPC mode) */
 	hasUI: boolean;
 	/** Current working directory */
@@ -1073,6 +1078,12 @@ export interface ExtensionContext {
 	abort(): void;
 	/** Whether there are queued messages waiting */
 	hasPendingMessages(): boolean;
+	/**
+	 * Whether a background job this session owns is still running, or a finished job's result has not been
+	 * delivered yet. Exiting the process cancels those jobs, so an extension that exits on idle must keep
+	 * the process while this is true. A host that cannot say reports true.
+	 */
+	hasBackgroundWork(): boolean;
 	/** Gracefully shutdown and exit. */
 	shutdown(): void;
 	/**
@@ -2013,6 +2024,28 @@ export function isToolCallEventType(toolName: string, event: ToolCallEvent): boo
 }
 
 /** Union of all event types */
+/**
+ * Fired after any extension handler settles, with how long it ran and how it ended. Observers use it to log
+ * hook latency and to react when a handler hits the runner's time limit (`outcome: "timeout"`). Delivered
+ * fire-and-forget after the handled event, so a slow observer never delays the agent. Not fired for this
+ * event's own handlers (no recursion) or for the per-delta streaming events (`message_update`,
+ * `tool_execution_update`), and not for handlers that were aborted.
+ */
+export interface ExtensionHandlerSettledEvent {
+	type: "extension_handler_settled";
+	/** Path of the extension that owns the handler. */
+	extensionPath: string;
+	/** Type of the event the handler was running for (e.g. `session_stop`, `input`). */
+	handledEvent: string;
+	/** Wall-clock milliseconds from handler start until it returned, threw, or the limit expired. */
+	durationMs: number;
+	outcome: "ok" | "error" | "timeout";
+	/** The limit applied to this handler. */
+	timeoutMs: number;
+	/** Error text for `error` and `timeout`, identical to what the extension-error surface shows. */
+	error?: string;
+}
+
 export type ExtensionEvent =
 	| ResourcesDiscoverEvent
 	| SessionEvent
@@ -2044,6 +2077,7 @@ export type ExtensionEvent =
 	| TodoReminderEvent
 	| GoalUpdatedEvent
 	| CredentialDisabledEvent
+	| ExtensionHandlerSettledEvent
 	| McpNotificationEvent
 	| LinkActivateEvent
 	| UserBashEvent
@@ -2899,6 +2933,8 @@ export interface ExtensionContextActions {
 	isIdle: () => boolean;
 	abort: () => void;
 	hasPendingMessages: () => boolean;
+	/** Omit when the host cannot tell; the context then reports background work as present. */
+	hasBackgroundWork?: () => boolean;
 	shutdown: () => void;
 	/** Schedule an in-place relaunch. Omitted by hosts that cannot restart in place. */
 	restart?: () => void;
@@ -2914,6 +2950,7 @@ export interface ExtensionContextActions {
 	keybindings?: KeybindingsManager;
 	getContextUsage: () => ContextUsage | undefined;
 	compact: (instructionsOrOptions?: string | CompactOptions) => Promise<void>;
+	shake?: (modeOrOptions?: ShakeMode | ShakeOptions, options?: ShakeOptions) => Promise<ShakeResult>;
 	getSystemPrompt: () => string[];
 	getSkills: () => readonly Skill[];
 	setSkillHidden: (name: string, hidden: boolean) => Promise<void>;
@@ -2969,6 +3006,12 @@ export interface Extension {
 	shortcuts: Map<KeyId, ExtensionShortcut>;
 	/** Set once the extension calls `registerProvider`; providers feed startup model resolution. */
 	registersProviders?: boolean;
+	/**
+	 * Drop the event-bus subscriptions this extension made through its own scoped view of the
+	 * session bus. Set by the loader; a hot reload or removal calls it so the retired instance
+	 * cannot keep handling events.
+	 */
+	disposeEventSubscriptions?: () => void;
 }
 
 /**
