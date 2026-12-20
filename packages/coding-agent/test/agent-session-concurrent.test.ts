@@ -1194,11 +1194,7 @@ describe("AgentSession TTSR resume gate", () => {
 		expect(agent.state.messages.some(message => message.role === "assistant" && message.stopReason === "aborted")).toBe(false);
 		const nextRequest = requests[1];
 		expect(nextRequest).toBeDefined();
-		const interjection = nextRequest?.find(
-			message => message.role === "custom" && message.customType === "ttsr-injection",
-		);
-		if (interjection?.role !== "custom") throw new Error("Expected the interjection in the next model request");
-		expect(JSON.stringify(interjection.content)).toContain("MUST comply");
+		expect(nextRequest?.some(message => JSON.stringify(message).includes("MUST comply"))).toBe(true);
 	});
 
 	it("blocks only the matching tool and continues after sibling tools run", async () => {

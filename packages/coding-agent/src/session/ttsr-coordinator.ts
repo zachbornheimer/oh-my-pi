@@ -501,7 +501,6 @@ export class TtsrCoordinator {
 	}
 
 	#queueDeferredInjectionIfNeeded(message: AssistantMessage): void {
-		console.error("[TTSR-DEBUG] queueDeferred", { stopReason: message.stopReason, pendingInjections: this.#pendingInjections.length });
 		if (message.stopReason === "aborted" || message.stopReason === "error") {
 			this.#perToolInjections.clear();
 			this.#pendingInjections = [];

@@ -2724,7 +2724,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			const keepPeerMessages =
 				boundary === "stop" && (this.#ircWakeHolds > 0 || this.#ircWakeTurnObserver !== undefined);
 			let hasDelivery = false;
-		console.error("[TTSR-DEBUG] aside provider", { boundary, pending: this.#irc.hasPending() });
 		const queued: AsideMessage[] = this.#irc.drainPending({ keepPeerMessages }).map(record => () => record);
 			queued.push(...this.yieldQueue.drainLazy());
 			const thunks: AsideMessage[] = queued.map(entry => () => {
@@ -4102,9 +4101,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#deliverRuleInterjection(message: AgentMessage): void {
 		if (this.#isDisposed) return;
 		this.#irc.queueAside([message]);
-		console.error("[TTSR-DEBUG] deliverRuleInterjection", { isStreaming: this.isStreaming, agentStreaming: this.agent.state.isStreaming, pending: this.#irc.hasPending() });
 		this.#resumeStrandedIrcAsides();
-		console.error("[TTSR-DEBUG] after resumeStranded", { pending: this.#irc.hasPending() });
 	}
 
 	async #formatAsyncResultForFollowUp(result: string, meta?: OutputMeta): Promise<string> {
