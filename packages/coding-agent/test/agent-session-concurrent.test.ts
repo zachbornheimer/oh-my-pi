@@ -1152,6 +1152,7 @@ describe("AgentSession TTSR resume gate", () => {
 		const agent = new Agent({
 			getApiKey: () => "test-key",
 			initialState: { model, systemPrompt: ["Test"], tools },
+			convertToLlm,
 			streamFn: (_model, context) => {
 				streamCallCount++;
 				requests.push([...context.messages]);
