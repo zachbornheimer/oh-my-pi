@@ -79,10 +79,8 @@ import { ensureSupportedImageInput, ImageInputTooLargeError } from "../../utils/
 import { loadImageInput } from "../../utils/image-loading";
 import { resizeImage } from "../../utils/image-resize";
 import { type ImageAttachmentSource, tagImageAttachmentSource } from "../../utils/image-source";
-import { shortenPath, TRUNCATE_LENGTHS } from "../../utils/render-utils";
 import { resendProgramStatus } from "../../utils/run-status";
 import { resendProgramResume } from "../../utils/program-resume";
-import { truncateToWidth } from "../../utils/text-width";
 import { commandUsage, hintUsage } from "../../utils/usage-counter";
 import { buildVideoContactSheetPng, probeVideo, VideoError } from "../../utils/video";
 import { AudioError, prepareAudioContent } from "../../utils/audio";
@@ -174,6 +172,12 @@ export function shouldSkipHistory(slashText: string): boolean {
 
 /** An image-accepting prompt in the composer's place (see `InteractiveModeContext.promptPasteTarget`). */
 type PromptPasteTarget = NonNullable<InteractiveModeContext["promptPasteTarget"]>;
+
+/** A URL scheme other than `file:`. Windows drive letters (`C:\`) lack the `//` and never match. */
+const NON_FILE_URL_SCHEME_REGEX = /^(?!file:)[a-z][a-z0-9+.-]+:\/\//i;
+
+/** macOS accounts live under this root; a path there names the terminal's filesystem, not this host's. */
+const MACOS_HOME_ROOT = "/Users/"; // portable-home-ok: the macOS home root, which no Linux host has
 
 /** Where a pasted image lands: the main editor's attachments, or a prompt that opted into images. */
 interface ImagePasteSink {
@@ -3713,12 +3717,41 @@ export class InputController {
 		}
 	}
 
+	/** Use the session's extension-aware reader without submitting a model turn or recording a tool result. */
+	async #readPastedImage(url: string, sink: ImagePasteSink): Promise<boolean> {
+		try {
+			const read = this.ctx.session.getToolByName("read");
+			if (!read) return false;
+			// No tool context: the wrapper then takes the session's own approval settings and still
+			// emits `tool_call`, so registered read schemes and rules (e.g. screenshot://) apply.
+			const result = await read.execute(`paste-${crypto.randomUUID()}`, { path: url }, sink.signal);
+			if (result.isError) return false;
+			const image = result.content.find((block): block is ImageContent => block.type === "image");
+			if (!image) return false;
+			return await sink.attach(image, `Unsupported pasted image format: ${image.mimeType}`);
+		} catch {
+			// A resolver may be unavailable, refuse the read, or find no file. Keep the user's path.
+			return false;
+		}
+	}
 	/** `clipboard`: where an unreadable path falls back to the copied image ({@link #snapshotClipboard}). */
 	async #pasteImagePath(
 		path: string,
 		sink: ImagePasteSink,
 		clipboard: ClipboardReads = this.clipboard,
 	): Promise<void> {
+		// Resolve screenshot URLs through the same extension rules and approvals as `read`, before
+		// any local filesystem/clipboard access. Other non-file URLs remain ordinary pasted text.
+		if (NON_FILE_URL_SCHEME_REGEX.test(path)) {
+			if (/^screenshot:\/\//i.test(path) && (await this.#readPastedImage(path, sink))) return;
+			sink.pasteText(sanitizeText(path));
+			return;
+		}
+		// A Mac path pasted into a non-Mac host names the terminal's filesystem. Ask its screenshot
+		// resolver up front rather than first failing a local open or attaching the SSH host's clipboard.
+		if (process.platform !== "darwin" && path.startsWith(MACOS_HOME_ROOT)) {
+			if (await this.#readPastedImage(`screenshot://${path}`, sink)) return;
+		}
 		try {
 			if (isAudioPath(path)) {
 				if (sink.attachAudio) {
@@ -3764,30 +3797,10 @@ export class InputController {
 				// path on the *local* filesystem. The bytes may still be on the
 				// clipboard (Win+Shift+S), so try those before giving up.
 				if (await this.#tryPasteClipboardImage(sink, clipboard)) return;
-				// No bytes anywhere: keep the path as text rather than dropping the paste.
-				// Over SSH the path names a file on the terminal's own machine, and omp's
-				// `read` rule resolves a pasted absolute image path here and then on the
-				// tailnet's devices (screenshot://), fetching the bytes it finds — so an
-				// agent can still send the image. Saying so in the status is what keeps a
-				// path carried through from looking like an attachment. The pasted path is
-				// untrusted terminal input: strip control/ANSI/newlines, collapse home to
-				// `~`, and bound the displayed length before splicing it into the status.
-				sink.pasteText(path);
-				const env = process.env;
-				const overSsh = Boolean(env.SSH_CONNECTION || env.SSH_TTY || env.SSH_CLIENT);
-				const displayPath = truncateToWidth(
-					shortenPath(
-						sanitizeText(path)
-							.replace(/[\r\n\t]+/g, " ")
-							.trim(),
-					),
-					TRUNCATE_LENGTHS.CONTENT,
-				);
-				this.ctx.showStatus(
-					overSsh
-						? `Image not found at ${displayPath} on this machine. Kept the path: the agent fetches it over the tailnet, or paste the image bytes to send them now.`
-						: `Image not found at ${displayPath}. Kept the path.`,
-				);
+				// No local file and no clipboard bitmap: the path names a file on another
+				// machine (over SSH, the terminal's host). Keep it as text; the `read`
+				// tool resolves such paths, so there is nothing to report.
+				sink.pasteText(sanitizeText(path));
 				return;
 			}
 			if (await this.#tryPasteClipboardImage(sink, clipboard)) return;
