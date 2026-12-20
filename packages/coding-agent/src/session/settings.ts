@@ -40,6 +40,7 @@ import { AUTO_THINKING, getConfiguredThinkingLevelMetadata, getThinkingLevelMeta
 
 const EMPTY_NUMBER_RECORD: Record<string, number> = {};
 const EMPTY_STRING_ARRAYS_RECORD: Record<string, string[]> = {};
+const EMPTY_STRING_ARRAY: string[] = [];
 const EMPTY_STRING_RECORD: Record<string, string> = {};
 const DEFAULT_TOOL_CALL_LOOP_EXEMPT_TOOLS: string[] = ["wait", "vibe_wait"];
 
@@ -1030,6 +1031,19 @@ export const cfgRetryUsageReservePolicy = register({
 	},
 });
 
+export const cfgRetryQuotaGateways = register({
+	id: "retry.quotaGateways",
+	type: "array",
+	default: EMPTY_STRING_ARRAY,
+	ui: {
+		tab: "model",
+		group: "Retry & Fallback",
+		label: "Quota Gateway Providers",
+		description:
+			"Providers that front several upstream keys and name the key in the first segment of the model id (provider `gw`, model `anthropic/claude-x` spends the `gw/anthropic` key). When one such key hits a usage limit, every model on it is skipped by retry fallback until the reset. Other providers count as one key each.",
+	},
+});
+
 export const cfgRetryFallbackChains = register({
 	id: "retry.fallbackChains",
 	type: "record",
@@ -1077,6 +1091,7 @@ export const cfgRetry = combine({
 	usageAwareFallback: cfgRetryUsageAwareFallback,
 	usageReservePct: cfgRetryUsageReservePct,
 	usageReservePolicy: cfgRetryUsageReservePolicy,
+	quotaGateways: cfgRetryQuotaGateways,
 });
 
 /** Retry/backoff policy ({@link cfgRetry}). */
