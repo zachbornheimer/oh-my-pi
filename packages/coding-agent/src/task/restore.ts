@@ -103,6 +103,7 @@ export interface RestoreOutcome {
  * a resumed turn waiting on such a job finds it), then its own interrupted turn.
  */
 export async function restoreSession(session: AgentSession, options: RestoreOptions = {}): Promise<RestoreOutcome> {
+	// Without background jobs (the `async.enabled` setting off) no result could be delivered.
 	const manager = session.asyncJobManager;
 	let revivals: Revival[] = [];
 	if (manager) {
@@ -180,7 +181,7 @@ async function findRevivals(session: AgentSession): Promise<Revival[]> {
 			continue;
 		}
 		const id = sub.agentId;
-		if (manager.getJob(id)) continue;
+		if (session.asyncJobManager?.getJob(id)) continue;
 		const ref = registry.get(id);
 		const init = extractSessionInit(sub.entries);
 		const expectedFile = path.resolve(sessionFile.slice(0, -6), `${key}.jsonl`);
@@ -211,6 +212,7 @@ async function startRevival(
 	revivals: readonly Revival[],
 	options: RestoreOptions,
 ): Promise<void> {
+	if (manager.getJob(revival.id)) return;
 	const { id, ref, sessionFile, init } = revival;
 	const agentName = persistedAgentName(ref.displayName, init);
 	const steps = readStepProgress(revival.entries);
@@ -223,33 +225,44 @@ async function startRevival(
 		"task",
 		id,
 		async ({ signal }) => {
-			const result = await runSubagentFollowUpTurn({
-				id,
-				agent: persistedAgentDefinition(ref.displayName, init),
-				message: init.task,
-				restore: true,
-				continuing,
-				steps,
-				workPoolYieldItems: init.workPoolYieldItems,
-				// A workpool worker's `session_init` keeps its first batch's keyed schema; the batch
-				// it was cut off in is the one its items name, and its yields are keyed to those.
-				outputSchema: init.workPoolYieldItems
-					? buildWorkPoolOutputSchema(init.workPoolYieldItems)
-					: init.outputSchema,
-				outputSchemaMode: init.outputSchemaMode,
-				signal,
-				eventBus: options.eventBus,
-				subagentEventBus: options.subagentEventBus,
-				artifactsDir: path.dirname(sessionFile),
-				maxRuntimeMs: cfgTaskMaxRuntimeMs.get(session.settings),
-				...softRequestBudgetFor(agentName, session.settings),
-			});
+			const sessionId = session.sessionManager.getSessionId?.();
+			if (!sessionId) throw new Error(`Atask verification parent session unavailable for restored worker ${id}`);
+			const result = await runRestoredAtaskTask(
+				{ sessionId, nativeId: id, signal },
+				async (_assignment, _workspace, _taskId, workerSignal) => {
+					const result = await runSubagentFollowUpTurn({
+						id,
+						agent: persistedAgentDefinition(ref.displayName, init),
+						message: init.task,
+						restore: true,
+						continuing,
+						steps,
+						workPoolYieldItems: init.workPoolYieldItems,
+						// A workpool worker's `session_init` keeps its first batch's keyed schema; the batch
+						// it was cut off in is the one its items name, and its yields are keyed to those.
+						outputSchema: init.workPoolYieldItems
+							? buildWorkPoolOutputSchema(init.workPoolYieldItems)
+							: init.outputSchema,
+						outputSchemaMode: init.outputSchemaMode,
+						signal: workerSignal,
+						eventBus: options.eventBus,
+						subagentEventBus: options.subagentEventBus,
+						artifactsDir: path.dirname(sessionFile),
+						maxRuntimeMs: cfgTaskMaxRuntimeMs.get(session.settings),
+						...softRequestBudgetFor(agentName, session.settings),
+					});
+					if (result.aborted || result.exitCode !== 0 || result.error !== undefined) {
+						throw new AsyncJobError(
+							formatTaskResultSummary(result, { totalDurationMs: result.durationMs }),
+							result.structuredOutput,
+						);
+					}
+					return result;
+				},
+			);
+			if (!result) return "Restored task proof and regression verified without resuming the worker";
 			const text = formatTaskResultSummary(result, { totalDurationMs: result.durationMs });
-			const structuredOutput = result.structuredOutput;
-			if (result.aborted || result.exitCode !== 0 || result.error !== undefined) {
-				throw new AsyncJobError(text, structuredOutput);
-			}
-			return structuredOutput ? { text, structured: structuredOutput } : text;
+			return result.structuredOutput ? { text, structured: result.structuredOutput } : text;
 		},
 		{ id, agentId: id, ownerId: ref.parentId },
 	);

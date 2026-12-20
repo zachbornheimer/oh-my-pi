@@ -107,6 +107,7 @@ import {
 	serviceTierSettingToTier,
 } from "./config/service-tier";
 import { Settings } from "./config/settings";
+import { configReloadNotice } from "./session-config-reload";
 import type { CursorMcpResourceAdapter } from "./cursor";
 import type * as CursorBridgeTools from "./cursor-bridge-tools";
 import { daemonMutex } from "./daemon/modules/mutex";
@@ -137,10 +138,7 @@ import {
 import { getConfigDirPaths } from "./config";
 import { loadExtensionForReload } from "./extensibility/extensions/loader";
 import type { ExtensionAPI } from "./extensibility/extensions/types";
-import {
-	createMcpConfigHotReloadSubsystem,
-	createMcpServersHotReloadSubsystem,
-} from "./mcp/config-hot-reload";
+import { createMcpConfigHotReloadSubsystem, createMcpServersHotReloadSubsystem } from "./mcp/config-hot-reload";
 import { createExtensionsHotReloadSubsystem, ExtensionsReloader } from "./session/extensions-hot-reload";
 import { HotReloadCoordinator } from "./session/hot-reload";
 import { hotReloadSettings } from "./session/settings";
@@ -573,6 +571,8 @@ import {
 	cfgTaskPromptCacheFanout,
 	ovnfsCommand,
 } from "./task/settings";
+import { resolveSessionStorage } from "./session/session-storage-env";
+import { takeStartTrigger } from "./session/host-events";
 
 const NON_DEOBFUSCATED_TOOLS = new Set(["task", "ask", "report_issue"]);
 
@@ -600,6 +600,14 @@ const cfgToolCallSwitches = combine({
 function intentTracingActive(settings: Settings): boolean {
 	return cfgToolsIntentTracing.isConfigured(settings) ? cfgToolsIntentTracing.get(settings) : isInteractiveHost();
 }
+
+/** Settings skill and file slash-command discovery reads (provider sources gated by `disabledProviders`). */
+const cfgSkillsAndCommandsDiscovery = combine({
+	skills: cfgSkills,
+	commandsClaudeProject: cfgCommandsEnableClaudeProject,
+	commandsOpencodeProject: cfgCommandsEnableOpencodeProject,
+	disabledProviders: cfgDisabledProviders,
+});
 
 /** Settings deciding which configured extension sources a session loads. */
 const cfgExtensionSources = combine({ extensions: cfgExtensions, disabledExtensions: cfgDisabledExtensions });
@@ -770,7 +778,7 @@ export interface CreateAgentSessionOptions {
 
 	/** Model to use. Default: from settings, else first available */
 	model?: Model;
-	/** Role whose alias selected {@link model} (CLI `--model pi/<role>`); retries walk that role's fallback chain. */
+	/** Model role binding, followed at request boundaries; omit to pin an explicit model. Also selects the retry chain. */
 	modelRole?: string;
 	/**
 	 * Saved model preset to put the host session on (`--preset`), over the one a resumed session
@@ -2146,8 +2154,29 @@ export function createAutoLearnCaptureRunner(
 		let turns = 0;
 		captureAgent.setOnTurnEnd((_messages, turnSignal, context) => {
 			if (turnSignal?.aborted || !context?.willContinue) return;
+			// Wait for the whole batch: a successful sibling must not hide a correctable failure.
+			const results = context.toolResults;
+			if (
+				results.length > 0 &&
+				!context.continuesTurn &&
+				results.every(result => {
+					if (result.isError || !captureTools.some(tool => tool.name === result.toolName)) return false;
+					const details = toolResultDetails(result);
+					return details && !details.shadowed && (details.skill === null || skillMutationFromDetails(details));
+				})
+			) {
+				captureAgent.abort();
+				return;
+			}
 			if (++turns >= maxTurns) {
-				logger.warn("Auto-learn capture reached its model-turn limit; stopping capture", { turns });
+				logger.warn("Auto-learn capture reached its model-turn limit; stopping capture", {
+					turns,
+					lastBatch: results.map(result => ({
+						tool: result.toolName,
+						allowed: captureTools.some(tool => tool.name === result.toolName),
+						failed: result.isError,
+					})),
+				});
 				captureAgent.abort(new Error("Auto-learn capture reached its model-turn limit"));
 				options.onCaptureStopped?.({ reason: "turn-limit", turns });
 				return;
@@ -2169,7 +2198,7 @@ export function createAutoLearnCaptureRunner(
 		const captureMessage: CustomMessage = {
 			role: "custom",
 			customType: "autolearn-nudge",
-			content,
+			content: `${content}\nOnly these capture tools are available: ${captureTools.map(tool => tool.name).join(", ")}. Submit all independent saves in one batch. A confirmed batch ends capture.`,
 			display: false,
 			attribution: "agent",
 			timestamp: Date.now(),
@@ -2581,15 +2610,21 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 
 	const sessionManager =
 		options.sessionManager ??
-		(await logger.time("sessionManager", async () =>
-			SessionManager.create(cwd, await SessionManager.getDefaultSessionDirAsync(cwd, agentDir)),
-		));
-	// The process agent dir's journal is resolved on every write. A session
-	// rooted in another agent dir journals its idle recaps in that dir's
-	// history.db, so they never reach the default journal or its archive.
-	if (path.resolve(agentDir) !== path.resolve(getAgentDir())) {
-		sessionManager.setRecapJournalPath(getHistoryDbPath(agentDir));
-	}
+		(await logger.time("sessionManager", async () => {
+			const storage = await resolveSessionStorage();
+			const manager = SessionManager.create(
+				cwd,
+				await SessionManager.getDefaultSessionDirAsync(cwd, agentDir, storage),
+				storage,
+			);
+			// The process agent dir's journal is resolved on every write. A session
+			// rooted in another agent dir journals its idle recaps in that dir's
+			// history.db, so they never reach the default journal or its archive.
+			if (path.resolve(agentDir) !== path.resolve(getAgentDir())) {
+				manager.setRecapJournalPath(getHistoryDbPath(agentDir));
+			}
+			return manager;
+		}));
 	const configuredDirs = options.additionalDirectories
 		? options.additionalDirectories
 		: cfgWorkspaceAdditionalDirectories.get(settings);
@@ -2687,6 +2722,11 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 	if (bindsProcessState) {
 		sessionModelPreset = startupSessionModelPreset(settings, recordedModelPreset, options.modelPreset);
 		settings.setSessionModelPreset(sessionModelPreset);
+	}
+	if (hasExistingSession) {
+		// A binary hot reload restores the session in the new process; that is a reload, not a resume.
+		if (takeStartTrigger() === "hot-reload") sessionManager.appendHostEvent("omp", "hot-reload");
+		else sessionManager.appendHostEvent("resume", "cli");
 	}
 	const hasThinkingEntry = existingSession.hasSavedThinkingEntry;
 	const hasServiceTierEntry = existingBranch.some(entry => entry.type === "service_tier_change");
@@ -3152,6 +3192,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			/** `find` hints frozen with the primary prompt; see `SessionTools.findHintVisible`. */
 			get findHintVisible() {
 				return session?.getFindHintVisible();
+			},
+			get seanceSourceArtifactsDir() {
+				return sessionManager.getSeanceSourceArtifactsDir() ?? undefined;
 			},
 			restrictToolNames,
 			allowRestrictedExtensionTools,
@@ -4487,6 +4530,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		);
 		// A dialog waits for the user, not the agent: the session lets the display sleep while one is open.
 		const trackUserWait: UserWaitTracker = dialog => (hasSession ? session.waitForUser(dialog) : dialog());
+		toolSession.extensionRunner = extensionRunner;
 		extensionRunner.setUserWaitTracker(trackUserWait);
 
 		credentialDisabledTarget = extensionRunner;
@@ -5314,6 +5358,10 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				settingsApproval: toolSession.settingsApproval === true,
 				crossInstanceAgents: cfgTaskCrossInstance.get(settings),
 				evalPreludes: toolSession.getAdvertisedEvalPreludes?.(),
+				readSchemes: toolSession.extensionRunner
+					?.getLoadedExtensions()
+					.flatMap(extension => extension.readSchemes ?? [])
+					.filter((entry): entry is { scheme: string; description: string } => entry !== undefined),
 				model: getActiveModelString(),
 				includeModelInPrompt: cfgIncludeModelInPrompt.get(settings),
 				personality: agentKind === "sub" || options.printMode === true ? "none" : cfgPersonality.get(settings),
@@ -6339,6 +6387,20 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// path below (issue #9553): a large advisor transcript would otherwise
 		// block createAgentSession for tens of seconds while the whole file is
 		// streamed and parsed on the main thread.
+		// Preserve selection intent: a literal equal to @default must remain pinned.
+		const deferredRole =
+			deferredModelPatterns.length === 1 && !deferredModelPatterns[0].includes(",")
+				? resolveCliModel({
+						cliModel: deferredModelPatterns[0],
+						modelRegistry,
+						settings,
+						preferences: modelMatchPreferences,
+					}).configuredRole
+				: undefined;
+		const selectedModelRole =
+			options.modelRole ??
+			deferredRole ??
+			(hasExplicitModel ? null : !hasExistingSession && defaultRoleValue ? "default" : undefined);
 		session = new AgentSession({
 			cacheWarmer,
 			costGate: options.costGate,
@@ -6351,6 +6413,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			advisorConfigWarnings: discoveredAdvisors.warnings,
 			advisorConfigDir: agentDir,
 			agent,
+			modelRole: selectedModelRole,
 			thinkingLevel: autoThinking ? AUTO_THINKING : effectiveThinkingLevel,
 			// A seed from settings is re-derived for each fresh transcript, never pinned as a launch choice;
 			// neither is a `--models` scope (a pattern list), whose first entry a fresh transcript takes again.
@@ -6506,6 +6569,15 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			showsTitle: options.showsTitle === true && !isSubagentSession,
 		});
 		hasSession = true;
+		let reportedModelRoles = settings.getModelRoles();
+		session.addDisposer(
+			settings.onReloadResult(result => {
+				const notice = configReloadNotice(settings, result, reportedModelRoles);
+				if (result.status === "applied" || result.status === "unchanged")
+					reportedModelRoles = settings.getModelRoles();
+				if (notice) session.emitNotice(notice.level, notice.message, "config");
+			}),
+		);
 		session.seedHeadSignature();
 		// The session now owns its cost gate; the interactive TUI starts compression after its first frame.
 		if (options.deferHintCompression !== true) session.startHintCompression();
@@ -6736,9 +6808,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				roots: () => [
 					...getConfigDirPaths("tools", { user: false, cwd: sessionManager.getCwd() }),
 					path.join(agentDir, "tools"),
-					...(customToolGenerations.get(path.resolve(sessionManager.getCwd()))?.customTools?.loaded.tools ?? []).map(
-						loaded => loaded.resolvedPath,
-					),
+					...(
+						customToolGenerations.get(path.resolve(sessionManager.getCwd()))?.customTools?.loaded.tools ?? []
+					).map(loaded => loaded.resolvedPath),
 				],
 				enabled: () => hotReloadSettings(settings).tools,
 				reload: async () => {
@@ -6803,10 +6875,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			mcpManager.attachBinaryHotReloadCoordinator(name => changedServers.add(name));
 			hotReloadCoordinator.register(
 				createMcpConfigHotReloadSubsystem({
-					paths: () => [
-						...getConfigDirPaths("mcp.json", { user: false, cwd }),
-						path.join(agentDir, "mcp.json"),
-					],
+					paths: () => [...getConfigDirPaths("mcp.json", { user: false, cwd }), path.join(agentDir, "mcp.json")],
 					enabled: () => hotReloadSettings(settings).mcpConfig,
 					reload: async () => {
 						await mcpManager.reconcileConfigs();
@@ -7205,6 +7274,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			throw new Error(`Agent "${resolvedAgentId}" was replaced during session initialization.`);
 		}
 		hasRegistered = true;
+
 		// MCP notification bridge cleanup — assigned when the bridge is wired below,
 		// invoked from the dispose wrapper AND registered as a postmortem so both
 		// explicit-dispose (SDK embedders that reuse the process across sessions) and
@@ -7224,13 +7294,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 					// AgentSession.dispose() would otherwise set its guards.
 					session.beginDispose();
 					if (agentKind === "main") {
-			// Live skills/commands discovery settings: rediscover skills and file slash commands.
-			combine({
-				skills: cfgSkills,
-				commandsClaudeProject: cfgCommandsEnableClaudeProject,
-				commandsOpencodeProject: cfgCommandsEnableOpencodeProject,
-				disabledProviders: cfgDisabledProviders,
-			}).listen(session, () => session.refreshSkillsAndCommands());
 						// Top-level teardown owns the global agent lifecycle: park timers,
 						// adopted subagent sessions, revivers. Tear it down while shared
 						// resources (kernels, MCP, LSP) are still live. Subagent disposal
