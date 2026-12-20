@@ -210,7 +210,7 @@ describe("WATCHDOG.yml file round-trip", () => {
 				instructions: "Watch module boundaries.\nReport coupling.",
 				maxNotesPerUpdate: 5,
 			},
-			{ name: "Security", tools: ["read", "grep"], reviewInterval: 2 },
+			{ name: "Security", tools: ["read", "find"], reviewInterval: 2 },
 		],
 	};
 
