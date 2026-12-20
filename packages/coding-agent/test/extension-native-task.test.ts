@@ -215,6 +215,7 @@ describe("ExtensionContext.task native host dispatch", () => {
 			let turns = 0;
 			let ended = false;
 			let endedBeforeRepair: boolean | undefined;
+			let recoveryRequested = false;
 			const request = nativeTaskSpec(
 				async () => {
 					if (!repaired) throw new Error(CHECK_FAILURE);
@@ -228,7 +229,11 @@ describe("ExtensionContext.task native host dispatch", () => {
 			await withNativeTaskSession(
 				pi => {
 					pi.on("session_stop", async (_event, ctx) => {
-						if (!repaired) await ctx.task(request);
+						if (!repaired) await ctx.task(request, { refresh: false });
+						else if (!recoveryRequested) {
+							recoveryRequested = true;
+							await ctx.task(request, { refresh: true });
+						}
 					});
 				},
 				async nativeSession => {
@@ -255,7 +260,7 @@ describe("ExtensionContext.task native host dispatch", () => {
 						await completed.promise;
 						expect(endedBeforeRepair).toBe(false);
 						expect(model.calls).toHaveLength(2);
-						expect(JSON.stringify(model.calls[1])).toContain(CHECK_FAILURE);
+						expect(JSON.stringify(model.calls[1]!.context.messages)).toContain(CHECK_FAILURE);
 						expect(nativeSession.nativeTaskHold).toBeUndefined();
 						expect(regressionCalls).toBeGreaterThan(0);
 						expect((await nativeSession.task(request, { refresh: false })).status).toBe("completed");
@@ -343,7 +348,52 @@ describe("ExtensionContext.task native host dispatch", () => {
 		TEST_TIMEOUT_MS,
 	);
 	test.serial(
-		"rechecks a retained failed native proof after repair without a new declaration",
+		"rechecks an explicitly repeatable proof after repair without a new declaration",
+		async () => {
+			let repaired = false;
+			let proofCalls = 0;
+			const request = nativeTaskSpec(
+				async () => {
+					proofCalls++;
+					if (!repaired) throw new Error(CHECK_FAILURE);
+					return true;
+				},
+				async () => true,
+			);
+			request.retryOnStop = true;
+			await withNativeTaskSession(
+				pi => {
+					pi.on("session_stop", async (_event, ctx) => {
+						if (proofCalls === 0) await ctx.task(request);
+					});
+				},
+				async nativeSession => {
+					nativeSession.agent.streamFn = createMockModel({
+						handler: () => {
+							repaired = proofCalls > 0;
+							return { content: ["Parent finished"] };
+						},
+					}).stream;
+					const completed = Promise.withResolvers<void>();
+					const unsubscribe = nativeSession.subscribe(event => {
+						if (event.type === "agent_end" && proofCalls > 1) completed.resolve();
+					});
+					try {
+						await nativeSession.prompt("Run the parent once");
+						await completed.promise;
+						expect(proofCalls).toBe(2);
+						expect(nativeSession.nativeTaskHold).toBeUndefined();
+					} finally {
+						unsubscribe();
+						await nativeSession.abort();
+					}
+				},
+			);
+		},
+		TEST_TIMEOUT_MS,
+	);
+	test.serial(
+		"automatic stops retain blocked native jobs until explicit recovery",
 		async () => {
 			let repaired = false;
 			let proofCalls = 0;
@@ -359,14 +409,18 @@ describe("ExtensionContext.task native host dispatch", () => {
 				pi => {
 					pi.on("session_stop", async (_event, ctx) => {
 						if (proofCalls === 0) await ctx.task(request);
+						else if (!repaired) {
+							expect(proofCalls).toBe(1);
+							expect((await ctx.task(request, { refresh: false })).status).toBe("blocked");
+							expect(proofCalls).toBe(1);
+							repaired = true;
+							await ctx.task(request, { refresh: true });
+						}
 					});
 				},
 				async nativeSession => {
 					nativeSession.agent.streamFn = createMockModel({
-						handler: () => {
-							repaired = proofCalls > 0;
-							return { content: ["Parent finished"] };
-						},
+						handler: () => ({ content: ["Parent finished"] }),
 					}).stream;
 					const completed = Promise.withResolvers<void>();
 					const unsubscribe = nativeSession.subscribe(event => {
