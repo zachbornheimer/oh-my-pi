@@ -1,30 +1,37 @@
 # find
 
-> One search tool with three exclusive modes chosen by the arguments: `query` (judged semantic search: describe what you are looking for and get files and line ranges with calibrated relevance scores), `pattern` (exact regex over file contents), and `glob`/`path` alone (exact file and directory names). Shown as `Find` in the UI. The separate `grep` and `glob` tools no longer exist; `grep`, `glob` and `search` are legacy aliases that normalize to `find`.
+> One search tool with four exclusive modes chosen by the arguments: `path` `session://` plus `query` (a past session and its `omp --resume <id>`), `query` (judged semantic search: describe what you are looking for and get files and line ranges with calibrated relevance scores), `pattern` (exact regex over file contents), and `glob`/`path` alone (exact file and directory names). Shown as `Find` in the UI. The separate `grep` and `glob` tools no longer exist; `grep`, `glob` and `search` are legacy aliases that normalize to `find`.
 
 ## Modes
 
-| Mode     | Selected by                 | Engine                                                                       | Details                                            |
-| -------- | --------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------- |
-| semantic | `query` (+ `grep_keywords`) | judged cascade in `jfind/cascade.ts`; can miss, takes seconds                | this document                                      |
-| content  | `pattern`                   | `ContentSearch` in `jfind/content-search.ts`: exact, complete regex          | [find-content-search.md](./find-content-search.md) |
-| names    | `glob` and/or `path` alone  | `NameSearch` in `jfind/name-search.ts`: exact file and directory names       | [find-name-search.md](./find-name-search.md)       |
+| Mode     | Selected by                   | Engine                                                                 | Details                                            |
+| -------- | ----------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------- |
+| sessions | `path` `session://` + `query` | Neon user prompts, ranked by idea overlap, not word counts             | below                                              |
+| semantic | `query` (+ `grep_keywords`)   | judged cascade in `jfind/cascade.ts`; can miss, takes seconds          | this document                                      |
+| content  | `pattern`                     | `ContentSearch` in `jfind/content-search.ts`: exact, complete regex    | [find-content-search.md](./find-content-search.md) |
+| names    | `glob` and/or `path` alone    | `NameSearch` in `jfind/name-search.ts`: exact file and directory names | [find-name-search.md](./find-name-search.md)       |
 
-Schema (`jfind/modes.ts`): `{query?, grep_keywords?, pattern?, glob?, path?, case?, gitignore?, hidden?, limit?, skip?}`. Modes are exclusive; an argument that belongs to another mode is refused with a `ToolError` that says why and which arguments to use. Content and names results carry `details.mode` (`"content"` or `"names"`) so the renderers dispatch to `contentSearchRenderer` / `nameSearchRenderer`. The sections below describe the semantic mode unless stated otherwise.
+Schema (`jfind/modes.ts`): `{query?, grep_keywords?, pattern?, glob?, path?, case?, gitignore?, hidden?, limit?, skip?}`. Modes are exclusive; an argument that belongs to another mode is refused with a `ToolError` that says why and which arguments to use. Content, names, and sessions results carry `details.mode` so the renderer dispatches. The sections below describe the semantic mode unless stated otherwise.
+
+## Sessions
+
+Calendar days use the host's timezone, shown in the result. `since=yesterday` selects yesterday only. `since=YYYY-MM-DD` searches from that date through now. An explicit `until=YYYY-MM-DD` is exclusive and also works without `since`; for December 19 use `since=2026-12-19&until=2026-12-20`. Invalid dates fail rather than silently changing the window. Bounded searches report partial coverage when the prompt cap is reached.
+
+`path` starting with `session://` and a `query` search past conversations in Neon (`SESSIONS_DB_URL`) and return `omp --resume <id>`. Put a named time in the URL (`session://?since=yesterday`, `session://?since=2026-12-19`, `session://?since=7d`). The words `yesterday`, `today`, and `last week` in `query` set the same window when the URL omits it. Ranking counts how many of the description's ideas appear in the user's own prompts (a paraphrase such as "unifying" also matches "consolidating"), not how often a long session repeats a common word. A pasted file or ticket prompt does not count while the session has a prompt the user typed. Do not search session files or the database with bash.
 
 ## Source
 
 - Entry: `packages/coding-agent/src/tools/jfind/index.ts`
 - Model-facing prompt: `packages/coding-agent/src/prompts/tools/find.md`
 - Key collaborators:
-  - `packages/coding-agent/src/tools/jfind/cascade.ts` — the search strategy and its bounded-parallel request dispatcher
-  - `packages/coding-agent/src/tools/jfind/keywords.ts` — query → lexical keywords (quoted phrases, stopword removal, cheap stemming)
-  - `packages/coding-agent/src/tools/jfind/lexical.ts` — native grep keyword index, IDF weights, file scoring
-  - `packages/coding-agent/src/tools/jfind/tree.ts` — eligible file listing (deny lists, credential filter) and the tagged tree rendering
-  - `packages/coding-agent/src/tools/jfind/passages.ts` — byte-bounded windows, sketches, heat-range merging
-  - `packages/coding-agent/src/tools/jfind/questions.ts` — the three judgment request shapes; question text in `packages/coding-agent/src/prompts/judge/find.json`
-  - `packages/coding-agent/src/judgment/index.ts` — resolves the `judge` model role that answers every question
-  - `packages/tui/src/tools/find.ts` — transcript renderer (score gauges, hyperlinked ranges, live phase progress) and the `FindToolDetails` type
+   - `packages/coding-agent/src/tools/jfind/cascade.ts` — the search strategy and its bounded-parallel request dispatcher
+   - `packages/coding-agent/src/tools/jfind/keywords.ts` — query → lexical keywords (quoted phrases, stopword removal, cheap stemming)
+   - `packages/coding-agent/src/tools/jfind/lexical.ts` — native grep keyword index, IDF weights, file scoring
+   - `packages/coding-agent/src/tools/jfind/tree.ts` — eligible file listing (deny lists, credential filter) and the tagged tree rendering
+   - `packages/coding-agent/src/tools/jfind/passages.ts` — byte-bounded windows, sketches, heat-range merging
+   - `packages/coding-agent/src/tools/jfind/questions.ts` — the three judgment request shapes; question text in `packages/coding-agent/src/prompts/judge/find.json`
+   - `packages/coding-agent/src/judgment/index.ts` — resolves the `judge` model role that answers every question
+   - `packages/tui/src/tools/find.ts` — transcript renderer (score gauges, hyperlinked ranges, live phase progress) and the `FindToolDetails` type
 
 The cascade follows the semantic-search strategy of [jegrep](https://github.com/can1357/jegrep): lexical pre-ranking, filename judgments, passage sketches, then full-passage verification.
 
@@ -51,10 +58,10 @@ Use `query` when the implementing location is unknown. Use `pattern` for known l
 ## Outputs
 
 - Single text block, strongest hit first:
-  - header `N hit(s) for "query" (τ 0.20), strongest first`
-  - per hit: `path  score  N lines judged[, partial]`, then up to three `path:start-end  p  snippet` rows (strongest range first)
-  - footer with `listed`, `judged`, files read and bytes sent, request count (plus `N unanswered` when a successful response left questions without a usable answer), input tokens, cost, and wall/API time
-  - when anything failed: `failures:` followed by up to five distinct phase-prefixed failure messages
+   - header `N hit(s) for "query" (τ 0.20), strongest first`
+   - per hit: `path  score  N lines judged[, partial]`, then up to three `path:start-end  p  snippet` rows (strongest range first)
+   - footer with `listed`, `judged`, files read and bytes sent, request count (plus `N unanswered` when a successful response left questions without a usable answer), input tokens, cost, and wall/API time
+   - when anything failed: `failures:` followed by up to five distinct phase-prefixed failure messages
 - No hits: `no hits for "query" (τ 0.20)` plus the footer; the result is marked `useless`.
 - Some judge requests failed: a `partial: F of R judge requests failed; unjudged files may still match` line follows the header.
 - The 20 s budget ran out during verification after at least one hit was verified: the hits verified so far are returned, followed by ``partial: timed out after 20.0s with V of P passages verified; unverified files may still match. Narrow `path` for a complete search.``; `coverage` is `partial`, `details.timeout` holds `verified` and `passages`, and the renderer shows `timed out, V/P passages verified`.

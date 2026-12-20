@@ -18,6 +18,18 @@ describe("find mode resolution", () => {
 		expect(inferFindMode({})).toBe("semantic");
 	});
 
+	it("routes session URLs before semantic queries and refuses incompatible arguments", () => {
+		expect(inferFindMode({ path: "session://" })).toBe("sessions");
+		expect(resolveFindMode({ path: "session://?since=yesterday", query: "deepseek memory" })).toBe("sessions");
+		expect(() => resolveFindMode({ path: "session://" })).toThrow(/needs `query`/);
+		expect(() => resolveFindMode({ path: "session://", query: "memory", pattern: "x" })).toThrow(
+			/cannot be combined/,
+		);
+		expect(() => resolveFindMode({ path: "session://", query: "memory", glob: "*" })).toThrow(/cannot be combined/);
+		expect(() => resolveFindMode({ path: "session://", query: "memory", limit: 5 })).toThrow(
+			/does not apply to sessions/,
+		);
+	});
 	it("refuses a judged query mixed with an exact mode, saying why and what each is for", () => {
 		expect(() => resolveFindMode({ query: "retry", pattern: "retry" })).toThrow(/judged search that can miss/);
 		expect(() => resolveFindMode({ query: "retry", glob: "*.ts" })).toThrow(
@@ -25,7 +37,7 @@ describe("find mode resolution", () => {
 		);
 	});
 
-	it("refuses an empty call by listing the three modes", () => {
+	it("refuses an empty call by listing the four modes", () => {
 		let message = "";
 		try {
 			resolveFindMode({});
@@ -35,6 +47,7 @@ describe("find mode resolution", () => {
 		expect(message).toContain("`query`");
 		expect(message).toContain("`pattern`");
 		expect(message).toContain("`glob`");
+		expect(message).toContain("session://");
 	});
 
 	it("refuses arguments the chosen mode would silently ignore", () => {

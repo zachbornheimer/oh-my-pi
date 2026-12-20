@@ -507,14 +507,26 @@ const semanticFindRenderer = {
 	animatedPartialResult: true,
 } satisfies ToolRenderer<FindRenderArgs, FindToolDetails>;
 
+export interface FindSessionsDetails {
+	mode: "sessions";
+	query: string;
+	window: { sinceMs: number; untilMs: number; label: string };
+	hits: Array<{ id: string; resume: string; at: string; excerpt: string; matched: number; groups: number }>;
+	note?: string;
+	meta?: OutputMeta;
+}
 /** What a `find` call can report: the judged hits, exact content matches, or exact names. */
-export type FindAnyDetails = FindToolDetails | GrepToolDetails | GlobToolDetails;
+export type FindAnyDetails = FindToolDetails | GrepToolDetails | GlobToolDetails | FindSessionsDetails;
 
 type ResultShape = { content: Array<{ type: string; text?: string }>; isError?: boolean };
 
 /** The engine a call's arguments point at; mirrors `inferFindMode` in the tool so a call renders as the mode that ran it. */
-function renderModeOf(args: FindRenderArgs | undefined, details: FindAnyDetails | undefined): "semantic" | "content" | "names" {
+function renderModeOf(
+	args: FindRenderArgs | undefined,
+	details: FindAnyDetails | undefined,
+): "semantic" | "content" | "names" | "sessions" {
 	if (details?.mode !== undefined) return details.mode;
+	if (args?.path?.trim().toLowerCase().startsWith("session://")) return "sessions";
 	if (args?.query) return "semantic";
 	if (args?.pattern) return "content";
 	return args?.glob || args?.path ? "names" : "semantic";
@@ -524,6 +536,7 @@ function renderModeOf(args: FindRenderArgs | undefined, details: FindAnyDetails 
 export const findToolRenderer = {
 	renderCall(args: FindRenderArgs, options: RenderResultOptions, uiTheme: Theme): Component {
 		const mode = renderModeOf(args, undefined);
+		if (mode === "sessions") return new Text(`Find sessions: ${args.query ?? ""}`, 0, 0);
 		if (mode === "content") return contentSearchRenderer.renderCall(args as GrepRenderArgs, options, uiTheme);
 		if (mode === "names") return nameSearchRenderer.renderCall(args as GlobRenderArgs, options, uiTheme);
 		return semanticFindRenderer.renderCall(args, options, uiTheme);
@@ -535,6 +548,15 @@ export const findToolRenderer = {
 		args?: FindRenderArgs,
 	): Component {
 		const mode = renderModeOf(args, result.details);
+		if (mode === "sessions")
+			return new Text(
+				result.content
+					.filter(block => block.type === "text")
+					.map(block => block.text ?? "")
+					.join("\n"),
+				0,
+				0,
+			);
 		if (mode === "content") {
 			return contentSearchRenderer.renderResult(
 				result as ResultShape & { details?: GrepToolDetails },
@@ -551,10 +573,16 @@ export const findToolRenderer = {
 				args as GlobRenderArgs | undefined,
 			);
 		}
-		return semanticFindRenderer.renderResult(result as ResultShape & { details?: FindToolDetails }, options, uiTheme, args);
+		return semanticFindRenderer.renderResult(
+			result as ResultShape & { details?: FindToolDetails },
+			options,
+			uiTheme,
+			args,
+		);
 	},
 	describeCall(args: FindRenderArgs): NativeToolView {
 		const mode = renderModeOf(args, undefined);
+		if (mode === "sessions") return { tool: findNativeHead(args.query, ["past sessions"]), inline: true };
 		if (mode === "content") return contentSearchRenderer.describeCall(args as GrepRenderArgs);
 		if (mode === "names") return nameSearchRenderer.describeCall(args as GlobRenderArgs);
 		return semanticFindRenderer.describeCall(args);
@@ -565,6 +593,19 @@ export const findToolRenderer = {
 		args?: FindRenderArgs,
 	): NativeToolView {
 		const mode = renderModeOf(args, result.details);
+		if (mode === "sessions") {
+			const output = result.content
+				.filter(block => block.type === "text")
+				.map(block => block.text ?? "")
+				.join("\n");
+			if (result.isError) return inlineErrorView(findNativeHead(args?.query, ["past sessions"]), output);
+			return {
+				tool: findNativeHead(args?.query, ["past sessions"]),
+				inline: true,
+				body: [text(output)],
+				preview: { lines: PREVIEW_LIMITS.EXPANDED_LINES },
+			};
+		}
 		if (mode === "content") {
 			return contentSearchRenderer.describeResult(
 				result as ResultShape & { details?: GrepToolDetails },

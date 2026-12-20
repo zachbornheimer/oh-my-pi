@@ -8,6 +8,8 @@
 
 ### Added
 
+- Added past-session lookup to `find`: use `path: "session://"` with a description and optional date window to search Neon user prompts and return matching `omp --resume <id>` commands
+
 - Added recovery to missing-path errors from `find` and `read`: the message now names the unique workspace file whose trailing path matches, the same name in its real case, or what the nearest existing directory holds, so the next call needs no listing turn
 - Added a note to an empty case-sensitive `find` content search when a differently cased match exists, naming `case: false` instead of leaving the miss to read as absence
 

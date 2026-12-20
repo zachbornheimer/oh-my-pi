@@ -1,4 +1,6 @@
-Search files three ways; the arguments you pass pick the mode, and modes do not mix.
+Search files, or a past session, four ways; the arguments you pass pick the mode, and modes do not mix.
+
+- Past session or resume command ("yesterday I had a session that…", "what's the resume command"): `path` `session://` and `query` in the user's words. Put a named time in the URL: `session://?since=yesterday` or `session://?since=2026-12-19`. The result lists `omp --resume <id>`. Do not search session files or the session database with bash.
 
 - `pattern` (regex over contents; Rust, then PCRE2): exact and complete. Optional `glob` limits which files are searched; `case` (default true = case-sensitive), `gitignore` (default true), `skip` pages by file. Literal `\n` enables cross-line. A file-only selector `src/foo.ts:50-100` limits to those lines. Several terms: one alternation `a|b|c`, not several calls.
 - `glob` alone, or `path` alone (names): exact file and directory names, also lists a directory. `hidden`, `gitignore`, `limit` apply. Newest-first by directory; dirs end `/`.
