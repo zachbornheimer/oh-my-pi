@@ -2660,10 +2660,59 @@ func (v *AdvisorInfo) decodeFrom(raw map[string]json.RawMessage) error {
 	return nil
 }
 
+type StopObligation struct {
+	// Extension path of the stop hook that raised it.
+	Issuer string `json:"issuer"`
+	ID     string `json:"id"`
+	// `paused`: no model turn can discharge it right now; still owed.
+	Status StopObligationStatus `json:"status"`
+	Detail string               `json:"detail"`
+}
+
+func (v *StopObligation) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "StopObligation", v.decodeFrom)
+}
+
+func (v *StopObligation) decodeFrom(raw map[string]json.RawMessage) error {
+	var out StopObligation
+	d := fieldDecoder{raw: raw, owner: "StopObligation"}
+	d.required("issuer", &out.Issuer)
+	d.required("id", &out.ID)
+	d.required("status", &out.Status)
+	d.required("detail", &out.Detail)
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
+type StopObligationStatus string
+
+const (
+	StopObligationStatusPending StopObligationStatus = "pending"
+	StopObligationStatusPaused  StopObligationStatus = "paused"
+)
+
+func (v *StopObligationStatus) UnmarshalJSON(data []byte) error {
+	s, err := decodeString(data, "StopObligationStatus")
+	if err != nil {
+		return err
+	}
+	switch value := StopObligationStatus(s); value {
+	case StopObligationStatusPending, StopObligationStatusPaused:
+		*v = value
+		return nil
+	}
+	return unknownValue("StopObligationStatus", s)
+}
+
 type SessionState struct {
-	SessionID     string         `json:"sessionId"`
-	Model         *ModelInfo     `json:"model,omitempty"`
-	ThinkingLevel *ThinkingLevel `json:"thinkingLevel,omitempty"`
+	SessionID string `json:"sessionId"`
+	// Required work stop hooks still hold. Non-empty means the run is NOT complete even when idle; only the issuing hook or an explicit user cancel clears it.
+	StopObligations []StopObligation `json:"stopObligations,omitempty"`
+	Model           *ModelInfo       `json:"model,omitempty"`
+	ThinkingLevel   *ThinkingLevel   `json:"thinkingLevel,omitempty"`
 	// The user's thinking selector: `auto` while auto mode picks the effort, else `thinkingLevel`.
 	ConfiguredThinkingLevel *ConfiguredThinkingLevel `json:"configuredThinkingLevel,omitempty"`
 	// Selectors the active model accepts, as omp's thinking selector lists them: `off`, `auto`, then its efforts.
@@ -2727,6 +2776,7 @@ func (v *SessionState) decodeFrom(raw map[string]json.RawMessage) error {
 	var out SessionState
 	d := fieldDecoder{raw: raw, owner: "SessionState"}
 	d.required("sessionId", &out.SessionID)
+	d.optional("stopObligations", &out.StopObligations)
 	d.optional("model", &out.Model)
 	d.optional("thinkingLevel", &out.ThinkingLevel)
 	d.optional("configuredThinkingLevel", &out.ConfiguredThinkingLevel)
@@ -3405,6 +3455,51 @@ func (v *SessionAiu) decodeFrom(raw map[string]json.RawMessage) error {
 	return nil
 }
 
+type PaidRouteSpend struct {
+	Calls int64   `json:"calls"`
+	Cost  float64 `json:"cost"`
+	// Calls and dollars per pay-per-token provider.
+	ByProvider map[string]PaidRouteProviderSpend `json:"byProvider"`
+}
+
+func (v *PaidRouteSpend) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "PaidRouteSpend", v.decodeFrom)
+}
+
+func (v *PaidRouteSpend) decodeFrom(raw map[string]json.RawMessage) error {
+	var out PaidRouteSpend
+	d := fieldDecoder{raw: raw, owner: "PaidRouteSpend"}
+	d.required("calls", &out.Calls)
+	d.required("cost", &out.Cost)
+	d.required("byProvider", &out.ByProvider)
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
+type PaidRouteProviderSpend struct {
+	Calls int64   `json:"calls"`
+	Cost  float64 `json:"cost"`
+}
+
+func (v *PaidRouteProviderSpend) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "PaidRouteProviderSpend", v.decodeFrom)
+}
+
+func (v *PaidRouteProviderSpend) decodeFrom(raw map[string]json.RawMessage) error {
+	var out PaidRouteProviderSpend
+	d := fieldDecoder{raw: raw, owner: "PaidRouteProviderSpend"}
+	d.required("calls", &out.Calls)
+	d.required("cost", &out.Cost)
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
 type SessionStats struct {
 	SessionID         string          `json:"sessionId"`
 	UserMessages      int64           `json:"userMessages"`
@@ -3422,6 +3517,8 @@ type SessionStats struct {
 	// Server-reported AI credits of the session and its subagent tree.
 	Aiu          *SessionAiu        `json:"aiu,omitempty"`
 	RoutedModels map[string]float64 `json:"routedModels,omitempty"`
+	// Calls and dollars the session spent on pay-per-token routes; absent when it made none.
+	PaidRoutes *PaidRouteSpend `json:"paidRoutes,omitempty"`
 	// Failed edits by the engine's `errorKind`.
 	EditRejections map[string]float64 `json:"editRejections,omitempty"`
 	ContextUsage   *ContextUsage      `json:"contextUsage,omitempty"`
@@ -3448,6 +3545,7 @@ func (v *SessionStats) decodeFrom(raw map[string]json.RawMessage) error {
 	d.optional("tokensMissingCalls", &out.TokensMissingCalls)
 	d.optional("aiu", &out.Aiu)
 	d.optional("routedModels", &out.RoutedModels)
+	d.optional("paidRoutes", &out.PaidRoutes)
 	d.optional("editRejections", &out.EditRejections)
 	d.optional("contextUsage", &out.ContextUsage)
 	if d.err != nil {
@@ -4083,6 +4181,33 @@ func (v AgentStartEvent) MarshalJSON() ([]byte, error) {
 	return encodeObject(plain(v), `"type":"agent_start"`, nil)
 }
 
+type IncompleteAssistantMessage struct {
+	Reason  string           `json:"reason"`
+	Message AssistantMessage `json:"message"`
+}
+
+func (v *IncompleteAssistantMessage) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "IncompleteAssistantMessage", v.decodeFrom)
+}
+
+func (v *IncompleteAssistantMessage) decodeFrom(raw map[string]json.RawMessage) error {
+	var out IncompleteAssistantMessage
+	d := fieldDecoder{raw: raw, owner: "IncompleteAssistantMessage"}
+	d.constant("kind", "assistant_message_rejected")
+	d.required("reason", &out.Reason)
+	d.required("message", &out.Message)
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
+func (v IncompleteAssistantMessage) MarshalJSON() ([]byte, error) {
+	type plain IncompleteAssistantMessage
+	return encodeObject(plain(v), `"kind":"assistant_message_rejected"`, nil)
+}
+
 type AgentEndEvent struct {
 	// Messages of the run; an oversized frame drops a prefix already delivered by `message_end` (see `messageCount`).
 	Messages []AgentMessage `json:"messages"`
@@ -4093,9 +4218,11 @@ type AgentEndEvent struct {
 	// The agent finished its turn and resumes only for queued input or background-job results.
 	Yielded *bool `json:"yielded,omitempty"`
 	// Non-terminal end whose only possible resume is a background-job result.
-	AwaitingAsyncWork *bool                      `json:"awaitingAsyncWork,omitempty"`
-	Telemetry         map[string]json.RawMessage `json:"telemetry,omitempty"`
-	Coverage          map[string]json.RawMessage `json:"coverage,omitempty"`
+	AwaitingAsyncWork *bool `json:"awaitingAsyncWork,omitempty"`
+	// Required finalized-answer review failed; the answer was not published.
+	Incomplete *IncompleteAssistantMessage `json:"incomplete,omitempty"`
+	Telemetry  map[string]json.RawMessage  `json:"telemetry,omitempty"`
+	Coverage   map[string]json.RawMessage  `json:"coverage,omitempty"`
 }
 
 func (v *AgentEndEvent) UnmarshalJSON(data []byte) error {
@@ -4111,6 +4238,7 @@ func (v *AgentEndEvent) decodeFrom(raw map[string]json.RawMessage) error {
 	d.optional("isTerminal", &out.IsTerminal)
 	d.optional("yielded", &out.Yielded)
 	d.optional("awaitingAsyncWork", &out.AwaitingAsyncWork)
+	d.optional("incomplete", &out.Incomplete)
 	d.optional("telemetry", &out.Telemetry)
 	d.optional("coverage", &out.Coverage)
 	if d.err != nil {
@@ -4946,6 +5074,8 @@ type NoticeEvent struct {
 	Level   NotifyType `json:"level"`
 	Message string     `json:"message"`
 	Source  *string    `json:"source,omitempty"`
+	// Retained UI notice identity; an empty message clears only this key. Replayed when a mode subscribes.
+	PersistentKey *string `json:"persistentKey,omitempty"`
 }
 
 func (v *NoticeEvent) UnmarshalJSON(data []byte) error {
@@ -4959,6 +5089,7 @@ func (v *NoticeEvent) decodeFrom(raw map[string]json.RawMessage) error {
 	d.required("level", &out.Level)
 	d.required("message", &out.Message)
 	d.optional("source", &out.Source)
+	d.optional("persistentKey", &out.PersistentKey)
 	if d.err != nil {
 		return d.err
 	}

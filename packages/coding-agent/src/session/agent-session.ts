@@ -4851,7 +4851,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * on its own), folds every delivery into context instead.
 	 */
 	#agentInitiatedTurnsSuppressed(): boolean {
-		if (this.agent.state.incomplete || this.#projectMoveInput || this.#clientBridge?.deferAgentInitiatedTurns) return true;
+		if (this.agent.state.incomplete || this.#projectMoveInput || this.#clientBridge?.deferAgentInitiatedTurns)
+			return true;
 		return this.#advisors.autoResumeSuppressed && !this.#turnSettledSinceUserInterrupt;
 	}
 
@@ -18216,7 +18217,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				try {
 					for (let round = 0; ; round++) {
 						// Rounds read as one reply: what the model wrote before its calls, then after them.
-						if (round > 0 && providerReplyText && !providerReplyText.endsWith("\n\n")) providerReplyText += "\n\n";
+						if (round > 0 && providerReplyText && !providerReplyText.endsWith("\n\n"))
+							providerReplyText += "\n\n";
 						let roundMessage: AssistantMessage | undefined;
 						const source = await this.#sideStreamFn(route.model, context, options);
 						const stream = obfuscateProviderStream(this.#obfuscator, source);
@@ -18237,55 +18239,60 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 											throw error;
 										}
 									}
+								}
+								continue;
+							}
+							if (event.type === "done") {
+								// A well-formed provider "done" event carries `content: AssistantContentBlock[]`,
+								// but a proxy/wrapper (custom extension providers, gateway-wrapped OAuth streams,
+								// see #4323) can hand back a message whose `content` was dropped or replaced with
+								// `undefined`. Downstream `.content.filter` at the sanitize step below would then
+								// crash the recap turn with `TypeError: undefined is not an object (evaluating
+								// 'H.content.filter')`. Normalize to `[]` so the recap surfaces an empty reply
+								// instead of turning a malformed side-channel response into a session-mute crash.
+								const rawContent = Array.isArray(event.message.content) ? event.message.content : [];
+								roundMessage = { ...event.message, content: rawContent };
+								reportUsage(roundMessage);
+								break;
+							}
+							if (event.type === "error") {
+								reportUsage(event.error);
+								throw new Error(event.error.errorMessage || "Ephemeral turn failed");
+							}
 						}
-						continue;
-					}
-					if (event.type === "done") {
-						// A well-formed provider "done" event carries `content: AssistantContentBlock[]`,
-						// but a proxy/wrapper (custom extension providers, gateway-wrapped OAuth streams,
-						// see #4323) can hand back a message whose `content` was dropped or replaced with
-						// `undefined`. Downstream `.content.filter` at the sanitize step below would then
-						// crash the recap turn with `TypeError: undefined is not an object (evaluating
-						// 'H.content.filter')`. Normalize to `[]` so the recap surfaces an empty reply
-						// instead of turning a malformed side-channel response into a session-mute crash.
-						const rawContent = Array.isArray(event.message.content) ? event.message.content : [];
-						roundMessage = { ...event.message, content: rawContent };
-						reportUsage(roundMessage);
-						break;
-					}
-					if (event.type === "error") {
-						reportUsage(event.error);
-						throw new Error(event.error.errorMessage || "Ephemeral turn failed");
-					}
-				}
-				assistantMessage = roundMessage;
-				if (!roundMessage || !slate || round > toolRounds) break;
-				const calls = roundMessage.content.filter(block => block.type === "toolCall");
-				// The main loop's rules: a call Cursor already resolved in-stream never runs again, and a reply cut
-				// off by the token limit may carry truncated arguments, so neither starts another round.
-				const resolved = calls.some(block => (block as CursorExecResolvedCarrier)[kCursorExecResolved] === true);
-				const runnableStop = roundMessage.stopReason === "toolUse" || roundMessage.stopReason === "stop";
-				if (calls.length === 0 || resolved || !runnableStop) break;
-				const batch = { batchId: `side:${Snowflake.next()}`, total: calls.length, toolCalls: calls };
-				// Past the budget, one last round answers every call with a refusal so the model replies.
-				const results = await Promise.all(
-					calls.map((call, index) =>
-						round < toolRounds
-							? this.#runSideTool(call, sideTools, route.model, streamAbort, args.signal, {
-									batchId: batch.batchId,
-									index,
-									total: batch.total,
-									toolCalls: batch.toolCalls.map(({ id, name }) => ({ id, name })),
-								})
-							: sideToolResult(call, "The tool budget for this side turn is spent; answer from what you have."),
-					),
-				);
-				roundMessages.push(roundMessage, ...results);
-				assertEphemeralTurnReady();
-				context = obfuscateProviderContext(this.#obfuscator, {
-					...request.context,
-					messages: [...request.context.messages, ...roundMessages],
-				});
+						assistantMessage = roundMessage;
+						if (!roundMessage || !slate || round > toolRounds) break;
+						const calls = roundMessage.content.filter(block => block.type === "toolCall");
+						// The main loop's rules: a call Cursor already resolved in-stream never runs again, and a reply cut
+						// off by the token limit may carry truncated arguments, so neither starts another round.
+						const resolved = calls.some(
+							block => (block as CursorExecResolvedCarrier)[kCursorExecResolved] === true,
+						);
+						const runnableStop = roundMessage.stopReason === "toolUse" || roundMessage.stopReason === "stop";
+						if (calls.length === 0 || resolved || !runnableStop) break;
+						const batch = { batchId: `side:${Snowflake.next()}`, total: calls.length, toolCalls: calls };
+						// Past the budget, one last round answers every call with a refusal so the model replies.
+						const results = await Promise.all(
+							calls.map((call, index) =>
+								round < toolRounds
+									? this.#runSideTool(call, sideTools, route.model, streamAbort, args.signal, {
+											batchId: batch.batchId,
+											index,
+											total: batch.total,
+											toolCalls: batch.toolCalls.map(({ id, name }) => ({ id, name })),
+										})
+									: sideToolResult(
+											call,
+											"The tool budget for this side turn is spent; answer from what you have.",
+										),
+							),
+						);
+						roundMessages.push(roundMessage, ...results);
+						assertEphemeralTurnReady();
+						context = obfuscateProviderContext(this.#obfuscator, {
+							...request.context,
+							messages: [...request.context.messages, ...roundMessages],
+						});
 					}
 				} catch (error) {
 					// A rejected consumer delivery is the caller's failure, not the provider's:
