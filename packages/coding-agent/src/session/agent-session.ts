@@ -202,7 +202,7 @@ import type {
 import { emitSessionShutdownEvent, TOP_LEVEL_AGENT, UNAVAILABLE_ANNOTATIONS } from "../extensibility/extensions";
 import { extensionEventFromSessionEvent } from "../extensibility/extensions/lifecycle-mirror";
 import { runStopObligationAction } from "./stop-obligation-action";
-import { settleStopPass } from "./stop-obligation-pass";
+import { settleStopPass, type StopPassOutcome } from "./stop-obligation-pass";
 import {
 	cancelStopObligations,
 	EMPTY_STOP_OBLIGATION_STATE,
@@ -7186,6 +7186,45 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	}
 
 	/**
+	 * `/obligations recheck`: rerun the stop checks on the user's command. Only a user command reaches this; it runs
+	 * the same issuer check as the next stop and never starts a model turn. Busy sessions stay untouched.
+	 */
+	async recheckStopObligations(): Promise<StopPassOutcome> {
+		const runner = this.#extensionRunner;
+		if (!runner?.hasHandlers("session_stop")) {
+			return { kind: "paused", detail: "Stop checks are unavailable: no session_stop hook is registered." };
+		}
+		if (this.isStreaming || this.#abortInProgress || this.#isDisposed) {
+			return {
+				kind: "paused",
+				detail:
+					"A stop recheck cannot run while the session is streaming, aborting or closed; run /obligations recheck after the turn ends.",
+			};
+		}
+		const generation = this.#promptGeneration;
+		const epoch = this.#runEpoch;
+		const current = () =>
+			this.#promptGeneration === generation &&
+			this.#runEpoch === epoch &&
+			!this.#abortInProgress &&
+			!this.#isDisposed;
+		const outcome = await this.#runStopPass(
+			runner,
+			new AbortController().signal,
+			current,
+			this.agent.state.messages,
+			this.getLastAssistantMessage(),
+		);
+		if (!outcome || !current()) {
+			return {
+				kind: "paused",
+				detail: "The session changed while the stop recheck ran; run /obligations recheck again.",
+			};
+		}
+		return outcome;
+	}
+
+	/**
 	 * Cancel obligations on the user's explicit instruction (the `/obligations cancel` command). The issuing
 	 * hook hears of it on its next stop as `cancelled_obligations`. Never reachable from a model tool call.
 	 */
@@ -7222,36 +7261,21 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.sessionManager.appendCustomEntry(STOP_OBLIGATIONS_CUSTOM_TYPE, state);
 	}
 
-	/** True when a hidden corrective turn was queued. An unfinished pass remains unaccepted. */
-	async #emitSessionStopEvent(
+	/** Run the stop pass for one issuer check: shared by the stop and `/obligations recheck`. */
+	async #runStopPass(
+		runner: ExtensionRunner,
+		signal: AbortSignal,
+		current: () => boolean,
 		messages: AgentMessage[],
-		lastAssistantMessage = this.getLastAssistantMessage(),
-		/** False when no model turn may follow (compaction blocked continuation): unfinished work then pauses. */
-		continuationAllowed = true,
-	): Promise<boolean> {
-		this.#completionAccepted = false;
-		if (this.#abortInProgress || this.#isDisposed || this.#activeAgentPromptGeneration !== this.#promptGeneration) {
-			this.#resetSessionStopContinuationState();
-			return false;
-		}
-		const runner = this.#extensionRunner;
-		if (!runner?.hasHandlers("session_stop")) return false;
-		const generation = this.#promptGeneration;
-		const epoch = this.#runEpoch;
-		const signal = this.#postPromptTasksAbortController.signal;
-		const current = () =>
-			this.#promptGeneration === generation &&
-			this.#runEpoch === epoch &&
-			!this.#abortInProgress &&
-			!this.#isDisposed &&
-			!signal.aborted;
+		lastAssistantMessage: AgentMessage | undefined,
+	): Promise<StopPassOutcome | undefined> {
 		// Recheck blocked native tasks before judging whether the session can settle.
 		for (const { spec, result } of this.#nativeTasks.values()) {
 			if (result.status !== "blocked") continue;
 			await this.task(spec, this.#nativeTaskStopRecheck ? { refresh: false } : undefined);
-			if (!current()) return false;
+			if (!current()) return undefined;
 		}
-		const outcome = await settleStopPass({
+		return await settleStopPass({
 			readState: () => this.#readStopObligationState(),
 			openHolds: () => [...this.#hostStopHolds].flatMap(provide => provide()),
 			writeState: state => {
@@ -7296,12 +7320,38 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				}),
 			notice: (level, message) => this.emitNotice(level, message, STOP_OBLIGATION_NOTICE_SOURCE),
 		});
-		if (!current()) return false;
+	}
+
+	/** True when a hidden corrective turn was queued. An unfinished pass remains unaccepted. */
+	async #emitSessionStopEvent(
+		messages: AgentMessage[],
+		lastAssistantMessage = this.getLastAssistantMessage(),
+		/** False when no model turn may follow (compaction blocked continuation): unfinished work then pauses. */
+		continuationAllowed = true,
+	): Promise<boolean> {
+		this.#completionAccepted = false;
+		if (this.#abortInProgress || this.#isDisposed || this.#activeAgentPromptGeneration !== this.#promptGeneration) {
+			this.#resetSessionStopContinuationState();
+			return false;
+		}
+		const runner = this.#extensionRunner;
+		if (!runner?.hasHandlers("session_stop")) return false;
+		const generation = this.#promptGeneration;
+		const epoch = this.#runEpoch;
+		const signal = this.#postPromptTasksAbortController.signal;
+		const current = () =>
+			this.#promptGeneration === generation &&
+			this.#runEpoch === epoch &&
+			!this.#abortInProgress &&
+			!this.#isDisposed &&
+			!signal.aborted;
+		const outcome = await this.#runStopPass(runner, signal, current, messages, lastAssistantMessage);
+		if (!outcome || !current()) return false;
 		if (outcome.kind === "paused") {
 			this.#resetSessionStopContinuationState();
 			this.emitNotice(
 				"error",
-				`Required work is still pending and the session stopped without completing it (not a success): ${outcome.detail}. Run /obligations to review or cancel.`,
+				`Required work is still pending and the session stopped without completing it (not a success): ${outcome.detail}. Run /obligations recheck to try again, or /obligations to review or cancel.`,
 				STOP_OBLIGATION_NOTICE_SOURCE,
 			);
 			return false;
@@ -7318,7 +7368,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			if (outcome.kind !== "settled") {
 				this.emitNotice(
 					"error",
-					`Required work is still pending and no further turn can run because the context could not be compacted (not a success). Run /obligations to review or cancel.`,
+					`Required work is still pending and no further turn can run because the context could not be compacted (not a success). Run /obligations recheck to try again, or /obligations to review or cancel.`,
 					STOP_OBLIGATION_NOTICE_SOURCE,
 				);
 			}

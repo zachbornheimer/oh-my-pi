@@ -155,10 +155,9 @@ export function recordStopBlock(
 		return { state: upsert(state, { ...next, actionAttempted: true }), plan: { kind: "action", action } };
 	}
 	if (stops >= STOP_OBLIGATION_PAUSE_AFTER_STOPS) {
-		const detail = `${stops} consecutive stops without progress on ${claim.id}: ${reason}`;
 		return {
-			state: upsert(state, { ...next, status: "paused", detail }),
-			plan: { kind: "pause", detail },
+			state: upsert(state, { ...next, status: "paused", detail: reason }),
+			plan: { kind: "pause", detail: reason },
 		};
 	}
 	return { state: upsert(state, next), plan: { kind: "continue" } };
