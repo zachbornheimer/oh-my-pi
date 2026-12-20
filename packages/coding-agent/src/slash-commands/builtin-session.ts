@@ -35,7 +35,6 @@ import {
 	renderChangelogEntries,
 	selectChangelogEntries,
 } from "../utils/changelog";
-import { jobDisplayLabel } from "../async/job-label";
 import { buildContextReportText } from "./helpers/context-report";
 import { formatCoarseDuration } from "../modes/view-model/chrome/format";
 import { shortenEmbeddedPaths } from "../utils/render-utils";
@@ -43,8 +42,9 @@ import { truncateToWidth } from "../utils/text-width";
 import { copyToClipboard } from "../utils/clipboard";
 import { buildJobTree, jobTreeGuide, jobTreeIndent } from "../modes/view-model/overlays/job-tree";
 import { errorMessage, sanitizeText } from "@oh-my-pi/pi-utils";
-import { handleMcpAcp } from "./helpers/mcp";
+import { jobDisplayLabel } from "../async/job-label";
 import { markdownFenceFor } from "@oh-my-pi/pi-utils/template";
+import { handleMcpAcp } from "./helpers/mcp";
 import { openLocalFileInEditor } from "../modes/local-file-editor";
 import { sessionModeRows } from "./helpers/session-modes";
 import { commandConsumed, parseSubcommand, usage } from "./helpers/parse";
@@ -56,8 +56,9 @@ import {
 	toResetUsageAccounts,
 } from "./helpers/reset-usage";
 import { matchSessionPinAccounts, toSessionPinAccounts } from "./helpers/session-pin";
+import { deleteCurrentSession } from "./helpers/session-delete";
 import { clearThen, inlineChoice, subcommands, thenClear } from "./helpers/spec-handlers";
-import { launchStatsDashboard, parseStatsDashboardArgs, type StatsDashboardArgs } from "./helpers/stats-dashboard";
+import { launchSessionStats, launchStatsDashboard, parseStatsDashboardArgs, type StatsDashboardArgs } from "./helpers/stats-dashboard";
 import { handleTodoAcp } from "./helpers/todo";
 import { buildUsageReportText } from "./helpers/usage-report";
 import type { ParsedSlashCommand, SlashCommandRuntime, SlashCommandSpec, TuiSlashCommandRuntime } from "./types";
@@ -476,6 +477,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
 		name: "session",
 		inline: true,
+		aliases: ["omp"],
 		icon: "session",
 		description: "Session management commands",
 		acpDescription: "Show or configure the current session",
@@ -510,30 +512,9 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				return;
 			}
 			if (verb !== "delete" || rest) return usage(SESSION_USAGE, runtime);
-			if (session.isStreaming) return usage("Cannot delete the session while streaming.", runtime);
-			const sessionFile = sessionManager.getSessionFile();
-			if (!sessionFile) return usage("No session file to delete (in-memory session).", runtime);
-			// Detach the live agent before deleting its file; the next prompt must
-			// belong to a fresh session with a valid header and no old history.
-			// `drop` deletes the old file and keeps the successor lazy, so deleting
-			// never leaves an empty session behind.
-			try {
-				if (!(await session.newSession({ drop: true }))) return usage("Session deletion cancelled.", runtime);
-			} catch (err) {
-				return usage(`Failed to start a new session: ${errorMessage(err)}`, runtime);
-			}
-			try {
-				// `drop` only logs a failed delete; retry here to report it (ENOENT is success).
-				await sessionManager.dropSession(sessionFile);
-			} catch (err) {
-				return usage(
-					`Started new session ${session.sessionId}, but failed to delete ${sessionFile}: ${errorMessage(err)}`,
-					runtime,
-				);
-			}
-			await runtime.output(
-				`Session deleted: ${sessionFile}. New session: ${session.sessionId} (${session.sessionFile}).`,
-			);
+			const outcome = await deleteCurrentSession(session, sessionManager);
+			if (outcome.kind === "error") return usage(outcome.message, runtime);
+			await runtime.output(outcome.message);
 		},
 		handleTui: async (command, runtime) => {
 			const { ctx } = runtime;
@@ -636,7 +617,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			if ("error" in parsed) return usage(parsed.error, runtime);
 			await runtime.output("Syncing session files...");
 			try {
-				await runtime.output((await launchSessionStatsDashboard(parsed, runtime)).message);
+				await runtime.output((await launchSessionStats(parsed, runtime)).message);
 			} catch (error) {
 				await runtime.output(`Stats dashboard failed: ${errorMessage(error)}`);
 				// Mark the failure like `usage()` does, for hosts that report a
