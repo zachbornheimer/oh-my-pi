@@ -22,6 +22,8 @@ const ENV_KEYS = [
 	"ATASK_DB_URL",
 	"ATASK_PROJECT",
 	"ATASK_SESSION",
+	"ATASK_RUNTIME_ROOT",
+	"PI_SESSION_ID",
 	"OMP_ATASK_STATE_DIR",
 	"ATASK_FIXTURE",
 	"ATASK_FAIL_COMPLETE",
@@ -960,6 +962,22 @@ describe("authoritative atask native lifecycle", () => {
 		async () => {
 			if (!realAtask) throw new Error("Real atask binary unavailable");
 			process.env.ATASK_BIN = realAtask;
+			// A registered interactive parent receives token-free claim receipts. The worker must own its claim.
+			const runtime = path.join(directory, "runtime");
+			await fs.mkdir(runtime, { mode: 0o700 });
+			const session = crypto.randomUUID();
+			const digest = (value: string) => new Bun.CryptoHasher("sha256").update(value).digest("hex");
+			const registration = {
+				session,
+				pid: process.pid,
+				incarnation: digest(crypto.randomUUID()),
+				capability: digest(crypto.randomUUID()),
+			};
+			await fs.writeFile(path.join(runtime, `${digest(session)}.json`), JSON.stringify(registration), {
+				mode: 0o600,
+			});
+			process.env.ATASK_RUNTIME_ROOT = runtime;
+			process.env.PI_SESSION_ID = session;
 			delete process.env.ATASK_FIXTURE;
 			const input = options({ proof: "run: test -f evidence", regression: "run: test -s evidence" });
 			const result = await runAtaskTask(input, async (_assignment, workspace) => {
@@ -967,6 +985,7 @@ describe("authoritative atask native lifecycle", () => {
 				return "real result";
 			});
 			expect(result).toBe("real result");
+			expect(process.env.ATASK_RUNTIME_ROOT).toBe(runtime);
 			expect(await Bun.file(process.env.ATASK_DB!).exists()).toBe(true);
 		},
 		TIMEOUT_MS,

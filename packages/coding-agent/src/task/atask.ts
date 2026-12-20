@@ -573,7 +573,14 @@ async function execute<T>(
 				bin: binary,
 				displayName: "atask",
 				installMessage: `Cannot find atask executable ${binary}`,
-				env: { ...process.env, ATASK_SESSION: token, ATASK_PROJECT: undefined, ATASK_OUTPUT: "json" },
+				// Interactive claims omit the token. A detached owner must renew its own lease after the UI exits.
+				env: {
+					...process.env,
+					ATASK_RUNTIME_ROOT: undefined,
+					ATASK_SESSION: token,
+					ATASK_PROJECT: undefined,
+					ATASK_OUTPUT: "json",
+				},
 				timeoutMs: CLI_TIMEOUT_MS,
 			},
 			options.cwd,

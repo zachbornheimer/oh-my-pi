@@ -7765,10 +7765,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			!this.#abortInProgress &&
 			!this.#isDisposed &&
 			!signal.aborted;
-		// Recheck blocked native tasks before judging whether the session can settle.
+		// Automatic stops observe existing blocked tasks; recovery requires an explicit owner request.
 		for (const { spec, result } of this.#nativeTasks.values()) {
 			if (result.status !== "blocked") continue;
-			await this.task(spec, this.#nativeTaskStopRecheck ? { refresh: false } : undefined);
+			await this.task(spec, { refresh: false });
 			if (!current()) return false;
 		}
 		const outcome = await settleStopPass({
@@ -12574,7 +12574,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			openPlanReview: async () => false,
 			resolveToolApproval: () => false,
 			getPendingToolApprovals: () => [],
-			task: spec => this.task(spec),
+			task: (spec, options) => this.task(spec, options),
 			getContextUsage: () => this.getContextUsage(),
 			getContextBreakdown: () => computeSessionContextBreakdownWithSavings(this),
 			getAsyncJobSnapshot: () => this.getAsyncJobSnapshot(),
