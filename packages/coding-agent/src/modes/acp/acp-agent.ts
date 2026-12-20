@@ -82,6 +82,7 @@ import { prePlanJournalData, readPrePlanJournalData } from "../../plan-mode/jour
 import { resolvePlanModelTransition } from "../../plan-mode/model-transition";
 import { autosaveApprovedPlan } from "../../plan-mode/plan-autosave";
 import { type AgentSession, type AgentSessionEvent, cutsTurnOff } from "../../session/agent-session";
+import { normalizeExtensionShakeCall } from "../../session/extension-shake";
 import { INTERRUPTED_TURN_ERROR } from "../../session/exit-diagnostics";
 import { computeSessionContextBreakdownWithSavings } from "../../session/context-usage-runtime";
 import { requestUsageReports } from "../../slash-commands/helpers/usage-report";
@@ -3663,6 +3664,11 @@ export class AcpAgent implements Agent {
 					void record.session.abort({ reason: USER_INTERRUPT_LABEL });
 				},
 				hasPendingMessages: () => record.session.queuedMessageCount > 0,
+				hasBackgroundWork: () => record.session.wakeSources !== undefined,
+				shake: (modeOrOptions, options) => {
+					const normalized = normalizeExtensionShakeCall(modeOrOptions, options);
+					return record.session.shake(normalized.mode, normalized.options);
+				},
 				shutdown: () => {},
 				getContextUsage: () => record.session.getContextUsage(),
 				getSystemPrompt: () => record.session.systemPrompt,
