@@ -353,7 +353,10 @@ class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 	}
 
 	registerReadScheme(scheme: string, description: string): void {
-		const normalized = scheme.trim().toLowerCase().replace(/:\/\/$/, "");
+		const normalized = scheme
+			.trim()
+			.toLowerCase()
+			.replace(/:\/\/$/, "");
 		if (!LINK_SCHEME_PATTERN.test(normalized) || normalized.length < 2) {
 			throw new Error(
 				`registerReadScheme("${scheme}") needs a scheme of at least two characters matching ${LINK_SCHEME_PATTERN}`,
@@ -364,9 +367,10 @@ class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 		}
 		const line = description.trim().replace(/\s+/g, " ");
 		if (line.length === 0) throw new Error(`registerReadScheme("${normalized}") needs a one-line description`);
-		const existing = this.extension.readSchemes.find(entry => entry.scheme === normalized);
+		const schemes = (this.extension.readSchemes ??= []);
+		const existing = schemes.find(entry => entry.scheme === normalized);
 		if (existing) existing.description = line;
-		else this.extension.readSchemes.push({ scheme: normalized, description: line });
+		else schemes.push({ scheme: normalized, description: line });
 	}
 
 	registerCommand(
