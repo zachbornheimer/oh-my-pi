@@ -674,13 +674,9 @@ export class TtsrCoordinator {
 		toolCall: ToolCall,
 		matchContext: TtsrMatchContext,
 	): Promise<{ matches: Rule[]; matched: Record<string, string> }> {
-		const regexMatches = this.#manager?.hasRules()
-			? this.#checkStream("", matchContext, toolCall, true)
-			: [];
+		const regexMatches = this.#manager?.hasRules() ? this.#checkStream("", matchContext, toolCall, true) : [];
 		const matched = this.#matchedExcerpts(regexMatches, matchContext);
-		const astMatches = this.#manager?.hasAstRules()
-			? await this.#checkAstStream(matchContext, toolCall)
-			: [];
+		const astMatches = this.#manager?.hasAstRules() ? await this.#checkAstStream(matchContext, toolCall) : [];
 		const matches = [...regexMatches, ...astMatches].filter(
 			(rule, index, all) => all.findIndex(candidate => candidate.name === rule.name) === index,
 		);

@@ -5163,7 +5163,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 		if (event.type === "tool_stream_update") this.#streamingEditGuard.maybeAbort(event);
 
-
 		// Handle session persistence
 		if (event.type === "message_end") {
 			await messageEndPersistence;

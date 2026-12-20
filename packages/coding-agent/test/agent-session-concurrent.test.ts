@@ -28,10 +28,7 @@ import { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensi
 import { ExtensionToolWrapper } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/wrapper";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
-import {
-	convertToLlm,
-	isUserInterruptAbort,
-} from "@oh-my-pi/pi-coding-agent/session/messages";
+import { convertToLlm, isUserInterruptAbort } from "@oh-my-pi/pi-coding-agent/session/messages";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 import { removeSyncWithRetries, Snowflake } from "@oh-my-pi/pi-utils";
@@ -1067,7 +1064,9 @@ describe("AgentSession TTSR resume gate", () => {
 		expect(continuationCompleted).toBe(true);
 		expect(streamCallCount).toBeGreaterThanOrEqual(2);
 		expect(session.isStreaming).toBe(false);
-		expect(agent.state.messages.some(message => message.role === "assistant" && message.stopReason === "aborted")).toBe(false);
+		expect(
+			agent.state.messages.some(message => message.role === "assistant" && message.stopReason === "aborted"),
+		).toBe(false);
 		expect(
 			agent.state.messages.some(
 				message =>
@@ -1163,10 +1162,7 @@ describe("AgentSession TTSR resume gate", () => {
 						const textPartial = makeMsg(violation);
 						const partial = {
 							...textPartial,
-							content: [
-								{ type: "text" as const, text: violation },
-								toolCall,
-							],
+							content: [{ type: "text" as const, text: violation }, toolCall],
 							stopReason: "toolUse" as const,
 						};
 						stream.push({ type: "start", partial: makeMsg("") });
@@ -1192,7 +1188,9 @@ describe("AgentSession TTSR resume gate", () => {
 
 		expect(execute).toHaveBeenCalledTimes(1);
 		expect(streamCallCount).toBe(2);
-		expect(agent.state.messages.some(message => message.role === "assistant" && message.stopReason === "aborted")).toBe(false);
+		expect(
+			agent.state.messages.some(message => message.role === "assistant" && message.stopReason === "aborted"),
+		).toBe(false);
 		const nextRequest = requests[1];
 		expect(nextRequest).toBeDefined();
 		expect(nextRequest?.some(message => JSON.stringify(message).includes("MUST comply"))).toBe(true);
@@ -1202,11 +1200,29 @@ describe("AgentSession TTSR resume gate", () => {
 		const model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
 		const ttsrManager = new TtsrManager({ enabled: true, interruptMode: "always", repeatMode: "once" });
 		ttsrManager.addRule(testRule);
-		const innocentExecute = vi.fn(async () => ({ content: [{ type: "text" as const, text: "innocent result" }], details: {} }));
-		const forbiddenExecute = vi.fn(async () => ({ content: [{ type: "text" as const, text: "should not run" }], details: {} }));
+		const innocentExecute = vi.fn(async () => ({
+			content: [{ type: "text" as const, text: "innocent result" }],
+			details: {},
+		}));
+		const forbiddenExecute = vi.fn(async () => ({
+			content: [{ type: "text" as const, text: "should not run" }],
+			details: {},
+		}));
 		const tools: AgentTool[] = [
-			{ name: "innocent", label: "Innocent", description: "Read", parameters: type({ snippet: "string" }), execute: innocentExecute },
-			{ name: "mock_edit", label: "Edit", description: "Edit", parameters: type({ snippet: "string" }), execute: forbiddenExecute },
+			{
+				name: "innocent",
+				label: "Innocent",
+				description: "Read",
+				parameters: type({ snippet: "string" }),
+				execute: innocentExecute,
+			},
+			{
+				name: "mock_edit",
+				label: "Edit",
+				description: "Edit",
+				parameters: type({ snippet: "string" }),
+				execute: forbiddenExecute,
+			},
 		];
 		const calls: ToolCall[] = [
 			{ type: "toolCall", id: "safe", name: "innocent", arguments: { snippet: "safe" } },
@@ -1235,8 +1251,11 @@ describe("AgentSession TTSR resume gate", () => {
 			},
 		});
 		session = new AgentSession({
-			agent, sessionManager: SessionManager.inMemory(), settings: Settings.isolated(),
-			modelRegistry: sharedModelRegistry, ttsrManager,
+			agent,
+			sessionManager: SessionManager.inMemory(),
+			settings: Settings.isolated(),
+			modelRegistry: sharedModelRegistry,
+			ttsrManager,
 		});
 		await session.prompt("Make the edit");
 		expect(innocentExecute).toHaveBeenCalledTimes(1);
@@ -1250,7 +1269,9 @@ describe("AgentSession TTSR resume gate", () => {
 		expect(blocked).toHaveLength(2);
 		expect(blocked.every(message => message.isError)).toBe(true);
 		expect(blocked.every(message => JSON.stringify(message.content).includes("Do not use .unwrap()"))).toBe(true);
-		expect(agent.state.messages.some(message => message.role === "assistant" && message.stopReason === "aborted")).toBe(false);
+		expect(
+			agent.state.messages.some(message => message.role === "assistant" && message.stopReason === "aborted"),
+		).toBe(false);
 	});
 	it("does not join text across an assistant message boundary while a message_start handler stalls", async () => {
 		// Two assistant responses inside ONE agent turn: a Harmony leak in the first
@@ -1893,9 +1914,7 @@ describe("AgentSession TTSR resume gate", () => {
 			);
 			expect(aborted).toBeUndefined();
 			if (interruptMode === "always") {
-				const blocked = agent.state.messages.find(
-					message => message.role === "toolResult" && message.isError,
-				);
+				const blocked = agent.state.messages.find(message => message.role === "toolResult" && message.isError);
 				if (blocked?.role !== "toolResult") throw new Error("Expected blocked tool result");
 				expect(JSON.stringify(blocked.content)).toContain("Do not add console.log calls.");
 			}
