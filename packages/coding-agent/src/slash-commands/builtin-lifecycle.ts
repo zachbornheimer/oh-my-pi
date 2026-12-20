@@ -739,12 +739,13 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 		name: "obligations",
 		icon: "todo",
 		description:
-			"Show what the session still owes and what already settled; `cancel [id]` is the user's explicit waiver",
-		inlineHint: "[cancel [id]]",
+			"Show what the session still owes and what already settled; `cancel [id]` waives, `recheck` runs the stop checks again",
+		inlineHint: "[cancel [id] | recheck]",
 		allowArgs: true,
 		handle: async (command, runtime) => {
-			const [verb = "", id] = command.args.trim().split(/\s+/);
+			const [verb = "", id, extra] = command.args.trim().split(/\s+/).filter(Boolean);
 			if (verb === "cancel") {
+				if (extra !== undefined) return usage("Usage: /obligations [cancel [id] | recheck]", runtime);
 				const removed = runtime.session.cancelStopObligations(id ? { id } : {});
 				await runtime.output(
 					removed.length > 0
@@ -753,8 +754,22 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 				);
 				return commandConsumed();
 			}
-			if (verb !== "") return usage("Usage: /obligations [cancel [id]]", runtime);
-			if (verb !== "") return usage("Usage: /obligations [cancel [id]]", runtime);
+			if (verb === "recheck") {
+				if (id !== undefined) return usage("Usage: /obligations [cancel [id] | recheck]", runtime);
+				const outcome = await runtime.session.recheckStopObligations();
+				const listing = formatStopObligationListing(runtime.session.stopObligationState);
+				const summary =
+					outcome.kind === "settled"
+						? "Recheck passed: no stop obligations remain."
+						: outcome.kind === "blocked"
+							? "Recheck did not clear the obligation: a stop hook still blocks."
+							: `Recheck did not clear the obligation: ${outcome.detail}`;
+				const text = `${summary}\n${listing}`;
+				if (runtime.report) runtime.report("Obligations", text);
+				else await runtime.output(text);
+				return commandConsumed();
+			}
+			if (verb !== "") return usage("Usage: /obligations [cancel [id] | recheck]", runtime);
 			const listing = formatStopObligationListing(runtime.session.stopObligationState);
 			if (runtime.report) runtime.report("Obligations", listing);
 			else await runtime.output(listing);
