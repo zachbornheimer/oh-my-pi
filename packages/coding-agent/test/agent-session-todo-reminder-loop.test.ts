@@ -13,8 +13,7 @@ import {
 /**
  * Regression coverage for issue #2590: a todo reminder scheduled `agent.continue()`, so a text-only
  * acknowledgement triggered another `agent_end` and escalated 1/3 → 2/3 → 3/3 with no user input.
- * A reminder MUST NOT escalate inside a self-continuation chain unless the agent produced a
- * tool-level result between the prior reminder and the next stop.
+ * A reminder re-arms only when the todo state changes or a new user cycle begins.
  */
 describe("AgentSession todo reminder self-continuation suppression", () => {
 	let session: AgentSession;
@@ -157,7 +156,7 @@ describe("AgentSession todo reminder self-continuation suppression", () => {
 			expect(reminders).toEqual([1]);
 			expect(continueSpy).toHaveBeenCalledTimes(1);
 
-			emitToolRoundTrip(session, "todo", { details: { phases: session.getTodoPhases() } });
+			session.setTodoPhases([{ name: "Remaining", tasks: [{ content: "Slice 82", status: "pending" }] }]);
 			await stop();
 			expect(reminders).toEqual([1, 2]);
 			expect(continueSpy).toHaveBeenCalledTimes(2);
@@ -170,11 +169,26 @@ describe("AgentSession todo reminder self-continuation suppression", () => {
 		expect(reminders).toEqual([1]);
 	});
 
-	it("re-escalates after the agent makes tool-level progress between stops", async () => {
+	it("keeps tasks open without repeating reminders for observations or failed work", async () => {
+		vi.spyOn(session.agent, "continue").mockResolvedValue();
+		await stop();
+		for (const tool of ["bash", "wait", "find", "read", "todo"]) {
+			emitToolRoundTrip(session, tool, { isError: tool === "find" });
+			await stop();
+		}
+		session.setTodoPhases(session.getTodoPhases());
+		await stop();
+		expect(reminders).toEqual([1]);
+		expect(session.getTodoPhases().flatMap(phase => phase.tasks)).toHaveLength(2);
+	});
+
+	it("re-escalates after the agent changes the outstanding tasks", async () => {
 		let continues = 0;
 		vi.spyOn(session.agent, "continue").mockImplementation(async () => {
 			// The first continuation does real work; later ones are bare acks that must not escalate.
-			if (++continues === 1) emitToolRoundTrip(session, "todo", { details: { phases: session.getTodoPhases() } });
+			if (++continues === 1) {
+				session.setTodoPhases([{ name: "Remaining", tasks: [{ content: "Slice 82", status: "pending" }] }]);
+			}
 			emitTextStop(session);
 		});
 		await stop();
