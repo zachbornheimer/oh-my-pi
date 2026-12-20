@@ -534,6 +534,8 @@ export interface BuildSystemPromptOptions {
 	modelInstructions?: readonly ModelInstruction[];
 	/** Tools to include in prompt. */
 	tools?: Map<string, SystemPromptToolMetadata>;
+	/** Extension `read` schemes, advertised beside the internal URL list so a cross-machine path is a `read` path. */
+	readSchemes?: ReadonlyArray<{ scheme: string; description: string }>;
 	/** Tool names to include in prompt. */
 	toolNames?: string[];
 	/** Text to append to system prompt. */
@@ -1152,6 +1154,7 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 		hasSkillUriAccess,
 		internalUrls: InternalUrlRouter.instance().describe(schemeHost),
 		internalUrlReference: InternalUrlRouter.instance().reference(),
+		readSchemes: options.readSchemes ?? [],
 		skills: filteredSkills,
 		rules: rules ?? [],
 		alwaysApplyRules: injectedAlwaysApplyRules,
