@@ -85,6 +85,11 @@ describe("session listing scan cache", () => {
 		expect(readSpy).toHaveBeenCalledTimes(count + 1);
 	});
 
+	it("does not resume the newest session for an empty key", async () => {
+		const { storage } = setup("first prompt");
+		expect(await resolveResumableSession("", "/repo", SESSION_DIR, storage)).toBeUndefined();
+	});
+
 	it("does not report an empty scope when recent files are all hidden", async () => {
 		const storage = new MemorySessionStorage();
 		const older = `${SESSION_DIR}/older.jsonl`;
