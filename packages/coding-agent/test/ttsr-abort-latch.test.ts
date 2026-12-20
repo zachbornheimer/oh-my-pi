@@ -2,11 +2,11 @@
  * A TTSR match interjects. It must not abort the turn or latch abortPending.
  */
 
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Agent, type AgentOptions } from "@oh-my-pi/pi-agent-core";
+import { Agent, ASIDE_MESSAGE_DISCARD, type AgentMessage, type AgentOptions, type CommittableAsideMessage } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage, Context } from "@oh-my-pi/pi-ai";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
@@ -16,6 +16,7 @@ import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { TtsrManager } from "@oh-my-pi/pi-coding-agent/export/ttsr";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { IrcBridge } from "@oh-my-pi/pi-coding-agent/session/irc-bridge";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
@@ -54,6 +55,7 @@ afterEach(async () => {
 	await session?.dispose();
 	session = undefined;
 	AsyncJobManager.resetForTests();
+	vi.restoreAllMocks();
 });
 
 type Turn = (stream: AssistantMessageEventStream, signal: AbortSignal | undefined, context: Context) => void;
@@ -143,3 +145,42 @@ describe("TTSR interject", () => {
 		expect(injection?.content).not.toContain("Output interrupted");
 	});
 });
+	for (const droppedBy of ["discard", "rewind"] as const) {
+		it(`allows a once rule to match again after its interjection is dropped by ${droppedBy}`, async () => {
+			const queueAside = IrcBridge.prototype.queueAside;
+			let pending: { bridge: IrcBridge; messages: AgentMessage[] } | undefined;
+			let dropped = false;
+			vi.spyOn(IrcBridge.prototype, "queueAside").mockImplementation(function (this: IrcBridge, messages) {
+				if (dropped || !messages.some(message => message.role === "custom" && message.customType === "ttsr-injection")) {
+					queueAside.call(this, messages);
+					return;
+				}
+				dropped = true;
+				if (droppedBy === "discard") {
+					for (const message of messages) {
+						(message as CommittableAsideMessage)[ASIDE_MESSAGE_DISCARD]?.(new Error("aborted"));
+					}
+				} else pending = { bridge: this, messages };
+			});
+			const { agent } = scriptedAgent([completingText(UNWRAP), completingText(UNWRAP), completingText("ok")]);
+			const s = new AgentSession({
+				sessionManager: SessionManager.inMemory(),
+				settings: Settings.isolated(),
+				modelRegistry: sharedModelRegistry,
+				agent,
+				ttsrManager: ttsr(),
+			});
+			session = s;
+			await s.prompt("Write some Rust code");
+			await s.waitForIdle();
+			expect(s.messages.some(message => message.role === "custom" && message.customType === "ttsr-injection")).toBe(false);
+			if (pending) {
+				queueAside.call(pending.bridge, pending.messages);
+				await s.abortForRewind();
+			}
+			await s.prompt("Try again");
+			await s.waitForIdle();
+			const injection = s.messages.find(message => message.role === "custom" && message.customType === "ttsr-injection");
+			expect(injection?.content).toContain("Your turn continues");
+		});
+	}

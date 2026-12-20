@@ -35,6 +35,7 @@ import {
 	type AgentToolResult,
 	type AgentTurnEndContext,
 	type AsideMessage,
+	ASIDE_MESSAGE_DISCARD,
 	type BeforeToolCallContext,
 	type BeforeToolCallResult,
 	type QueuedMessagePreparation,
@@ -5079,7 +5080,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 	/** Queues a rule interjection for the next step boundary without aborting the turn. */
 	#deliverRuleInterjection(message: AgentMessage): void {
-		if (this.#isDisposed) return;
+		if (message.role !== "custom") return;
+		const release = () => this.#ttsr.releaseDeferredReservationFromDetails(message.details);
+		if (this.#isDisposed) {
+			release();
+			return;
+		}
+		Object.defineProperty(message, ASIDE_MESSAGE_DISCARD, { value: release });
 		this.#irc.queueAside([message]);
 		this.#resumeStrandedIrcAsides();
 	}
@@ -6221,7 +6228,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 		// TTSR observes stream deltas and finalizes prose interjections synchronously,
 		// before this handler awaits delivery/persistence and before tool execution.
-		void this.#ttsr.checkMessageUpdate(event);
+		void this.#ttsr.checkMessageUpdate(event).catch(error => {
+			logger.warn("Failed to process TTSR stream update", { error: String(error) });
+		});
 		if (event.type === "message_end" && event.message.role === "assistant") {
 			this.#ttsr.onAssistantMessageEnd(event.message as AssistantMessage);
 		}
@@ -15001,7 +15010,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			// Abort can put claimed input back on the queues. Drop it after settlement,
 			// while nothing can start a continuation, and invalidate deliveries still in preparation.
 			this.#sessionGeneration++;
-			this.#irc.clearPending();
+			this.#releaseTtsrReservations(this.#irc.clearPending().asides);
 			this.#pendingNextTurnMessages = [];
 			this.#scheduledHiddenNextTurnGeneration = undefined;
 			this.#releaseQueuedTtsrReservations();
@@ -15281,7 +15290,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			// the first ordinary prompt's IrcBridge.flushPending(). Bump #sessionGeneration in
 			// the same breath so an aside-queueing call still awaiting normalization for the
 			// outgoing session also drops its record instead of landing in this new one.
-			this.#irc.clearPending();
+			this.#releaseTtsrReservations(this.#irc.clearPending().asides);
 			this.#sessionGeneration++;
 			this.#scheduledHiddenNextTurnGeneration = undefined;
 			this.#queuedMessageDrainBlocked = false;
@@ -17711,6 +17720,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			// so the snapshotted old queues can no longer be restored.
 			this.#releaseTtsrReservations(previousSteeringMessages);
 			this.#releaseTtsrReservations(previousFollowUpMessages);
+			this.#releaseTtsrReservations(previousIrcPending.asides);
 			this.#releaseHeldQueuedMessages([...previousSteeringMessages, ...previousFollowUpMessages]);
 			if (previousSessionState.sessionId !== this.sessionManager.getSessionId()) {
 				this.#notifySessionChangeCallbacks();
