@@ -2417,6 +2417,20 @@ export function fetchOpenRouterChatModels(
 type OpenRouterListingFields<TApi extends Api> = Pick<ModelSpec<TApi>, "kind" | "input"> &
 	Partial<Pick<ModelSpec<TApi>, "baseUrl" | "cost" | "contextWindow" | "maxTokens">>;
 
+/**
+ * Embeddings-only OpenRouter key: its OpenRouter guardrail admits only
+ * embedding models, so never discover chat models with it.
+ */
+export function openrouterEmbeddingsModelManagerOptions(
+	config?: ProviderConfig,
+): ModelManagerOptions<"openai-embeddings"> {
+	const baseUrl = (config?.baseUrl ?? OPENROUTER_BASE_URL).replace(/\/+$/g, "");
+	return {
+		providerId: "openrouter-embeddings",
+		staticModels: seedModels<"openai-embeddings">("openrouter-embeddings").map(model => ({ ...model, baseUrl })),
+	};
+}
+
 export function openrouterModelManagerOptions(config?: ProviderConfig): ModelManagerOptions<Api> {
 	const apiKey = config?.apiKey;
 	const baseUrl = (config?.baseUrl ?? OPENROUTER_BASE_URL).replace(/\/+$/g, "");
