@@ -294,35 +294,95 @@ describe("ExtensionContext.task native host dispatch", () => {
 	);
 
 	test.serial(
+		"Stop observes a one-shot failure without relaunching it; its owner can still retry",
+		async () => {
+			let attempts = 0;
+			let first: NativeTaskResult | undefined;
+			const request: NativeTaskSpec = {
+				...nativeTaskSpec(
+					async () => {
+						if (++attempts === 1) throw new Error(CHECK_FAILURE);
+						return true;
+					},
+					async () => true,
+				),
+				retryOnStop: false,
+			};
+			await withNativeTaskSession(
+				pi => {
+					pi.on("session_stop", async (_event, ctx) => {
+						first ??= await ctx.task(request);
+					});
+				},
+				async session => {
+					installParentModel(session);
+					const ended = Promise.withResolvers<void>();
+					const unsubscribe = session.subscribe(event => {
+						if (event.type === "agent_end") ended.resolve();
+					});
+					try {
+						await session.prompt("Run the one-shot assignment");
+						await ended.promise;
+						expect(attempts).toBe(1);
+						expect(session.nativeTaskHold?.status).toBe("blocked");
+						const receipt = await session.task(request, { refresh: false });
+						expect(receipt.jobId).toBe(first?.jobId);
+						expect(receipt.blocker).toContain(CHECK_FAILURE);
+						const retry = await session.task(request, { refresh: true });
+						expect(retry.jobId).not.toBe(receipt.jobId);
+						await session.asyncJobManager!.getJob(retry.jobId!)!.promise;
+						expect((await session.task(request, { refresh: false })).status).toBe("completed");
+						expect(attempts).toBe(2);
+					} finally {
+						unsubscribe();
+						await session.abort();
+					}
+				},
+			);
+		},
+		TEST_TIMEOUT_MS,
+	);
+	test.serial(
 		"rechecks a retained failed native proof after repair without a new declaration",
 		async () => {
-		let repaired = false;
-		let proofCalls = 0;
-		const request = nativeTaskSpec(async () => {
-			proofCalls++;
-			if (!repaired) throw new Error(CHECK_FAILURE);
-			return true;
-		}, async () => true);
-		await withNativeTaskSession(pi => {
-			pi.on("session_stop", async (_event, ctx) => {
-				if (proofCalls === 0) await ctx.task(request);
-			});
-		}, async nativeSession => {
-			nativeSession.agent.streamFn = createMockModel({ handler: () => { repaired = proofCalls > 0; return { content: ["Parent finished"] }; } }).stream;
-			const completed = Promise.withResolvers<void>();
-			const unsubscribe = nativeSession.subscribe(event => {
-				if (event.type === "agent_end" && proofCalls > 1) completed.resolve();
-			});
-			try {
-				await nativeSession.prompt("Run the parent once");
-				await completed.promise;
-				expect(proofCalls).toBe(2);
-				expect(nativeSession.nativeTaskHold).toBeUndefined();
-			} finally {
-				unsubscribe();
-				await nativeSession.abort();
-			}
-		});
+			let repaired = false;
+			let proofCalls = 0;
+			const request = nativeTaskSpec(
+				async () => {
+					proofCalls++;
+					if (!repaired) throw new Error(CHECK_FAILURE);
+					return true;
+				},
+				async () => true,
+			);
+			await withNativeTaskSession(
+				pi => {
+					pi.on("session_stop", async (_event, ctx) => {
+						if (proofCalls === 0) await ctx.task(request);
+					});
+				},
+				async nativeSession => {
+					nativeSession.agent.streamFn = createMockModel({
+						handler: () => {
+							repaired = proofCalls > 0;
+							return { content: ["Parent finished"] };
+						},
+					}).stream;
+					const completed = Promise.withResolvers<void>();
+					const unsubscribe = nativeSession.subscribe(event => {
+						if (event.type === "agent_end" && proofCalls > 1) completed.resolve();
+					});
+					try {
+						await nativeSession.prompt("Run the parent once");
+						await completed.promise;
+						expect(proofCalls).toBe(2);
+						expect(nativeSession.nativeTaskHold).toBeUndefined();
+					} finally {
+						unsubscribe();
+						await nativeSession.abort();
+					}
+				},
+			);
 		},
 		TEST_TIMEOUT_MS,
 	);
