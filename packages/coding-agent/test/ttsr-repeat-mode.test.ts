@@ -34,10 +34,10 @@ function completeTurn(manager: TtsrManager, text: string): string[] {
 }
 
 /** A coordinator over a minimal session host, plus a driver that streams one assistant turn through it. */
-function harness(frontmatter: string, { retryTaskFirst = false }: { retryTaskFirst?: boolean } = {}) {
+function harness(frontmatter: string) {
 	const messages: AgentMessage[] = [];
 	const queued: AgentMessage[] = [];
-	let postPromptTask: ((signal: AbortSignal) => Promise<void>) | undefined;
+	const interjections: AgentMessage[] = [];
 	const scheduleAgentContinue = vi.fn();
 	const host = {
 		agent: {
@@ -55,8 +55,11 @@ function harness(frontmatter: string, { retryTaskFirst = false }: { retryTaskFir
 			appendTtsrInjection: vi.fn(),
 		} as unknown as SessionManager,
 		emitSessionEvent: vi.fn(async () => undefined),
-		schedulePostPromptTask: (task: (signal: AbortSignal) => Promise<void>) => {
-			postPromptTask = task;
+		schedulePostPromptTask: () => undefined,
+		deliverRuleInterjection: (message: AgentMessage) => {
+			interjections.push(message);
+			messages.push(message);
+			if (message.role === "custom") coordinator.markInjectedFromDetails(message.details);
 		},
 		scheduleAgentContinue,
 		promptGeneration: () => 0,
@@ -66,10 +69,7 @@ function harness(frontmatter: string, { retryTaskFirst = false }: { retryTaskFir
 	const coordinator = new TtsrCoordinator(host, manager);
 	let timestamp = 0;
 
-	/**
-	 * Streams one assistant turn in agent-loop order (queued follow-ups delivered first) and returns whether
-	 * TTSR aborted it. `retryTaskFirst` runs the interrupt's post-prompt task before the aborted turn_end.
-	 */
+	/** Streams one assistant turn and returns whether TTSR aborted it. A match interjects and does not abort. */
 	async function respond(text: string): Promise<boolean> {
 		for (const delivered of queued.splice(0)) {
 			messages.push(delivered);
@@ -85,18 +85,12 @@ function harness(frontmatter: string, { retryTaskFirst = false }: { retryTaskFir
 			assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: text, partial: message },
 		} as unknown as AgentEvent;
 		const interrupted = await coordinator.checkMessageUpdate(event);
-		coordinator.onAssistantMessageEnd({
-			...message,
-			stopReason: interrupted ? "aborted" : "stop",
-		} as AssistantMessage);
-		if (interrupted && retryTaskFirst) await postPromptTask?.(new AbortController().signal);
+		coordinator.onAssistantMessageEnd({ ...message, stopReason: "stop" } as AssistantMessage);
 		coordinator.onTurnEnd();
-		if (interrupted && !retryTaskFirst) await postPromptTask?.(new AbortController().signal);
-		postPromptTask = undefined;
 		return interrupted;
 	}
 
-	return { respond, queued, scheduleAgentContinue };
+	return { respond, queued, interjections, scheduleAgentContinue };
 }
 
 describe("TTSR per-rule repeatMode", () => {
@@ -112,23 +106,18 @@ describe("TTSR per-rule repeatMode", () => {
 		expect(completeTurn(manager, "The build is green.")).toEqual([]);
 	});
 
-	it.each([
-		["after", false],
-		["before", true],
-	])(
-		"never re-interrupts the retry its own interrupt scheduled (retry task %s turn_end)",
-		async (_, retryTaskFirst) => {
-			const { respond, scheduleAgentContinue } = harness("repeatMode: always\n", { retryTaskFirst });
+	it("interjects without aborting, and a later turn can match again under repeatMode always", async () => {
+		const { respond, interjections, scheduleAgentContinue } = harness("repeatMode: always\n");
 
-			expect(await respond("I'll probe the endpoint.")).toBe(true);
-			expect(scheduleAgentContinue).toHaveBeenCalledTimes(1);
-			// The retry repeats the violation: no second interrupt, no second retry.
-			expect(await respond("I'll probe the endpoint.")).toBe(false);
-			expect(scheduleAgentContinue).toHaveBeenCalledTimes(1);
-			expect(await respond("Probe results look fine.")).toBe(true);
-			expect(scheduleAgentContinue).toHaveBeenCalledTimes(2);
-		},
-	);
+		expect(await respond("I'll probe the endpoint.")).toBe(false);
+		expect(interjections).toHaveLength(1);
+		expect(interjections[0]?.content).toContain("Your turn continues");
+		expect(scheduleAgentContinue).not.toHaveBeenCalled();
+
+		expect(await respond("I'll probe the endpoint.")).toBe(false);
+		expect(interjections).toHaveLength(2);
+		expect(scheduleAgentContinue).not.toHaveBeenCalled();
+	});
 
 	it("never re-queues a deferred reminder from the continuation it spawned, then fires on the next turn", async () => {
 		const { respond, queued, scheduleAgentContinue } = harness("repeatMode: always\ninterruptMode: never\n");

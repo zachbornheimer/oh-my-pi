@@ -11,7 +11,6 @@ import {
 	type AgentToolResult,
 	type BeforeToolCallContext,
 	type BeforeToolCallResult,
-	createToolScopedAbortReason,
 } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage, Judge, ToolCall } from "@oh-my-pi/pi-ai";
 import { logger, prompt, relativePathWithinRoot, withTimeout } from "@oh-my-pi/pi-utils";
@@ -24,7 +23,7 @@ import {
 	type TtsrMatchContext,
 	type TtsrOutput,
 } from "../export/ttsr";
-import ttsrInterruptTemplate from "../prompts/system/ttsr-interrupt.md" with { type: "text" };
+import ttsrInterjectTemplate from "../prompts/system/ttsr-interject.md" with { type: "text" };
 import ttsrProseNoticeTemplate from "../prompts/system/ttsr-prose-notice.md" with { type: "text" };
 import ttsrToolReminderTemplate from "../prompts/system/ttsr-tool-reminder.md" with { type: "text" };
 import ttsrWarningTemplate from "../prompts/system/ttsr-warning.md" with { type: "text" };
@@ -81,21 +80,19 @@ export interface TtsrCoordinatorHost {
 	sessionManager: SessionManager;
 	settings: Settings;
 	emitSessionEvent(event: AgentSessionEvent): Promise<void>;
-	schedulePostPromptTask(
-		task: (signal: AbortSignal) => Promise<void>,
-		options?: { delayMs?: number; onSkip?: () => void },
-	): void;
 	scheduleAgentContinue(options: TtsrContinueOptions): void;
 	promptGeneration(): number;
 	/** Judge for `question` rules, or `undefined` while judged rules are off (`ttsr.judge`). */
 	ruleJudge(): Judge | undefined;
 	/** Delivers a judged-rule warning without interrupting the run. */
 	deliverRuleWarning(content: string, ruleNames: string[]): Promise<void>;
+	/** Queues a rule interjection for the next step boundary without aborting the turn. */
+	deliverRuleInterjection(message: AgentMessage): void;
 	/** Changes when the session is replaced; verdicts from an older generation are dropped. */
 	sessionGeneration(): number;
 }
 
-/** Coordinates TTSR stream matching, interruption, injection, and resume gates. */
+/** Coordinates TTSR stream matching, interjection, injection, and resume gates. */
 export class TtsrCoordinator {
 	readonly #host: TtsrCoordinatorHost;
 	readonly #manager: TtsrManager | undefined;
@@ -108,8 +105,9 @@ export class TtsrCoordinator {
 	#bridgedToolCalls = new Set<string>();
 	#deferredReservations = new Map<string, number>();
 	#nextDeferredDeliveryId = 0;
-	#abortPending = false;
-	#retryToken = 0;
+	/** Rules whose tool call was blocked; marked injected when the blocked result is delivered. */
+	#pendingBlockedRules = new Map<string, Rule[]>();
+	#blockedMarkedRuleNames = new Set<string>();
 	#resumePromise: Promise<void> | undefined;
 	#resumeResolve: (() => void) | undefined;
 	/** Rule names already announced per stream key: a delta match re-confirmed
@@ -136,9 +134,9 @@ export class TtsrCoordinator {
 		return this.#manager;
 	}
 
-	/** Whether a TTSR-triggered stream abort is awaiting its continuation. */
+	/** TTSR no longer aborts the turn. Kept so session abort checks stay valid. */
 	get abortPending(): boolean {
-		return this.#abortPending;
+		return false;
 	}
 
 	/** Current resume gate awaited by post-prompt recovery. */
@@ -162,6 +160,8 @@ export class TtsrCoordinator {
 		this.#manager?.resetBuffer();
 		this.#endedToolCalls.clear();
 		this.#toolStreams.clear();
+		this.#pendingBlockedRules.clear();
+		this.#blockedMarkedRuleNames.clear();
 	}
 
 	/** Advances repeat-gap tracking at turn end. */
@@ -179,7 +179,7 @@ export class TtsrCoordinator {
 			if (!this.#bridgedToolCalls.has(toolCallId)) this.#perToolInjections.delete(toolCallId);
 		}
 	}
-	/** Checks one streamed message update and reports whether TTSR consumed it by aborting. */
+	/** Checks one streamed message update. A match interjects; it never consumes the update by aborting. */
 	async checkMessageUpdate(event: AgentEvent): Promise<boolean> {
 		if (event.type !== "message_update" || !this.#manager?.hasRules()) return false;
 		const assistantEvent = event.assistantMessageEvent;
@@ -218,36 +218,46 @@ export class TtsrCoordinator {
 			isFinal = true;
 		} else if (
 			(assistantEvent.type === "text_end" || assistantEvent.type === "thinking_end") &&
-			// An empty block streamed nothing; a pending TTSR abort already discards this response.
-			assistantEvent.content.length > 0 &&
-			!this.#abortPending
+			// An empty block streamed nothing.
+			assistantEvent.content.length > 0
 		) {
 			matchContext = { source: assistantEvent.type === "text_end" ? "text" : "thinking" };
 			delta = "";
 			isFinal = true;
 		}
 		if (!matchContext || delta === undefined) return false;
-		const targetMessageTimestamp = event.message.role === "assistant" ? event.message.timestamp : undefined;
 		const matches = this.#checkStream(delta, matchContext, streamingToolCall, isFinal ? FINAL_CHECK : PARTIAL_CHECK);
-		if (matches.length > 0 && this.#handleMatches(matches, matchContext, targetMessageTimestamp)) return true;
+		if (matches.length > 0) this.#handleMatches(matches, matchContext);
 		return false;
 	}
 
-	/** AST parsing runs once on finalized arguments, before execution, not in
-	 * fire-and-forget stream listeners or on partial deltas. */
+	/** Blocks a violating tool call without aborting the assistant message. Regex and AST
+	 * rules are both checked here: the stream path no longer aborts, so this is the gate. */
 	async beforeToolCall(ctx: BeforeToolCallContext): Promise<BeforeToolCallResult | undefined> {
-		if (!this.#manager?.hasAstRules()) return undefined;
+		const manager = this.#manager;
+		if (!manager || (!manager.hasRules() && !manager.hasAstRules())) return undefined;
 		const toolCall = { ...ctx.toolCall, arguments: ctx.args };
 		const matchContext = this.#inspector.matchContext(toolCall, 0);
-		const matches = await this.#checkAstStream(matchContext, toolCall);
-		if (matches.length > 0 && this.#handleMatches(matches, matchContext, ctx.assistantMessage.timestamp)) {
-			// Generation already ended: stop the tool turn before TTSR recovery retries it.
-			const reason = this.#formatAbortReason(matches);
-			ctx.assistantMessage.stopReason = "aborted";
-			ctx.assistantMessage.errorMessage = reason;
-			return { block: true, reason };
+		let matches: Rule[];
+		let matched: Record<string, string>;
+		try {
+			const regexMatches = manager.hasRules() ? this.#checkStream("", matchContext, toolCall, FINAL_CHECK) : [];
+			matched = this.#matchedExcerpts(regexMatches, matchContext);
+			const astMatches = manager.hasAstRules() ? await this.#checkAstStream(matchContext, toolCall) : [];
+			matches = [...regexMatches, ...astMatches].filter(
+				(rule, index, all) => all.findIndex(candidate => candidate.name === rule.name) === index,
+			);
+		} finally {
+			if (matchContext.streamKey) manager.clearStream(matchContext.streamKey);
 		}
-		return undefined;
+		if (matches.length === 0) return undefined;
+		if (!this.#alreadyAnnounced(matches)) this.#emitTriggerOnce(matchContext, matches);
+		if (!this.#shouldInterrupt(matches, matchContext)) {
+			this.#addPerToolInjections(ctx.toolCall.id, matches);
+			return undefined;
+		}
+		this.#pendingBlockedRules.set(ctx.toolCall.id, matches);
+		return { block: true, reason: this.#renderInterjection(matches, matched) };
 	}
 
 	/** Checks finalized arguments for a tool call issued through eval or another non-loop bridge. */
@@ -279,25 +289,13 @@ export class TtsrCoordinator {
 			return undefined;
 		}
 
-		const reminder = matches
-			.map(rule =>
-				prompt.render(ttsrInterruptTemplate, {
-					name: rule.name,
-					path: this.#displayRulePath(rule.path),
-					matched:
-						matched[rule.name] === undefined ? undefined : escapeHarnessTags(JSON.stringify(matched[rule.name])),
-					content: rule.content,
-				}),
-			)
-			.join("\n\n");
 		this.#markInjected(matches.map(rule => rule.name));
-		return { block: true, reason: this.#formatAbortReason(matches) + "\n" + reminder };
+		return { block: true, reason: this.#renderInterjection(matches, matched) };
 	}
 
 	/** Settles the previous resume gate, queues any deferred injection, and starts judged-rule checks. */
 	onAssistantMessageEnd(message: AssistantMessage): void {
-		// Gate on abortPending, not stopReason: unrelated aborts have no TTSR continuation.
-		if (!this.#abortPending) this.resolveResume();
+		this.resolveResume();
 		this.#settleUnendedStreams(message);
 		this.#queueDeferredInjectionIfNeeded(message);
 		this.#judgeCompletedMessage(message);
@@ -310,12 +308,7 @@ export class TtsrCoordinator {
 	 * reached `toolcall_end` get it from their final arguments.
 	 */
 	#settleUnendedStreams(message: AssistantMessage): void {
-		if (
-			!this.#manager?.hasRules() ||
-			this.#abortPending ||
-			message.stopReason === "aborted" ||
-			message.stopReason === "error"
-		) {
+		if (!this.#manager?.hasRules() || message.stopReason === "aborted" || message.stopReason === "error") {
 			return;
 		}
 		const streams: Array<{ context: TtsrMatchContext; toolCall?: ToolCall }> = [
@@ -329,7 +322,7 @@ export class TtsrCoordinator {
 		}
 		for (const { context, toolCall } of streams) {
 			const matches = this.#checkStream("", context, toolCall, SETTLE_CHECK);
-			if (matches.length > 0) this.#handleMatches(matches, context, message.timestamp);
+			if (matches.length > 0) this.#handleMatches(matches, context);
 		}
 	}
 
@@ -371,6 +364,7 @@ export class TtsrCoordinator {
 
 	/** Delivers per-tool reminders through the trusted passive-context channel. */
 	afterToolCall(ctx: AfterToolCallContext): AfterToolCallResult | undefined {
+		this.#markBlockedRules(ctx.toolCall.id);
 		const reminder = this.#buildToolReminder(ctx.toolCall.id);
 		return reminder ? { additionalContext: reminder } : undefined;
 	}
@@ -398,6 +392,7 @@ export class TtsrCoordinator {
 	cancelBridgedToolCall(toolCallId: string): void {
 		this.#bridgedToolCalls.delete(toolCallId);
 		this.#perToolInjections.delete(toolCallId);
+		this.#pendingBlockedRules.delete(toolCallId);
 	}
 
 	#buildToolReminder(toolCallId: string): string | undefined {
@@ -434,15 +429,40 @@ export class TtsrCoordinator {
 		this.#resumeResolve = resolve;
 	}
 
-	#formatAbortReason(rules: Rule[]): string {
-		const label = rules.length === 1 ? "rule" : "rules";
-		return `TTSR matched ${label}: ${rules.map(rule => rule.name).join(", ")}`;
+	#renderInterjection(rules: Rule[], matched: Record<string, string>): string {
+		return rules
+			.map(rule =>
+				prompt.render(ttsrInterjectTemplate, {
+					name: rule.name,
+					path: this.#displayRulePath(rule.path),
+					matched:
+						matched[rule.name] === undefined ? undefined : escapeHarnessTags(JSON.stringify(matched[rule.name])),
+					content: rule.content,
+				}),
+			)
+			.join("\n\n");
+	}
+
+	#alreadyAnnounced(matches: Rule[]): boolean {
+		return [...this.#emittedTriggerRules.values()].some(seen => matches.every(match => seen.has(match.name)));
+	}
+
+	#markBlockedRules(toolCallId: string): void {
+		const blocked = this.#pendingBlockedRules.get(toolCallId);
+		if (!blocked) return;
+		this.#pendingBlockedRules.delete(toolCallId);
+		const newlyMarked = blocked.filter(rule => {
+			if (this.#blockedMarkedRuleNames.has(rule.name)) return false;
+			this.#blockedMarkedRuleNames.add(rule.name);
+			return true;
+		});
+		if (newlyMarked.length > 0) this.#markInjected(newlyMarked.map(rule => rule.name));
 	}
 
 	/**
 	 * Renders the pending rules with `template`. The template must describe the
-	 * real lifecycle: the abort path interrupts the output, the deferred path
-	 * only reports a rule matched on output the rule did not interrupt.
+	 * real lifecycle: interjections keep the turn running; passive notices report
+	 * a rule matched on output that continued without intervention.
 	 */
 	#getInjectionContent(
 		template: string,
@@ -570,7 +590,7 @@ export class TtsrCoordinator {
 	 * event per violation, not one per evaluation.
 	 */
 	#emitTriggerOnce(matchContext: TtsrMatchContext, matches: Rule[]): void {
-		const key = matchContext.streamKey;
+		const key = matchContext.streamKey ?? matchContext.source;
 		if (key) {
 			let seen = this.#emittedTriggerRules.get(key);
 			if (matches.every(match => seen?.has(match.name))) return;
@@ -583,16 +603,6 @@ export class TtsrCoordinator {
 		this.#host.emitSessionEvent({ type: "ttsr_triggered", rules: matches }).catch(() => {});
 	}
 
-	#findAssistantIndex(targetTimestamp: number | undefined): number {
-		const messages = this.#host.agent.state.messages;
-		for (let index = messages.length - 1; index >= 0; index--) {
-			const message = messages[index];
-			if (message.role === "assistant" && (targetTimestamp === undefined || message.timestamp === targetTimestamp)) {
-				return index;
-			}
-		}
-		return -1;
-	}
 
 	#shouldInterrupt(matches: Rule[], matchContext: TtsrMatchContext): boolean {
 		return matches.some(rule => this.#manager?.interrupts(rule, matchContext.source) === true);
@@ -600,34 +610,39 @@ export class TtsrCoordinator {
 
 	#queueDeferredInjectionIfNeeded(message: AssistantMessage): void {
 		if (message.stopReason === "aborted" || message.stopReason === "error") this.#dropLoopToolBuckets();
-		if (this.#abortPending || this.#pendingInjections.length === 0) return;
+		if (this.#pendingInjections.length === 0) return;
 		if (message.stopReason === "aborted" || message.stopReason === "error") {
 			this.#pendingInjections = [];
 			this.#pendingExcerpts = {};
 			return;
 		}
-		// The message ended without an abort or error: the pending rules matched
-		// output the rule did not interrupt. The notice must claim neither that
-		// the output was interrupted nor that it completed — a `length` stop
+		const interjects = this.#pendingInjections.some(
+			rule => this.#manager?.interrupts(rule, "text") === true || this.#manager?.interrupts(rule, "thinking") === true,
+		);
+		// An interrupting prose match interjects and the turn continues. A non-interrupting
+		// match keeps the notice that the rule did not stop the output: a `length` stop
 		// truncates it and a `toolUse` stop continues into tool calls.
-		const injection = this.#getInjectionContent(ttsrProseNoticeTemplate);
+		const injection = this.#getInjectionContent(interjects ? ttsrInterjectTemplate : ttsrProseNoticeTemplate);
 		if (!injection) return;
 		const ruleNames = injection.rules.map(rule => rule.name);
 		const deliveryId = this.#reserveDeferredInjection(injection.rules);
+		const delivery: AgentMessage = {
+			role: "custom",
+			customType: "ttsr-injection",
+			content: injection.content,
+			display: false,
+			details: { rules: ruleNames, matched: injection.matched, deliveryId },
+			attribution: "agent",
+			timestamp: Date.now(),
+		};
 		try {
-			this.#host.agent.followUp({
-				role: "custom",
-				customType: "ttsr-injection",
-				content: injection.content,
-				display: false,
-				details: { rules: ruleNames, matched: injection.matched, deliveryId },
-				attribution: "agent",
-				timestamp: Date.now(),
-			});
+			if (interjects) this.#host.deliverRuleInterjection(delivery);
+			else this.#host.agent.followUp(delivery);
 		} catch (error) {
 			this.#releaseDeferredReservation(deliveryId, ruleNames);
 			throw error;
 		}
+		if (interjects) return;
 		this.#ensureResumePromise();
 		const releaseReservation = () => {
 			this.#releaseDeferredReservation(deliveryId, ruleNames);
@@ -795,136 +810,21 @@ export class TtsrCoordinator {
 		return digest === undefined ? [] : this.#manager.checkAstSnapshot(digest, matchContext);
 	}
 
-	#handleMatches(matches: Rule[], matchContext: TtsrMatchContext, targetTimestamp: number | undefined): boolean {
+	#handleMatches(matches: Rule[], matchContext: TtsrMatchContext): boolean {
 		const shouldInterrupt = this.#shouldInterrupt(matches, matchContext);
 		const matchedToolId = this.#extractToolCallId(matchContext);
-		const perToolId = shouldInterrupt ? undefined : matchedToolId;
-		if (perToolId) {
-			this.#addPerToolInjections(perToolId, matches);
-			this.#emitTriggerOnce(matchContext, matches);
+		if (matchContext.source === "tool") {
+			if (matchedToolId && !shouldInterrupt) {
+				this.#addPerToolInjections(matchedToolId, matches);
+				this.#emitTriggerOnce(matchContext, matches);
+			} else if (shouldInterrupt) {
+				// Blocking happens in beforeToolCall / beforeBridgedToolCall. Announce the match; do not abort.
+				this.#emitTriggerOnce(matchContext, matches);
+			}
 			return false;
 		}
 		this.#addPendingInjections(matches, matchContext);
-		if (!shouldInterrupt) return false;
-
-		this.#abortPending = true;
-		this.#ensureResumePromise();
-		const abortReason = this.#formatAbortReason(matches);
-		this.#host.agent.abort(
-			matchedToolId
-				? createToolScopedAbortReason(
-						abortReason,
-						{ [matchedToolId]: abortReason },
-						"TTSR interrupt on another tool call",
-					)
-				: abortReason,
-		);
-		this.#emitTriggerOnce(matchContext, matches);
-		const retryToken = ++this.#retryToken;
-		const generation = this.#host.promptGeneration();
-		// The aborted turn has not ended yet; its reminder lands in the retry, one turn later. Recording that
-		// turn now keeps the retry exempt even when this task runs before the aborted turn's turn_end.
-		const retryTurn = (this.#manager?.getMessageCount() ?? 0) + 1;
-		this.#host.schedulePostPromptTask(
-			async signal => {
-				// The abort only requests the stop: a run whose message already ended (`toolUse`) unwinds through
-				// tool execution and appends its aborted assistant later. Appending first would leave that
-				// assistant as the tail and the continuation would have nothing to resume from.
-				await this.#host.agent.waitForIdle();
-				if (this.#retryToken !== retryToken) {
-					this.resolveResume();
-					return;
-				}
-				const targetAssistantIndex = this.#findAssistantIndex(targetTimestamp);
-				if (
-					signal.aborted ||
-					!this.#abortPending ||
-					this.#host.promptGeneration() !== generation ||
-					targetAssistantIndex === -1
-				) {
-					this.#cancelRetry();
-					return;
-				}
-				this.#abortPending = false;
-				this.#dropLoopToolBuckets();
-				if (this.#manager?.getSettings().contextMode === "discard") {
-					// Drop only the interrupted turn: the assistant, its tool results (an orphaned result is a
-					// provider 400), the hook context the loop appends right after them, and the empty aborted
-					// assistant the unwinding run may append. Messages admitted meanwhile (queued follow-ups,
-					// notices) belong to no discarded turn (#20052). Any empty aborted assistant qualifies: it
-					// carries nothing to lose.
-					const messages = this.#host.agent.state.messages;
-					const target = messages[targetAssistantIndex];
-					const toolCallIds = new Set<string>();
-					if (target.role === "assistant") {
-						for (const block of target.content) if (block.type === "toolCall") toolCallIds.add(block.id);
-					}
-					let followsDroppedResult = false;
-					this.#host.agent.replaceMessages(
-						messages.filter((message, index) => {
-							if (index === targetAssistantIndex) return false;
-							if (message.role === "toolResult") {
-								followsDroppedResult = toolCallIds.has(message.toolCallId);
-								return !followsDroppedResult;
-							}
-							const hookContext =
-								followsDroppedResult && message.role === "developer" && message.attribution === "agent";
-							followsDroppedResult = false;
-							if (hookContext) return false;
-							return !(
-								index > targetAssistantIndex &&
-								message.role === "assistant" &&
-								message.stopReason === "aborted" &&
-								message.content.length === 0
-							);
-						}),
-					);
-				}
-				const injection = this.#getInjectionContent(ttsrInterruptTemplate);
-				if (injection) {
-					const details = { rules: injection.rules.map(rule => rule.name), matched: injection.matched };
-					this.#host.agent.appendMessage({
-						role: "custom",
-						customType: "ttsr-injection",
-						content: injection.content,
-						display: false,
-						details,
-						attribution: "agent",
-						timestamp: Date.now(),
-					});
-					this.#host.sessionManager.appendCustomMessageEntry(
-						"ttsr-injection",
-						injection.content,
-						false,
-						details,
-						"agent",
-					);
-					this.#markInjected(details.rules, retryTurn);
-				}
-				this.#host.scheduleAgentContinue({
-					source: "ttsr-interrupt",
-					generation,
-					onSkip: () => this.resolveResume(),
-					onError: () => this.resolveResume(),
-				});
-			},
-			{
-				delayMs: 50,
-				// A skipped retry (the user's abort cancelled it) must not leave the latch for the next abort.
-				onSkip: () => {
-					if (this.#retryToken === retryToken) this.#cancelRetry();
-				},
-			},
-		);
-		return true;
-	}
-
-	/** Drops a scheduled interrupt retry: clears the abort latch and its pending injections, then resumes. */
-	#cancelRetry(): void {
-		this.#abortPending = false;
-		this.#pendingInjections = [];
-		this.#pendingExcerpts = {};
-		this.#dropLoopToolBuckets();
-		this.resolveResume();
+		if (shouldInterrupt) this.#emitTriggerOnce(matchContext, matches);
+		return false;
 	}
 }

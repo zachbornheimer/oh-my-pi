@@ -3384,11 +3384,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			sessionManager: this.sessionManager,
 			settings: this.settings,
 			emitSessionEvent: event => this.#emitSessionEvent(event),
-			schedulePostPromptTask: (task, options) => this.#schedulePostPromptTask(task, options),
 			scheduleAgentContinue: options => this.#scheduleAgentContinue(options),
 			promptGeneration: () => this.#promptGeneration,
 			ruleJudge: () => this.ruleJudge(),
 			deliverRuleWarning: (content, ruleNames) => this.#deliverRuleWarning(content, ruleNames),
+			deliverRuleInterjection: message => this.#deliverRuleInterjection(message),
 			sessionGeneration: () => this.#sessionGeneration,
 		};
 		this.#ttsr = new TtsrCoordinator(ttsrHost, config.ttsrManager);
@@ -5077,6 +5077,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		);
 	}
 
+	/** Queues a rule interjection for the next step boundary without aborting the turn. */
+	#deliverRuleInterjection(message: AgentMessage): void {
+		if (this.#isDisposed) return;
+		this.#irc.queueAside([message]);
+		this.#resumeStrandedIrcAsides();
+	}
+
 	async #formatAsyncResultForFollowUp(result: string, meta?: OutputMeta): Promise<string> {
 		if (result.length <= ASYNC_INLINE_RESULT_MAX_CHARS) {
 			return result;
@@ -6078,8 +6085,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			}
 		}
 		// Stamp suppression before emitting or persisting so live and replayed aborts agree.
-		// The one-shot plan flag applies only to this aborted message_end; TTSR's
-		// abortPending remains set until its deferred retry.
+		// The one-shot plan flag applies only to this aborted message_end. TTSR matches
+		// interject and do not abort, so they never stamp a silent abort here.
 		if (
 			event.type === "message_end" &&
 			event.message.role === "assistant" &&
@@ -6093,13 +6100,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			} else if (this.#pendingAbortErrorId) {
 				message.errorId = this.#pendingAbortErrorId;
 				this.#pendingAbortErrorId = undefined;
-			} else if (this.#ttsr.abortPending) {
-				// A TTSR rule interruption is control flow, not a failure: the turn
-				// re-runs and the injection surfaces via `TtsrNotificationComponent`.
-				// Suppress the abort line while keeping the rule reason on the
-				// message for transcript/debug (the structural flag drives
-				// suppression, not the text).
-				message.errorId = AIError.create(AIError.Flag.SilentAbort);
 			}
 		}
 
@@ -6219,6 +6219,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				? this.#queueMessageEndPersistence(event.message, eventPromptGeneration)
 				: undefined;
 
+		// TTSR observes stream deltas and finalizes prose interjections synchronously,
+		// before this handler awaits delivery/persistence and before tool execution.
+		void this.#ttsr.checkMessageUpdate(event);
+		if (event.type === "message_end" && event.message.role === "assistant") {
+			this.#ttsr.onAssistantMessageEnd(event.message as AssistantMessage);
+		}
+
 		if (event.type !== "agent_end") {
 			try {
 				await this.#emitSessionEvent(event);
@@ -6271,7 +6278,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 		if (event.type === "tool_stream_update") this.#streamingEditGuard.maybeAbort(event);
 
-		if (await this.#ttsr.checkMessageUpdate(event)) return;
 
 		// Handle session persistence
 		if (event.type === "message_end") {
@@ -6308,7 +6314,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					);
 				}
 				await this.#settleServiceTier(assistantMsg);
-				this.#ttsr.onAssistantMessageEnd(assistantMsg);
 				const speculativeHandoff = this.#maintenance.speculationCompletion("handoff");
 				// Empty and thinking-only stops still need recovery while the handoff runs.
 				// Preserve the existing settle path for completed server-tool output.
@@ -6426,9 +6431,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		if (event.type === "agent_end") {
 			const settledMessages = event.messages;
 			const activeMessages = this.agent.state.messages;
-			// TTSR retry work runs concurrently and clears the live flag before
-			// maintenance can emit agent_end, so preserve the state at settle entry.
-			const ttsrAbortPendingAtAgentEnd = this.#ttsr.abortPending;
 			const endLoop = (options?: LoopEndOptions) => this.#endLoop(event, activeMessages, loopEpoch, options);
 			await this.#goalRuntime.onAgentEnd({ currentUsage: () => this.#goalUsage() });
 			const fallbackAssistant = settledMessages.findLast(
@@ -6645,14 +6647,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				}
 			}
 
-			// A deliberate abort should settle the current turn, not trigger queued
-			// continuations — except TTSR self-repair, which already scheduled a
-			// hidden retry while #ttsrAbortPending is still true.
+			// A deliberate abort settles the current turn. TTSR matches interject
+			// and do not abort, so they never keep this loop open.
 			if (msg.stopReason === "aborted") {
 				this.#recovery.resolveRetry();
 				this.#recovery.resetPreciseCorrectionCount();
 				this.#resetSessionStopContinuationState();
-				endLoop(ttsrAbortPendingAtAgentEnd ? { continuing: true } : undefined);
+				endLoop();
 				return;
 			}
 			const requestBodyTimeoutRecovery = await this.#recovery.handleResponsesRequestBodyReadTimeout(msg);
