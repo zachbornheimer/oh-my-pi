@@ -1,6 +1,6 @@
 # TTSR Injection Lifecycle
 
-This document covers the current Time Traveling Stream Rules (TTSR) runtime path from rule discovery to stream interruption, retry injection, extension notifications, and session-state handling.
+This document covers the current Time Traveling Stream Rules (TTSR) runtime path from rule discovery to stream matching, interjection, extension notifications, and session-state handling. A match interjects: it never aborts the turn or discards partial output.
 
 ## Implementation files
 
@@ -11,7 +11,7 @@ This document covers the current Time Traveling Stream Rules (TTSR) runtime path
 - [`packages/coding-agent/src/session/ttsr-outputs.ts`](../packages/coding-agent/src/session/ttsr-outputs.ts)
 - [`packages/coding-agent/src/export/ttsr-settings.ts`](../packages/coding-agent/src/export/ttsr-settings.ts)
 - [`packages/coding-agent/src/session/session-manager.ts`](../packages/coding-agent/src/session/session-manager.ts)
-- [`packages/coding-agent/src/prompts/system/ttsr-interrupt.md`](../packages/coding-agent/src/prompts/system/ttsr-interrupt.md)
+- [`packages/coding-agent/src/prompts/system/ttsr-interject.md`](../packages/coding-agent/src/prompts/system/ttsr-interject.md)
 - [`packages/coding-agent/src/prompts/system/ttsr-prose-notice.md`](../packages/coding-agent/src/prompts/system/ttsr-prose-notice.md)
 - [`packages/coding-agent/src/prompts/system/ttsr-warning.md`](../packages/coding-agent/src/prompts/system/ttsr-warning.md)
 - [`packages/coding-agent/src/prompts/system/ttsr-tool-reminder.md`](../packages/coding-agent/src/prompts/system/ttsr-tool-reminder.md)
@@ -106,63 +106,53 @@ When assistant updates arrive and rules exist:
 - for tools exposing `matcherEntries(args)`, the streamed payload is projected per touched file into `{ path, digest }` entries (added lines only, same-path sections/hunks merged); each entry is checked in isolation via `checkSnapshot(entry.digest, perFileContext)` under its own file path and stream key (`<toolcall>#<path>`), so a path-scoped rule like `tool:edit(*.ts)` never fires on text belonging to a sibling Markdown hunk in a multi-file payload
 - otherwise, for tools exposing a combined `matcherDigest` (edit/write), replace the scoped buffer with the reconstructed source snapshot and call `checkSnapshot(snapshot, matchContext)`; otherwise append the delta into the scoped manager buffer and call `checkDelta(delta, matchContext)` (synchronous regex matching either way)
 - `checkDelta` skips buffering entirely for text/thinking sources when no registered rule allows that source (`canMatchText`/`canMatchThinking`), so unmatched prose/thinking deltas pay no buffering cost
-- a non-final check evaluates only rules that can interrupt the stream's source (`TtsrManager.interrupts`: the rule's `interruptMode`, else the global one). A rule that cannot (`never`, like every built-in rule; `prose-only` on tool calls; `tool-only` on text/thinking) is delivered after the output ends either way, so it waits for the `*_end` check and costs nothing per delta. When an interrupting rule matches mid-stream, the deferred rules get their final check on the same buffer in that call, so the interrupt reminder still names every rule the discarded output broke. A `toolcall_delta` for a call no interrupting rule is scoped to (`interruptsToolStream`, path globs aside) is skipped whole: its arguments are neither inspected nor buffered until `toolcall_end`
+- a non-final check evaluates only rules that can interrupt the stream's source (`TtsrManager.interrupts`: the rule's `interruptMode`, else the global one). A rule that cannot (`never`, like every built-in rule; `prose-only` on tool calls; `tool-only` on text/thinking) is delivered after the output ends either way, so it waits for the `*_end` check and costs nothing per delta. When an interjecting rule matches mid-stream, the deferred rules get their final check on the same buffer in that call, so the interjection still names every rule the output broke. A `toolcall_delta` for a call no interjecting rule is scoped to (`interruptsToolStream`, path globs aside) is skipped whole: its arguments are neither inspected nor buffered until `toolcall_end`
 - at `message_end` of a successful response, `TtsrCoordinator` runs the deferred rules' final check (`TtsrCheckOptions.deferredOnly`) on the text and thinking buffers and on every tool call that never reached `toolcall_end`, so a provider that omits an end event loses no non-interrupting rule
 - conditions compile to `LinearRegExp` (`packages/utils/src/regex/linear-regexp.ts`), a `RegExp` whose matching cannot backtrack catastrophically: an automaton over character classes JSC itself computes for the condition's flags (so case folding and line terminators are the `RegExp`'s own) decides whether a match exists, and a memoized backtracker with ECMAScript semantics finds the match itself. Each buffer feeds every delta to the automaton once, so a check costs only the delta and, for a condition without lookarounds or backreferences, gives exactly what `RegExp.test` on the whole buffer would return. A condition whose backtracking explodes (overlapping alternatives under a lazy loop, an indentation backreference) cannot stall the stream
 - for a condition with lookarounds, backreferences, or Unicode properties of strings, the automaton approximates them, so its miss is final and its hit is confirmed by scanning with the condition. Those confirmations, and conditions the engine declines (such as variable-width repetitions past its node limit), use incremental scans. A condition that cannot cross a newline (no `s` flag, nothing in it matches `\n`) is re-tested only from the start of the line holding the previous buffer end. A condition that can span lines is re-scanned over the whole buffer only while it is ≤4 KB or once it has grown 25% since the last full scan
 - `text_end`, `thinking_end`, and `toolcall_end` run a final whole-buffer check (`TtsrCheckOptions.final`), so a cross-line `RegExp` match deferred by the growth throttle is still caught before the block closes; `checkDelta` defaults to `final: false`, `checkSnapshot` to `final: true` (one-shot callers such as the CLI stay exact). The judged-rule prefilter and `omp ttsr test`/`scan` use the same linear matching
 
-AST matching does not run in the streaming listener. The awaited `beforeToolCall` hook checks the finalized, validated execution arguments using the same per-file or combined source snapshot. An interrupt blocks the tool before its side effects, marks the assistant turn aborted, and follows the existing TTSR injection/retry path; `never` mode allows execution and attaches its reminder to the result. Streaming regex matching remains synchronous.
+AST matching does not run in the streaming listener. The awaited `beforeToolCall` hook checks the finalized, validated execution arguments using the same per-file or combined source snapshot. An interjecting rule blocks the tool before its side effects without aborting the assistant turn; `never` mode allows execution and attaches its reminder to the result. Streaming regex matching remains synchronous.
 
 `checkDelta()`/`checkSnapshot()` iterate registered rules and return all matching rules that pass scope, global path-glob, regex condition, and repeat policy checks. `checkAstSnapshot()` applies the same scope/path/repeat gates, infers language from the candidate file path, then tests each candidate rule's AST patterns. Regex and AST match arrays feed the same trigger-decision handler.
 
-## 3. Trigger decision and immediate abort path
+## 3. Trigger decision and interjection
 
-Each rule's `interruptMode` overrides the global setting when present:
+Each rule's `interruptMode` overrides the global setting when present. In this setting, "interrupt" means the match is blocking: the turn continues, a tool call that would have stopped the turn is blocked, and a prose match is delivered as an interjection rather than a passive notice.
 
-- `always` interrupts any matching source
-- `prose-only` interrupts text/thinking matches only
-- `tool-only` interrupts tool matches only
-- `never` never interrupts
+- `always` interjects on any matching source
+- `prose-only` interjects on text/thinking matches only
+- `tool-only` interjects on tool matches only
+- `never` never interjects
 
-If no matched rule interrupts, handling follows the source-specific deferred paths below.
+A match never calls `agent.abort()`, never discards the partial assistant message, and never schedules a retry. `abortPending` stays false.
 
-When one or more rules match and at least one matched rule allows interruption:
+If no matched rule interjects, handling follows the source-specific deferred paths below.
 
-1. Matched rules are deduplicated into the coordinator's pending injections.
-2. The abort-pending flag is set and a TTSR resume gate is created.
-3. `agent.abort()` is called immediately. For a tool match, the abort reason is scoped to that tool-call id so sibling calls receive the separate `TTSR interrupt on another tool call` reason.
-4. `ttsr_triggered` is emitted asynchronously (fire-and-forget).
-5. Retry work is scheduled through the post-prompt task scheduler with a 50ms delay, tagged with the current prompt generation and a retry token.
+When a prose rule interjects:
 
-Abort is not blocked on extension callbacks.
+1. The match is queued as a pending injection and `ttsr_triggered` is emitted.
+2. At `message_end`, the coordinator renders `ttsr-interject.md` and delivers it through `deliverRuleInterjection` (an IRC aside). The turn continues.
+3. The aside is persisted as a hidden `ttsr-injection` custom message, which marks the rule injected.
 
-## 4. Retry scheduling, context mode, and reminder injection
+When a tool rule interjects:
 
-After the 50ms timeout, the scheduled task first verifies that its retry token, prompt generation, abort-pending state, and target assistant message are still current. If any check fails, it clears pending TTSR state and resolves the resume gate without retrying. Otherwise it:
+1. `beforeToolCall` / `beforeBridgedToolCall` returns `{ block: true, reason }` with the interject text. The assistant message's `stopReason` is not set to `aborted`.
+2. The blocked rule is marked injected when the blocked result is delivered (`afterToolCall`), or immediately for a bridged block.
 
-1. clears the abort-pending flag and per-tool reminder buckets
-2. reads `ttsrManager.getSettings().contextMode`
-3. if `contextMode === "discard"`, drops the targeted partial assistant output with `agent.replaceMessages(...slice(0, targetAssistantIndex))`
-4. builds injection content from pending rules using `ttsr-interrupt.md` — this is the abort/retry path, where the rule did interrupt the output, so the interrupting template is the truthful one
-5. appends a hidden runtime custom message and persists a matching `custom_message` entry with `customType: "ttsr-injection"` and `details.rules`
-6. marks/persists those rule names through a `ttsr_injection` entry and schedules a continuation with the session's agent-continue scheduler. If the interrupted run is still busy, the scheduler waits for it to settle and retries; skipped or failed continuations release the resume gate.
+## 4. Interjection delivery
 
-Template payload is:
+Interrupting prose uses `ttsr-interject.md`:
 
 ```xml
-<system-interrupt reason="rule_violation" rule="{{name}}" path="{{path}}">
+<system-reminder reason="rule_violation" rule="{{name}}" path="{{path}}">
+User-defined rule interjected during your turn. Your turn continues; do not stop.
 ...
 {{content}}
-</system-interrupt>
+</system-reminder>
 ```
 
-Pending injections are cleared after content generation.
-
-### `contextMode` behavior on partial output
-
-- `discard`: partial/aborted assistant message is removed before retry.
-- `keep`: partial assistant output remains in conversation state; reminder is appended after it.
+Pending injections are cleared after the aside is queued. `contextMode` no longer discards or keeps a partial on retry, because there is no retry. The partial output stays.
 
 ### Non-interrupting matches
 
@@ -222,7 +212,7 @@ A rule's own `repeatMode` frontmatter key (`once`, `after-gap`, or `always`) ove
 `always` is rule-level only and is the gap check with `repeatGap = 1`: the rule fires at most once per turn and is eligible again once the turn its reminder landed in has ended. The record is the turn the reminder lands in, never earlier than the current turn:
 
 - Tool reminders (`afterToolCall`) and bridged blocks land in the triggering turn, so the next turn can fire the rule again.
-- An interrupt's reminder lands in the `ttsr-interrupt` retry. The coordinator captures that turn (current turn + 1) when it aborts, so the retry stays exempt even if the timer-driven retry task records it before the aborted turn's `turn_end` is processed.
+- An interjecting match does not start a retry turn. The partial output stays, and the interjection is delivered on the aside channel in the same turn. `once` does not fire again after the interjection is persisted; `always` can fire again if the violation repeats on a later turn.
 - Deferred reminders and judged warnings are recorded again when their message is delivered, which is after the triggering turn ends; the `ttsr-injection` continuation or aside turn they start is that turn.
 
 A turn spawned by a reminder therefore cannot re-fire the same rule: each firing starts at most one extra turn, and a model that repeats the match while answering the reminder is not interrupted or prompted again.
@@ -252,7 +242,7 @@ A turn spawned by a reminder therefore cannot re-fire the same rule: each firing
 
 ### Interactive-mode rendering difference
 
-Interactive mode uses `session.isTtsrAbortPending` to suppress showing the aborted assistant stop reason as a visible failure during TTSR interruption, and renders a `TtsrNotificationComponent` when the event arrives.
+`isTtsrAbortPending` stays false: a match interjects and does not abort the turn. Interactive mode renders a `TtsrNotificationComponent` when `ttsr_triggered` arrives.
 
 ## 7. Persistence and resume state (current implementation)
 
@@ -267,7 +257,7 @@ Interactive mode uses `session.isTtsrAbortPending` to suppress showing the abort
 
 Current runtime wiring:
 
-- interrupted injections append a hidden `custom_message` with `customType: "ttsr-injection"` and append a `ttsr_injection` entry
+- interjections append a hidden `custom_message` with `customType: "ttsr-injection"` and append a `ttsr_injection` entry when the aside is persisted
 - deferred non-interrupting prose-source injections are marked/persisted when their queued custom message reaches `message_end`
 - non-interrupting tool-source matches are marked in memory when bucketed, then persisted from `afterToolCall` (or the bridged-call postflight) only when the matched tool's result is produced
 - `createAgentSession()` restores `existingSession.injectedTtsrRules` into the manager
@@ -276,19 +266,19 @@ Injected-rule suppression is therefore restored from the current branch path. Pe
 
 ## 8. Race boundaries and ordering guarantees
 
-### Abort vs retry callback
+### Interjection vs tool execution
 
-- abort is synchronous from TTSR handler perspective (`agent.abort()` called immediately)
-- retry is deferred by timer (`50ms`)
-- extension notification is asynchronous and intentionally not awaited before abort/retry scheduling
+- a prose interjection is queued at `message_end` and resumed through the aside channel; it does not abort
+- a tool interjection blocks the call in `beforeToolCall` before side effects, without setting `stopReason` to `aborted`
+- extension notification is asynchronous and is not awaited before the interjection is queued
 
 ### Multiple matches in same stream window
 
 `checkDelta()` returns all currently matching eligible rules for that scoped buffer. Pending injections are deduplicated by rule name before injection. Trigger notifications track rule names per stream key, so a delta match re-confirmed at `toolcall_end` does not announce the same violation twice; this tracking clears at turn end.
 
-### Between abort and continue
+### Aside delivery
 
-During the timer window, state can change. The retry is guarded by retry token, prompt generation, abort state, and target-message identity; a stale task clears pending state and resolves its gate. `agent.continue()` failures are caught and also resolve the gate.
+The interjection is an IRC aside. If delivery fails, the deferred reservation is released so the rule can match again. A stranded aside that never reaches `message_end` keeps its reservation and suppresses a duplicate until the next step boundary.
 
 ## 9. Edge cases summary
 
