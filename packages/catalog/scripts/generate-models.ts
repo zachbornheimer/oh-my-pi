@@ -108,7 +108,13 @@ const CREDENTIAL_SCOPED_PROVIDERS = new Set([
  * return as a previous-snapshot zombie. `local` lists exactly the on-device
  * workers this build ships, so a replaced one (Kokoro → Phonon) drops out.
  */
-const STATIC_SEED_COMPLETE_PROVIDERS = new Set(["yolo-auto", "coralbricks", "coralbricks-subscription", "local"]);
+const STATIC_SEED_COMPLETE_PROVIDERS = new Set([
+	"yolo-auto",
+	"coralbricks",
+	"coralbricks-subscription",
+	"vercel-token-pass",
+	"local",
+]);
 
 /**
  * The rows one provider's authored seed (`rules/providers/<id>.kdl`) contributes
