@@ -374,29 +374,25 @@ describe("InputController.handleImagePathPaste unreachable and non-image paths",
 		});
 	});
 
-	it("over SSH: never pastes the unreachable path as text and surfaces an SSH-aware status", async () => {
+	it("over SSH: keeps an unreachable path as text instead of diagnosing it", async () => {
 		process.env.SSH_CONNECTION = "10.0.0.2 50000 10.0.0.1 22";
 		const t = createContext();
 		await t.controller.handleImagePathPaste("/Users/someone/Pictures/local-only.png");
-		expect(t.insertText).not.toHaveBeenCalled();
-		expect(t.ctx.showStatus).toHaveBeenCalledTimes(1);
-		expect(t.status()).toMatch(/SSH/i);
-		// The diagnostic must point at the actual remediation: paste the bytes.
-		expect(t.status().toLowerCase()).toContain("paste");
+		expect(t.insertText).toHaveBeenCalledWith("/Users/someone/Pictures/local-only.png");
+		expect(t.ctx.showStatus).not.toHaveBeenCalled();
 	});
 
-	it("locally: reports an unreachable path instead of pasting it, sanitized and bounded", async () => {
+	it("locally: keeps an unreachable path as sanitized text, without a status", async () => {
 		const t = createContext(EMPTY_CLIPBOARD);
 		// ANSI, control chars, CR/LF and a tab would corrupt the status line; the length exceeds its
 		// truncation budget without tripping ENAMETOOLONG, so the ENOENT branch keeps firing.
 		const hostile = `/tmp/\x1b[31mevil\x1b[0m\r\nname\twith-${"x".repeat(100)}.png`;
 		await t.controller.handleImagePathPaste(hostile);
 
-		expect(t.insertText).not.toHaveBeenCalled();
-		expect(t.ctx.showStatus).toHaveBeenCalledTimes(1);
-		expect(t.status()).toMatch(/not found|could not|unreadable/i);
-		expect(t.status()).not.toMatch(/[\x00-\x1F\x7F]/);
-		expect(t.status().length).toBeLessThan(hostile.length);
+		const kept = String(t.insertText.mock.calls[0]?.[0] ?? "");
+		expect(kept).toContain("evil");
+		expect(kept).not.toMatch(/[\x00-\x08\x0B-\x1F\x7F]/);
+		expect(t.ctx.showStatus).not.toHaveBeenCalled();
 	});
 
 	it("locally: attaches the clipboard image for a stale transient path (Win+Shift+S) or an undecodable file", async () => {
@@ -488,6 +484,16 @@ describe("bracketed paste into the composer", () => {
 		t.paste("/tmp/screenshot.png");
 		expect(t.handleImagePathPaste).toHaveBeenCalledWith("/tmp/screenshot.png");
 		expect(t.handleImagePaste).not.toHaveBeenCalled();
+	});
+
+	it("routes a pasted screenshot:// URL to the image-path paste", () => {
+		const t = wired();
+		t.handleImagePathPaste.mockResolvedValue();
+		const url = "screenshot:///Users/me/Pictures/Screenshot 2026-12-22 at 9.41.03 AM.png";
+		t.paste(url);
+		expect(t.handleImagePathPaste).toHaveBeenCalledWith(url);
+		expect(t.handleImagePaste).not.toHaveBeenCalled();
+		expect(t.editor.text()).toBe("");
 	});
 
 	it.each(["bracketed paste", "OSC 5522"])(
