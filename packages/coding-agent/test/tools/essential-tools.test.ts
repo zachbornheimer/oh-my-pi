@@ -33,6 +33,14 @@ function registered(name: string): RegisteredToolAdapter {
 	);
 }
 
+it("defaults omitted loadMode to essential for essential built-in names, discoverable otherwise", () => {
+	expect(defaultLoadModeForToolName("read")).toBe("essential");
+	expect(defaultLoadModeForToolName("bash")).toBe("essential");
+	expect(defaultLoadModeForToolName("edit")).toBe("essential");
+	expect(defaultLoadModeForToolName("find")).toBe("essential");
+	expect(defaultLoadModeForToolName("some_extension_tool")).toBe("discoverable");
+});
+
 it("lets an explicit loadMode win over the name-based default", () => {
 	expect(defaultLoadModeForToolName("read", "discoverable")).toBe("discoverable");
 	expect(defaultLoadModeForToolName("some_extension_tool", "essential")).toBe("essential");
