@@ -46,7 +46,7 @@ import {
 import { NameSearch } from "./name-search";
 import { rankedHeat } from "./passages";
 import { resolveSearchRoot } from "./tree";
-import { formatSessionSearch, isSessionScope, searchPastSessions } from "./sessions";
+import { formatSessionSearch, searchPastSessions } from "./sessions";
 
 import { cfgFindEnabled, cfgFindHitThreshold } from "../settings";
 
@@ -97,7 +97,7 @@ export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 	readonly name = "find";
 	readonly approval = (args: unknown): import("@oh-my-pi/pi-agent-core").ToolTier => {
 		const params = (args ?? {}) as FindToolInput;
-		if (isSessionScope(params.path)) return "read";
+		if (inferFindMode(params) === "sessions") return "read";
 		return searchPathTier({ path: scopeWithGlob(params.path, params.glob) });
 	};
 	/** `always-ask-cached` keys: whatever the engine this call routes to would key. */
