@@ -18,7 +18,12 @@
  * if you need those off-host too.
  */
 
-import { createAgentSession, SessionManager, SqlSessionStorage } from "@oh-my-pi/pi-coding-agent";
+import {
+	createAgentSession,
+	parseSessionPathPrefixAlias,
+	SessionManager,
+	SqlSessionStorage,
+} from "@oh-my-pi/pi-coding-agent";
 import { SQL } from "bun";
 
 // Pick one — Bun.SQL auto-detects the dialect from the URL scheme.
@@ -31,9 +36,15 @@ const client = new SQL(process.env.SESSIONS_DB_URL ?? "sqlite::memory:");
 
 // `create()` runs `CREATE TABLE IF NOT EXISTS` (with the right DDL for the
 // dialect) and warms the in-memory mirror with every existing row.
+// A machine mirroring the canonical layout under a different absolute home (a VPS `/home/<user>` for the
+// Mac's `/Users/<user>`) sets OMP_SESSION_PATH_PREFIX_ALIAS="<localPrefix>=<storagePrefix>"; both machines then
+// read and write the same rows. Unset keeps every row key verbatim.
+const pathAlias = parseSessionPathPrefixAlias(process.env.OMP_SESSION_PATH_PREFIX_ALIAS);
+
 const storage = await SqlSessionStorage.create({
 	client,
 	table: "omp_session_files", // optional, this is the default
+	pathAlias, // optional; undefined keeps row keys verbatim
 	// createTable: false,       // set if migrations are owned elsewhere
 });
 

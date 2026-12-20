@@ -889,6 +889,7 @@ async function runPrintModeCore(
 		session.setTextOutput("committed");
 	}
 
+
 	// A turn-fatal exit cannot hold automation for the full normal drain budget. A run
 	// past --max-time skips the drain entirely: its jobs are still live until dispose.
 	if (!strictMCPFailure && !asyncWaitExpired) {
