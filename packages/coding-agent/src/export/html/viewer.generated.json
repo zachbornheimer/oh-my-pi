@@ -1,5 +1,11 @@
 {
+<<<<<<< Updated upstream
 	"file": "export-viewer-1ae4bd46d3c40dc063601ddfbca2bf14fd7b57cb5bba470d3a6b5fc56f8f0f84.js",
 	"integrity": "sha256-GuS9RtPEDcBjYB3fvKK/FP17V8tbukcNOmtfxW+PD4Q=",
 	"size": 794457
+=======
+	"file": "export-viewer-7828709d4169f8c40d62579fba6acdb28c079eea84762773ce03023c80e8110d.js",
+	"integrity": "sha256-eChwnUFp+MQNYlefumrNsowHnuqEdidzzgMCPIDoEQ0=",
+	"size": 824142
+>>>>>>> Stashed changes
 }
