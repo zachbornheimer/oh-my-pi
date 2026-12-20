@@ -5959,20 +5959,26 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 				throw new AgentIdOwnedError(id);
 			}
 			const sessionManagerPromise = preparedSession
-				? (async () => SessionManager.forkFrom(
-					preparedSession.fork.sourceFile,
-					effectiveCwd,
-					undefined,
-					options.sessionStorage ?? (await resolveSessionStorage()),
-					{ sessionFile: sessionFile ?? undefined, seance: true, resetInheritedCost: true, copyArtifacts: false },
-				))()
+				? (async () =>
+						SessionManager.forkFrom(
+							preparedSession.fork.sourceFile,
+							effectiveCwd,
+							undefined,
+							options.sessionStorage ?? (await resolveSessionStorage()),
+							{
+								sessionFile: sessionFile ?? undefined,
+								seance: true,
+								resetInheritedCost: true,
+								copyArtifacts: false,
+							},
+						))()
 				: sessionFile
 					? SessionManager.open(sessionFile, undefined, options.sessionStorage, {
-						initialCwd: effectiveCwd,
-						parentSession: options.sessionFile ?? undefined,
-						forkTrigger: "task",
-						suppressBreadcrumb: true,
-					})
+							initialCwd: effectiveCwd,
+							parentSession: options.sessionFile ?? undefined,
+							forkTrigger: "task",
+							suppressBreadcrumb: true,
+						})
 					: Promise.resolve(SessionManager.inMemory(effectiveCwd));
 			// Setup below can fail before this promise's consumption boundary.
 			// Observe rejection immediately while preserving it for the later await.

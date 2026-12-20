@@ -4892,7 +4892,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * on its own), folds every delivery into context instead.
 	 */
 	#agentInitiatedTurnsSuppressed(): boolean {
-		if (this.agent.state.incomplete || this.#projectMoveInput || this.#clientBridge?.deferAgentInitiatedTurns) return true;
+		if (this.agent.state.incomplete || this.#projectMoveInput || this.#clientBridge?.deferAgentInitiatedTurns)
+			return true;
 		return this.#advisors.autoResumeSuppressed && !this.#turnSettledSinceUserInterrupt;
 	}
 
@@ -18318,7 +18319,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				try {
 					for (let round = 0; ; round++) {
 						// Rounds read as one reply: what the model wrote before its calls, then after them.
-						if (round > 0 && providerReplyText && !providerReplyText.endsWith("\n\n")) providerReplyText += "\n\n";
+						if (round > 0 && providerReplyText && !providerReplyText.endsWith("\n\n"))
+							providerReplyText += "\n\n";
 						let roundMessage: AssistantMessage | undefined;
 						const source = await this.#sideStreamFn(route.model, context, options);
 						const stream = obfuscateProviderStream(this.#obfuscator, source);
@@ -18368,7 +18370,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 						const calls = roundMessage.content.filter(block => block.type === "toolCall");
 						// The main loop's rules: a call Cursor already resolved in-stream never runs again, and a reply cut
 						// off by the token limit may carry truncated arguments, so neither starts another round.
-						const resolved = calls.some(block => (block as CursorExecResolvedCarrier)[kCursorExecResolved] === true);
+						const resolved = calls.some(
+							block => (block as CursorExecResolvedCarrier)[kCursorExecResolved] === true,
+						);
 						const runnableStop = roundMessage.stopReason === "toolUse" || roundMessage.stopReason === "stop";
 						if (calls.length === 0 || resolved || !runnableStop) break;
 						const batch = { batchId: `side:${Snowflake.next()}`, total: calls.length, toolCalls: calls };
@@ -18382,7 +18386,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 											total: batch.total,
 											toolCalls: batch.toolCalls.map(({ id, name }) => ({ id, name })),
 										})
-									: sideToolResult(call, "The tool budget for this side turn is spent; answer from what you have."),
+									: sideToolResult(
+											call,
+											"The tool budget for this side turn is spent; answer from what you have.",
+										),
 							),
 						);
 						roundMessages.push(roundMessage, ...results);
