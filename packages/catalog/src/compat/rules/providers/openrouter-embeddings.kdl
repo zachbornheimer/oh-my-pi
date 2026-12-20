@@ -1,0 +1,22 @@
+// Embeddings-only OpenRouter key. Its OpenRouter guardrail admits only
+// embedding models and it carries a separate quota; never discover the chat
+// roster with it.
+provider "openrouter-embeddings" {
+	default-model "openai/text-embedding-3-small"
+	env "OPENROUTER_EMBEDDINGS_API_KEY"
+	kind-apis {
+		embedding "openai-embeddings"
+	}
+	seed api="openai-embeddings" base-url="https://openrouter.ai/api/v1" bundle="always" {
+		model "openai/text-embedding-3-small" name="OpenAI: Text Embedding 3 Small" api="openai-embeddings" base-url="https://openrouter.ai/api/v1" {
+			reasoning #false
+			input "text"
+			cost input=0.02 output=0 cache-read=0 cache-write=0
+			limits context=8192
+			supports-tools #false
+		}
+	}
+	models "openai/text-embedding-3-small" {
+		kind "embedding"
+	}
+}
