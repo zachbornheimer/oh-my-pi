@@ -165,6 +165,11 @@ export class ToolContextSessionView implements ReadonlySessionManager {
 		throw new CrossThreadSessionReadError("getLastModelChangeRole");
 	}
 
+	getToolLog(
+		_options: Parameters<ReadonlySessionManager["getToolLog"]>[0],
+	): ReturnType<ReadonlySessionManager["getToolLog"]> {
+		throw new CrossThreadSessionReadError("getToolLog");
+	}
 	getEntries(): SessionEntry[] {
 		throw new CrossThreadSessionReadError("getEntries");
 	}
