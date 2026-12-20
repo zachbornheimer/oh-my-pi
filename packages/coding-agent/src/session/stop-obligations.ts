@@ -122,9 +122,13 @@ export function recordStopBlock(
 	};
 
 	if (claim.unavailable === true) {
-		const detail = `${reason} (hook cannot judge right now)`;
-		const record: StopObligationRecord = { ...base, stops: (previous?.stops ?? 0) + 1, status: "paused", detail };
-		return { state: upsert(state, record), plan: { kind: "pause", detail } };
+		const record: StopObligationRecord = {
+			...base,
+			stops: (previous?.stops ?? 0) + 1,
+			status: "paused",
+			detail: reason,
+		};
+		return { state: upsert(state, record), plan: { kind: "pause", detail: reason } };
 	}
 
 	// New obligation or changed progress: counting restarts.

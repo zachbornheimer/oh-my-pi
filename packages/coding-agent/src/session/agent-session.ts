@@ -200,7 +200,7 @@ import type {
 import { emitSessionShutdownEvent, TOP_LEVEL_AGENT, UNAVAILABLE_ANNOTATIONS } from "../extensibility/extensions";
 import { extensionEventFromSessionEvent } from "../extensibility/extensions/lifecycle-mirror";
 import { runStopObligationAction } from "./stop-obligation-action";
-import { settleStopPass } from "./stop-obligation-pass";
+import { settleStopPass, type StopPassOutcome } from "./stop-obligation-pass";
 import {
 	cancelStopObligations,
 	EMPTY_STOP_OBLIGATION_STATE,
@@ -7157,6 +7157,39 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	}
 
 	/**
+	 * `/obligations recheck`: rerun the stop checks on the user's command. It asks the issuers exactly what the next
+	 * stop would and never starts a model turn; a session with a turn in flight is left untouched.
+	 */
+	async recheckStopObligations(): Promise<StopPassOutcome> {
+		const runner = this.#extensionRunner;
+		if (this.#agentKind === "sub" || !runner?.hasHandlers("session_stop")) {
+			return { kind: "paused", detail: "Stop checks are unavailable." };
+		}
+		if (
+			this.isStreaming ||
+			this.#abortInProgress ||
+			this.#isDisposed ||
+			this.#activeAgentPromptGeneration !== this.#promptGeneration
+		) {
+			return {
+				kind: "paused",
+				detail: "The stop recheck cannot run during an active turn; try again after the turn ends.",
+			};
+		}
+		const generation = this.#promptGeneration;
+		const outcome = await this.#runStopPass(
+			runner,
+			new AbortController().signal,
+			this.agent.state.messages,
+			this.getLastAssistantMessage(),
+		);
+		if (this.#promptGeneration !== generation || this.#abortInProgress || this.#isDisposed) {
+			return { kind: "paused", detail: "The session changed while the stop recheck ran; try again." };
+		}
+		return outcome;
+	}
+
+	/**
 	 * Cancel obligations on the user's explicit instruction (the `/obligations cancel` command). The issuing
 	 * hook hears of it on its next stop as `cancelled_obligations`. Never reachable from a model tool call.
 	 */
@@ -7193,28 +7226,19 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.sessionManager.appendCustomEntry(STOP_OBLIGATIONS_CUSTOM_TYPE, state);
 	}
 
-	/** @returns true when a hidden session_stop continuation turn was scheduled. */
-	async #emitSessionStopEvent(
+	/** One issuer check, shared by a stop and `/obligations recheck`; it never starts a model turn itself. */
+	async #runStopPass(
+		runner: ExtensionRunner,
+		signal: AbortSignal,
 		messages: AgentMessage[],
-		lastAssistantMessage = this.getLastAssistantMessage(),
-		/** False when no model turn may follow (compaction blocked continuation): unfinished work then pauses. */
-		continuationAllowed = true,
-	): Promise<boolean> {
-		if (this.#abortInProgress || this.#isDisposed || this.#activeAgentPromptGeneration !== this.#promptGeneration) {
-			this.#resetSessionStopContinuationState();
-			return false;
-		}
-		if (this.#agentKind === "sub" || !this.#extensionRunner?.hasHandlers("session_stop")) {
-			return false;
-		}
-		const generation = this.#promptGeneration;
+		lastAssistantMessage: AssistantMessage | undefined,
+	): Promise<StopPassOutcome> {
 		// Automatic stops observe the board, never retry a failed assignment. Its owner requests recovery explicitly.
 		for (const { spec, result } of this.#nativeTasks.values()) {
 			if (result.status !== "blocked") continue;
 			await this.task(spec, { refresh: false });
 		}
-		const runner = this.#extensionRunner;
-		const outcome = await settleStopPass({
+		return await settleStopPass({
 			readState: () => this.#readStopObligationState(),
 			openHolds: () => [...this.#hostStopHolds].flatMap(provide => provide()),
 			writeState: state => this.#writeStopObligationState(state),
@@ -7229,7 +7253,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 						stop_hook_active: this.#sessionStopHookActive,
 						pending_obligations: pending,
 						cancelled_obligations: cancelled,
-						signal: this.#postPromptTasksAbortController.signal,
+						signal,
 					},
 					onHandlerRun,
 				),
@@ -7241,11 +7265,35 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					registeredBy: toolName => runner.getRegisteredTool(toolName)?.extensionPath,
 					findTool: toolName => this.getToolByName(toolName),
 					context: this.#stopActionToolContext?.(),
-					signal: this.#postPromptTasksAbortController.signal,
+					signal,
 					toolCallId: `stop-obligation-${Bun.randomUUIDv7()}`,
 				}),
 			notice: (level, message) => this.emitNotice(level, message, STOP_OBLIGATION_NOTICE_SOURCE),
 		});
+	}
+
+	/** @returns true when a hidden session_stop continuation turn was scheduled. */
+	async #emitSessionStopEvent(
+		messages: AgentMessage[],
+		lastAssistantMessage = this.getLastAssistantMessage(),
+		/** False when no model turn may follow (compaction blocked continuation): unfinished work then pauses. */
+		continuationAllowed = true,
+	): Promise<boolean> {
+		if (this.#abortInProgress || this.#isDisposed || this.#activeAgentPromptGeneration !== this.#promptGeneration) {
+			this.#resetSessionStopContinuationState();
+			return false;
+		}
+		const runner = this.#extensionRunner;
+		if (this.#agentKind === "sub" || !runner?.hasHandlers("session_stop")) {
+			return false;
+		}
+		const generation = this.#promptGeneration;
+		const outcome = await this.#runStopPass(
+			runner,
+			this.#postPromptTasksAbortController.signal,
+			messages,
+			lastAssistantMessage,
+		);
 		if (this.#promptGeneration !== generation || this.#abortInProgress || this.#isDisposed) {
 			this.#resetSessionStopContinuationState();
 			return false;
@@ -7254,7 +7302,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.#resetSessionStopContinuationState();
 			this.emitNotice(
 				"error",
-				`Required work is still pending and the session stopped without completing it (not a success): ${outcome.detail}. Run /obligations to review or cancel.`,
+				`Required work is still pending and the session stopped without completing it (not a success): ${outcome.detail}. Run /obligations to review, recheck or cancel.`,
 				STOP_OBLIGATION_NOTICE_SOURCE,
 			);
 			return false;

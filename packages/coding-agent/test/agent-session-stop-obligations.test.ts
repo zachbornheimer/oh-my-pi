@@ -136,4 +136,18 @@ describe("AgentSession stop obligations", () => {
 		expect(removed?.map(record => record.progress)).toEqual(["src-1"]);
 		expect(session?.stopObligations).toEqual([]);
 	});
+
+	it("rechecks a paused obligation on the user's command without starting a model turn", async () => {
+		let blocking = true;
+		const { mock } = createSession(10, () => (blocking ? refuse() : undefined));
+		await session?.prompt("do the thing");
+		await session?.waitForIdle();
+		expect(session?.stopObligations.map(record => record.status)).toEqual(["paused"]);
+		const calls = mock.calls.length;
+		blocking = false;
+		const outcome = await session?.recheckStopObligations();
+		expect(outcome).toMatchObject({ kind: "settled" });
+		expect(session?.stopObligations).toEqual([]);
+		expect(mock.calls).toHaveLength(calls);
+	});
 });
