@@ -1,0 +1,8 @@
+auth "vercel-token-pass" {
+	name "Vercel Token Pass"
+	login "api-key" {
+		auth-url "https://vercel.com/d?to=%2F%5Bteam%5D%2F~%2Fai-gateway%2Fapi-keys&title=AI+Gateway+API+Keys"
+		instructions "Create a Vercel AI Gateway key with Restrict to Token Pass only enabled. An unrestricted key can spend paid credits."
+		prompt "Paste your Token Pass-only key" placeholder="vck_..."
+	}
+}
