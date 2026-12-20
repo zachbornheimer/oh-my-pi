@@ -34,7 +34,6 @@ interface CoordinatorHostBundle {
 	hasQueuedMessages: Mock<() => boolean>;
 	scheduleAgentContinue: Mock<(options: Parameters<TtsrCoordinatorHost["scheduleAgentContinue"]>[0]) => void>;
 	appendMessage: Mock<(message: AgentMessage) => void>;
-	schedulePostPromptTask: Mock<(task: (signal: AbortSignal) => Promise<void>, options?: { delayMs?: number }) => void>;
 }
 
 function makeHost(): CoordinatorHostBundle {
@@ -43,9 +42,6 @@ function makeHost(): CoordinatorHostBundle {
 	const hasQueuedMessages = vi.fn(() => true);
 	const appendMessage = vi.fn((_message: AgentMessage) => undefined);
 	const replaceMessages = vi.fn((_messages: AgentMessage[]) => undefined);
-	const schedulePostPromptTask = vi.fn(
-		(_task: (signal: AbortSignal) => Promise<void>, _options?: { delayMs?: number }) => undefined,
-	);
 	const scheduleAgentContinue = vi.fn(
 		(_options: Parameters<TtsrCoordinatorHost["scheduleAgentContinue"]>[0]) => undefined,
 	);
@@ -66,7 +62,6 @@ function makeHost(): CoordinatorHostBundle {
 		} as unknown as SessionManager,
 		settings: {} as Settings,
 		emitSessionEvent,
-		schedulePostPromptTask,
 		scheduleAgentContinue,
 		promptGeneration: () => 0,
 	} as unknown as TtsrCoordinatorHost;
@@ -77,7 +72,6 @@ function makeHost(): CoordinatorHostBundle {
 		hasQueuedMessages,
 		scheduleAgentContinue,
 		appendMessage,
-		schedulePostPromptTask,
 	};
 }
 
@@ -427,13 +421,7 @@ describe("TTSR AST deferral", () => {
 	});
 });
 
-/**
- * A non-interrupting prose rule leaves the output in place, so the deferred
- * notice must say the rule did not interrupt it — the interrupting template
- * ("Output interrupted") is only true where the rule actually halted work.
- * The notice must also claim nothing about the output having completed: a
- * `length` stop truncates it and a `toolUse` stop continues into tool calls.
- */
+/** Prose interjections preserve output and queue a reminder without aborting the turn. */
 describe("TTSR injection notice", () => {
 	it("renders the prose notice for a deferred non-interrupting prose rule", async () => {
 		const { host, followUp } = makeHost();
@@ -455,13 +443,13 @@ describe("TTSR injection notice", () => {
 		const delivery = followUp.mock.calls[0]?.[0];
 		if (delivery?.role !== "custom") throw new Error("Expected a custom TTSR delivery");
 		expect(delivery.content).toContain('<system-reminder reason="rule_violation"');
-		expect(delivery.content).toContain("the output was not interrupted by the rule");
+		expect(delivery.content).toContain("Your turn continues");
 		expect(delivery.content).toContain(JSON.stringify(CONDITION));
 		expect(delivery.content).not.toContain("Output interrupted");
 	});
 
-	it("keeps the interrupt template on the abort/retry injection", async () => {
-		const { host, appendMessage, schedulePostPromptTask } = makeHost();
+	it("preserves output and continues after an always-mode prose interjection", async () => {
+		const { host, followUp, scheduleAgentContinue } = makeHost();
 		const manager = new TtsrManager({
 			enabled: true,
 			contextMode: "discard",
@@ -475,16 +463,17 @@ describe("TTSR injection notice", () => {
 		host.agent.state.messages.push(message);
 
 		coordinator.onAssistantMessageStart();
-		expect(await coordinator.checkMessageUpdate(textDelta(message, CONDITION))).toBe(true);
+		expect(await coordinator.checkMessageUpdate(textDelta(message, CONDITION))).toBe(false);
+		expect(host.agent.abort).not.toHaveBeenCalled();
+		expect(host.agent.replaceMessages).not.toHaveBeenCalled();
+		expect(host.agent.state.messages).toEqual([message]);
+		coordinator.onAssistantMessageEnd({ ...message, stopReason: "stop" } as AssistantMessage);
+		expect(scheduleAgentContinue).toHaveBeenCalledTimes(1);
 
-		const task = schedulePostPromptTask.mock.calls[0]?.[0];
-		if (!task) throw new Error("Expected a scheduled retry task");
-		await task(new AbortController().signal);
-
-		const injection = appendMessage.mock.calls[0]?.[0];
+		const injection = followUp.mock.calls[0]?.[0];
 		if (injection?.role !== "custom") throw new Error("Expected a custom TTSR injection");
-		expect(injection.content).toContain('<system-interrupt reason="rule_violation"');
-		expect(injection.content).toContain("Output interrupted: violated user-defined rule.");
-		expect(injection.content).not.toContain("was not interrupted");
+		expect(injection.content).toContain('<system-reminder reason="rule_violation"');
+		expect(injection.content).toContain("Your turn continues");
+		expect(injection.content).not.toContain("Output interrupted");
 	});
 });

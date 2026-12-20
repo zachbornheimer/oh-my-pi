@@ -63,7 +63,6 @@ function setup(rules: Rule[], judge: Judge) {
 		sessionManager: { getCwd: () => "/work", appendTtsrInjection: vi.fn() } as unknown as SessionManager,
 		settings: {} as Settings,
 		emitSessionEvent: async () => {},
-		schedulePostPromptTask: vi.fn(),
 		scheduleAgentContinue: vi.fn(),
 		promptGeneration: () => 0,
 		ruleJudge: () => judge,
