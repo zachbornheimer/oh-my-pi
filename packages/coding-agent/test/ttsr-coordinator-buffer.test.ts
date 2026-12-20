@@ -30,7 +30,7 @@ function makeRule(scope: string): Rule {
 interface CoordinatorHostBundle {
 	host: TtsrCoordinatorHost;
 	emitSessionEvent: Mock<(event: AgentSessionEvent) => Promise<void>>;
-	followUp: Mock<(message: AgentMessage) => void>;
+	deliverRuleInterjection: Mock<(message: AgentMessage) => void>;
 	hasQueuedMessages: Mock<() => boolean>;
 	scheduleAgentContinue: Mock<(options: Parameters<TtsrCoordinatorHost["scheduleAgentContinue"]>[0]) => void>;
 	appendMessage: Mock<(message: AgentMessage) => void>;
@@ -38,7 +38,7 @@ interface CoordinatorHostBundle {
 
 function makeHost(): CoordinatorHostBundle {
 	const emitSessionEvent = vi.fn(async (_event: AgentSessionEvent) => undefined);
-	const followUp = vi.fn((_message: AgentMessage) => undefined);
+	const deliverRuleInterjection = vi.fn((_message: AgentMessage) => undefined);
 	const hasQueuedMessages = vi.fn(() => true);
 	const appendMessage = vi.fn((_message: AgentMessage) => undefined);
 	const replaceMessages = vi.fn((_messages: AgentMessage[]) => undefined);
@@ -50,7 +50,7 @@ function makeHost(): CoordinatorHostBundle {
 		agent: {
 			state,
 			abort: vi.fn(),
-			followUp,
+			followUp: vi.fn(),
 			hasQueuedMessages,
 			appendMessage,
 			replaceMessages,
@@ -62,13 +62,14 @@ function makeHost(): CoordinatorHostBundle {
 		} as unknown as SessionManager,
 		settings: {} as Settings,
 		emitSessionEvent,
+		deliverRuleInterjection,
 		scheduleAgentContinue,
 		promptGeneration: () => 0,
 	} as unknown as TtsrCoordinatorHost;
 	return {
 		host,
 		emitSessionEvent,
-		followUp,
+		deliverRuleInterjection,
 		hasQueuedMessages,
 		scheduleAgentContinue,
 		appendMessage,
@@ -155,7 +156,7 @@ describe("TTSR stream buffers", () => {
 		await coordinator.checkMessageUpdate(textDelta(second, CONDITION));
 		coordinator.onAssistantMessageEnd({ ...second, stopReason: "stop" } as AssistantMessage);
 
-		expect(host.agent.followUp).toHaveBeenCalledTimes(1);
+		expect(host.deliverRuleInterjection).toHaveBeenCalledTimes(1);
 		const scheduled = scheduleAgentContinue.mock.calls[0]?.[0];
 		scheduled?.onSkip?.("should-continue-false");
 
@@ -164,11 +165,11 @@ describe("TTSR stream buffers", () => {
 		await coordinator.checkMessageUpdate(textDelta(third, CONDITION));
 		coordinator.onAssistantMessageEnd({ ...third, stopReason: "stop" } as AssistantMessage);
 
-		expect(host.agent.followUp).toHaveBeenCalledTimes(1);
+		expect(host.deliverRuleInterjection).toHaveBeenCalledTimes(1);
 	});
 
 	it("commits repeatGap on persistence and counts completed turns", async () => {
-		const { host, followUp } = makeHost();
+		const { host, deliverRuleInterjection } = makeHost();
 		const manager = new TtsrManager({
 			enabled: true,
 			contextMode: "discard",
@@ -183,7 +184,7 @@ describe("TTSR stream buffers", () => {
 		coordinator.onAssistantMessageStart();
 		await coordinator.checkMessageUpdate(textDelta(first, CONDITION));
 		coordinator.onAssistantMessageEnd({ ...first, stopReason: "stop" } as AssistantMessage);
-		const delivery = followUp.mock.calls[0]?.[0];
+		const delivery = deliverRuleInterjection.mock.calls[0]?.[0];
 		if (delivery?.role !== "custom") throw new Error("Expected a custom TTSR delivery");
 		coordinator.markInjectedFromDetails(delivery.details);
 
@@ -192,18 +193,18 @@ describe("TTSR stream buffers", () => {
 		coordinator.onAssistantMessageStart();
 		await coordinator.checkMessageUpdate(textDelta(beforeGap, CONDITION));
 		coordinator.onAssistantMessageEnd({ ...beforeGap, stopReason: "stop" } as AssistantMessage);
-		expect(host.agent.followUp).toHaveBeenCalledTimes(1);
+		expect(deliverRuleInterjection).toHaveBeenCalledTimes(1);
 
 		coordinator.onTurnEnd();
 		const afterGap = assistantMessage();
 		coordinator.onAssistantMessageStart();
 		await coordinator.checkMessageUpdate(textDelta(afterGap, CONDITION));
 		coordinator.onAssistantMessageEnd({ ...afterGap, stopReason: "stop" } as AssistantMessage);
-		expect(host.agent.followUp).toHaveBeenCalledTimes(2);
+		expect(deliverRuleInterjection).toHaveBeenCalledTimes(2);
 	});
 
 	it("rolls back only the cancelled deferred delivery", async () => {
-		const { host, followUp, scheduleAgentContinue } = makeHost();
+		const { host, deliverRuleInterjection, scheduleAgentContinue } = makeHost();
 		const manager = new TtsrManager({
 			enabled: true,
 			contextMode: "discard",
@@ -221,20 +222,20 @@ describe("TTSR stream buffers", () => {
 		};
 
 		await queueMatch();
-		const firstDelivery = followUp.mock.calls[0]?.[0];
+		const firstDelivery = deliverRuleInterjection.mock.calls[0]?.[0];
 		if (firstDelivery?.role !== "custom") throw new Error("Expected a custom TTSR delivery");
 		scheduleAgentContinue.mock.calls[0]?.[0].onSkip?.("stale-generation");
 		await queueMatch();
-		expect(host.agent.followUp).toHaveBeenCalledTimes(2);
+		expect(deliverRuleInterjection).toHaveBeenCalledTimes(2);
 
 		coordinator.markInjectedFromDetails(firstDelivery.details);
 		for (let turn = 0; turn < 6; turn++) coordinator.onTurnEnd();
 		await queueMatch();
-		expect(host.agent.followUp).toHaveBeenCalledTimes(2);
+		expect(deliverRuleInterjection).toHaveBeenCalledTimes(2);
 	});
 
 	it("allows retry when a deferred delivery is no longer queued", async () => {
-		const { host, hasQueuedMessages, scheduleAgentContinue } = makeHost();
+		const { host, deliverRuleInterjection, hasQueuedMessages, scheduleAgentContinue } = makeHost();
 		const manager = new TtsrManager({
 			enabled: true,
 			contextMode: "discard",
@@ -257,11 +258,11 @@ describe("TTSR stream buffers", () => {
 		coordinator.onAssistantMessageStart();
 		await coordinator.checkMessageUpdate(textDelta(second, CONDITION));
 		coordinator.onAssistantMessageEnd({ ...second, stopReason: "stop" } as AssistantMessage);
-		expect(host.agent.followUp).toHaveBeenCalledTimes(2);
+		expect(deliverRuleInterjection).toHaveBeenCalledTimes(2);
 	});
 
 	it("releases a reservation when a queued delivery is discarded", async () => {
-		const { host, followUp } = makeHost();
+		const { host, deliverRuleInterjection } = makeHost();
 		const manager = new TtsrManager({
 			enabled: true,
 			contextMode: "discard",
@@ -276,7 +277,7 @@ describe("TTSR stream buffers", () => {
 		coordinator.onAssistantMessageStart();
 		await coordinator.checkMessageUpdate(textDelta(first, CONDITION));
 		coordinator.onAssistantMessageEnd({ ...first, stopReason: "stop" } as AssistantMessage);
-		const delivery = followUp.mock.calls[0]?.[0];
+		const delivery = deliverRuleInterjection.mock.calls[0]?.[0];
 		if (delivery?.role !== "custom") throw new Error("Expected a custom TTSR delivery");
 
 		coordinator.releaseDeferredReservationFromDetails(delivery.details);
@@ -285,7 +286,7 @@ describe("TTSR stream buffers", () => {
 		await coordinator.checkMessageUpdate(textDelta(second, CONDITION));
 		coordinator.onAssistantMessageEnd({ ...second, stopReason: "stop" } as AssistantMessage);
 
-		expect(host.agent.followUp).toHaveBeenCalledTimes(2);
+		expect(deliverRuleInterjection).toHaveBeenCalledTimes(2);
 	});
 
 	it("does not carry a fallback-key tool buffer into the next assistant message", async () => {
@@ -424,7 +425,7 @@ describe("TTSR AST deferral", () => {
 /** Prose interjections preserve output and queue a reminder without aborting the turn. */
 describe("TTSR injection notice", () => {
 	it("renders the prose notice for a deferred non-interrupting prose rule", async () => {
-		const { host, followUp } = makeHost();
+		const { host, deliverRuleInterjection } = makeHost();
 		const manager = new TtsrManager({
 			enabled: true,
 			contextMode: "discard",
@@ -440,7 +441,7 @@ describe("TTSR injection notice", () => {
 		await coordinator.checkMessageUpdate(textDelta(message, CONDITION));
 		coordinator.onAssistantMessageEnd({ ...message, stopReason: "stop" } as AssistantMessage);
 
-		const delivery = followUp.mock.calls[0]?.[0];
+		const delivery = deliverRuleInterjection.mock.calls[0]?.[0];
 		if (delivery?.role !== "custom") throw new Error("Expected a custom TTSR delivery");
 		expect(delivery.content).toContain('<system-reminder reason="rule_violation"');
 		expect(delivery.content).toContain("Your turn continues");
@@ -449,7 +450,7 @@ describe("TTSR injection notice", () => {
 	});
 
 	it("preserves output and continues after an always-mode prose interjection", async () => {
-		const { host, followUp, scheduleAgentContinue } = makeHost();
+		const { host, deliverRuleInterjection, scheduleAgentContinue } = makeHost();
 		const manager = new TtsrManager({
 			enabled: true,
 			contextMode: "discard",
@@ -470,7 +471,7 @@ describe("TTSR injection notice", () => {
 		coordinator.onAssistantMessageEnd({ ...message, stopReason: "stop" } as AssistantMessage);
 		expect(scheduleAgentContinue).toHaveBeenCalledTimes(1);
 
-		const injection = followUp.mock.calls[0]?.[0];
+		const injection = deliverRuleInterjection.mock.calls[0]?.[0];
 		if (injection?.role !== "custom") throw new Error("Expected a custom TTSR injection");
 		expect(injection.content).toContain('<system-reminder reason="rule_violation"');
 		expect(injection.content).toContain("Your turn continues");

@@ -130,6 +130,8 @@ export class TtsrCoordinator {
 	 * it, text from the earlier response would combine with the later one.
 	 */
 	onAssistantMessageStart(): void {
+		this.#pendingBlockedRules.clear();
+		this.#blockedMarkedRuleNames.clear();
 		this.#manager?.resetBuffer();
 	}
 
@@ -239,8 +241,6 @@ export class TtsrCoordinator {
 
 	/** Settles the previous resume gate, queues any deferred injection, and starts judged-rule checks. */
 	onAssistantMessageEnd(message: AssistantMessage): void {
-		this.#pendingBlockedRules.clear();
-		this.#blockedMarkedRuleNames.clear();
 		this.resolveResume();
 		this.#queueDeferredInjectionIfNeeded(message);
 		this.#judgeCompletedMessage(message);

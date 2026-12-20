@@ -69,6 +69,7 @@ function setup(rules: Rule[], judge: Judge) {
 		deliverRuleWarning: async (content: string, ruleNames: string[]) => {
 			warnings.push({ content, rules: ruleNames });
 		},
+		deliverRuleInterjection: () => {},
 		sessionGeneration: () => generation,
 	} satisfies TtsrCoordinatorHost;
 	return {

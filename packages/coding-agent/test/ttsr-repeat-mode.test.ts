@@ -53,6 +53,7 @@ function harness(frontmatter: string) {
 			appendTtsrInjection: vi.fn(),
 		} as unknown as SessionManager,
 		emitSessionEvent: vi.fn(async () => undefined),
+		deliverRuleInterjection: (message: AgentMessage) => queued.push(message),
 		scheduleAgentContinue,
 		promptGeneration: () => 0,
 	} as unknown as TtsrCoordinatorHost;
