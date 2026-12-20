@@ -80,3 +80,5 @@ fix/token-pass-provider-format
 feat/openrouter-embeddings-provider
 zab/a8cf5e38
 fix/startup-index-statement-timeout
+
+fix/ttsr-interject
