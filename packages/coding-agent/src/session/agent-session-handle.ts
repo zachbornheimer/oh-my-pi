@@ -297,6 +297,7 @@ export function isAgentViewSession(session: AgentSessionHandle): session is Agen
 export interface TemporaryModelOptions {
 	ephemeral?: boolean;
 	speed?: ModelSpeed;
+	role?: string;
 }
 
 /** Extra surface the TUI reads on a focused subagent (`ctx.viewSession`). */
