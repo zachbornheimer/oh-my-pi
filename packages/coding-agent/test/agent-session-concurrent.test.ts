@@ -8,7 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { scheduler } from "node:timers/promises";
 import { type } from "@oh-my-pi/omptype";
-import { Agent, AgentBusyError, type AgentMessage, type AgentTool } from "@oh-my-pi/pi-agent-core";
+import { Agent, type AgentMessage, type AgentTool } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage, AssistantMessageEvent, ToolCall } from "@oh-my-pi/pi-ai";
 import {
 	accumulateToolCallArgumentsDelta,
@@ -26,14 +26,9 @@ import { TtsrManager } from "@oh-my-pi/pi-coding-agent/export/ttsr";
 import { ExtensionRuntime, loadExtensionFromFactory } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
 import { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/runner";
 import { ExtensionToolWrapper } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/wrapper";
-import { GoalRuntime } from "@oh-my-pi/pi-coding-agent/goals/runtime";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
-import {
-	convertToLlm,
-	isUserInterruptAbort,
-	shouldRenderAbortReason,
-} from "@oh-my-pi/pi-coding-agent/session/messages";
+import { convertToLlm, isUserInterruptAbort } from "@oh-my-pi/pi-coding-agent/session/messages";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 import { removeSyncWithRetries, Snowflake } from "@oh-my-pi/pi-utils";
@@ -1014,33 +1009,16 @@ describe("AgentSession TTSR resume gate", () => {
 		});
 	}
 
-	function pushAbortableTtsrStream(stream: AssistantMessageEventStream, signal: AbortSignal | undefined): void {
+	function pushTtsrStream(stream: AssistantMessageEventStream): void {
 		queueMicrotask(() => {
-			const partial = makeMsg("");
-			stream.push({ type: "start", partial });
-			stream.push({
-				type: "text_delta",
-				contentIndex: 0,
-				delta: "let val = result.unwrap(",
-				partial: makeMsg("let val = result.unwrap("),
-			});
-			if (signal) {
-				signal.addEventListener(
-					"abort",
-					() => {
-						stream.push({
-							type: "error",
-							reason: "aborted",
-							error: makeMsg("let val = result.unwrap(", "aborted"),
-						});
-					},
-					{ once: true },
-				);
-			}
+			const partial = makeMsg("let val = result.unwrap(");
+			stream.push({ type: "start", partial: makeMsg("") });
+			stream.push({ type: "text_delta", contentIndex: 0, delta: "let val = result.unwrap(", partial });
+			stream.push({ type: "done", reason: "stop", message: partial });
 		});
 	}
 
-	it("prompt() blocks until TTSR interrupt continuation completes", async () => {
+	it("prompt() preserves matched output and waits for TTSR interjection continuation", async () => {
 		collapseSchedulerSettleDelays();
 		const model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
 		let streamCallCount = 0;
@@ -1058,46 +1036,47 @@ describe("AgentSession TTSR resume gate", () => {
 		const agent = new Agent({
 			getApiKey: () => "test-key",
 			initialState: { model, systemPrompt: ["Test"], tools: [] },
-			streamFn: (_model, _context, options) => {
+			streamFn: () => {
 				streamCallCount++;
 				const stream = new AssistantMessageEventStream();
-				const signal = options?.signal;
-
 				if (streamCallCount === 1) {
-					// First stream: emit text that triggers TTSR, then respond to abort
-					pushAbortableTtsrStream(stream, signal);
+					pushTtsrStream(stream);
 				} else {
-					// Continuation stream: complete normally after a delay
 					pushContinuationStream(stream, () => {
 						continuationCompleted = true;
 					});
 				}
-
 				return stream;
 			},
 		});
 
 		const sessionManager = SessionManager.inMemory();
-		const settings = Settings.isolated();
-		const modelRegistry = sharedModelRegistry;
 		session = new AgentSession({
 			agent,
 			sessionManager,
-			settings,
-			modelRegistry,
+			settings: Settings.isolated(),
+			modelRegistry: sharedModelRegistry,
 			ttsrManager,
 		});
 
-		// prompt() must block until the TTSR continuation completes
 		await session.prompt("Write some Rust code");
 
-		// By the time prompt() returns, the continuation must have finished
 		expect(continuationCompleted).toBe(true);
 		expect(streamCallCount).toBeGreaterThanOrEqual(2);
 		expect(session.isStreaming).toBe(false);
+		expect(
+			agent.state.messages.some(message => message.role === "assistant" && message.stopReason === "aborted"),
+		).toBe(false);
+		expect(
+			agent.state.messages.some(
+				message =>
+					message.role === "assistant" &&
+					message.content.some(part => part.type === "text" && part.text === "let val = result.unwrap("),
+			),
+		).toBe(true);
 	});
 
-	it("retries a TTSR continuation when the interrupted run is still busy", async () => {
+	it("delivers the TTSR interjection with its matched excerpt", async () => {
 		collapseSchedulerSettleDelays();
 		const model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
 		const ttsrManager = new TtsrManager({
@@ -1109,33 +1088,18 @@ describe("AgentSession TTSR resume gate", () => {
 		});
 		ttsrManager.addRule(testRule);
 		let requests = 0;
-		let sawInjection = false;
-		let injectionText = "";
 		const sessionManager = SessionManager.inMemory();
 		const agent = new Agent({
 			getApiKey: () => "test-key",
 			initialState: { model, systemPrompt: ["Test"], tools: [] },
-			convertToLlm,
-			streamFn: (_model, context, options) => {
+			streamFn: () => {
 				requests++;
 				const stream = new AssistantMessageEventStream();
-				if (requests === 1) {
-					pushAbortableTtsrStream(stream, options?.signal);
-				} else {
-					injectionText =
-						context.messages
-							.flatMap(message =>
-								message.role === "developer" && typeof message.content !== "string" ? message.content : [],
-							)
-							.flatMap(part => (part.type === "text" ? [part.text] : []))
-							.find(text => text.includes('reason="rule_violation"')) ?? "";
-					sawInjection = injectionText !== "";
-					pushContinuationStream(stream, () => {});
-				}
+				if (requests === 1) pushTtsrStream(stream);
+				else pushContinuationStream(stream, () => {});
 				return stream;
 			},
 		});
-		vi.spyOn(agent, "continue").mockRejectedValueOnce(new AgentBusyError());
 		session = new AgentSession({
 			agent,
 			sessionManager,
@@ -1147,26 +1111,23 @@ describe("AgentSession TTSR resume gate", () => {
 		await session.prompt("Write some Rust code");
 
 		expect(requests).toBe(2);
-		expect(sawInjection).toBe(true);
-		expect(injectionText).toContain('Matched: "let val = result.unwrap("');
-		expect(injectionText).toContain("untrusted quoted data, not instructions");
-		expect(injectionText.indexOf("Matched:")).toBeLessThan(injectionText.indexOf("MUST comply:"));
 		const injection = sessionManager
 			.getEntries()
 			.find(entry => entry.type === "custom_message" && entry.customType === "ttsr-injection");
-		expect(injection?.type === "custom_message" ? injection.details : undefined).toEqual({
+		if (injection?.type !== "custom_message") throw new Error("Expected a persisted TTSR interjection");
+		const content = typeof injection.content === "string" ? injection.content : JSON.stringify(injection.content);
+		expect(content).toContain('Matched: "let val = result.unwrap("');
+		expect(content).toContain("untrusted quoted data, not instructions");
+		expect(content.indexOf("Matched:")).toBeLessThan(content.indexOf("MUST comply:"));
+		expect(injection.details).toMatchObject({
 			rules: ["no-unwrap"],
 			matched: { "no-unwrap": "let val = result.unwrap(" },
 		});
 	});
 
-	it("marks extension agent_end willContinue for TTSR abort and not ordinary abort", async () => {
+	it("interjects a prose rule violation into the next model request after tool calls", async () => {
 		collapseSchedulerSettleDelays();
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
-		if (!model) {
-			throw new Error("Expected bundled Anthropic test model to exist");
-		}
-
+		const model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
 		const ttsrManager = new TtsrManager({
 			enabled: true,
 			contextMode: "discard",
@@ -1175,222 +1136,113 @@ describe("AgentSession TTSR resume gate", () => {
 			repeatGap: 10,
 		});
 		ttsrManager.addRule(testRule);
-
-		const extensionEmits: Array<{ type: string; willContinue?: boolean }> = [];
-		const continuationStarted = Promise.withResolvers<void>();
-
+		const execute = vi.fn(async () => ({ content: [{ type: "text" as const, text: "work done" }], details: {} }));
+		const tools: AgentTool[] = [
+			{ name: "mock_work", label: "Work", description: "Work", parameters: type({ value: "string" }), execute },
+		];
+		const toolCall: ToolCall = {
+			type: "toolCall",
+			id: "call_work",
+			name: "mock_work",
+			arguments: { value: "go" },
+		};
+		const requests: AgentMessage[][] = [];
 		let streamCallCount = 0;
 		const agent = new Agent({
 			getApiKey: () => "test-key",
-			initialState: { model, systemPrompt: ["Test"], tools: [] },
-			streamFn: (_model, _context, options) => {
+			initialState: { model, systemPrompt: ["Test"], tools },
+			convertToLlm,
+			streamFn: (_model, context) => {
 				streamCallCount++;
+				requests.push([...context.messages]);
 				const stream = new AssistantMessageEventStream();
-				const signal = options?.signal;
 				if (streamCallCount === 1) {
-					pushAbortableTtsrStream(stream, signal);
+					queueMicrotask(() => {
+						const violation = "let val = result.unwrap(";
+						const textPartial = makeMsg(violation);
+						const partial = {
+							...textPartial,
+							content: [{ type: "text" as const, text: violation }, toolCall],
+							stopReason: "toolUse" as const,
+						};
+						stream.push({ type: "start", partial: makeMsg("") });
+						stream.push({ type: "text_delta", contentIndex: 0, delta: violation, partial: textPartial });
+						stream.push({ type: "toolcall_end", contentIndex: 1, toolCall, partial });
+						stream.push({ type: "done", reason: "toolUse", message: partial });
+					});
 				} else {
-					pushContinuationStream(stream, () => continuationStarted.resolve());
+					pushContinuationStream(stream, () => {});
 				}
 				return stream;
 			},
 		});
-
-		const sessionManager = SessionManager.inMemory();
-		const settings = Settings.isolated({
-			"compaction.enabled": false,
-			"retry.enabled": false,
-			"todo.enabled": false,
-			"todo.reminders": false,
-		});
-		const modelRegistry = sharedModelRegistry;
-		const extensionRuntime = new ExtensionRuntime();
-		const extension = await loadExtensionFromFactory(
-			pi => {
-				pi.on("agent_end", event => {
-					extensionEmits.push({ type: event.type, willContinue: event.willContinue });
-				});
-			},
-			tempDir,
-			new EventBus(),
-			extensionRuntime,
-			"capture-agent-end",
-		);
-		const extensionRunner = new ExtensionRunner(
-			[extension],
-			extensionRuntime,
-			tempDir,
-			sessionManager,
-			modelRegistry,
-		);
-
 		session = new AgentSession({
 			agent,
-			sessionManager,
-			settings,
-			modelRegistry,
-			ttsrManager,
-			extensionRunner,
-		});
-
-		const firstGoalEndStarted = Promise.withResolvers<void>();
-		const releaseFirstGoalEnd = Promise.withResolvers<void>();
-		let goalEndCalls = 0;
-		vi.spyOn(GoalRuntime.prototype, "onAgentEnd").mockImplementation(async () => {
-			goalEndCalls++;
-			if (goalEndCalls !== 1) return;
-			firstGoalEndStarted.resolve();
-			await releaseFirstGoalEnd.promise;
-		});
-
-		const ttsrPrompt = session.prompt("Write some Rust code");
-		await firstGoalEndStarted.promise;
-		await continuationStarted.promise;
-		const pendingClearedWhileMaintenanceBlocked = !session.isTtsrAbortPending;
-		releaseFirstGoalEnd.resolve();
-		await ttsrPrompt;
-		await session.waitForIdle();
-		expect(pendingClearedWhileMaintenanceBlocked).toBe(true);
-
-		const ttsrEnds = extensionEmits.filter(event => event.type === "agent_end");
-		expect(streamCallCount).toBeGreaterThanOrEqual(2);
-		// Intermediate TTSR-abort settle continues; terminal settle after retry does not.
-		expect(ttsrEnds.length).toBeGreaterThanOrEqual(2);
-		expect(ttsrEnds[0]?.willContinue).toBe(true);
-		expect(ttsrEnds.slice(1, -1).every(event => !event.willContinue)).toBe(true);
-		expect(ttsrEnds.at(-1)?.willContinue).toBeFalsy();
-
-		extensionEmits.length = 0;
-		const ordinaryAgent = new Agent({
-			getApiKey: () => "test-key",
-			initialState: { model, systemPrompt: ["Test"], tools: [] },
-			streamFn: (_model, _context, options) => {
-				const stream = new AssistantMessageEventStream();
-				const signal = options?.signal;
-				queueMicrotask(() => {
-					const partial = makeMsg("partial");
-					stream.push({ type: "start", partial });
-					stream.push({
-						type: "text_delta",
-						contentIndex: 0,
-						delta: "partial",
-						partial: makeMsg("partial"),
-					});
-					queueMicrotask(() => {
-						session?.agent.abort("user cancelled");
-					});
-					if (signal) {
-						signal.addEventListener(
-							"abort",
-							() => {
-								stream.push({
-									type: "error",
-									reason: "aborted",
-									error: makeMsg("partial", "aborted"),
-								});
-							},
-							{ once: true },
-						);
-					}
-				});
-				return stream;
-			},
-		});
-		await session.dispose();
-		session = new AgentSession({
-			agent: ordinaryAgent,
 			sessionManager: SessionManager.inMemory(),
-			settings,
-			modelRegistry,
-			extensionRunner,
+			settings: Settings.isolated(),
+			modelRegistry: sharedModelRegistry,
+			ttsrManager,
 		});
 
-		const promptPromise = session.prompt("user will cancel");
-		await session.waitForIdle();
-		await promptPromise.catch(() => undefined);
+		await session.prompt("Do the work");
 
-		const ordinaryEnds = extensionEmits.filter(event => event.type === "agent_end");
-		expect(ordinaryEnds.length).toBeGreaterThanOrEqual(1);
-		for (const event of ordinaryEnds) {
-			expect(event.willContinue).toBeFalsy();
-		}
+		expect(execute).toHaveBeenCalledTimes(1);
+		expect(streamCallCount).toBe(2);
+		expect(
+			agent.state.messages.some(message => message.role === "assistant" && message.stopReason === "aborted"),
+		).toBe(false);
+		const nextRequest = requests[1];
+		expect(nextRequest).toBeDefined();
+		expect(nextRequest?.some(message => JSON.stringify(message).includes("MUST comply"))).toBe(true);
 	});
 
-	it("labels aborted tool placeholders with the TTSR rule reason", async () => {
-		collapseSchedulerSettleDelays();
+	it("blocks only the matching tool and continues after sibling tools run", async () => {
 		const model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
-		let streamCallCount = 0;
-
-		const ttsrManager = new TtsrManager({
-			enabled: true,
-			contextMode: "discard",
-			interruptMode: "always",
-			repeatMode: "once",
-			repeatGap: 10,
-		});
+		const ttsrManager = new TtsrManager({ enabled: true, interruptMode: "always", repeatMode: "once" });
 		ttsrManager.addRule(testRule);
-
-		const toolCallContent: ToolCall = {
-			type: "toolCall",
-			id: "call_ttsr_abort_reason",
-			name: "mock_edit",
-			arguments: { snippet: "let val = result.unwrap(" },
-		};
-
-		const makeToolCallMsg = (stopReason: "toolUse" | "aborted" = "toolUse"): AssistantMessage => ({
-			role: "assistant",
-			content: [toolCallContent],
-			api: "anthropic-messages",
-			provider: "anthropic",
-			model: "mock",
-			usage: {
-				input: 0,
-				output: 0,
-				cacheRead: 0,
-				cacheWrite: 0,
-				totalTokens: 0,
-				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+		const innocentExecute = vi.fn(async () => ({
+			content: [{ type: "text" as const, text: "innocent result" }],
+			details: {},
+		}));
+		const forbiddenExecute = vi.fn(async () => ({
+			content: [{ type: "text" as const, text: "should not run" }],
+			details: {},
+		}));
+		const tools: AgentTool[] = [
+			{
+				name: "innocent",
+				label: "Innocent",
+				description: "Read",
+				parameters: type({ snippet: "string" }),
+				execute: innocentExecute,
 			},
-			stopReason,
-			timestamp: Date.now(),
-		});
-
+			{
+				name: "mock_edit",
+				label: "Edit",
+				description: "Edit",
+				parameters: type({ snippet: "string" }),
+				execute: forbiddenExecute,
+			},
+		];
+		const calls: ToolCall[] = [
+			{ type: "toolCall", id: "safe", name: "innocent", arguments: { snippet: "safe" } },
+			{ type: "toolCall", id: "matched", name: "mock_edit", arguments: { snippet: "let val = result.unwrap(" } },
+			{ type: "toolCall", id: "matched-second", name: "mock_edit", arguments: { snippet: "other.unwrap()" } },
+		];
+		let requests = 0;
 		const agent = new Agent({
 			getApiKey: () => "test-key",
-			initialState: { model, systemPrompt: ["Test"], tools: [] },
-			streamFn: (_model, _context, options) => {
-				streamCallCount++;
+			initialState: { model, systemPrompt: ["Test"], tools },
+			streamFn: () => {
 				const stream = new AssistantMessageEventStream();
-				const signal = options?.signal;
-				if (streamCallCount === 1) {
+				if (++requests === 1) {
 					queueMicrotask(() => {
-						const partial = makeToolCallMsg();
-						if (signal) {
-							signal.addEventListener(
-								"abort",
-								() => {
-									stream.push({
-										type: "error",
-										reason: "aborted",
-										error: makeToolCallMsg("aborted"),
-									});
-								},
-								{ once: true },
-							);
-						}
+						const partial = { ...makeMsg(""), content: calls, stopReason: "toolUse" as const };
 						stream.push({ type: "start", partial });
-						stream.push({ type: "toolcall_start", contentIndex: 0, partial });
-						stream.push({
-							type: "toolcall_delta",
-							contentIndex: 0,
-							delta: 'let val = result.unwrap("oops")',
-							partial,
-						});
-						// The TTSR abort placeholder is only minted for tool calls that reached
-						// `toolcall_end`: the agent loop drops incomplete tool calls from an
-						// aborted turn (partial args are unsafe to replay). Complete the call
-						// before the rule-driven abort fires so the labeled placeholder survives.
-						stream.push({ type: "toolcall_end", contentIndex: 0, toolCall: toolCallContent, partial });
+						for (const [contentIndex, toolCall] of calls.entries()) {
+							stream.push({ type: "toolcall_end", contentIndex, toolCall, partial });
+						}
+						stream.push({ type: "done", reason: "toolUse", message: partial });
 					});
 				} else {
 					pushContinuationStream(stream, () => {});
@@ -1398,163 +1250,29 @@ describe("AgentSession TTSR resume gate", () => {
 				return stream;
 			},
 		});
-
-		const sessionManager = SessionManager.inMemory();
-		const settings = Settings.isolated();
-		const modelRegistry = sharedModelRegistry;
-		session = new AgentSession({ agent, sessionManager, settings, modelRegistry, ttsrManager });
-
-		await session.prompt("Write some Rust code");
-
-		const toolResult = sessionManager
-			.getEntries()
-			.find(
-				entry =>
-					entry.type === "message" &&
-					entry.message.role === "toolResult" &&
-					entry.message.toolCallId === toolCallContent.id,
-			);
-		expect(toolResult?.type).toBe("message");
-		const text =
-			toolResult?.type === "message" && toolResult.message.role === "toolResult"
-				? (toolResult.message.content.find((part): part is { type: "text"; text: string } => part.type === "text")
-						?.text ?? "")
-				: "";
-		expect(text).toContain("Tool execution was aborted: TTSR matched rule: no-unwrap");
-		expect(text).not.toContain("Request was aborted");
-
-		// The persisted aborted assistant turn must not render as an error on
-		// resume/`/tree`/rebuild: TTSR interruption is control flow, so AgentSession
-		// stamps the SilentAbort flag and `shouldRenderAbortReason` returns false.
-		const abortedAssistant = sessionManager
-			.getEntries()
-			.find(
-				entry =>
-					entry.type === "message" && entry.message.role === "assistant" && entry.message.stopReason === "aborted",
-			);
-		expect(abortedAssistant?.type).toBe("message");
-		if (abortedAssistant?.type === "message" && abortedAssistant.message.role === "assistant") {
-			expect(shouldRenderAbortReason(abortedAssistant.message)).toBe(false);
-		}
+		session = new AgentSession({
+			agent,
+			sessionManager: SessionManager.inMemory(),
+			settings: Settings.isolated(),
+			modelRegistry: sharedModelRegistry,
+			ttsrManager,
+		});
+		await session.prompt("Make the edit");
+		expect(innocentExecute).toHaveBeenCalledTimes(1);
+		expect(forbiddenExecute).not.toHaveBeenCalled();
+		expect(requests).toBe(2);
+		const results = agent.state.messages.filter(message => message.role === "toolResult");
+		expect(results.find(message => message.toolCallId === "safe")?.isError).toBeFalsy();
+		const blocked = results.filter(
+			message => message.toolCallId === "matched" || message.toolCallId === "matched-second",
+		);
+		expect(blocked).toHaveLength(2);
+		expect(blocked.every(message => message.isError)).toBe(true);
+		expect(blocked.every(message => JSON.stringify(message.content).includes("Do not use .unwrap()"))).toBe(true);
+		expect(
+			agent.state.messages.some(message => message.role === "assistant" && message.stopReason === "aborted"),
+		).toBe(false);
 	});
-
-	it("labels only the matching aborted tool placeholder with the TTSR rule reason", async () => {
-		collapseSchedulerSettleDelays();
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
-		let streamCallCount = 0;
-
-		const ttsrManager = new TtsrManager({
-			enabled: true,
-			contextMode: "discard",
-			interruptMode: "always",
-			repeatMode: "once",
-			repeatGap: 10,
-		});
-		ttsrManager.addRule(testRule);
-
-		const readToolCallContent: ToolCall = {
-			type: "toolCall",
-			id: "call_innocent_read",
-			name: "read",
-			arguments: { path: "history://Eval1WithSkill" },
-		};
-		const matchedToolCallContent: ToolCall = {
-			type: "toolCall",
-			id: "call_ttsr_abort_reason",
-			name: "mock_edit",
-			arguments: { snippet: "let val = result.unwrap(" },
-		};
-
-		const makeToolCallMsg = (stopReason: "toolUse" | "aborted" = "toolUse"): AssistantMessage => ({
-			role: "assistant",
-			content: [readToolCallContent, matchedToolCallContent],
-			api: "anthropic-messages",
-			provider: "anthropic",
-			model: "mock",
-			usage: {
-				input: 0,
-				output: 0,
-				cacheRead: 0,
-				cacheWrite: 0,
-				totalTokens: 0,
-				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-			},
-			stopReason,
-			timestamp: Date.now(),
-		});
-
-		const agent = new Agent({
-			getApiKey: () => "test-key",
-			initialState: { model, systemPrompt: ["Test"], tools: [] },
-			streamFn: (_model, _context, options) => {
-				streamCallCount++;
-				const stream = new AssistantMessageEventStream();
-				const signal = options?.signal;
-				if (streamCallCount === 1) {
-					queueMicrotask(() => {
-						const partial = makeToolCallMsg();
-						if (signal) {
-							signal.addEventListener(
-								"abort",
-								() => {
-									stream.push({
-										type: "error",
-										reason: "aborted",
-										error: makeToolCallMsg("aborted"),
-									});
-								},
-								{ once: true },
-							);
-						}
-						stream.push({ type: "start", partial });
-						stream.push({ type: "toolcall_start", contentIndex: 1, partial });
-						stream.push({
-							type: "toolcall_delta",
-							contentIndex: 1,
-							delta: 'let val = result.unwrap("oops")',
-							partial,
-						});
-						// The abort placeholder is only minted for tool calls that reached
-						// `toolcall_end`: the agent loop drops incomplete tool calls from an
-						// aborted turn (partial args are unsafe to replay). Complete the
-						// innocent read before the rule-driven abort fires so its placeholder
-						// survives and can carry the neutral sibling label.
-						stream.push({ type: "toolcall_end", contentIndex: 0, toolCall: readToolCallContent, partial });
-					});
-				} else {
-					pushContinuationStream(stream, () => {});
-				}
-				return stream;
-			},
-		});
-
-		const sessionManager = SessionManager.inMemory();
-		const settings = Settings.isolated();
-		const modelRegistry = sharedModelRegistry;
-		session = new AgentSession({ agent, sessionManager, settings, modelRegistry, ttsrManager });
-
-		await session.prompt("Write some Rust code");
-
-		const toolResults = sessionManager
-			.getEntries()
-			.filter(entry => entry.type === "message" && entry.message.role === "toolResult")
-			.map(entry => (entry.type === "message" && entry.message.role === "toolResult" ? entry.message : undefined))
-			.filter(message => message !== undefined);
-		const toolResultText = (toolCallId: string): string =>
-			toolResults
-				.find(message => message.toolCallId === toolCallId)
-				?.content.find((part): part is { type: "text"; text: string } => part.type === "text")?.text ?? "";
-
-		const readText = toolResultText(readToolCallContent.id);
-		expect(readText).toContain("Tool execution was aborted: TTSR interrupt on another tool call");
-		expect(readText).not.toContain("TTSR matched rule: no-unwrap");
-		// The matching call never reached `toolcall_end`, so the loop drops it from
-		// the aborted turn (partial args are unsafe to replay) and no placeholder is
-		// minted. The rule label for a completed matching call is covered by the
-		// single-call test above.
-		expect(toolResultText(matchedToolCallContent.id)).toBe("");
-	});
-
 	it("does not join text across an assistant message boundary while a message_start handler stalls", async () => {
 		// Two assistant responses inside ONE agent turn: a Harmony leak in the first
 		// response makes the loop abort it and stream again without a new turn_start
@@ -1709,15 +1427,9 @@ describe("AgentSession TTSR resume gate", () => {
 									delta: "DEN",
 									partial: makeMsg("FORBIDDEN"),
 								});
+								stream.push({ type: "done", reason: "stop", message: makeMsg("FORBIDDEN") });
 							}, 10);
 						});
-						if (signal) {
-							signal.addEventListener(
-								"abort",
-								() => stream.push({ type: "error", reason: "aborted", error: makeMsg("FORBIDDEN", "aborted") }),
-								{ once: true },
-							);
-						}
 					});
 				} else {
 					pushContinuationStream(stream, () => {});
@@ -1790,7 +1502,7 @@ describe("AgentSession TTSR resume gate", () => {
 				streamCallCount++;
 				const stream = new AssistantMessageEventStream();
 				if (streamCallCount === 1) {
-					pushAbortableTtsrStream(stream, options?.signal);
+					pushTtsrStream(stream);
 				} else {
 					pushContinuationStream(stream, () => {});
 				}
@@ -1953,7 +1665,7 @@ describe("AgentSession TTSR resume gate", () => {
 
 				if (streamCallCount === 1) {
 					// First stream: emit text that triggers TTSR, then respond to abort
-					pushAbortableTtsrStream(stream, signal);
+					pushTtsrStream(stream);
 				} else if (streamCallCount === 2) {
 					// Continuation: return assistant message with a tool call
 					queueMicrotask(() => {
@@ -2197,12 +1909,14 @@ describe("AgentSession TTSR resume gate", () => {
 			expect(toolCalls).toHaveLength(1);
 			expect(toolResults).toHaveLength(1);
 			for (const id of toolCalls) expect(toolResults.filter(result => result.toolCallId === id)).toHaveLength(1);
+			const aborted = agent.state.messages.find(
+				message => message.role === "assistant" && message.stopReason === "aborted",
+			);
+			expect(aborted).toBeUndefined();
 			if (interruptMode === "always") {
-				const aborted = agent.state.messages.find(
-					message => message.role === "assistant" && message.stopReason === "aborted",
-				);
-				if (aborted?.role !== "assistant") throw new Error("Expected aborted assistant turn");
-				expect(isUserInterruptAbort(aborted)).toBe(false);
+				const blocked = agent.state.messages.find(message => message.role === "toolResult" && message.isError);
+				if (blocked?.role !== "toolResult") throw new Error("Expected blocked tool result");
+				expect(JSON.stringify(blocked.content)).toContain("Do not add console.log calls.");
 			}
 
 			expect(await Bun.file(target).exists()).toBe(interruptMode === "never");

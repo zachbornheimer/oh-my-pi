@@ -22,7 +22,7 @@ const MAX_COLLAPSED_RULES = 4;
 
 /**
  * Component that renders a TTSR (Time Traveling Stream Rules) notification.
- * Shows when a rule violation is detected and the stream is being rewound.
+ * Shows when a rule violation is detected and the rule interjects into the turn.
  * One block can carry several rules: a single event may match multiple rules,
  * and consecutive notifications merge into the previous block via
  * {@link addRules} while it is still the live transcript tail.

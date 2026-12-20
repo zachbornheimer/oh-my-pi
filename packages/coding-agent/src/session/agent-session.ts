@@ -2816,11 +2816,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			sessionManager: this.sessionManager,
 			settings: this.settings,
 			emitSessionEvent: event => this.#emitSessionEvent(event),
-			schedulePostPromptTask: (task, options) => this.#schedulePostPromptTask(task, options),
 			scheduleAgentContinue: options => this.#scheduleAgentContinue(options),
 			promptGeneration: () => this.#promptGeneration,
 			ruleJudge: () => this.ruleJudge(),
 			deliverRuleWarning: (content, ruleNames) => this.#deliverRuleWarning(content, ruleNames),
+			deliverRuleInterjection: message => this.#deliverRuleInterjection(message),
 			sessionGeneration: () => this.#sessionGeneration,
 		};
 		this.#ttsr = new TtsrCoordinator(ttsrHost, config.ttsrManager);
@@ -4097,6 +4097,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		);
 	}
 
+	/** Queues a prose-rule interjection on the step-boundary aside channel. */
+	#deliverRuleInterjection(message: AgentMessage): void {
+		if (this.#isDisposed) return;
+		this.#irc.queueAside([message]);
+		this.#resumeStrandedIrcAsides();
+	}
+
 	async #formatAsyncResultForFollowUp(result: string, meta?: OutputMeta): Promise<string> {
 		if (result.length <= ASYNC_INLINE_RESULT_MAX_CHARS) {
 			return result;
@@ -5094,6 +5101,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			);
 		}
 
+		// TTSR must observe stream deltas and finalize prose interjections synchronously,
+		// before agent-core advances to tool execution or this handler awaits delivery/persistence.
+		if (event.type === "message_update") void this.#ttsr.checkMessageUpdate(event);
+		if (event.type === "message_end" && event.message.role === "assistant") {
+			this.#ttsr.onAssistantMessageEnd(event.message as AssistantMessage);
+		}
+
 		if (event.type !== "agent_end") {
 			try {
 				await this.#emitSessionEvent(displayEvent);
@@ -5149,8 +5163,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 		if (event.type === "tool_stream_update") this.#streamingEditGuard.maybeAbort(event);
 
-		if (await this.#ttsr.checkMessageUpdate(event)) return;
-
 		// Handle session persistence
 		if (event.type === "message_end") {
 			await messageEndPersistence;
@@ -5196,7 +5208,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 						"priority",
 					);
 				}
-				this.#ttsr.onAssistantMessageEnd(assistantMsg);
 				const speculativeHandoff = this.#maintenance.speculationCompletion("handoff");
 				if (speculativeHandoff) {
 					this.#maintenance.skipPostTurnMaintenanceAssistantTimestamp = assistantMsg.timestamp;
