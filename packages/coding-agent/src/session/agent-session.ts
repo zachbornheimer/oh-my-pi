@@ -7192,13 +7192,17 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	async recheckStopObligations(): Promise<StopPassOutcome> {
 		const runner = this.#extensionRunner;
 		if (!runner?.hasHandlers("session_stop")) {
-			return { kind: "paused", detail: "Stop checks are unavailable: no session_stop hook is registered." };
+			return { kind: "paused", detail: "Stop checks are unavailable." };
 		}
-		if (this.isStreaming || this.#abortInProgress || this.#isDisposed) {
+		if (
+			this.isStreaming ||
+			this.#abortInProgress ||
+			this.#isDisposed ||
+			this.#activeAgentPromptGeneration !== this.#promptGeneration
+		) {
 			return {
 				kind: "paused",
-				detail:
-					"A stop recheck cannot run while the session is streaming, aborting or closed; run /obligations recheck after the turn ends.",
+				detail: "The stop recheck cannot run during an active turn; try again after the turn ends.",
 			};
 		}
 		const generation = this.#promptGeneration;
@@ -7206,6 +7210,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		const current = () =>
 			this.#promptGeneration === generation &&
 			this.#runEpoch === epoch &&
+			this.#activeAgentPromptGeneration === generation &&
 			!this.#abortInProgress &&
 			!this.#isDisposed;
 		const outcome = await this.#runStopPass(
@@ -7218,7 +7223,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		if (!outcome || !current()) {
 			return {
 				kind: "paused",
-				detail: "The session changed while the stop recheck ran; run /obligations recheck again.",
+				detail: "The session changed while the stop recheck ran; try again.",
 			};
 		}
 		return outcome;
@@ -7351,7 +7356,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.#resetSessionStopContinuationState();
 			this.emitNotice(
 				"error",
-				`Required work is still pending and the session stopped without completing it (not a success): ${outcome.detail}. Run /obligations recheck to try again, or /obligations to review or cancel.`,
+				`Required work is still pending and the session stopped without completing it (not a success): ${outcome.detail}. Required work remains unverified; it will be checked again automatically at the next stop.`,
 				STOP_OBLIGATION_NOTICE_SOURCE,
 			);
 			return false;
@@ -7368,7 +7373,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			if (outcome.kind !== "settled") {
 				this.emitNotice(
 					"error",
-					`Required work is still pending and no further turn can run because the context could not be compacted (not a success). Run /obligations recheck to try again, or /obligations to review or cancel.`,
+					`Required work is still pending and no further turn can run because the context could not be compacted (not a success).`,
 					STOP_OBLIGATION_NOTICE_SOURCE,
 				);
 			}
