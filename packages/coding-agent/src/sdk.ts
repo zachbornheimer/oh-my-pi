@@ -137,10 +137,7 @@ import {
 import { getConfigDirPaths } from "./config";
 import { loadExtensionForReload } from "./extensibility/extensions/loader";
 import type { ExtensionAPI } from "./extensibility/extensions/types";
-import {
-	createMcpConfigHotReloadSubsystem,
-	createMcpServersHotReloadSubsystem,
-} from "./mcp/config-hot-reload";
+import { createMcpConfigHotReloadSubsystem, createMcpServersHotReloadSubsystem } from "./mcp/config-hot-reload";
 import { createExtensionsHotReloadSubsystem, ExtensionsReloader } from "./session/extensions-hot-reload";
 import { HotReloadCoordinator } from "./session/hot-reload";
 import { hotReloadSettings } from "./session/settings";
@@ -566,6 +563,8 @@ import {
 	cfgTaskPromptCacheFanout,
 	ovnfsCommand,
 } from "./task/settings";
+import { takeStartTrigger } from "./session/host-events";
+import { resolveSessionStorage } from "./session/session-storage-env";
 
 const NON_DEOBFUSCATED_TOOLS = new Set(["task", "ask", "report_issue"]);
 
@@ -2570,15 +2569,21 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 
 	const sessionManager =
 		options.sessionManager ??
-		(await logger.time("sessionManager", async () =>
-			SessionManager.create(cwd, await SessionManager.getDefaultSessionDirAsync(cwd, agentDir)),
-		));
-	// The process agent dir's journal is resolved on every write. A session
-	// rooted in another agent dir journals its idle recaps in that dir's
-	// history.db, so they never reach the default journal or its archive.
-	if (path.resolve(agentDir) !== path.resolve(getAgentDir())) {
-		sessionManager.setRecapJournalPath(getHistoryDbPath(agentDir));
-	}
+		(await logger.time("sessionManager", async () => {
+			const storage = await resolveSessionStorage();
+			const manager = SessionManager.create(
+				cwd,
+				await SessionManager.getDefaultSessionDirAsync(cwd, agentDir, storage),
+				storage,
+			);
+			// The process agent dir's journal is resolved on every write. A session
+			// rooted in another agent dir journals its idle recaps in that dir's
+			// history.db, so they never reach the default journal or its archive.
+			if (path.resolve(agentDir) !== path.resolve(getAgentDir())) {
+				manager.setRecapJournalPath(getHistoryDbPath(agentDir));
+			}
+			return manager;
+		}));
 	const configuredDirs = options.additionalDirectories
 		? options.additionalDirectories
 		: cfgWorkspaceAdditionalDirectories.get(settings);
@@ -2676,6 +2681,11 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 	if (bindsProcessState) {
 		sessionModelPreset = startupSessionModelPreset(settings, recordedModelPreset, options.modelPreset);
 		settings.setSessionModelPreset(sessionModelPreset);
+	}
+	if (hasExistingSession) {
+		// A binary hot reload restores the session in the new process; that is a reload, not a resume.
+		if (takeStartTrigger() === "hot-reload") sessionManager.appendHostEvent("omp", "hot-reload");
+		else sessionManager.appendHostEvent("resume", "cli");
 	}
 	const hasThinkingEntry = existingSession.hasSavedThinkingEntry;
 	const hasServiceTierEntry = existingBranch.some(entry => entry.type === "service_tier_change");
@@ -3141,6 +3151,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			/** `find` hints frozen with the primary prompt; see `SessionTools.findHintVisible`. */
 			get findHintVisible() {
 				return session?.getFindHintVisible();
+			},
+			get seanceSourceArtifactsDir() {
+				return sessionManager.getSeanceSourceArtifactsDir() ?? undefined;
 			},
 			restrictToolNames,
 			allowRestrictedExtensionTools,
@@ -6700,9 +6713,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				roots: () => [
 					...getConfigDirPaths("tools", { user: false, cwd: sessionManager.getCwd() }),
 					path.join(agentDir, "tools"),
-					...(customToolGenerations.get(path.resolve(sessionManager.getCwd()))?.customTools?.loaded.tools ?? []).map(
-						loaded => loaded.resolvedPath,
-					),
+					...(
+						customToolGenerations.get(path.resolve(sessionManager.getCwd()))?.customTools?.loaded.tools ?? []
+					).map(loaded => loaded.resolvedPath),
 				],
 				enabled: () => hotReloadSettings(settings).tools,
 				reload: async () => {
@@ -6767,10 +6780,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			mcpManager.attachBinaryHotReloadCoordinator(name => changedServers.add(name));
 			hotReloadCoordinator.register(
 				createMcpConfigHotReloadSubsystem({
-					paths: () => [
-						...getConfigDirPaths("mcp.json", { user: false, cwd }),
-						path.join(agentDir, "mcp.json"),
-					],
+					paths: () => [...getConfigDirPaths("mcp.json", { user: false, cwd }), path.join(agentDir, "mcp.json")],
 					enabled: () => hotReloadSettings(settings).mcpConfig,
 					reload: async () => {
 						await mcpManager.reconcileConfigs();
@@ -7188,13 +7198,13 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 					// AgentSession.dispose() would otherwise set its guards.
 					session.beginDispose();
 					if (agentKind === "main") {
-			// Live skills/commands discovery settings: rediscover skills and file slash commands.
-			combine({
-				skills: cfgSkills,
-				commandsClaudeProject: cfgCommandsEnableClaudeProject,
-				commandsOpencodeProject: cfgCommandsEnableOpencodeProject,
-				disabledProviders: cfgDisabledProviders,
-			}).listen(session, () => session.refreshSkillsAndCommands());
+						// Live skills/commands discovery settings: rediscover skills and file slash commands.
+						combine({
+							skills: cfgSkills,
+							commandsClaudeProject: cfgCommandsEnableClaudeProject,
+							commandsOpencodeProject: cfgCommandsEnableOpencodeProject,
+							disabledProviders: cfgDisabledProviders,
+						}).listen(session, () => session.refreshSkillsAndCommands());
 						// Top-level teardown owns the global agent lifecycle: park timers,
 						// adopted subagent sessions, revivers. Tear it down while shared
 						// resources (kernels, MCP, LSP) are still live. Subagent disposal

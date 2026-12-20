@@ -10,6 +10,9 @@ import {
 	type RunAtaskTaskOptions,
 } from "../src/task/atask";
 import { registerAtaskChecks, requestAtaskCheck, runAtaskCheckRunner } from "../src/task/atask-check";
+import { TaskTool } from "../src/task";
+import { mockDiscovery, taskSession, testAgent, taskResult } from "./helpers/Ucodingagen10";
+import * as executorModule from "../src/task/executor";
 
 const TIMEOUT_MS = 60_000;
 const ENV_KEYS = [
@@ -102,6 +105,40 @@ afterEach(async () => {
 	await fs.rm(directory, { recursive: true, force: true });
 });
 
+test("a grandchild task refuses absent checks and spawns with declared checks", async () => {
+	const agent = testAgent();
+	const discovery = mockDiscovery([agent]);
+	const evidence = path.resolve(directory, "evidence");
+	if (!evidence.startsWith(`${path.resolve(directory)}${path.sep}`))
+		throw new Error("Evidence escapes fixture directory");
+	const worker = spyOn(executorModule, "runSubprocess").mockImplementation(async input => {
+		await fs.writeFile(evidence, "grandchild completed\n");
+		return taskResult(input.id ?? "Grand", agent.name);
+	});
+	try {
+		const tool = await TaskTool.create(
+			taskSession(
+				{ "task.batch": false, "task.isolation.enabled": false, "task.maxRecursionDepth": 2 },
+				{ cwd: directory, taskDepth: 1 },
+			),
+		);
+		const input = { agent: agent.name, task: "Write evidence", name: "Grand", solutionSpace: "one edit" };
+		const refused = await tool.execute("grand-refused", input);
+		expect(refused.isError).toBe(true);
+		expect(worker).not.toHaveBeenCalled();
+		const spawned = await tool.execute("grand-checked", {
+			...input,
+			proof: "run: test -f evidence",
+			regression: "run: test -s evidence",
+		});
+		expect(spawned.isError).not.toBe(true);
+		expect(worker).toHaveBeenCalledTimes(1);
+		expect(await Bun.file(path.join(directory, "evidence")).text()).toBe("grandchild completed\n");
+	} finally {
+		worker.mockRestore();
+		discovery.mockRestore();
+	}
+});
 function options(overrides: Partial<RunAtaskTaskOptions> = {}): RunAtaskTaskOptions {
 	return {
 		sessionId: "test-session",
