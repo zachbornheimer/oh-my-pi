@@ -65,6 +65,8 @@ export interface TtsrCoordinatorHost {
 	ruleJudge(): Judge | undefined;
 	/** Delivers a judged-rule warning without interrupting the run. */
 	deliverRuleWarning(content: string, ruleNames: string[]): Promise<void>;
+	/** Queues a prose-rule interjection for the next step boundary without interrupting. */
+	deliverRuleInterjection(message: AgentMessage): void;
 	/** Changes when the session is replaced; verdicts from an older generation are dropped. */
 	sessionGeneration(): number;
 }
@@ -77,6 +79,10 @@ export class TtsrCoordinator {
 	#pendingInjections: Rule[] = [];
 	#pendingExcerpts: Record<string, string> = {};
 	#perToolInjections = new Map<string, Rule[]>();
+	/** Blocking rule matches waiting until their blocked tool results are delivered. */
+	#pendingBlockedRules = new Map<string, Rule[]>();
+	/** Rule names already persisted from a blocked sibling call in this message. */
+	#blockedMarkedRuleNames = new Set<string>();
 	#deferredReservations = new Map<string, number>();
 	#nextDeferredDeliveryId = 0;
 	#resumePromise: Promise<void> | undefined;
@@ -197,7 +203,9 @@ export class TtsrCoordinator {
 			return undefined;
 		}
 		const reason = this.#renderInterjection(matches, matched);
-		this.#markInjected(matches.map(rule => rule.name));
+		// Defer the cooldown/persistence mark until the blocked result is delivered
+		// so sibling tool calls in the same message are still evaluated and blocked.
+		this.#pendingBlockedRules.set(ctx.toolCall.id, matches);
 		return { block: true, reason };
 	}
 
@@ -231,6 +239,8 @@ export class TtsrCoordinator {
 
 	/** Settles the previous resume gate, queues any deferred injection, and starts judged-rule checks. */
 	onAssistantMessageEnd(message: AssistantMessage): void {
+		this.#pendingBlockedRules.clear();
+		this.#blockedMarkedRuleNames.clear();
 		this.resolveResume();
 		this.#queueDeferredInjectionIfNeeded(message);
 		this.#judgeCompletedMessage(message);
@@ -274,6 +284,16 @@ export class TtsrCoordinator {
 
 	/** Delivers per-tool reminders through the trusted passive-context channel. */
 	afterToolCall(ctx: AfterToolCallContext): AfterToolCallResult | undefined {
+		const blocked = this.#pendingBlockedRules.get(ctx.toolCall.id);
+		if (blocked) {
+			this.#pendingBlockedRules.delete(ctx.toolCall.id);
+			const newlyMarked = blocked.filter(rule => {
+				if (this.#blockedMarkedRuleNames.has(rule.name)) return false;
+				this.#blockedMarkedRuleNames.add(rule.name);
+				return true;
+			});
+			if (newlyMarked.length > 0) this.#markInjected(newlyMarked.map(rule => rule.name));
+		}
 		const reminder = this.#buildToolReminder(ctx.toolCall.id);
 		return reminder ? { additionalContext: reminder } : undefined;
 	}
@@ -299,6 +319,7 @@ export class TtsrCoordinator {
 
 	cancelBridgedToolCall(toolCallId: string): void {
 		this.#perToolInjections.delete(toolCallId);
+		this.#pendingBlockedRules.delete(toolCallId);
 	}
 
 	#buildToolReminder(toolCallId: string): string | undefined {
@@ -491,16 +512,17 @@ export class TtsrCoordinator {
 		if (!injection) return;
 		const ruleNames = injection.rules.map(rule => rule.name);
 		const deliveryId = this.#reserveDeferredInjection(injection.rules);
+		const interjection: AgentMessage = {
+			role: "custom",
+			customType: "ttsr-injection",
+			content: injection.content,
+			display: false,
+			details: { rules: ruleNames, matched: injection.matched, deliveryId },
+			attribution: "agent",
+			timestamp: Date.now(),
+		};
 		try {
-			this.#host.agent.followUp({
-				role: "custom",
-				customType: "ttsr-injection",
-				content: injection.content,
-				display: false,
-				details: { rules: ruleNames, matched: injection.matched, deliveryId },
-				attribution: "agent",
-				timestamp: Date.now(),
-			});
+			this.#host.deliverRuleInterjection(interjection);
 		} catch (error) {
 			this.#releaseDeferredReservation(deliveryId, ruleNames);
 			throw error;
