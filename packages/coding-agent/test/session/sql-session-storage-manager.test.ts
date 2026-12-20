@@ -270,4 +270,49 @@ describe("SessionManager + SqlSessionStorage (SQLite)", () => {
 		expect(await storage.readText(sessionFile)).toBe("sync\n");
 		await client.end();
 	});
+
+	it("moves the session row to the new path on moveTo", async () => {
+		// moveTo must go through the storage backend. A raw filesystem rename
+		// finds no file under SQL storage, so the row stays at the old path and
+		// the next resume reads the new path as missing or empty.
+		const client = new SQL("sqlite::memory:");
+		const storage = await SqlSessionStorage.create({ client });
+		const fromDir = virtualDir("/sessions/move-from");
+		const toDir = virtualDir("/sessions/move-to");
+
+		const manager = SessionManager.create("/cwd", fromDir, storage);
+		manager.appendMessage({
+			role: "assistant",
+			provider: "anthropic",
+			model: "claude-3-7-sonnet",
+			content: [{ type: "text", text: "moved" }],
+			usage: fakeUsage(10, 5),
+			api: "anthropic-messages",
+			stopReason: "stop",
+			timestamp: Date.now(),
+		});
+		await manager.flush();
+		await storage.drain();
+
+		const oldFile = manager.getSessionFile();
+		if (!oldFile) throw new Error("Expected session file");
+		expect(oldFile.startsWith(fromDir)).toBe(true);
+		const before = await storage.readText(oldFile);
+		expect(before.length).toBeGreaterThan(0);
+
+		await manager.moveTo("/other-cwd", toDir);
+
+		const newFile = manager.getSessionFile();
+		if (!newFile) throw new Error("Expected session file after move");
+		expect(newFile.startsWith(toDir)).toBe(true);
+		expect(await storage.exists(oldFile)).toBe(false);
+		const after = await storage.readText(newFile);
+		expect(after).toContain('"text":"moved"');
+		const header = JSON.parse(after.trim().split("\n")[1]);
+		expect(header.cwd).toBe("/other-cwd");
+		expect(header.previousSessionFiles).toEqual([oldFile]);
+
+		await manager.close();
+		await client.end();
+	});
 });
