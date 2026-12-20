@@ -131,12 +131,12 @@ For `source === "text"` or `source === "thinking"`:
 
 1. Matched rules are deduplicated into the coordinator's pending injections, with their matched excerpts.
 2. The assistant message completes normally. If it ends with `stopReason === "aborted"` or `"error"`, pending prose injections are cleared.
-3. At a successful `message_end`, the coordinator renders pending rules with `ttsr-interject.md` and queues a hidden runtime `custom` message through `agent.followUp()`:
-   - `customType: "ttsr-interjection"`
+3. At a successful `message_end`, the coordinator renders pending rules with `ttsr-interject.md` and queues a hidden runtime `custom` message on the step-boundary aside channel (`AgentSession.#irc.queueAside`):
+   - `customType: "ttsr-injection"`
    - `display: false`
    - `details: { rules, matched, deliveryId }`
-4. The coordinator schedules a continuation through the session's agent-continue scheduler with a 1 ms delay. The continuation is guarded by the prompt generation; if the assistant is still streaming when the scheduler checks, the queued message is already available to the running loop and the resume gate resolves; if no queued messages remain, the reservation is released.
-5. The resume gate is awaited by post-prompt recovery so `prompt()` settles only after the interjection continuation completes. A skipped or failed continuation releases the reservation.
+4. The running agent loop drains asides at its next work or stop boundary and appends the message to the same run; it does not abort or rewind the assistant message. The coordinator also schedules an agent-continue guard with a 1 ms delay. If the assistant is still streaming when the guard checks, the resume gate resolves; if the aside was already consumed and no queued messages remain, the deferred reservation is released.
+5. The resume gate is awaited by post-prompt recovery so `prompt()` settles only after the interjection is consumed or the continuation completes. A skipped or failed continuation releases the reservation.
 
 The interjection template payload is:
 
@@ -153,7 +153,7 @@ MUST comply:
 </system-reminder>
 ```
 
-The custom message is persisted as a `custom_message` entry whose `customType` is `ttsr-interjection`; its delivery reaches `message_end`, where the rule names are marked/persisted as `ttsr_injection`.
+The custom message is persisted as a `custom_message` entry whose `customType` is `ttsr-injection`; its delivery reaches `message_end`, where the rule names are marked/persisted as `ttsr_injection`.
 
 ## 5. Tool interjections
 
@@ -275,7 +275,7 @@ Current runtime wiring:
 
 - blocking tool interjections append a `ttsr_injection` entry when the tool call is blocked
 - passive tool interjections are marked in memory when bucketed, then persisted from `afterToolCall` (or the bridged-call postflight) when the reminder is delivered
-- prose interjections append a hidden `custom_message` with `customType: "ttsr-interjection"`, then mark/persist the rule names when that custom message reaches `message_end`
+- prose interjections append a hidden `custom_message` with `customType: "ttsr-injection"`, then mark/persist the rule names when that custom message reaches `message_end`
 - `createAgentSession()` restores `existingSession.injectedTtsrRules` into the manager
 
 Injected-rule suppression is therefore restored from the current branch path. Persistence stores names, not the original turn age: `restoreInjected()` records each restored rule at message count zero. In `repeatMode: "after-gap"`, a resumed rule becomes eligible after `repeatGap` newly completed turns, regardless of how many turns elapsed before reload; a resumed `repeatMode: "always"` rule likewise sits out the first turn after resume and is eligible from the second.
@@ -284,9 +284,9 @@ Injected-rule suppression is therefore restored from the current branch path. Pe
 
 ### Prose continuation vs. wake-up
 
-- A prose interjection never aborts the stream. Its matched response completes normally, the custom message is queued via `agent.followUp()`, and a continuation task is scheduled after 1 ms.
-- While the assistant is still streaming, the queued custom message joins the same run and no extra turn is started; when the response has finished, the scheduler continues the session so the message is consumed.
-- A stale continuation task (prompt generation changed, reservation released, no queued messages) releases its reservation and resolves the resume gate without starting a duplicate turn.
+- A prose interjection never aborts the stream. Its matched response completes normally, the custom message is queued on the aside channel, and an agent-continue guard is scheduled after 1 ms.
+- The running loop drains the aside at the next work or stop boundary, so the message joins the same run and no duplicate turn is started; the matched assistant message stays in conversation history.
+- A stale guard (prompt generation changed, reservation released, no queued messages) releases its reservation and resolves the resume gate without starting a duplicate turn.
 
 ### Multiple matches in the same stream window
 
@@ -327,7 +327,7 @@ A rule with `question` is judged: its natural-language question goes to the `jud
 
 - A yes-probability ≥ 0.7 flags the rule. Flagged rules pass through `TtsrManager.claim()`, which drops rules another verdict already claimed or that the repeat policy blocks, and marks the rest injected in memory; one rule flagged by several outputs is therefore delivered once.
 - Verdicts arriving after a session replacement (`/new`, session switch) are dropped.
-- Survivors emit `ttsr_triggered` and are rendered with `ttsr-warning.md` into a hidden `ttsr-interjection` custom message (`details.rules`), sent with `deliverAs: "aside"`: mid-run it joins the next step without interrupting (a running interruptible `wait` ends); on an idle session it starts a turn. Its `message_end` persists the `ttsr_injection` entry.
+- Survivors emit `ttsr_triggered` and are rendered with `ttsr-warning.md` into a hidden `ttsr-injection` custom message (`details.rules`), sent with `deliverAs: "aside"`: mid-run it joins the next step without interrupting (a running interruptible `wait` ends); on an idle session it starts a turn. Its `message_end` persists the `ttsr_injection` entry.
 - The session's `onBeforeYield` hook awaits in-flight judgments (up to 5 s) before the agent loop drains asides and stops, so a warning about the final reply or last tool call lands in the same run. Later verdicts still arrive as asides.
 - Judge failures (no credentials, timeouts, parse errors) are logged and deliver nothing.
 
