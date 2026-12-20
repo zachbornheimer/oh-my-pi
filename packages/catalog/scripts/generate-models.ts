@@ -113,6 +113,7 @@ const STATIC_SEED_COMPLETE_PROVIDERS = new Set([
 	"coralbricks",
 	"coralbricks-subscription",
 	"vercel-token-pass",
+	"openrouter-embeddings",
 	"local",
 ]);
 
