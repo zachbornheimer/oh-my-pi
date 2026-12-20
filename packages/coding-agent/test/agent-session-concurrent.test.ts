@@ -1126,6 +1126,81 @@ describe("AgentSession TTSR resume gate", () => {
 		});
 	});
 
+	it("interjects a prose rule violation into the next model request after tool calls", async () => {
+		collapseSchedulerSettleDelays();
+		const model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
+		const ttsrManager = new TtsrManager({
+			enabled: true,
+			contextMode: "discard",
+			interruptMode: "always",
+			repeatMode: "once",
+			repeatGap: 10,
+		});
+		ttsrManager.addRule(testRule);
+		const execute = vi.fn(async () => ({ content: [{ type: "text" as const, text: "work done" }], details: {} }));
+		const tools: AgentTool[] = [
+			{ name: "mock_work", label: "Work", description: "Work", parameters: type({ value: "string" }), execute },
+		];
+		const toolCall: ToolCall = {
+			type: "toolCall",
+			id: "call_work",
+			name: "mock_work",
+			arguments: { value: "go" },
+		};
+		const requests: AgentMessage[][] = [];
+		let streamCallCount = 0;
+		const agent = new Agent({
+			getApiKey: () => "test-key",
+			initialState: { model, systemPrompt: ["Test"], tools },
+			streamFn: (_model, context) => {
+				streamCallCount++;
+				requests.push([...context.messages]);
+				const stream = new AssistantMessageEventStream();
+				if (streamCallCount === 1) {
+					queueMicrotask(() => {
+						const violation = "let val = result.unwrap(";
+						const textPartial = makeMsg(violation);
+						const partial = {
+							...textPartial,
+							content: [
+								{ type: "text" as const, text: violation },
+								toolCall,
+							],
+							stopReason: "toolUse" as const,
+						};
+						stream.push({ type: "start", partial: makeMsg("") });
+						stream.push({ type: "text_delta", contentIndex: 0, delta: violation, partial: textPartial });
+						stream.push({ type: "toolcall_end", contentIndex: 1, toolCall, partial });
+						stream.push({ type: "done", reason: "toolUse", message: partial });
+					});
+				} else {
+					pushContinuationStream(stream, () => {});
+				}
+				return stream;
+			},
+		});
+		session = new AgentSession({
+			agent,
+			sessionManager: SessionManager.inMemory(),
+			settings: Settings.isolated(),
+			modelRegistry: sharedModelRegistry,
+			ttsrManager,
+		});
+
+		await session.prompt("Do the work");
+
+		expect(execute).toHaveBeenCalledTimes(1);
+		expect(streamCallCount).toBe(2);
+		expect(agent.state.messages.some(message => message.role === "assistant" && message.stopReason === "aborted")).toBe(false);
+		const nextRequest = requests[1];
+		expect(nextRequest).toBeDefined();
+		const interjection = nextRequest?.find(
+			message => message.role === "custom" && message.customType === "ttsr-injection",
+		);
+		if (interjection?.role !== "custom") throw new Error("Expected the interjection in the next model request");
+		expect(JSON.stringify(interjection.content)).toContain("MUST comply");
+	});
+
 	it("blocks only the matching tool and continues after sibling tools run", async () => {
 		const model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
 		const ttsrManager = new TtsrManager({ enabled: true, interruptMode: "always", repeatMode: "once" });
@@ -1139,6 +1214,7 @@ describe("AgentSession TTSR resume gate", () => {
 		const calls: ToolCall[] = [
 			{ type: "toolCall", id: "safe", name: "innocent", arguments: { snippet: "safe" } },
 			{ type: "toolCall", id: "matched", name: "mock_edit", arguments: { snippet: "let val = result.unwrap(" } },
+			{ type: "toolCall", id: "matched-second", name: "mock_edit", arguments: { snippet: "other.unwrap()" } },
 		];
 		let requests = 0;
 		const agent = new Agent({
@@ -1171,9 +1247,12 @@ describe("AgentSession TTSR resume gate", () => {
 		expect(requests).toBe(2);
 		const results = agent.state.messages.filter(message => message.role === "toolResult");
 		expect(results.find(message => message.toolCallId === "safe")?.isError).toBeFalsy();
-		const blocked = results.find(message => message.toolCallId === "matched");
-		expect(blocked?.isError).toBe(true);
-		expect(JSON.stringify(blocked?.content)).toContain("Do not use .unwrap()");
+		const blocked = results.filter(
+			message => message.toolCallId === "matched" || message.toolCallId === "matched-second",
+		);
+		expect(blocked).toHaveLength(2);
+		expect(blocked.every(message => message.isError)).toBe(true);
+		expect(blocked.every(message => JSON.stringify(message.content).includes("Do not use .unwrap()"))).toBe(true);
 		expect(agent.state.messages.some(message => message.role === "assistant" && message.stopReason === "aborted")).toBe(false);
 	});
 	it("does not join text across an assistant message boundary while a message_start handler stalls", async () => {
