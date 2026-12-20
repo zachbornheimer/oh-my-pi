@@ -1,7 +1,8 @@
 /**
- * `find` modes. One tool, three engines, chosen by which arguments the call
+ * `find` modes. One tool, four engines, chosen by which arguments the call
  * supplies:
  *
+ * - `path` `session://` -> sessions: past conversations and their resume command.
  * - `query`            -> semantic: the judged cascade ({@link runCascade}).
  * - `pattern`          -> content: exact regex over file contents ({@link ContentSearch}).
  * - `glob` / `path` only -> names: exact file/directory matching ({@link NameSearch}).
@@ -13,6 +14,7 @@
 import { type } from "@oh-my-pi/omptype";
 import { ToolError } from "@oh-my-pi/pi-tui/tools/tool-errors";
 import { hasGlobPathChars } from "../path-utils";
+import { isSessionScope } from "./sessions";
 import type { GrepToolInput } from "./content-search";
 import type { GlobToolInput } from "./name-search";
 
@@ -31,16 +33,19 @@ export const findSchema = type({
 
 export type FindToolInput = typeof findSchema.infer;
 
-export type FindMode = "semantic" | "content" | "names";
+export type FindMode = "semantic" | "content" | "names" | "sessions";
 
 /** Arguments each mode reads; any other supplied argument is refused rather than silently dropped. */
 const MODE_ARGUMENTS: Record<FindMode, Partial<Record<keyof FindToolInput, true>>> = {
+	sessions: { query: true, grep_keywords: true, path: true },
 	semantic: { query: true, grep_keywords: true, path: true },
 	content: { pattern: true, glob: true, path: true, case: true, gitignore: true, skip: true },
 	names: { glob: true, path: true, hidden: true, gitignore: true, limit: true },
 };
 
 const MODE_PURPOSE: Record<FindMode, string> = {
+	sessions:
+		"`path` `session://` + `query`: a past session and its `omp --resume <id>`. Put a named time in the URL (`session://?since=yesterday`)",
 	semantic: "`query` (+ `grep_keywords`, `path`): judged search by description; can miss, takes seconds",
 	content: "`pattern` (+ `glob`, `path`, `case`, `gitignore`, `skip`): exact regex over file contents",
 	names: "`glob` or `path` alone (+ `hidden`, `gitignore`, `limit`): exact file and directory names, also lists a directory",
@@ -50,6 +55,7 @@ const present = (value: unknown): boolean => value !== undefined && (typeof valu
 
 /** The mode a call's arguments point at; never throws, so approval can classify a call before it is validated. */
 export function inferFindMode(params: FindToolInput): FindMode {
+	if (isSessionScope(params.path)) return "sessions";
 	if (present(params.query)) return "semantic";
 	if (present(params.pattern)) return "content";
 	return present(params.glob) || present(params.path) ? "names" : "semantic";
@@ -61,6 +67,28 @@ export function resolveFindMode(params: FindToolInput): FindMode {
 	const hasPattern = present(params.pattern);
 	const hasGlob = present(params.glob);
 
+	if (isSessionScope(params.path)) {
+		if (hasPattern || hasGlob) {
+			throw new ToolError(
+				"`path` `session://` searches past sessions and cannot be combined with `pattern` or `glob`. Pass `query` describing the session, and a time in the URL (`session://?since=yesterday`) when one is named.",
+			);
+		}
+		if (!hasQuery) {
+			throw new ToolError(
+				'`path` `session://` needs `query` describing the past session. Example: `query` "unifying memory and tooling, controlling deepseek", `path` "session://?since=yesterday".',
+			);
+		}
+		const allowed = MODE_ARGUMENTS.sessions;
+		const stray = (Object.keys(params) as Array<keyof FindToolInput>).filter(
+			key => params[key] !== undefined && !(key in allowed),
+		);
+		if (stray.length > 0) {
+			throw new ToolError(
+				`${stray.map(key => `\`${key}\``).join(", ")} do${stray.length === 1 ? "es" : ""} not apply to sessions mode and would be ignored. This call is sessions mode: ${MODE_PURPOSE.sessions}.`,
+			);
+		}
+		return "sessions";
+	}
 	if (hasQuery && (hasPattern || hasGlob)) {
 		throw new ToolError(
 			"`query` cannot be combined with `pattern` or `glob`: `query` is a judged search that can miss, while `pattern` and `glob` are exact and unjudged, so mixing them would give an answer of unknown completeness. " +

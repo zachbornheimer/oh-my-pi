@@ -6,7 +6,7 @@
  */
 import * as path from "node:path";
 import type { AgentTool, AgentToolContext, AgentToolResult, AgentToolUpdateCallback } from "@oh-my-pi/pi-agent-core";
-import type { FindAnyDetails, FindToolDetails } from "@oh-my-pi/pi-tui/tools/find";
+import type { FindAnyDetails, FindSessionsDetails, FindToolDetails } from "@oh-my-pi/pi-tui/tools/find";
 import { ToolError } from "@oh-my-pi/pi-tui/tools/tool-errors";
 import { formatBytes, formatDuration, formatNumber } from "@oh-my-pi/pi-utils";
 import { sessionResolveContext } from "../../internal-urls/context";
@@ -46,6 +46,7 @@ import {
 import { NameSearch } from "./name-search";
 import { rankedHeat } from "./passages";
 import { resolveSearchRoot } from "./tree";
+import { formatSessionSearch, isSessionScope, searchPastSessions } from "./sessions";
 
 import { cfgFindEnabled, cfgFindHitThreshold } from "../settings";
 
@@ -91,24 +92,26 @@ export function isFindEnabled(session: ToolSession): boolean {
 export interface FindToolOptions {
 	content?: ContentSearchOptions;
 }
-/** Unified search: judged semantic search, exact content search and exact name matching behind one tool; {@link resolveFindMode} picks the engine. */
+/** Unified file and past-session search; {@link resolveFindMode} picks the engine. */
 export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 	readonly name = "find";
-	readonly approval = (args: unknown) => {
+	readonly approval = (args: unknown): import("@oh-my-pi/pi-agent-core").ToolTier => {
 		const params = (args ?? {}) as FindToolInput;
+		if (isSessionScope(params.path)) return "read";
 		return searchPathTier({ path: scopeWithGlob(params.path, params.glob) });
 	};
 	/** `always-ask-cached` keys: whatever the engine this call routes to would key. */
 	readonly approvalCacheTargets = (args: unknown): readonly string[] | undefined => {
 		const params = (args ?? {}) as FindToolInput;
 		const mode = inferFindMode(params);
+		if (mode === "sessions") return undefined;
 		if (mode === "content") return this.#content.approvalCacheTargets(contentParams(params));
 		if (mode === "names") return this.#names.approvalCacheTargets(nameParams(params));
 		return searchApprovalCacheTargets(params.path ? [params.path] : [], this.session.cwd, entry => entry);
 	};
 	readonly loadMode = "essential";
 	readonly label = "Find";
-	readonly summary = "Search files: by description (judged), by regex over contents, or by name/glob";
+	readonly summary = "Search files by description, contents or name, or find a past session and its resume command";
 	readonly description = findDescription;
 	readonly parameters = findSchema;
 	readonly strict = true;
@@ -132,6 +135,7 @@ export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 		context?: AgentToolContext,
 	): Promise<AgentToolResult<FindAnyDetails>> {
 		const mode = resolveFindMode(params);
+		if (mode === "sessions") return this.#executeSessions(params, signal);
 		if (mode === "content") {
 			const result = await this.#content.execute(toolCallId, contentParams(params), signal, undefined, context);
 			return { ...result, details: result.details && { ...result.details, mode } };
@@ -143,6 +147,24 @@ export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 		return this.#executeSemantic(toolCallId, params, signal, onUpdate);
 	}
 
+	async #executeSessions(params: FindToolInput, signal?: AbortSignal): Promise<AgentToolResult<FindSessionsDetails>> {
+		const query = params.query!.trim();
+		try {
+			const result = await searchPastSessions({
+				path: params.path!,
+				query,
+				extraTerms: params.grep_keywords,
+				excludeId: this.session.getSessionId?.() ?? undefined,
+				signal,
+			});
+			return toolResult<FindSessionsDetails>({ mode: "sessions", query, ...result })
+				.text(formatSessionSearch(query, result))
+				.done();
+		} catch (error) {
+			signal?.throwIfAborted();
+			throw new ToolError(error instanceof Error ? error.message : String(error));
+		}
+	}
 	async #executeSemantic(
 		toolCallId: string,
 		params: FindToolInput,
