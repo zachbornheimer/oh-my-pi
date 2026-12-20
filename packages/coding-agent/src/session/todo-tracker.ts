@@ -130,6 +130,9 @@ export class TodoTracker {
 
 	/** Replaces todo phases with a defensive clone. */
 	setPhases(phases: TodoPhase[]): void {
+		if (this.#reminderAwaitingProgress && !Bun.deepEquals(this.#phases, phases)) {
+			this.#reminderAwaitingProgress = false;
+		}
 		this.#phases = this.#clonePhases(phases);
 		// Every state write lands here — the native tool, a Cursor sync, or a
 		// bridged call — so the nudge budget re-arms on the progress it
@@ -163,7 +166,6 @@ export class TodoTracker {
 		} else if (!isError && MUTATING_TOOLS[toolName]) {
 			this.#mutationsSinceLastTouch++;
 		}
-		this.#reminderAwaitingProgress = false;
 	}
 
 	/** Detects whether a successful todo result came from an init operation. */
