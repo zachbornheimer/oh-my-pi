@@ -3256,9 +3256,22 @@ pub struct AdvisorInfo {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StopObligation {
+	/// Extension path of the stop hook that raised it.
+	pub issuer: String,
+	pub id: String,
+	/// `paused`: no model turn can discharge it right now; still owed.
+	pub status: StopObligationStatus,
+	pub detail: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionState {
 	#[serde(rename = "sessionId")]
 	pub session_id: String,
+	/// Required work stop hooks still hold. Non-empty means the run is NOT complete even when idle; only the issuing hook or an explicit user cancel clears it.
+	#[serde(rename = "stopObligations", default, skip_serializing_if = "Option::is_none")]
+	pub stop_obligations: Option<Vec<StopObligation>>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub model: Option<ModelInfo>,
 	#[serde(rename = "thinkingLevel", default, skip_serializing_if = "Option::is_none")]
@@ -3648,6 +3661,21 @@ pub struct SessionAiu {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PaidRouteSpend {
+	pub calls: i64,
+	pub cost: f64,
+	/// Calls and dollars per pay-per-token provider.
+	#[serde(rename = "byProvider")]
+	pub by_provider: BTreeMap<String, PaidRouteProviderSpend>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PaidRouteProviderSpend {
+	pub calls: i64,
+	pub cost: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionStats {
 	#[serde(rename = "sessionId")]
 	pub session_id: String,
@@ -3677,6 +3705,9 @@ pub struct SessionStats {
 	pub aiu: Option<SessionAiu>,
 	#[serde(rename = "routedModels", default, skip_serializing_if = "Option::is_none")]
 	pub routed_models: Option<BTreeMap<String, f64>>,
+	/// Calls and dollars the session spent on pay-per-token routes; absent when it made none.
+	#[serde(rename = "paidRoutes", default, skip_serializing_if = "Option::is_none")]
+	pub paid_routes: Option<PaidRouteSpend>,
 	/// Failed edits by the engine's `errorKind`.
 	#[serde(rename = "editRejections", default, skip_serializing_if = "Option::is_none")]
 	pub edit_rejections: Option<BTreeMap<String, f64>>,
@@ -4045,6 +4076,13 @@ pub struct AgentStartEvent {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IncompleteAssistantMessage {
+	pub kind: LitAssistantMessageRejected,
+	pub reason: String,
+	pub message: AssistantMessage,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AgentEndEvent {
 	/// Messages of the run; an oversized frame drops a prefix already delivered by `message_end` (see `messageCount`).
 	pub messages: Vec<AgentMessage>,
@@ -4060,6 +4098,9 @@ pub struct AgentEndEvent {
 	/// Non-terminal end whose only possible resume is a background-job result.
 	#[serde(rename = "awaitingAsyncWork", default, skip_serializing_if = "Option::is_none")]
 	pub awaiting_async_work: Option<bool>,
+	/// Required finalized-answer review failed; the answer was not published.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub incomplete: Option<IncompleteAssistantMessage>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub telemetry: Option<Map<String, Value>>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4307,6 +4348,9 @@ pub struct NoticeEvent {
 	pub message: String,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub source: Option<String>,
+	/// Retained UI notice identity; an empty message clears only this key. Replayed when a mode subscribes.
+	#[serde(rename = "persistentKey", default, skip_serializing_if = "Option::is_none")]
+	pub persistent_key: Option<String>,
 }
 
 /// The effective thinking level changed.
@@ -6439,6 +6483,24 @@ impl<'de> Deserialize<'de> for LitCompleted {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum StopObligationStatus {
+	#[serde(rename = "pending")]
+	Pending,
+	#[serde(rename = "paused")]
+	Paused,
+}
+
+impl StopObligationStatus {
+	/// Wire value.
+	pub fn as_str(self) -> &'static str {
+		match self {
+			Self::Pending => "pending",
+			Self::Paused => "paused",
+		}
+	}
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum LogoutAccountType {
 	#[serde(rename = "api_key")]
 	ApiKey,
@@ -6452,6 +6514,27 @@ impl LogoutAccountType {
 		match self {
 			Self::ApiKey => "api_key",
 			Self::Oauth => "oauth",
+		}
+	}
+}
+
+/// The constant `"assistant_message_rejected"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct LitAssistantMessageRejected;
+
+impl Serialize for LitAssistantMessageRejected {
+	fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+		serializer.serialize_str("assistant_message_rejected")
+	}
+}
+
+impl<'de> Deserialize<'de> for LitAssistantMessageRejected {
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		let value = Value::deserialize(deserializer)?;
+		if value.as_str() == Some("assistant_message_rejected") {
+			Ok(Self)
+		} else {
+			Err(D::Error::custom(format!("expected \"assistant_message_rejected\", got {value}")))
 		}
 	}
 }
