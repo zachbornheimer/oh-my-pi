@@ -2797,6 +2797,19 @@ export function vercelAiGatewayModelManagerOptions(config?: ProviderConfig): Mod
 	});
 }
 
+/**
+ * Vercel Token Pass: the restricted key is only valid for Token Pass models, so
+ * never discover the metered Gateway catalog. The authored seed is the roster.
+ */
+export function vercelTokenPassModelManagerOptions(config?: ProviderConfig): ModelManagerOptions<"openai-completions"> {
+	const gatewayUrl = (config?.baseUrl?.trim() || "https://ai-gateway.vercel.sh").replace(/\/+$/, "");
+	const baseUrl = gatewayUrl === "" || gatewayUrl.endsWith("/v1") ? gatewayUrl : `${gatewayUrl}/v1`;
+	return {
+		providerId: "vercel-token-pass",
+		staticModels: seedModels<"openai-completions">("vercel-token-pass").map(model => ({ ...model, baseUrl })),
+	};
+}
+
 function kimiSupportsReasoning(entry: OpenAICompatibleModelRecord, modelId: string): boolean {
 	const thinkingType = entry.supports_thinking_type;
 	if (thinkingType === "only" || thinkingType === "both") return true;
