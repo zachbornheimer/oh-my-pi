@@ -204,6 +204,14 @@ export interface NativeTaskResult {
 export interface ToolSession {
 	/** Current working directory */
 	cwd: string;
+	/**
+	 * The session's extension runner, when one is bound. `read` reads registered schemes from it so
+	 * its description and path field name them. Optional: tests and tool construction before the
+	 * runner exists advertise no extension schemes.
+	 */
+	extensionRunner?: {
+		getLoadedExtensions(): ReadonlyArray<{ readSchemes?: ReadonlyArray<{ scheme: string; description: string }> }>;
+	};
 	/** Child checkout selected for this cwd at the last system-prompt build. Never starts discovery. */
 	getActiveRepoRoot?: () => string | undefined;
 	/** Dispatch directly through this session's native TaskTool instance. */
