@@ -2773,11 +2773,47 @@
 			],
 			"description": "One configured advisor: its name, runtime status, and resolved model."
 		},
+		"StopObligation": {
+			"type": "object",
+			"properties": {
+				"issuer": {
+					"type": "string",
+					"description": "Extension path of the stop hook that raised it."
+				},
+				"id": {
+					"type": "string"
+				},
+				"status": {
+					"enum": [
+						"pending",
+						"paused"
+					],
+					"type": "string",
+					"description": "`paused`: no model turn can discharge it right now; still owed."
+				},
+				"detail": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"issuer",
+				"id",
+				"status",
+				"detail"
+			]
+		},
 		"SessionState": {
 			"type": "object",
 			"properties": {
 				"sessionId": {
 					"type": "string"
+				},
+				"stopObligations": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/StopObligation"
+					},
+					"description": "Required work stop hooks still hold. Non-empty means the run is NOT complete even when idle; only the issuing hook or an explicit user cancel clears it."
 				},
 				"model": {
 					"$ref": "#/$defs/ModelInfo"
@@ -3572,6 +3608,45 @@
 				"unknownCalls"
 			]
 		},
+		"PaidRouteSpend": {
+			"type": "object",
+			"properties": {
+				"calls": {
+					"type": "integer"
+				},
+				"cost": {
+					"type": "number"
+				},
+				"byProvider": {
+					"type": "object",
+					"properties": {},
+					"additionalProperties": {
+						"$ref": "#/$defs/PaidRouteProviderSpend"
+					},
+					"description": "Calls and dollars per pay-per-token provider."
+				}
+			},
+			"required": [
+				"calls",
+				"cost",
+				"byProvider"
+			]
+		},
+		"PaidRouteProviderSpend": {
+			"type": "object",
+			"properties": {
+				"calls": {
+					"type": "integer"
+				},
+				"cost": {
+					"type": "number"
+				}
+			},
+			"required": [
+				"calls",
+				"cost"
+			]
+		},
 		"SessionStats": {
 			"type": "object",
 			"properties": {
@@ -3622,6 +3697,10 @@
 					"additionalProperties": {
 						"type": "number"
 					}
+				},
+				"paidRoutes": {
+					"$ref": "#/$defs/PaidRouteSpend",
+					"description": "Calls and dollars the session spent on pay-per-token routes; absent when it made none."
 				},
 				"editRejections": {
 					"type": "object",
@@ -4166,6 +4245,25 @@
 				"type"
 			]
 		},
+		"IncompleteAssistantMessage": {
+			"type": "object",
+			"properties": {
+				"kind": {
+					"const": "assistant_message_rejected"
+				},
+				"reason": {
+					"type": "string"
+				},
+				"message": {
+					"$ref": "#/$defs/AssistantMessage"
+				}
+			},
+			"required": [
+				"kind",
+				"reason",
+				"message"
+			]
+		},
 		"AgentEndEvent": {
 			"type": "object",
 			"properties": {
@@ -4194,6 +4292,10 @@
 				"awaitingAsyncWork": {
 					"type": "boolean",
 					"description": "Non-terminal end whose only possible resume is a background-job result."
+				},
+				"incomplete": {
+					"$ref": "#/$defs/IncompleteAssistantMessage",
+					"description": "Required finalized-answer review failed; the answer was not published."
 				},
 				"telemetry": {
 					"type": "object",
@@ -4826,6 +4928,10 @@
 				},
 				"source": {
 					"type": "string"
+				},
+				"persistentKey": {
+					"type": "string",
+					"description": "Retained UI notice identity; an empty message clears only this key. Replayed when a mode subscribes."
 				}
 			},
 			"required": [

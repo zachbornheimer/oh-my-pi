@@ -3,12 +3,24 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Final, Literal, Mapping, NotRequired, Sequence, TypeAlias, TypedDict, cast
+from typing import (
+    Final,
+    Literal,
+    NotRequired,
+    TypeAlias,
+    TypedDict,
+    cast,
+)
 
 from ._extension_ui import ExtensionUiRequestMixin
 from ._wire_runtime import (
+    Decoder,
+    JsonObject,
+    JsonValue,
+    UnknownNotification,
     array,
     decode_bool,
     decode_float,
@@ -16,12 +28,9 @@ from ._wire_runtime import (
     decode_json,
     decode_json_object,
     decode_str,
-    Decoder,
     defaulted,
     dispatch,
     expect_object,
-    JsonObject,
-    JsonValue,
     literal,
     nullable,
     open_record,
@@ -30,9 +39,7 @@ from ._wire_runtime import (
     record,
     required,
     scalar_or_array,
-    UnknownNotification,
 )
-
 
 Attribution: TypeAlias = Literal["user", "agent"]
 """Who initiated a message, for billing and attribution."""
@@ -687,8 +694,20 @@ class AdvisorInfo:
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
+class StopObligation:
+    issuer: str
+    """Extension path of the stop hook that raised it."""
+    id: str
+    status: Literal["pending", "paused"]
+    """`paused`: no model turn can discharge it right now; still owed."""
+    detail: str
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
 class SessionState:
     session_id: str
+    stop_obligations: tuple[StopObligation, ...] | None = None
+    """Required work stop hooks still hold. Non-empty means the run is NOT complete even when idle; only the issuing hook or an explicit user cancel clears it."""
     model: ModelInfo | None = None
     thinking_level: ThinkingLevel | None = None
     configured_thinking_level: ConfiguredThinkingLevel | None = None
@@ -979,6 +998,20 @@ class SessionAiu:
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
+class PaidRouteSpend:
+    calls: int
+    cost: float
+    by_provider: dict[str, PaidRouteProviderSpend]
+    """Calls and dollars per pay-per-token provider."""
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
+class PaidRouteProviderSpend:
+    calls: int
+    cost: float
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
 class SessionStats:
     session_id: str
     user_messages: int
@@ -996,6 +1029,8 @@ class SessionStats:
     aiu: SessionAiu | None = None
     """Server-reported AI credits of the session and its subagent tree."""
     routed_models: dict[str, float] | None = None
+    paid_routes: PaidRouteSpend | None = None
+    """Calls and dollars the session spent on pay-per-token routes; absent when it made none."""
     edit_rejections: dict[str, float] | None = None
     """Failed edits by the engine's `errorKind`."""
     context_usage: ContextUsage | None = None
@@ -1158,6 +1193,13 @@ class AgentStartEvent:
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
+class IncompleteAssistantMessage:
+    kind: Literal["assistant_message_rejected"] = "assistant_message_rejected"
+    reason: str
+    message: AssistantMessage
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
 class AgentEndEvent:
     type: Literal["agent_end"] = "agent_end"
     messages: tuple[AgentMessage, ...]
@@ -1170,6 +1212,8 @@ class AgentEndEvent:
     """The agent finished its turn and resumes only for queued input or background-job results."""
     awaiting_async_work: bool | None = None
     """Non-terminal end whose only possible resume is a background-job result."""
+    incomplete: IncompleteAssistantMessage | None = None
+    """Required finalized-answer review failed; the answer was not published."""
     telemetry: JsonObject | None = None
     coverage: JsonObject | None = None
 
@@ -1413,6 +1457,8 @@ class NoticeEvent:
     level: NotifyType
     message: str
     source: str | None = None
+    persistent_key: str | None = None
+    """Retained UI notice identity; an empty message clears only this key. Replayed when a mode subscribes."""
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -2285,10 +2331,21 @@ def parse_advisor_info(value: object, path: str = "AdvisorInfo") -> AdvisorInfo:
     )
 
 
+def parse_stop_obligation(value: object, path: str = "StopObligation") -> StopObligation:
+    payload = expect_object(value, path)
+    return StopObligation(
+        issuer=required(payload, "issuer", decode_str, path),
+        id=required(payload, "id", decode_str, path),
+        status=required(payload, "status", cast('Decoder[Literal["pending", "paused"]]', literal(frozenset({"pending", "paused"}))), path),
+        detail=required(payload, "detail", decode_str, path),
+    )
+
+
 def parse_session_state(value: object, path: str = "SessionState") -> SessionState:
     payload = expect_object(value, path)
     return SessionState(
         session_id=required(payload, "sessionId", decode_str, path),
+        stop_obligations=optional(payload, "stopObligations", array(parse_stop_obligation), path),
         model=optional(payload, "model", parse_model_info, path),
         thinking_level=optional(payload, "thinkingLevel", _decode_thinking_level, path),
         configured_thinking_level=optional(payload, "configuredThinkingLevel", _decode_configured_thinking_level, path),
@@ -2569,6 +2626,23 @@ def parse_session_aiu(value: object, path: str = "SessionAiu") -> SessionAiu:
     )
 
 
+def parse_paid_route_spend(value: object, path: str = "PaidRouteSpend") -> PaidRouteSpend:
+    payload = expect_object(value, path)
+    return PaidRouteSpend(
+        calls=required(payload, "calls", decode_int, path),
+        cost=required(payload, "cost", decode_float, path),
+        by_provider=required(payload, "byProvider", record(parse_paid_route_provider_spend), path),
+    )
+
+
+def parse_paid_route_provider_spend(value: object, path: str = "PaidRouteProviderSpend") -> PaidRouteProviderSpend:
+    payload = expect_object(value, path)
+    return PaidRouteProviderSpend(
+        calls=required(payload, "calls", decode_int, path),
+        cost=required(payload, "cost", decode_float, path),
+    )
+
+
 def parse_session_stats(value: object, path: str = "SessionStats") -> SessionStats:
     payload = expect_object(value, path)
     return SessionStats(
@@ -2586,6 +2660,7 @@ def parse_session_stats(value: object, path: str = "SessionStats") -> SessionSta
         tokens_missing_calls=optional(payload, "tokensMissingCalls", decode_int, path),
         aiu=optional(payload, "aiu", parse_session_aiu, path),
         routed_models=optional(payload, "routedModels", record(decode_float), path),
+        paid_routes=optional(payload, "paidRoutes", parse_paid_route_spend, path),
         edit_rejections=optional(payload, "editRejections", record(decode_float), path),
         context_usage=optional(payload, "contextUsage", parse_context_usage, path),
     )
@@ -2764,6 +2839,15 @@ def parse_agent_start_event(value: object, path: str = "AgentStartEvent") -> Age
     )
 
 
+def parse_incomplete_assistant_message(value: object, path: str = "IncompleteAssistantMessage") -> IncompleteAssistantMessage:
+    payload = expect_object(value, path)
+    required(payload, "kind", cast('Decoder[Literal["assistant_message_rejected"]]', literal(frozenset({"assistant_message_rejected"}))), path)
+    return IncompleteAssistantMessage(
+        reason=required(payload, "reason", decode_str, path),
+        message=required(payload, "message", parse_assistant_message, path),
+    )
+
+
 def parse_agent_end_event(value: object, path: str = "AgentEndEvent") -> AgentEndEvent:
     payload = expect_object(value, path)
     required(payload, "type", cast('Decoder[Literal["agent_end"]]', literal(frozenset({"agent_end"}))), path)
@@ -2773,6 +2857,7 @@ def parse_agent_end_event(value: object, path: str = "AgentEndEvent") -> AgentEn
         is_terminal=optional(payload, "isTerminal", decode_bool, path),
         yielded=optional(payload, "yielded", decode_bool, path),
         awaiting_async_work=optional(payload, "awaitingAsyncWork", decode_bool, path),
+        incomplete=optional(payload, "incomplete", parse_incomplete_assistant_message, path),
         telemetry=optional(payload, "telemetry", decode_json_object, path),
         coverage=optional(payload, "coverage", decode_json_object, path),
     )
@@ -3057,6 +3142,7 @@ def parse_notice_event(value: object, path: str = "NoticeEvent") -> NoticeEvent:
         level=required(payload, "level", _decode_notify_type, path),
         message=required(payload, "message", decode_str, path),
         source=optional(payload, "source", decode_str, path),
+        persistent_key=optional(payload, "persistentKey", decode_str, path),
     )
 
 
@@ -4566,6 +4652,7 @@ __all__ = [
     "HostToolDefinition",
     "HostUriSchemeDefinition",
     "ImageContent",
+    "IncompleteAssistantMessage",
     "InputUiRequest",
     "InterruptMode",
     "IrcMessageEvent",
@@ -4604,6 +4691,8 @@ __all__ = [
     "NotifyUiRequest",
     "OpenSessionResult",
     "OpenUrlUiRequest",
+    "PaidRouteProviderSpend",
+    "PaidRouteSpend",
     "ParentIrc",
     "PromoteQueuedMessageResult",
     "PromptAck",
@@ -4644,6 +4733,7 @@ __all__ = [
     "SlashCommandSource",
     "SlashSubcommand",
     "SlowModeScope",
+    "StopObligation",
     "StopReason",
     "StreamingBehavior",
     "SubagentEvent",
@@ -4771,6 +4861,7 @@ __all__ = [
     "parse_host_tool_definition",
     "parse_host_uri_scheme_definition",
     "parse_image_content",
+    "parse_incomplete_assistant_message",
     "parse_input_ui_request",
     "parse_irc_message_event",
     "parse_line_range",
@@ -4804,6 +4895,8 @@ __all__ = [
     "parse_notify_ui_request",
     "parse_open_session_result",
     "parse_open_url_ui_request",
+    "parse_paid_route_provider_spend",
+    "parse_paid_route_spend",
     "parse_parent_irc",
     "parse_promote_queued_message_result",
     "parse_prompt_ack",
@@ -4838,6 +4931,7 @@ __all__ = [
     "parse_shell_fork_outcome",
     "parse_slash_command_input",
     "parse_slash_subcommand",
+    "parse_stop_obligation",
     "parse_subagent_event",
     "parse_subagent_event_payload",
     "parse_subagent_lifecycle_event",
