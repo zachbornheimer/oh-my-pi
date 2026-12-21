@@ -764,6 +764,7 @@ import {
 	cfgPrewalkInto,
 	cfgProvidersCacheWarming,
 	cfgProvidersCacheRetention,
+	cfgRetryFallbackChains,
 	configuredCacheRetention,
 	cfgRetryModelFallback,
 	cfgRetryUsageAwareFallback,
@@ -18536,6 +18537,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			const targetModelStrings = getRestorableSessionModels(
 				sessionContext.models,
 				this.sessionManager.getLastModelChangeRole(),
+				cfgRetryFallbackChains.get(this.settings),
+				this.sessionManager.getLastModelChangeRole({ skipEphemeral: true }),
 			);
 			let targetModel = explicitModel;
 			let modelFallbackWarning: string | undefined;
