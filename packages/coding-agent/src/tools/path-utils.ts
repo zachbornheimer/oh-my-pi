@@ -1478,9 +1478,11 @@ export async function missingPathRecovery(
 	signal?: AbortSignal,
 ): Promise<string | undefined> {
 	if (missing.includes("://")) return undefined;
-	const suffix = await findUniqueWorkspaceSuffix(missing, cwd, signal);
+	// A `~` path is home-anchored, never a workspace suffix; resolving it against cwd would name `<cwd>/~/…` and list the cwd.
+	const homeAnchored = expandTilde(missing) !== missing;
+	const suffix = homeAnchored ? null : await findUniqueWorkspaceSuffix(missing, cwd, signal);
 	if (suffix) return `Did you mean \`${suffix.displayPath}\`?`;
-	let existing = path.resolve(cwd, missing);
+	let existing = path.resolve(cwd, expandTilde(missing));
 	const walked: string[] = [];
 	while (existing !== path.dirname(existing)) {
 		try {
