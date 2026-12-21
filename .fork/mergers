@@ -1,0 +1,10 @@
+# Three-way merge commands for files git cannot merge by itself: path<TAB>command.
+packages/catalog/src/models.json	bun packages/catalog/scripts/merge-model-catalog.ts
+# Compiled from compat/rules by the gen:compat generator after the last merge: keep the current side.
+packages/catalog/src/compat/rules.json	true
+# Written whole by the gen:rpc generator after the last merge: keep the current side.
+packages/coding-agent/src/modes/rpc/wire/rpc-wire.schema.json	true
+packages/coding-agent/src/modes/rpc/wire/rpc-wire.generated.ts	true
+sdk/python/omp-rpc/src/omp_rpc/_wire.py	true
+sdk/rust/omp-rpc/src/wire.rs	true
+sdk/go/omp-rpc/wire.go	true

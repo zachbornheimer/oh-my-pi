@@ -1,6 +1,7 @@
 # Topic branches carried in every build, merged in this order onto the quarantined upstream base.
 # Original topics remain available; safe topics retain their fork-only changes without importing young upstream.
 fix/catalog-generated-merge
+fix/catalog-model-merge-driver
 feat/goal-park-guard-2cdc756
 feat/extension-ctx-restart-source-88c8dc4
 fix/skip-underscore-extension-files
@@ -65,8 +66,7 @@ local/relay-zys-14514-7e832a6659
 feat/quota-aware-fallback
 fix/format-acp-tool-approvals
 feat/openscale-provider
-feat/vercel-ai-gateway-jev-systemone
-fix/ttsr-prose-resume
+local/vercel-jev-systemone-seed
 feat/vercel-embeddings
 feat/transactional-config-reload
 feat/vercel-embeddings-catalog
@@ -78,8 +78,9 @@ fix/todo-reminder-progress
 feat/vercel-token-pass
 fix/token-pass-provider-format
 feat/openrouter-embeddings-provider
-zab/a8cf5e38
 fix/startup-index-statement-timeout
+fix/sql-session-move-to
 
 fix/ttsr-interject
 feat/read-extension-schemes-v2
+fix/catalog-compile-compat-without-natives
