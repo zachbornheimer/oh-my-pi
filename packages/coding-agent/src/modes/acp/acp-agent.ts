@@ -2859,7 +2859,7 @@ export class AcpAgent implements Agent {
 			try {
 				if (!model) logger.warn("ACP could not find the pre-plan model of a reopened session", { identity });
 				else if (routedModelsAreEqual(session.model, model)) session.setThinkingLevel(thinkingLevel);
-				else await session.setModelTemporary(model, thinkingLevel);
+				else await session.setModelTemporary(model, thinkingLevel, { explicit: false });
 			} catch (error) {
 				// Keep the session loadable when the pre-plan model lost its credentials.
 				logger.warn("ACP could not restore the pre-plan model of a reopened session", { identity, error });
@@ -2911,14 +2911,14 @@ export class AcpAgent implements Agent {
 			if (transition.kind === "thinking") {
 				session.setThinkingLevel(transition.thinkingLevel);
 			} else if (transition.kind === "apply") {
-				await session.setModelTemporary(transition.model, transition.thinkingLevel);
+				await session.setModelTemporary(transition.model, transition.thinkingLevel, { explicit: false });
 			}
 		} else if (record.prePlanModel) {
 			const { model, thinkingLevel } = record.prePlanModel;
 			if (routedModelsAreEqual(session.model, model)) {
 				session.setThinkingLevel(thinkingLevel);
 			} else {
-				await session.setModelTemporary(model, thinkingLevel);
+				await session.setModelTemporary(model, thinkingLevel, { explicit: false });
 			}
 			record.prePlanModel = undefined;
 			// Restored: a later load must not restore this selection over the user's next choice.

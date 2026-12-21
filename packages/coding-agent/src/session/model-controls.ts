@@ -350,6 +350,7 @@ export class ModelControls {
 		// Identity, not object equality: the agent's resolver and metadata rebinds swap in refitted rows of the
 		// same model. Only a different model means another selection replaced this one during reconciliation.
 		const landed = routedModelsAreEqual(this.#model, targetModel);
+		const explicit = options?.explicit ?? (selection === "explicit" && !options?.prewalk && !options?.ephemeral);
 		if (landed) {
 			this.#host.sessionManager.appendModelChange(
 				formatModelStringWithRouting(targetModel),
@@ -358,6 +359,7 @@ export class ModelControls {
 					: options?.ephemeral
 						? EPHEMERAL_MODEL_CHANGE_ROLE
 						: TEMPORARY_MODEL_CHANGE_ROLE,
+				{ explicit },
 			);
 			this.#host.settings.getStorage()?.recordModelUsage(`${targetModel.provider}/${targetModel.id}`);
 		}
@@ -399,7 +401,7 @@ export class ModelControls {
 			const level =
 				change.thinkingLevel ??
 				(selection.explicitThinkingLevel ? selection.thinkingLevel : change.defaultThinkingLevel);
-			if (!(await this.setModelTemporary(selection.model, level, undefined, "explicit", isCurrent))) {
+			if (!(await this.setModelTemporary(selection.model, level, { explicit: false }, "explicit", isCurrent))) {
 				throw new Error("Agent model change was superseded.");
 			}
 			return;
@@ -512,7 +514,9 @@ export class ModelControls {
 		this.#host.modelRegistry.clearSuppressedSelector(formatModelStringWithRouting(next.model));
 		this.#host.clearActiveRetryFallback();
 		await this.#host.setModelWithProviderSessionReset(next.model);
-		this.#host.sessionManager.appendModelChange(formatModelStringWithRouting(next.model));
+		this.#host.sessionManager.appendModelChange(formatModelStringWithRouting(next.model), undefined, {
+			explicit: true,
+		});
 		this.#host.settings.getStorage()?.recordModelUsage(`${next.model.provider}/${next.model.id}`);
 
 		// Apply the scoped model's configured thinking level, preserving auto.
@@ -542,7 +546,9 @@ export class ModelControls {
 		this.#host.modelRegistry.clearSuppressedSelector(formatModelStringWithRouting(nextModel));
 		this.#host.clearActiveRetryFallback();
 		await this.#host.setModelWithProviderSessionReset(nextModel);
-		this.#host.sessionManager.appendModelChange(formatModelStringWithRouting(nextModel));
+		this.#host.sessionManager.appendModelChange(formatModelStringWithRouting(nextModel), undefined, {
+			explicit: true,
+		});
 		this.#host.settings.getStorage()?.recordModelUsage(`${nextModel.provider}/${nextModel.id}`);
 		// Re-apply the current thinking level (or auto) for the newly selected model
 		this.#reapplyThinkingLevel();

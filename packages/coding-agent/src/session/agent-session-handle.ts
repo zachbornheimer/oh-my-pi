@@ -297,6 +297,8 @@ export function isAgentViewSession(session: AgentSessionHandle): session is Agen
 export interface TemporaryModelOptions {
 	ephemeral?: boolean;
 	speed?: ModelSpeed;
+	/** True when the user picked this exact model, so retry fallback must not replace it. Defaults to the selection kind. */
+	explicit?: boolean;
 }
 
 /** Extra surface the TUI reads on a focused subagent (`ctx.viewSession`). */
