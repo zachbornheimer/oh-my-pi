@@ -3958,6 +3958,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		);
 		// A dialog waits for the user, not the agent: the session lets the display sleep while one is open.
 		const trackUserWait: UserWaitTracker = dialog => (hasSession ? session.waitForUser(dialog) : dialog());
+		toolSession.extensionRunner = extensionRunner;
 		extensionRunner.setUserWaitTracker(trackUserWait);
 
 		credentialDisabledTarget = extensionRunner;
@@ -4674,6 +4675,10 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				outReplies: outRepliesActive(settings, tuiTranscript),
 				crossInstanceAgents: cfgTaskCrossInstance.get(settings),
 				evalPreludes: toolSession.getAdvertisedEvalPreludes?.(),
+				readSchemes: toolSession.extensionRunner
+					?.getLoadedExtensions()
+					.flatMap(extension => extension.readSchemes ?? [])
+					.filter((entry): entry is { scheme: string; description: string } => entry !== undefined),
 				model: getActiveModelString(),
 				includeModelInPrompt: cfgIncludeModelInPrompt.get(settings),
 				personality: agentKind === "sub" ? "none" : cfgPersonality.get(settings),

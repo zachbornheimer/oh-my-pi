@@ -900,8 +900,20 @@ function isMediaQuestionTarget(readPath: string): boolean {
 // Maximum image file size (20MB) - larger images will be rejected to prevent OOM during serialization
 const MAX_IMAGE_SIZE = MAX_IMAGE_INPUT_BYTES;
 
+/** One line naming every extension `read` scheme this session registered, or "" when none did. */
+function readSchemeAdvertisement(session: ToolSession): string {
+	const schemes =
+		session.extensionRunner
+			?.getLoadedExtensions()
+			.flatMap(extension => extension.readSchemes ?? [])
+			.filter((entry): entry is { scheme: string; description: string } => entry !== undefined) ?? [];
+	return schemes.map(entry => `${entry.scheme}:// (${entry.description})`).join("; ");
+}
+
 const readSchema = type({
-	path: type("string").describe("Local path, internal URI, or URL; selectors inline."),
+	path: type("string").describe(
+		"Local path, internal URI, or URL; selectors inline. Extension schemes are listed on the tool description.",
+	),
 });
 
 export type ReadToolInput = typeof readSchema.infer;
@@ -1316,6 +1328,17 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails> {
 		return prompt.render(readDescription, {
 			IS_HL_MODE: resolveFileDisplayMode(this.session).hashLines,
 			BINARY_VIEWS: cfgDisasmBackend.get(this.session.settings) !== undefined,
+			READ_SCHEMES: readSchemeAdvertisement(this.session),
+		});
+	}
+	/** Rebuilt per call so a scheme registered before this turn is named on the path field the model sees. */
+	get parameters(): typeof readSchema {
+		const schemes = readSchemeAdvertisement(this.session);
+		if (schemes.length === 0) return readSchema;
+		return type({
+			path: type("string").describe(
+				`Local path, internal URI, or URL; selectors inline. Also accepts: ${schemes}`,
+			),
 		});
 	}
 	/**
@@ -1333,8 +1356,6 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails> {
 				.join("\n"),
 		};
 	}
-	readonly parameters = readSchema;
-	readonly strict = true;
 
 	readonly speculation = {
 		finalized: {
