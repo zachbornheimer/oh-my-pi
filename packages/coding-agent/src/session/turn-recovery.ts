@@ -2434,8 +2434,7 @@ export class TurnRecovery {
 				const model = resolved.model ?? this.#host.modelRegistry.find(next.provider, next.id);
 				if (!model || tried.has(formatModelStringWithRouting(model))) continue;
 				if (acceptsModel && !acceptsModel(model)) continue;
-				const ceiling = this.#host.thinkingLevelCeiling(model);
-				if (ceiling !== undefined && !modelSupportsEffortCeiling(model, ceiling)) continue;
+				if (!this.#admitsEffortCeiling(model)) continue;
 				// A side request judges its own frozen context; the live parent context
 				// (and its provider usage) describe a different request.
 				if (fitsContext ? !(await fitsContext(model)) : !this.#host.contextFitsModel(model)) continue;
@@ -2453,12 +2452,18 @@ export class TurnRecovery {
 						: (next.thinkingLevel ?? current.thinkingLevel);
 				const thinkingLevel = resolveThinkingLevelForModel(
 					model,
-					clampThinkingLevelToCeiling(model, requested, ceiling),
+					clampThinkingLevelToCeiling(model, requested, this.#host.thinkingLevelCeiling(model)),
 				);
 				return { model, thinkingLevel, pinnedRole: current.pinnedRole ?? role };
 			}
 		}
 		return undefined;
+	}
+
+	/** Whether `model` can run at or below its own per-session effort ceiling; no ceiling admits every model. */
+	#admitsEffortCeiling(model: Model): boolean {
+		const ceiling = this.#host.thinkingLevelCeiling(model);
+		return ceiling === undefined || modelSupportsEffortCeiling(model, ceiling);
 	}
 
 	async #maybeApplyUsageAwareFallback(signal: AbortSignal, confirmer?: UsageFallbackConfirmer): Promise<boolean> {
@@ -2593,14 +2598,10 @@ export class TurnRecovery {
 		for (const role of this.retryFallbackChainKeys(currentSelector, currentModel)) {
 			const { ordered: ranked, probes } = await this.#rankByUsage(
 				this.findRetryFallbackCandidates(role, currentSelector, currentModel),
-				model => {
-					const ceiling = this.#host.thinkingLevelCeiling(model);
-					return (
-						this.#host.modelRegistry.hasConfiguredAuth(model) &&
-						(ceiling === undefined || modelSupportsEffortCeiling(model, ceiling)) &&
-						this.#host.contextFitsModel(model)
-					);
-				},
+				model =>
+					this.#host.modelRegistry.hasConfiguredAuth(model) &&
+					this.#admitsEffortCeiling(model) &&
+					this.#host.contextFitsModel(model),
 				signal,
 			);
 			if (stale()) return undefined;
@@ -2610,8 +2611,7 @@ export class TurnRecovery {
 				const candidateModel = resolved.model ?? this.#host.modelRegistry.find(candidate.provider, candidate.id);
 				if (!candidateModel || !this.#host.modelRegistry.hasConfiguredAuth(candidateModel)) continue;
 				if (cfgOffline.get(this.#host.settings) && candidateModel.provider !== currentModel.provider) continue;
-				const ceiling = this.#host.thinkingLevelCeiling(candidateModel);
-				if (ceiling !== undefined && !modelSupportsEffortCeiling(candidateModel, ceiling)) continue;
+				if (!this.#admitsEffortCeiling(candidateModel)) continue;
 				// Skip a candidate whose window cannot hold the live context so we
 				// never switch onto an oversized request (issue #8065).
 				if (!this.#host.contextFitsModel(candidateModel)) continue;
@@ -2889,14 +2889,10 @@ export class TurnRecovery {
 		for (const role of this.retryFallbackChainKeys(currentSelector)) {
 			const { ordered: rankedSelectors } = await this.#rankByUsage(
 				this.findRetryFallbackCandidates(role, currentSelector, undefined, options),
-				model => {
-					const ceiling = this.#host.thinkingLevelCeiling(model);
-					return (
-						options?.excludeProvider !== model.provider &&
-						(ceiling === undefined || modelSupportsEffortCeiling(model, ceiling)) &&
-						this.#host.contextFitsModel(model, options?.preserveFailedTurn ? undefined : failedMessage)
-					);
-				},
+				model =>
+					options?.excludeProvider !== model.provider &&
+					this.#admitsEffortCeiling(model) &&
+					this.#host.contextFitsModel(model, options?.preserveFailedTurn ? undefined : failedMessage),
 			);
 			for (const selector of rankedSelectors) {
 				if (this.isRetryFallbackSelectorSuppressed(selector)) continue;
@@ -2969,8 +2965,7 @@ export class TurnRecovery {
 				}
 				// A candidate whose effort floor exceeds the per-spawn ceiling would be
 				// clamped UP past the cap by its model floor — skip it entirely.
-				const ceiling = this.#host.thinkingLevelCeiling(candidate);
-				if (ceiling !== undefined && !modelSupportsEffortCeiling(candidate, ceiling)) continue;
+				if (!this.#admitsEffortCeiling(candidate)) continue;
 				// Skip a candidate whose window cannot hold the retry context. The
 				// failed assistant is excluded only when retry removes it; preserved
 				// unexecuted-tool turns remain part of the request (issue #8065).

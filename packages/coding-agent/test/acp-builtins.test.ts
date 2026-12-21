@@ -67,6 +67,8 @@ function createRuntime() {
 		// A typed title passes through uncarded; a bare /rename has nothing to generate from.
 		renameTitle: async (title?: string) => title || null,
 		_todoPhases: [] as TodoPhase[],
+		stopObligationState: { records: [], cancelled: [], settled: [] },
+		recheckStopObligations: async () => ({ kind: "settled" as const, result: undefined }),
 		dispose: async () => {},
 		setTitleSystemPrompt: () => {},
 		refreshSkillsAndCommands: async () => {},
@@ -149,6 +151,8 @@ interface Fake {
 		isStreaming: boolean;
 		model: FakeModel | undefined;
 		_todoPhases: TodoPhase[];
+		stopObligationState: { records: unknown[]; cancelled: unknown[]; settled: unknown[] };
+		recheckStopObligations: () => Promise<{ kind: "settled" | "blocked" | "paused"; detail?: string }>;
 		exportToHtml(): Promise<string>;
 		compact(): Promise<void>;
 	};
@@ -237,6 +241,27 @@ const outputCases: Array<{ cmd: string; failed?: boolean; out: Array<string | Re
 	{ cmd: "/todo expand", failed: true, out: ["interactive HUD"] },
 	{ cmd: "/todo foobar", failed: true, out: ["Unknown /todo subcommand"] },
 	{ cmd: "/memory unknownverb", failed: true, out: ["Usage: /memory"] },
+	{ cmd: "/obligations", out: ["0 outstanding · 0 satisfied · 0 waived"] },
+	{
+		cmd: "/obligations recheck",
+		out: ["Recheck passed: no stop obligations remain.", "0 outstanding · 0 satisfied · 0 waived"],
+	},
+	{ cmd: "/obligations recheck extra", failed: true, out: ["Usage: /obligations [cancel [id] | recheck]"] },
+	{
+		cmd: "/obligations recheck",
+		setup: t => {
+			t.session.recheckStopObligations = async () => ({ kind: "paused", detail: "review still unavailable" });
+		},
+		out: ["Recheck did not clear the obligation: review still unavailable", "0 outstanding"],
+	},
+	{
+		cmd: "/obligations recheck",
+		setup: t => {
+			t.session.recheckStopObligations = async () => ({ kind: "blocked" });
+		},
+		out: ["Recheck did not clear the obligation: a stop hook still blocks."],
+	},
+	{ cmd: "/obligations cancel a b", failed: true, out: ["Usage: /obligations [cancel [id] | recheck]"] },
 	// Memory off is not an "off backend".
 	{ cmd: "/memory stats", out: ["Memory backend is off — there is nothing to show."] },
 	{ cmd: "/memory diagnose", out: ["Memory backend is off — there is nothing to show."] },
