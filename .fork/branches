@@ -83,4 +83,5 @@ fix/sql-session-move-to
 
 fix/ttsr-interject
 feat/read-extension-schemes-v2
+local/read-schemes-optional
 fix/catalog-compile-compat-without-natives
