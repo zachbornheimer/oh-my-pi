@@ -196,6 +196,19 @@ describe("stop obligations", () => {
 		expect(state().records[0]?.status).toBe("paused");
 	});
 
+	it("a pass cancelled while its hooks ran leaves the obligations as they were", async () => {
+		let script: HookScript = block(REVIEW_HOOK, "r", { id: "o", progress: "p" });
+		const { host, state } = createHost((pending, cancelled) => script(pending, cancelled), noAction);
+		await settleStopPass(host);
+		const owed = state();
+		expect(owed.records).toHaveLength(1);
+		// The runner reports a cancelled handler as a run with no error and no block.
+		script = () => ({ runs: [{ issuer: REVIEW_HOOK }] });
+		host.aborted = () => true;
+		expect((await settleStopPass(host, "recheck")).kind).toBe("paused");
+		expect((await settleStopPass(host)).kind).toBe("paused");
+		expect(state()).toBe(owed);
+	});
 	it("a manual recheck that still blocks counts no stop and runs no action, however often it is asked", async () => {
 		const claim = { id: "o", progress: "p1", action: { tool: "rewrite", args: {}, basis: "p1" } };
 		const { host, state } = createHost(block(REVIEW_HOOK, "r", claim), noAction);

@@ -27,6 +27,8 @@ export interface StopPassHost {
 	/** Required work the host itself knows is unfinished (a failed native task); never any hook's claim. */
 	openHolds?(): readonly HostStopHold[];
 	writeState(state: StopObligationState): void;
+	/** True once the pass was cancelled (the session aborted): what its hooks returned after that is no verdict. */
+	aborted?(): boolean;
 	/** One `session_stop` emission, reporting each handler's outcome through `onHandlerRun`. */
 	emit(
 		pending: readonly StopObligationView[],
@@ -59,6 +61,7 @@ export type StopPassOutcome =
  * Settle one stop: ask the hooks, apply who cleared / failed / blocked, and run a stuck obligation's
  * action. Loops only through action execution, which is attempted once per progress value, so it ends.
  * A `recheck` asks the same hooks and clears what they clear, but only observes what they still block.
+ * A pass the host cancelled changes nothing: the obligations stay as they were.
  */
 export async function settleStopPass(host: StopPassHost, mode: StopPassMode = "stop"): Promise<StopPassOutcome> {
 	const record = mode === "recheck" ? observeStopBlock : recordStopBlock;
@@ -77,6 +80,12 @@ export async function settleStopPass(host: StopPassHost, mode: StopPassMode = "s
 			state.cancelled.map(({ issuer, id, progress }) => ({ issuer, id, progress })),
 			run => runs.push(run),
 		);
+		if (host.aborted?.()) {
+			// A cancelled handler reports no block and no error, which would read as a clean run.
+			return state.records.length === 0
+				? { kind: "settled", result: undefined }
+				: { kind: "paused", detail: formatStopObligations(state.records) };
+		}
 		state = { ...state, cancelled: [] };
 
 		const blocked = result?.decision === "block";

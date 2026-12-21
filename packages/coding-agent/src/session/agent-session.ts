@@ -1508,6 +1508,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#nativeTaskStopRecheck = false;
 	/** The manual stop recheck in flight. It writes the obligation ledger, so a second recheck and a stop wait on it. */
 	#stopRecheck: Promise<void> | undefined;
+	/** Stops asking their hooks right now. They write the same ledger, so a manual recheck stays out until they finish. */
+	#stopPasses = 0;
 	#nativeTaskRefresh: Promise<void> | undefined;
 	#nativeTaskDispatches = 0;
 	#nativeTaskDispatchesSettled: PromiseWithResolvers<void> | undefined;
@@ -7161,15 +7163,15 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	/**
 	 * `/obligations recheck`: ask the stop checks again on the user's command, between turns. What they clear is
 	 * cleared; what they still block is only noted, since no model turn follows: nothing is counted, revived or acted
-	 * on. A session with a turn, a compaction or another recheck in flight is left untouched.
+	 * on. A session with a turn, a compaction or another stop check in flight is left untouched.
 	 */
 	async recheckStopObligations(): Promise<StopPassOutcome> {
 		const runner = this.#extensionRunner;
 		if (this.#agentKind === "sub" || !runner?.hasHandlers("session_stop")) {
 			return { kind: "paused", detail: "Stop checks are unavailable." };
 		}
-		if (this.#stopRecheck) {
-			return { kind: "paused", detail: "A stop recheck is already running; try again when it finishes." };
+		if (this.#stopRecheck || this.#stopPasses > 0) {
+			return { kind: "paused", detail: "A stop check is already running; try again when it finishes." };
 		}
 		if (this.isStreaming || this.isCompacting || this.#abortInProgress || this.#isDisposed) {
 			return {
@@ -7242,6 +7244,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		lastAssistantMessage: AssistantMessage | undefined,
 		mode: StopPassMode,
 	): Promise<StopPassOutcome> {
+		// One signal for the whole pass: an abort swaps the controller, and a pass it cancelled must stay cancelled.
+		const signal = this.#postPromptTasksAbortController.signal;
 		// Automatic stops observe the board, never retry a failed assignment. Its owner requests recovery explicitly.
 		for (const { spec, result } of this.#nativeTasks.values()) {
 			if (result.status !== "blocked") continue;
@@ -7251,6 +7255,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			readState: () => this.#readStopObligationState(),
 			openHolds: () => [...this.#hostStopHolds].flatMap(provide => provide()),
 			writeState: state => this.#writeStopObligationState(state),
+			aborted: () => signal.aborted,
 			emit: (pending, cancelled, onHandlerRun) =>
 				runner.emitSessionStop(
 					{
@@ -7262,7 +7267,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 						stop_hook_active: this.#sessionStopHookActive,
 						pending_obligations: pending,
 						cancelled_obligations: cancelled,
-						signal: this.#postPromptTasksAbortController.signal,
+						signal,
 					},
 					onHandlerRun,
 				),
@@ -7274,7 +7279,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					registeredBy: toolName => runner.getRegisteredTool(toolName)?.extensionPath,
 					findTool: toolName => this.getToolByName(toolName),
 					context: this.#stopActionToolContext?.(),
-					signal: this.#postPromptTasksAbortController.signal,
+					signal,
 					toolCallId: `stop-obligation-${Bun.randomUUIDv7()}`,
 				}),
 			notice: (level, message) => this.emitNotice(level, message, STOP_OBLIGATION_NOTICE_SOURCE),
@@ -7290,7 +7295,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		continuationAllowed = true,
 	): Promise<boolean> {
 		// A manual recheck in flight writes the same ledger: it finishes before this stop judges.
-		if (this.#stopRecheck) await this.#stopRecheck;
+		while (this.#stopRecheck) await this.#stopRecheck;
 		if (this.#abortInProgress || this.#isDisposed || this.#activeAgentPromptGeneration !== this.#promptGeneration) {
 			this.#resetSessionStopContinuationState();
 			return false;
@@ -7300,7 +7305,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			return false;
 		}
 		const generation = this.#promptGeneration;
-		const outcome = await this.#runStopPass(runner, messages, lastAssistantMessage, "stop");
+		let outcome: StopPassOutcome;
+		this.#stopPasses++;
+		try {
+			outcome = await this.#runStopPass(runner, messages, lastAssistantMessage, "stop");
+		} finally {
+			this.#stopPasses--;
+		}
 		if (this.#promptGeneration !== generation || this.#abortInProgress || this.#isDisposed) {
 			this.#resetSessionStopContinuationState();
 			return false;
