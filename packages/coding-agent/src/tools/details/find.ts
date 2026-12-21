@@ -73,6 +73,17 @@ export interface FindStats {
 	failures: string[];
 }
 
+/** A past-session lookup (`path` `session://`): sessions ranked by distinct query ideas matched in user prompts. */
+export interface FindSessionsDetails {
+	mode: "sessions";
+	query: string;
+	/** Searched time range; `label` is its display form. */
+	window: { sinceMs: number; untilMs: number; label: string };
+	hits: Array<{ id: string; resume: string; at: string; excerpt: string; matched: number; groups: number }>;
+	/** Why the ranking may be incomplete or empty. */
+	note?: string;
+	meta?: OutputMeta;
+}
 /** Display metadata for find tool results. */
 export interface FindToolDetails {
 	query: string;

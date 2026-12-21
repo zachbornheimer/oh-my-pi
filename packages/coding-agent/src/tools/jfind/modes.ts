@@ -1,6 +1,7 @@
 import { type } from "@oh-my-pi/omptype";
 import { ToolError } from "../tool-errors";
 import { hasGlobPathChars } from "../path-utils";
+import { isSessionScope } from "./sessions";
 import type { GrepToolInput } from "../grep";
 import type { GlobToolInput } from "../glob";
 
@@ -17,13 +18,16 @@ export const findSchema = type({
 	"skip?": type("number").or("null"),
 });
 export type FindToolInput = typeof findSchema.infer;
-export type FindMode = "semantic" | "content" | "names";
+export type FindMode = "sessions" | "semantic" | "content" | "names";
 const MODE_ARGUMENTS: Record<FindMode, Partial<Record<keyof FindToolInput, true>>> = {
+	sessions: { query: true, grep_keywords: true, path: true },
 	semantic: { query: true, grep_keywords: true, path: true },
 	content: { pattern: true, glob: true, path: true, case: true, gitignore: true, skip: true },
 	names: { glob: true, path: true, hidden: true, gitignore: true, limit: true },
 };
 const MODE_PURPOSE: Record<FindMode, string> = {
+	sessions:
+		"`path` `session://` + `query` (+ `grep_keywords`): a past session and its `omp --resume <id>`; a named time goes in the URL (`session://?since=yesterday`)",
 	semantic: "`query` (+ `grep_keywords`, `path`): judged search by description; can miss, takes seconds",
 	content: "`pattern` (+ `glob`, `path`, `case`, `gitignore`, `skip`): exact regex over file contents",
 	names: "`glob` or `path` alone (+ `hidden`, `gitignore`, `limit`): exact file and directory names, also lists a directory",
@@ -38,14 +42,19 @@ function isDefaultValued(key: keyof FindToolInput, value: unknown): boolean {
 	if (key === "grep_keywords") return Array.isArray(value) && value.length === 0;
 	return false;
 }
-/** Exact content search takes precedence over a simultaneous judged description. */
+/** A `session://` scope wins outright; otherwise exact content search takes precedence over a simultaneous judged description. */
 export function inferFindMode(params: FindToolInput): FindMode {
+	if (isSessionScope(params.path)) return "sessions";
 	if (present(params.pattern)) return "content";
 	if (present(params.query)) return "semantic";
 	return present(params.glob) || present(params.path) ? "names" : "semantic";
 }
 export function resolveFindCall(params: FindToolInput): { mode: FindMode; notes: string[] } {
 	const mode = inferFindMode(params);
+	if (mode === "sessions" && !present(params.query))
+		throw new ToolError(
+			'`path` `session://` needs `query` describing the past session. Example: `query` "unifying memory and tooling, controlling deepseek", `path` "session://?since=yesterday".',
+		);
 	if (mode === "semantic" && !present(params.query))
 		throw new ToolError(
 			"`find` needs a `query`, `pattern`, `glob` or `path`. " + Object.values(MODE_PURPOSE).join("\n"),

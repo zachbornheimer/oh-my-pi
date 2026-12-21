@@ -111,6 +111,19 @@ function paintFind(node: UiNode, cx: PaintContext): Block {
 			);
 		return { rows: [...rows, ...failures], heading };
 	}
+	if (term.sessions !== undefined) {
+		for (const session of term.sessions) {
+			rows.push(
+				truncate(
+					`  ${theme.fg("customMessageLabel", session.label)} ${theme.fg("dim", session.facts)}`,
+					cx.width,
+					"",
+				),
+			);
+			rows.push(...wrap(`    ${theme.fg("muted", replaceTabs(session.text))}`, cx.width));
+		}
+		return { rows, heading };
+	}
 	const items = node
 		.children()
 		.filter(child => (child.props() as { role?: string }).role === "omp.tool.find.hit")

@@ -1,7 +1,9 @@
-Search files three ways; the arguments select the engine:
+Search files three ways, or find a past session; the arguments select the engine:
+
+- `path` `session://` + `query`: a past omp session and its `omp --resume <id>` command. Use it whenever the user recalls earlier work or asks how to get back to it ("yesterday I had a session that…", "what's the resume command for…", "which session did…"). Put `query` in the user's own words. A named time goes in the URL: `session://?since=yesterday`, `?since=today`, `?since=7d`, `?since=2026-12-19`, optional `&until=YYYY-MM-DD` (exclusive); default is the last 14 days. Results are ranked by how many distinct ideas of the query a session's user prompts cover, so a paraphrase still matches. NEVER search session files or the session database with bash.
 
 - `pattern`: exact regex over file contents. Optional `glob` limits filenames, `path` scopes roots; `case`, `gitignore`, and `skip` page the exact results. Several terms belong in one alternation. Content results are complete for the reported scope.
 - `glob` alone or `path` alone: exact file/directory names, including directory listings. `hidden`, `gitignore`, and `limit` apply. Bare `*.ts` searches any depth; `dir/*.ts` searches only that directory.
 - `query` (+ `grep_keywords`, `path`): describe behavior to get judged files and line ranges. Requires a judge model; can miss and takes seconds. Use likely literal terms for `grep_keywords`, or `[]` when unsure. A timeout falls back to bounded literal keyword matches, explicitly marked unjudged.
 
-When both `pattern` and `query` are supplied, exact content search takes precedence and reports the unused query. Other arguments not applicable to the selected mode are reported. `;` separates roots and glob patterns; `!glob` excludes paths. Scope roots first. Use exact search for known symbols/strings and names search for known filenames.
+When both `pattern` and `query` are supplied, exact content search takes precedence and reports the unused query. Other arguments not applicable to the selected mode are reported. `;` separates roots and glob patterns; `!glob` excludes paths. Scope roots first. Use exact search for known symbols/strings and names search for known filenames. A `session://` path always selects the past-session lookup.

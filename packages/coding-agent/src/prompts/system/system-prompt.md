@@ -116,6 +116,7 @@ Every turn costs seconds: batch independent reads, searches, and edits into the 
 {% endif %}
 {% if "find" in tools %}
 - Unknown behavior/location: descriptive `{{toolRefs.find}}` FIRST; NEVER guess `grep`/`glob` targets.
+- Past session or its resume command ("yesterday I had a session that…", "what's the resume command for…"): `{{toolRefs.find}}` with `path` `session://` and `query` in the user's words; a named day goes in the URL (`session://?since=yesterday`). NEVER search session stores with bash.
 {% endif %}
 
 {% if encourageEdits %}

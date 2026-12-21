@@ -19,7 +19,7 @@ import {
 	scopeWithGlob,
 } from "./modes";
 import type { AgentTool, AgentToolResult, AgentToolUpdateCallback } from "@oh-my-pi/pi-agent-core";
-import type { FindToolDetails } from "../details/find";
+import type { FindSessionsDetails, FindToolDetails } from "../details/find";
 import { ToolError } from "../tool-errors";
 import { formatBytes, formatDuration, formatNumber } from "@oh-my-pi/pi-utils";
 import { sessionResolveContext } from "../../internal-urls/context";
@@ -46,6 +46,7 @@ import { cfgFindVerifyModel } from "../settings";
 import { toolResult } from "../tool-result";
 import { type CascadeResult, runCascade } from "./cascade";
 import { rankedHeat } from "./passages";
+import { formatSessionSearch, searchPastSessions } from "./sessions";
 import { resolveSearchRoot } from "./tree";
 
 import { cfgFindEnabled, cfgFindHitThreshold, cfgFindTimeoutMs } from "../settings";
@@ -57,7 +58,8 @@ export { findSchema, type FindToolInput };
 export type FindAnyDetails =
 	| FindToolDetails
 	| (GrepToolDetails & { mode: "content" })
-	| (GlobToolDetails & { mode: "names" });
+	| (GlobToolDetails & { mode: "names" })
+	| FindSessionsDetails;
 
 /** Line ranges shown per hit in the model-facing text, strongest first. */
 const RANGES_SHOWN = 3;
@@ -86,18 +88,21 @@ export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 	readonly name = "find";
 	readonly approval = (args: unknown) => {
 		const params = (args ?? {}) as FindToolInput;
+		if (inferFindMode(params) === "sessions") return "read";
 		return searchPathTier({ path: scopeWithGlob(params.path, params.glob) });
 	};
 	readonly approvalCacheTargets = (args: unknown): readonly string[] | undefined => {
 		const params = (args ?? {}) as FindToolInput;
 		const mode = inferFindMode(params);
+		if (mode === "sessions") return undefined;
 		if (mode === "content") return this.#content.approvalCacheTargets(contentParams(params));
 		if (mode === "names") return this.#names.approvalCacheTargets(nameParams(params));
 		return searchApprovalCacheTargets(params.path ? [params.path] : [], this.session.cwd, entry => entry);
 	};
 	readonly loadMode = "essential";
 	readonly label = "Find";
-	readonly summary = "Search files by description (judged), content regex, or name/glob";
+	readonly summary =
+		"Search files by description (judged), content regex, or name/glob; or find a past session and its resume command";
 	readonly description = findDescription;
 	readonly parameters = findSchema;
 	readonly strict = true;
@@ -161,7 +166,8 @@ export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 			}
 		}
 		let result: AgentToolResult<FindAnyDetails>;
-		if (mode === "content") {
+		if (mode === "sessions") result = await this.#executeSessions(params, signal);
+		else if (mode === "content") {
 			const run = await this.#content.execute(toolCallId, contentParams(params), signal);
 			result = { ...run, details: run.details && { ...run.details, mode } };
 		} else if (mode === "names") {
@@ -173,6 +179,24 @@ export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 			: result;
 	}
 
+	async #executeSessions(params: FindToolInput, signal?: AbortSignal): Promise<AgentToolResult<FindSessionsDetails>> {
+		const query = params.query!.trim();
+		try {
+			const result = await searchPastSessions({
+				path: params.path!,
+				query,
+				extraTerms: params.grep_keywords,
+				excludeId: this.session.getSessionId?.() ?? undefined,
+				signal,
+			});
+			return toolResult<FindSessionsDetails>({ mode: "sessions", query, ...result })
+				.text(formatSessionSearch(query, result))
+				.done();
+		} catch (error) {
+			signal?.throwIfAborted();
+			throw new ToolError(error instanceof Error ? error.message : String(error));
+		}
+	}
 	async #executeSemantic(
 		toolCallId: string,
 		params: FindToolInput,

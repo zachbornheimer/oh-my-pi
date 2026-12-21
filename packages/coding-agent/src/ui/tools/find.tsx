@@ -20,6 +20,7 @@ import { countText, inlineErrorView, pathSpans } from "./search-common";
 import { grepPresenter } from "./grep";
 import { globPresenter } from "./glob";
 import { contentParams, nameParams, inferFindMode, type FindToolInput } from "../../tools/jfind/modes";
+import type { FindSessionsDetails } from "../../tools/details/find";
 
 /** The args find shows. */
 export interface FindArgs {
@@ -106,6 +107,12 @@ export type FindTerm = {
 		readonly label: string;
 		readonly text: string;
 	}[];
+	/** Past sessions found, best first: the resume command, when and how well it matched, and the matching prompt. */
+	readonly sessions?: readonly {
+		readonly label: string;
+		readonly facts: string;
+		readonly text: string;
+	}[];
 	readonly error?: string;
 	/** The checkout hit paths are relative to: hits and passages link to their files. */
 	readonly cwd?: string;
@@ -182,6 +189,33 @@ function Hit(props: { readonly hit: FindHit; readonly cwd?: string; readonly ran
 	);
 }
 
+function sessionsView(args: FindArgs | undefined, details: FindSessionsDetails): ToolView {
+	const warnings = details.note ? [details.note] : [];
+	const facts = [countText(details.hits.length, "session"), details.window.label];
+	const sessions = details.hits.slice(0, COLLAPSED_HITS).map(hit => ({
+		label: hit.resume,
+		facts: `${hit.at} · ${hit.matched}/${hit.groups} ideas`,
+		text: hit.excerpt,
+	}));
+	return {
+		head: findHead(args?.query, [...facts, ...warnings.map((text): TspText => [{ s: "warning", t: text }])]),
+		...(sessions.length === 0 ? { tone: "warning" as const } : {}),
+		body: sessions.map(session => (
+			<col key={session.label} role="omp.tool.find.session" gap="xs">
+				<text spans={[{ t: session.label }, { s: "muted", t: ` · ${session.facts}` }]} wrap="word" />
+				<text spans={[{ s: "muted", t: session.text }]} wrap="word" />
+			</col>
+		)),
+		term: {
+			look: "find",
+			result: true,
+			query: details.query,
+			facts,
+			warnings,
+			...(sessions.length > 0 ? { sessions } : { empty: "No past session matched" }),
+		} satisfies FindTerm,
+	};
+}
 export const findPresenter: ToolPresenter<FindArgs, FindDetails> = {
 	inline: true,
 	merge: true,
@@ -203,6 +237,8 @@ export const findPresenter: ToolPresenter<FindArgs, FindDetails> = {
 			return grepPresenter.result?.(result, state, { ...mapped, skip: mapped.skip ?? undefined }) ?? callView(args);
 		}
 		if (mode === "names") return globPresenter.result?.(result, state, nameParams(params)) ?? callView(args);
+		if (mode === "sessions" && !result.isError && result.details?.hits)
+			return sessionsView(args, result.details as unknown as FindSessionsDetails);
 		const details = result.details;
 		if (result.isError) {
 			const message = resultText(result) || "Unknown error";

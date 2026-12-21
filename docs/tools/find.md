@@ -1,6 +1,6 @@
 # find
 
-> One search tool: exact regex over contents (`pattern`), exact filenames/directories (`glob` or `path`), or judged semantic search (`query`). Shown as `Find` in the UI.
+> One search tool: exact regex over contents (`pattern`), exact filenames/directories (`glob` or `path`), judged semantic search (`query`), or past-session lookup (`path` `session://` + `query`). Shown as `Find` in the UI.
 
 ## Source
 
@@ -44,6 +44,23 @@ Internal URLs are searched in place: the native listing and lexical scan and the
 
 Use `query` when the implementing behavior/location is unknown, `pattern` for known strings or symbols, and `glob` for known names. Scope a known subsystem and batch related terms. Semantic scores below about `0.4` are weak evidence: run exact content search before concluding absence. A deadline before any semantic result runs a bounded literal keyword fallback, marked unjudged.
 
+## Past sessions
+
+`path` starting with `session://` selects the session lookup in `packages/coding-agent/src/tools/jfind/sessions.ts`; it needs `query` and accepts `grep_keywords` as extra terms. It answers "which session was that, and how do I resume it".
+
+| URL                                           | Window                                                                                      |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `session://`                                  | `yesterday`, `today`, `last week` or a `YYYY-MM-DD` named in `query`; else the last 14 days |
+| `session://?since=yesterday` / `?since=today` | that calendar day in the host timezone                                                      |
+| `session://?since=7d` / `?since=last week`    | the last N days                                                                             |
+| `session://?since=2026-12-19`                 | from that date until now                                                                    |
+| `…&until=2026-12-20`                          | exclusive end date                                                                          |
+
+- Source: user prompts in the Neon session archive (`SESSIONS_DB_URL`, table `omp_archive_entries`); without that variable the call fails and names it. The running session is excluded.
+- Ranking: the query is split into distinctive words, each widened with a few paraphrases (`unifying` also matches `consolidat…`, `tooling` also `harness`). A session scores one point per distinct word any of its prompts covers, so repeating one word cannot outrank covering several. Ties go to the newer session. Pasted files and injected instructions do not count when the session has authored prompts.
+- Output: up to five lines of `omp --resume <id> · <time> · <matched>/<total> ideas` with the best-matching prompt excerpt. No match yields no resume command.
+- Bounds: 2000 prompts overall and 64 per session; reaching either adds a `Partial search` note. Statement timeout 15 s.
+- Approval tier is `read`; the call has no filesystem scope.
 ## Outputs
 
 - Single text block, strongest hit first:
