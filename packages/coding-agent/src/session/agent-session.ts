@@ -200,7 +200,7 @@ import type {
 import { emitSessionShutdownEvent, TOP_LEVEL_AGENT, UNAVAILABLE_ANNOTATIONS } from "../extensibility/extensions";
 import { extensionEventFromSessionEvent } from "../extensibility/extensions/lifecycle-mirror";
 import { runStopObligationAction } from "./stop-obligation-action";
-import { settleStopPass, type StopPassOutcome } from "./stop-obligation-pass";
+import { settleStopPass, type StopPassHost, type StopPassMode, type StopPassOutcome } from "./stop-obligation-pass";
 import {
 	cancelStopObligations,
 	EMPTY_STOP_OBLIGATION_STATE,
@@ -1506,6 +1506,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	readonly #nativeTasks = new Map<string, NativeTaskRegistration>();
 	#nativeTaskStopPending = false;
 	#nativeTaskStopRecheck = false;
+	/** The manual stop recheck in flight. It writes the obligation ledger, so a second recheck and a stop wait on it. */
+	#stopRecheck: Promise<void> | undefined;
 	#nativeTaskRefresh: Promise<void> | undefined;
 	#nativeTaskDispatches = 0;
 	#nativeTaskDispatchesSettled: PromiseWithResolvers<void> | undefined;
@@ -7157,36 +7159,43 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	}
 
 	/**
-	 * `/obligations recheck`: rerun the stop checks on the user's command. It asks the issuers exactly what the next
-	 * stop would and never starts a model turn; a session with a turn in flight is left untouched.
+	 * `/obligations recheck`: ask the stop checks again on the user's command, between turns. What they clear is
+	 * cleared; what they still block is only noted, since no model turn follows: nothing is counted, revived or acted
+	 * on. A session with a turn, a compaction or another recheck in flight is left untouched.
 	 */
 	async recheckStopObligations(): Promise<StopPassOutcome> {
 		const runner = this.#extensionRunner;
 		if (this.#agentKind === "sub" || !runner?.hasHandlers("session_stop")) {
 			return { kind: "paused", detail: "Stop checks are unavailable." };
 		}
-		if (
-			this.isStreaming ||
-			this.#abortInProgress ||
-			this.#isDisposed ||
-			this.#activeAgentPromptGeneration !== this.#promptGeneration
-		) {
+		if (this.#stopRecheck) {
+			return { kind: "paused", detail: "A stop recheck is already running; try again when it finishes." };
+		}
+		if (this.isStreaming || this.isCompacting || this.#abortInProgress || this.#isDisposed) {
 			return {
 				kind: "paused",
-				detail: "The stop recheck cannot run during an active turn; try again after the turn ends.",
+				detail:
+					"The stop recheck cannot run during an active turn or compaction; try again when the session is idle.",
 			};
 		}
 		const generation = this.#promptGeneration;
-		const outcome = await this.#runStopPass(
-			runner,
-			new AbortController().signal,
-			this.agent.state.messages,
-			this.getLastAssistantMessage(),
-		);
-		if (this.#promptGeneration !== generation || this.#abortInProgress || this.#isDisposed) {
-			return { kind: "paused", detail: "The session changed while the stop recheck ran; try again." };
+		const { promise, resolve } = Promise.withResolvers<void>();
+		this.#stopRecheck = promise;
+		try {
+			const outcome = await this.#runStopPass(
+				runner,
+				this.agent.state.messages,
+				this.getLastAssistantMessage(),
+				"recheck",
+			);
+			if (this.#promptGeneration !== generation || this.#abortInProgress || this.#isDisposed) {
+				return { kind: "paused", detail: "The session changed while the stop recheck ran; try again." };
+			}
+			return outcome;
+		} finally {
+			this.#stopRecheck = undefined;
+			resolve();
 		}
-		return outcome;
 	}
 
 	/**
@@ -7229,16 +7238,16 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	/** One issuer check, shared by a stop and `/obligations recheck`; it never starts a model turn itself. */
 	async #runStopPass(
 		runner: ExtensionRunner,
-		signal: AbortSignal,
 		messages: AgentMessage[],
 		lastAssistantMessage: AssistantMessage | undefined,
+		mode: StopPassMode,
 	): Promise<StopPassOutcome> {
 		// Automatic stops observe the board, never retry a failed assignment. Its owner requests recovery explicitly.
 		for (const { spec, result } of this.#nativeTasks.values()) {
 			if (result.status !== "blocked") continue;
 			await this.task(spec, { refresh: false });
 		}
-		return await settleStopPass({
+		const host: StopPassHost = {
 			readState: () => this.#readStopObligationState(),
 			openHolds: () => [...this.#hostStopHolds].flatMap(provide => provide()),
 			writeState: state => this.#writeStopObligationState(state),
@@ -7253,7 +7262,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 						stop_hook_active: this.#sessionStopHookActive,
 						pending_obligations: pending,
 						cancelled_obligations: cancelled,
-						signal,
+						signal: this.#postPromptTasksAbortController.signal,
 					},
 					onHandlerRun,
 				),
@@ -7265,11 +7274,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					registeredBy: toolName => runner.getRegisteredTool(toolName)?.extensionPath,
 					findTool: toolName => this.getToolByName(toolName),
 					context: this.#stopActionToolContext?.(),
-					signal,
+					signal: this.#postPromptTasksAbortController.signal,
 					toolCallId: `stop-obligation-${Bun.randomUUIDv7()}`,
 				}),
 			notice: (level, message) => this.emitNotice(level, message, STOP_OBLIGATION_NOTICE_SOURCE),
-		});
+		};
+		return await settleStopPass(host, mode);
 	}
 
 	/** @returns true when a hidden session_stop continuation turn was scheduled. */
@@ -7279,6 +7289,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		/** False when no model turn may follow (compaction blocked continuation): unfinished work then pauses. */
 		continuationAllowed = true,
 	): Promise<boolean> {
+		// A manual recheck in flight writes the same ledger: it finishes before this stop judges.
+		if (this.#stopRecheck) await this.#stopRecheck;
 		if (this.#abortInProgress || this.#isDisposed || this.#activeAgentPromptGeneration !== this.#promptGeneration) {
 			this.#resetSessionStopContinuationState();
 			return false;
@@ -7288,12 +7300,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			return false;
 		}
 		const generation = this.#promptGeneration;
-		const outcome = await this.#runStopPass(
-			runner,
-			this.#postPromptTasksAbortController.signal,
-			messages,
-			lastAssistantMessage,
-		);
+		const outcome = await this.#runStopPass(runner, messages, lastAssistantMessage, "stop");
 		if (this.#promptGeneration !== generation || this.#abortInProgress || this.#isDisposed) {
 			this.#resetSessionStopContinuationState();
 			return false;
@@ -7319,7 +7326,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			if (outcome.kind !== "settled") {
 				this.emitNotice(
 					"error",
-					`Required work is still pending and no further turn can run because the context could not be compacted (not a success). Run /obligations to review or cancel.`,
+					`Required work is still pending and no further turn can run because the context could not be compacted (not a success). Run /obligations to review, recheck or cancel.`,
 					STOP_OBLIGATION_NOTICE_SOURCE,
 				);
 			}

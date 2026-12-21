@@ -12,6 +12,7 @@ import {
 	type HostStopHold,
 	HOST_STOP_OBLIGATION_ISSUER,
 	LEGACY_BLOCK_OBLIGATION_ID,
+	observeStopBlock,
 	pauseIssuerObligations,
 	recordStopBlock,
 	reconcileHostHolds,
@@ -37,6 +38,11 @@ export interface StopPassHost {
 }
 
 /**
+ * - `stop`: a turn ended; a block counts against its obligation and may continue the turn or run an action.
+ * - `recheck`: the user asked between turns; no model turn follows, so a block is noted and counts nothing.
+ */
+export type StopPassMode = "stop" | "recheck";
+/**
  * - `settled`: no hook blocked and no obligation remains; the run may end.
  * - `blocked`: a hook blocked; the model must continue with the hook's reason.
  * - `held`: the host's own required work is unfinished; the model gets one more turn at it, then it pauses.
@@ -52,8 +58,10 @@ export type StopPassOutcome =
 /**
  * Settle one stop: ask the hooks, apply who cleared / failed / blocked, and run a stuck obligation's
  * action. Loops only through action execution, which is attempted once per progress value, so it ends.
+ * A `recheck` asks the same hooks and clears what they clear, but only observes what they still block.
  */
-export async function settleStopPass(host: StopPassHost): Promise<StopPassOutcome> {
+export async function settleStopPass(host: StopPassHost, mode: StopPassMode = "stop"): Promise<StopPassOutcome> {
+	const record = mode === "recheck" ? observeStopBlock : recordStopBlock;
 	for (;;) {
 		let state = host.readState();
 		const runs: StopHandlerRun[] = [];
@@ -92,7 +100,7 @@ export async function settleStopPass(host: StopPassHost): Promise<StopPassOutcom
 			// A runner that reports no handler runs cannot attribute blocks; their next clean pass clears them.
 			state = clearIssuerObligations(state, UNATTRIBUTED_STOP_ISSUER);
 			const holds = host.openHolds?.() ?? [];
-			const reconciled = reconcileHostHolds(state, holds);
+			const reconciled = reconcileHostHolds(state, holds, record);
 			state = reconciled.state;
 			host.writeState(state);
 			if (state.records.length === 0) return { kind: "settled", result };
@@ -110,7 +118,7 @@ export async function settleStopPass(host: StopPassHost): Promise<StopPassOutcom
 		const reason = result.reason ?? result.additionalContext ?? "";
 		// One block states the hook's whole judgment: its other obligations are no longer owed.
 		const held = { ...state, records: state.records.filter(r => r.issuer !== issuer || r.id === claim.id) };
-		const recorded = recordStopBlock(held, issuer, claim, reason);
+		const recorded = record(held, issuer, claim, reason);
 		host.writeState(recorded.state);
 		const { plan } = recorded;
 		if (plan.kind === "continue") return { kind: "blocked", result };

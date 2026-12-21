@@ -15,6 +15,7 @@ import {
 	EMPTY_STOP_OBLIGATION_STATE,
 	formatStopObligationListing,
 	MAX_STOP_OBLIGATION_SETTLEMENTS,
+	observeStopBlock,
 	parseStopObligationState,
 	reconcileHostHolds,
 	recordStopBlock,
@@ -189,10 +190,39 @@ describe("stop obligations", () => {
 			block(REVIEW_HOOK, "provider outage", { id: "design-review", unavailable: true }),
 			noAction,
 		);
-		expect((await settleStopPass(host)).kind).toBe("paused");
+		// The pause states the hook's reason alone, with nothing appended by the host.
+		expect(await settleStopPass(host)).toEqual({ kind: "paused", detail: "provider outage" });
+		expect(state().records[0]?.detail).toBe("provider outage");
 		expect(state().records[0]?.status).toBe("paused");
 	});
 
+	it("a manual recheck that still blocks counts no stop and runs no action, however often it is asked", async () => {
+		const claim = { id: "o", progress: "p1", action: { tool: "rewrite", args: {}, basis: "p1" } };
+		const { host, state } = createHost(block(REVIEW_HOOK, "r", claim), noAction);
+		expect((await settleStopPass(host)).kind).toBe("blocked");
+		const owed = state().records;
+		for (let ask = 0; ask < 4; ask++) expect((await settleStopPass(host, "recheck")).kind).toBe("blocked");
+		expect(state().records).toEqual(owed);
+	});
+
+	it("a manual recheck that still blocks leaves a paused obligation paused, not revived", async () => {
+		const { host, state } = createHost(block(REVIEW_HOOK, "r", { id: "o", progress: "p1" }), noAction);
+		for (let stop = 0; stop < 3; stop++) await settleStopPass(host);
+		expect(state().records.map(record => [record.status, record.stops])).toEqual([["paused", 3]]);
+		expect(await settleStopPass(host, "recheck")).toEqual({ kind: "paused", detail: "r" });
+		expect(state().records.map(record => [record.status, record.stops])).toEqual([["paused", 3]]);
+	});
+
+	it("a manual recheck notes a host hold without counting it", () => {
+		const hold: HostStopHold = { id: "task", progress: "p", detail: "task failed" };
+		const counted = reconcileHostHolds(EMPTY_STOP_OBLIGATION_STATE, [hold]);
+		const observed = reconcileHostHolds(counted.state, [hold], observeStopBlock);
+		expect(observed.state.records).toEqual(counted.state.records);
+		// First seen at a recheck, it waits for the next turn instead of claiming one.
+		const fresh = reconcileHostHolds(EMPTY_STOP_OBLIGATION_STATE, [hold], observeStopBlock);
+		expect(fresh.state.records.map(record => [record.status, record.stops])).toEqual([["paused", 0]]);
+		expect(fresh.pause).toBe("task failed");
+	});
 	it("a hook that throws while it holds an obligation pauses it; its error is not clearance", async () => {
 		const first = createHost(block(REVIEW_HOOK, "r"), noAction);
 		await settleStopPass(first.host);

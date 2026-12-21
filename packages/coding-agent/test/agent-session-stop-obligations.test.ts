@@ -150,4 +150,35 @@ describe("AgentSession stop obligations", () => {
 		expect(session?.stopObligations).toEqual([]);
 		expect(mock.calls).toHaveLength(calls);
 	});
+
+	it("rechecks after an idle abort, and a recheck that still blocks leaves the obligation as it was", async () => {
+		const { mock, stops } = createSession(10, refuse);
+		await session?.prompt("do the thing");
+		await session?.waitForIdle();
+		const owed = session?.stopObligations.map(record => [record.status, record.stops]);
+		expect(owed).toEqual([["paused", 3]]);
+		// `/compact`, `/new` and Esc all abort; with no turn running that must not lock the recheck out.
+		await session?.abort();
+		const calls = mock.calls.length;
+		const asked = stops();
+		const outcome = await session?.recheckStopObligations();
+		expect(outcome).toEqual({ kind: "paused", detail: "rewrite ops.ts: required" });
+		expect(stops()).toBe(asked + 1);
+		expect(session?.stopObligations.map(record => [record.status, record.stops])).toEqual(owed);
+		expect(mock.calls).toHaveLength(calls);
+	});
+
+	it("runs one recheck at a time", async () => {
+		const { stops } = createSession(10, refuse);
+		await session?.prompt("do the thing");
+		await session?.waitForIdle();
+		const asked = stops();
+		const [first, second] = await Promise.all([session?.recheckStopObligations(), session?.recheckStopObligations()]);
+		expect(first).toEqual({ kind: "paused", detail: "rewrite ops.ts: required" });
+		expect(second).toEqual({
+			kind: "paused",
+			detail: "A stop recheck is already running; try again when it finishes.",
+		});
+		expect(stops()).toBe(asked + 1);
+	});
 });

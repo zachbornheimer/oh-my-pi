@@ -168,6 +168,34 @@ export function recordStopBlock(
 	return { state: upsert(state, next), plan: { kind: "continue" } };
 }
 
+/**
+ * A block answered to a manual recheck, which no model turn follows: the obligation is noted as it stands. Only a
+ * stop counts against it, revives it from a pause, or runs its action.
+ */
+export function observeStopBlock(
+	state: StopObligationState,
+	issuer: string,
+	claim: StopObligationClaim,
+	reason: string,
+): { state: StopObligationState; plan: StopObligationPlan } {
+	const progress = claim.progress ?? digest(reason);
+	const previous = state.records.find(record => record.issuer === issuer && record.id === claim.id);
+	const unchanged = previous?.progress === progress ? previous : undefined;
+	const record: StopObligationRecord = {
+		issuer,
+		id: claim.id,
+		progress,
+		stops: unchanged?.stops ?? 0,
+		actionAttempted: unchanged?.actionAttempted ?? false,
+		// Work first seen here, or that the hook cannot judge, waits for the next turn: nothing follows a recheck.
+		status: claim.unavailable === true ? "paused" : (unchanged?.status ?? "paused"),
+		detail: reason,
+	};
+	return {
+		state: upsert(state, record),
+		plan: record.status === "paused" ? { kind: "pause", detail: reason } : { kind: "continue" },
+	};
+}
 /** Issuer of obligations the host itself holds open (a failed native task), not any hook: only the host clears them. */
 export const HOST_STOP_OBLIGATION_ISSUER = "(host)";
 
@@ -184,10 +212,12 @@ export interface HostStopHold {
 /**
  * Reconcile the host's open holds with the host-issued obligations: holds the host no longer reports are
  * satisfied and drop; each reported hold is counted like a hook's block, so repeated stops with no progress pause.
+ * `record` decides what a reported hold does to its obligation: a manual recheck passes {@link observeStopBlock}.
  */
 export function reconcileHostHolds(
 	state: StopObligationState,
 	holds: readonly HostStopHold[],
+	record: typeof recordStopBlock = recordStopBlock,
 ): { state: StopObligationState; pause?: string } {
 	const open = new Set(holds.map(hold => hold.id));
 	const dropped = state.records.filter(
@@ -211,7 +241,7 @@ export function reconcileHostHolds(
 			};
 			continue;
 		}
-		const recorded = recordStopBlock(next, HOST_STOP_OBLIGATION_ISSUER, hold, hold.detail);
+		const recorded = record(next, HOST_STOP_OBLIGATION_ISSUER, hold, hold.detail);
 		next = recorded.state;
 		if (recorded.plan.kind === "pause") pause ??= recorded.plan.detail;
 	}
