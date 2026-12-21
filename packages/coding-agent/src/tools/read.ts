@@ -991,8 +991,20 @@ function isMediaQuestionTarget(readPath: string): boolean {
 // Maximum image file size (20MB) - larger images will be rejected to prevent OOM during serialization
 const MAX_IMAGE_SIZE = MAX_IMAGE_INPUT_BYTES;
 
+/** One line naming every extension `read` scheme this session registered, or "" when none did. */
+function readSchemeAdvertisement(session: ToolSession): string {
+	const schemes =
+		session.extensionRunner
+			?.getLoadedExtensions()
+			.flatMap(extension => extension.readSchemes ?? [])
+			.filter((entry): entry is { scheme: string; description: string } => entry !== undefined) ?? [];
+	return schemes.map(entry => `${entry.scheme}:// (${entry.description})`).join("; ");
+}
+
 const readSchema = type({
-	path: type("string").describe("Local path, internal URI, or URL; selectors inline."),
+	path: type("string").describe(
+		"Local path, internal URI, or URL; selectors inline. Extension schemes are listed on the tool description.",
+	),
 });
 
 /** Range and display arguments other harnesses' read tools take, translated into inline `path` selectors. */
@@ -1650,8 +1662,6 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails>, 
 				.join("\n"),
 		};
 	}
-	readonly parameters = readSchema;
-	readonly strict = true;
 
 	constructor(
 		private readonly session: ToolSession,

@@ -266,6 +266,23 @@ class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 		this.extension.fileDeleteFallbackHandlers.push(handler);
 	}
 
+	registerReadScheme(scheme: string, description: string): void {
+		const normalized = scheme.trim().toLowerCase().replace(/:\/\/$/, "");
+		if (!LINK_SCHEME_PATTERN.test(normalized) || normalized.length < 2) {
+			throw new Error(
+				`registerReadScheme("${scheme}") needs a scheme of at least two characters matching ${LINK_SCHEME_PATTERN}`,
+			);
+		}
+		if (STANDARD_LINK_SCHEMES[normalized] || InternalUrlRouter.instance().isBuiltin(normalized)) {
+			throw new Error(`registerReadScheme("${scheme}") cannot claim the reserved scheme "${normalized}"`);
+		}
+		const line = description.trim().replace(/\s+/g, " ");
+		if (line.length === 0) throw new Error(`registerReadScheme("${normalized}") needs a one-line description`);
+		const existing = this.extension.readSchemes.find(entry => entry.scheme === normalized);
+		if (existing) existing.description = line;
+		else this.extension.readSchemes.push({ scheme: normalized, description: line });
+	}
+
 	registerCommand(
 		name: string,
 		options: {
@@ -497,6 +514,7 @@ function createExtension(extensionPath: string, resolvedPath: string): Extension
 		assistantTextRenderers: [],
 		transcriptPresenters: [],
 		linkSchemes: [],
+		readSchemes: [],
 		fileWriteFallbackHandlers: [],
 		fileDeleteFallbackHandlers: [],
 		messageRenderers: new Map(),
