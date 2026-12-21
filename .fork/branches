@@ -18,7 +18,7 @@ relay/zys-11249-f263658b73-tests
 reauth-persistent
 feat/fork-release-updates
 landing/hot-reload-4commits
-feat-private-review-actions
+local/private-review-actions
 feat/port-seance-autolearn
 fix/force-unknown-tool-error
 fix/custom-editor-key-dispatch
