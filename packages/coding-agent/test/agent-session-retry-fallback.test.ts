@@ -12,11 +12,13 @@ import {
 	type AnthropicFallbackCreditHandle,
 	type ProviderSessionState,
 } from "@oh-my-pi/pi-ai";
+import { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { ExtensionRuntime, loadExtensionFromFactory } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
 import { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/runner";
 import { USER_INTERRUPT_LABEL, convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { MemorySessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-storage";
 import { cfgRetryUsageReservePolicy } from "@oh-my-pi/pi-coding-agent/session/settings";
 import { computerTurnInFlight, registerComputerController } from "@oh-my-pi/pi-coding-agent/tools/computer/supervisor";
 import { editVariantForModel } from "@oh-my-pi/pi-coding-agent/utils/edit-mode";
@@ -71,6 +73,7 @@ import {
 	depleteUsageOf,
 	healthyUsage,
 	finalizeAnthropic429,
+	finalizeVetoed503,
 	gatedFirstReply,
 	gatedTextStream,
 	hangUsageProbeUntilAborted,
@@ -2125,6 +2128,7 @@ describe("AgentSession retry fallback", () => {
 
 		it("keeps the reasoning out after a restart of a session that recorded the refusal", async () => {
 			const dir = path.join(h.tempDir.path(), "omit-restart");
+			const storage = new MemorySessionStorage();
 			const omits: string[] = [];
 			const first: FallbackRun = h.fallback({
 				chains: [MINI],
@@ -2133,13 +2137,13 @@ describe("AgentSession retry fallback", () => {
 					omits.push(`${sel(model)} omit=${first.session.omitsDemotedReasoning(model)}`);
 					return attempt === 0 ? reasoningRefusal(2) : { content: ["Claude answer"] };
 				},
-				session: { sessionManager: SessionManager.create(dir, dir) },
+				session: { sessionManager: SessionManager.create(dir, dir, storage) },
 			});
 			await turn(first.session, "Prompt before restart");
 			await first.sessionManager.flush();
 
 			// A new process: fresh recovery state over the same transcript.
-			const resumed = await SessionManager.open(first.sessionManager.getSessionFile()!, dir);
+			const resumed = await SessionManager.open(first.sessionManager.getSessionFile()!, dir, storage);
 			const second: FallbackRun = h.fallback({
 				chains: [MINI],
 				respond: model => {
@@ -3832,10 +3836,11 @@ describe("AgentSession retry fallback", () => {
 
 	it("reports the fallback selector once the target serves a turn and carries it across a fork", async () => {
 		const dir = path.join(h.tempDir.path(), "fork");
+		const storage = new MemorySessionStorage();
 		const { session, sessionManager } = h.fallback({
 			chains: [MINI],
 			respond: { [SONNET]: [{ throw: "rate limit exceeded retry-after-ms=60000" }] },
-			session: { sessionManager: SessionManager.create(dir, dir) },
+			session: { sessionManager: SessionManager.create(dir, dir, storage) },
 		});
 		// Observers poll this per streaming event and render; before anything served it is computed,
 		// so a fresh allocation per call would show up here.
