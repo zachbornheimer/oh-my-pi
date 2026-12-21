@@ -767,9 +767,9 @@ export class TurnRecovery {
 	 * transcribes the call as text (`call:default_api:read{…}`, a tool_code
 	 * fence) instead of emitting a structured call; the text is already
 	 * rendered, so {@link isRetryableError} refuses to replay the turn and the
-	 * session stopped on a pinned error. Nothing ran and nothing needs
-	 * replaying: keep the failed turn in context so the model sees its own
-	 * output, append a corrective developer message, and resume. Bounded per
+	 * session stopped on a pinned error. Codex's whitespace guard likewise rejects
+	 * an unfinished call after earlier calls may have completed. Keep the failed
+	 * turn and its resolved results, then append a corrective reminder. Bounded per
 	 * prompt; past the cap the error surfaces as before.
 	 */
 	handleMalformedFunctionCallStop(message: AssistantMessage): boolean {
@@ -779,19 +779,25 @@ export class TurnRecovery {
 			this.#malformedFunctionCallRetryCount = 0;
 			return false;
 		}
-		if (this.#host.abortInProgress() || this.#host.isDisposed()) return false;
+		if (
+			!this.autoRetryEnabled ||
+			this.#host.abortInProgress() ||
+			this.#host.isDisposed() ||
+			this.#host.streamingEditAbortTriggered() ||
+			this.#toolCallResolution(message) === "unresolved"
+		)
+			return false;
 
-		this.#malformedFunctionCallRetryCount++;
-		if (this.#malformedFunctionCallRetryCount > MALFORMED_FUNCTION_CALL_MAX_RETRIES) {
+		if (this.#malformedFunctionCallRetryCount >= MALFORMED_FUNCTION_CALL_MAX_RETRIES) {
 			logger.warn("Assistant kept emitting malformed function calls after retry cap", {
-				attempts: this.#malformedFunctionCallRetryCount - 1,
+				attempts: this.#malformedFunctionCallRetryCount,
 				model: message.model,
 				provider: message.provider,
 			});
-			this.#malformedFunctionCallRetryCount = 0;
 			return false;
 		}
 
+		this.#malformedFunctionCallRetryCount++;
 		logger.info("Malformed function call; continuing with corrective reminder", {
 			attempt: this.#malformedFunctionCallRetryCount,
 			model: message.model,
@@ -2062,24 +2068,25 @@ export class TurnRecovery {
 		// race, so unmarked MCP/todo blocks can continue once every emitted
 		// call has a matching result. A reasonless abort ends the turn and
 		// the agent loop pairs leftover calls with `executed: false`.
-		const resolvedToolCallIds: string[] = [];
-		for (const block of message.content) {
-			if (block.type !== "toolCall") continue;
-			resolvedToolCallIds.push(block.id);
-		}
-		if (resolvedToolCallIds.length === 0) return undefined;
+		if (this.#toolCallResolution(message) !== "resolved") return undefined;
+		return reasonlessAbort ? "reasonless-abort" : "stream-stall";
+	}
 
+	/** Every emitted call needs a real or synthetic result before preserving the turn and continuing. */
+	#toolCallResolution(message: AssistantMessage): "none" | "unresolved" | "resolved" {
+		const unresolvedToolCallIds = new Set<string>();
+		for (const block of message.content) {
+			if (block.type === "toolCall") unresolvedToolCallIds.add(block.id);
+		}
+		if (unresolvedToolCallIds.size === 0) return "none";
 		const messages = this.#host.agent.state.messages;
 		const assistantIndex = this.#assistantIndex(messages, message);
-		if (assistantIndex < 0) return undefined;
-
-		const unresolvedToolCallIds = new Set(resolvedToolCallIds);
+		if (assistantIndex < 0) return "unresolved";
 		for (let i = assistantIndex + 1; i < messages.length; i++) {
 			const candidate = messages[i];
 			if (candidate.role === "toolResult") unresolvedToolCallIds.delete(candidate.toolCallId);
 		}
-		if (unresolvedToolCallIds.size > 0) return undefined;
-		return reasonlessAbort ? "reasonless-abort" : "stream-stall";
+		return unresolvedToolCallIds.size === 0 ? "resolved" : "unresolved";
 	}
 
 	/**
