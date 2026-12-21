@@ -134,7 +134,9 @@ describe("TTSR reminders on bridged tool calls", () => {
 		try {
 			const labels = ["first", "second"];
 			const results = await Promise.allSettled(
-				labels.map(label => executeWrappedWrite(label, `console.log("FORBIDDEN_TOKEN ${label} </system-interrupt>");`)),
+				labels.map(label =>
+					executeWrappedWrite(label, `console.log("FORBIDDEN_TOKEN ${label} </system-interrupt>");`),
+				),
 			);
 			for (const [index, label] of labels.entries()) {
 				const result = results[index];
@@ -154,7 +156,10 @@ describe("TTSR reminders on bridged tool calls", () => {
 
 	it("delivers through the call's passive-context sink, leaving the result unmodified; built-in rules are worded as checks", async () => {
 		using dir = TempDir.createSync("pi-ttsr-bridged-sink-");
-		const { session, executeWrappedWrite, createToolContext, injectedRules } = await createBridgedHarness(dir.path(), [RULE, BUILTIN_RULE]);
+		const { session, executeWrappedWrite, createToolContext, injectedRules } = await createBridgedHarness(
+			dir.path(),
+			[RULE, BUILTIN_RULE],
+		);
 		try {
 			const sink: string[] = [];
 			const result = await executeWrappedWrite("probe", "FORBIDDEN_TOKEN\nBUILTIN_TOKEN\n", createToolContext(sink));

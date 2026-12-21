@@ -603,7 +603,6 @@ export class TtsrCoordinator {
 		this.#host.emitSessionEvent({ type: "ttsr_triggered", rules: matches }).catch(() => {});
 	}
 
-
 	#shouldInterrupt(matches: Rule[], matchContext: TtsrMatchContext): boolean {
 		return matches.some(rule => this.#manager?.interrupts(rule, matchContext.source) === true);
 	}
@@ -617,7 +616,8 @@ export class TtsrCoordinator {
 			return;
 		}
 		const interjects = this.#pendingInjections.some(
-			rule => this.#manager?.interrupts(rule, "text") === true || this.#manager?.interrupts(rule, "thinking") === true,
+			rule =>
+				this.#manager?.interrupts(rule, "text") === true || this.#manager?.interrupts(rule, "thinking") === true,
 		);
 		// An interrupting prose match interjects and the turn continues. A non-interrupting
 		// match keeps the notice that the rule did not stop the output: a `length` stop

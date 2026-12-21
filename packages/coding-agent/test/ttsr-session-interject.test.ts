@@ -7,13 +7,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { type } from "@oh-my-pi/omptype";
-import {
-	Agent,
-	type AgentMessage,
-	type AgentOptions,
-	type AgentState,
-	type AgentTool,
-} from "@oh-my-pi/pi-agent-core";
+import { Agent, type AgentMessage, type AgentOptions, type AgentState, type AgentTool } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage, AssistantMessageEvent, Context, Message, ToolCall } from "@oh-my-pi/pi-ai";
 import {
 	accumulateToolCallArgumentsDelta,
@@ -420,19 +414,28 @@ describe("AgentSession TTSR interjections", () => {
 		const sessionManager = SessionManager.inMemory();
 		const editExecuted = vi.fn();
 		const readExecuted = vi.fn();
-		const { agent } = scriptedAgent([
-			stream => {
-				const partial = assistant([...calls], "toolUse");
-				stream.push({ type: "start", partial });
-				calls.forEach((toolCall, contentIndex) => {
-					stream.push({ type: "toolcall_start", contentIndex, partial });
-					if (toolCall === matched) stream.push({ type: "toolcall_delta", contentIndex, delta: UNWRAP_CALL, partial });
-					stream.push({ type: "toolcall_end", contentIndex, toolCall, partial });
-				});
-				stream.push({ type: "done", reason: "toolUse", message: partial });
+		const { agent } = scriptedAgent(
+			[
+				stream => {
+					const partial = assistant([...calls], "toolUse");
+					stream.push({ type: "start", partial });
+					calls.forEach((toolCall, contentIndex) => {
+						stream.push({ type: "toolcall_start", contentIndex, partial });
+						if (toolCall === matched)
+							stream.push({ type: "toolcall_delta", contentIndex, delta: UNWRAP_CALL, partial });
+						stream.push({ type: "toolcall_end", contentIndex, toolCall, partial });
+					});
+					stream.push({ type: "done", reason: "toolUse", message: partial });
+				},
+				finish(),
+			],
+			{
+				tools: [
+					makeTool("read", "innocent read", readExecuted),
+					makeTool("mock_edit", "edit applied", editExecuted),
+				],
 			},
-			finish(),
-		], { tools: [makeTool("read", "innocent read", readExecuted), makeTool("mock_edit", "edit applied", editExecuted)] });
+		);
 		const s = start({ agent, sessionManager, ttsrManager: ttsr(testRule) });
 		await run(s, "Write some Rust code");
 		expect(editExecuted).not.toHaveBeenCalled();
@@ -506,7 +509,7 @@ describe("AgentSession TTSR interjections", () => {
 		const turnStartReleased = Promise.withResolvers<void>();
 		const turnStartFinished = Promise.withResolvers<void>();
 		const { agent, calls } = scriptedAgent([
-			(stream, signal) => {
+			stream => {
 				void turnStartEntered.promise.then(() => {
 					stream.push({ type: "start", partial: msg("") });
 					stream.push({ type: "text_delta", contentIndex: 0, delta: "FORBID", partial: msg("FORBID") });
@@ -632,7 +635,9 @@ describe("AgentSession TTSR interjections", () => {
 			const toolResults = retriedMessages.filter(message => message.role === "toolResult");
 			expect(toolCallIds).toHaveLength(1);
 			expect(toolResults.map(result => result.toolCallId)).toEqual(toolCallIds);
-			expect(agent.state.messages.some(message => message.role === "assistant" && message.stopReason === "aborted")).toBe(false);
+			expect(
+				agent.state.messages.some(message => message.role === "assistant" && message.stopReason === "aborted"),
+			).toBe(false);
 			expect(await Bun.file(target).exists()).toBe(interruptMode === "never");
 			expect(mentions(retriedMessages, "Do not add console.log calls.")).toBe(true);
 			expect(

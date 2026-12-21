@@ -111,7 +111,8 @@ describe("TTSR per-rule repeatMode", () => {
 
 		expect(await respond("I'll probe the endpoint.")).toBe(false);
 		expect(interjections).toHaveLength(1);
-		expect(interjections[0]?.content).toContain("Your turn continues");
+		const first = interjections[0];
+		expect(first?.role === "custom" ? first.content : undefined).toContain("Your turn continues");
 		expect(scheduleAgentContinue).not.toHaveBeenCalled();
 
 		expect(await respond("I'll probe the endpoint.")).toBe(false);

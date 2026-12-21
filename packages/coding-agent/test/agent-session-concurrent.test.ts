@@ -8,13 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { scheduler } from "node:timers/promises";
 import { type } from "@oh-my-pi/omptype";
-import {
-	Agent,
-	type AgentMessage,
-	type AgentOptions,
-	type AgentState,
-	type AgentTool,
-} from "@oh-my-pi/pi-agent-core";
+import { Agent, type AgentMessage, type AgentOptions, type AgentState, type AgentTool } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage, Context, Message, ToolCall } from "@oh-my-pi/pi-ai";
 import { createMockModel, type MockModel, type MockModelOptions } from "@oh-my-pi/pi-ai/providers/mock";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
@@ -104,20 +98,8 @@ function makeAgent(streamFn: AgentOptions["streamFn"], tools: AgentState["tools"
 const doneModel = (options: MockModelOptions = {}): MockModel =>
 	createMockModel({ handler: () => ({ content: ["Done"] }), ...options });
 
-const toolThenDone = (name: string, args: Record<string, unknown>): MockModel =>
-	doneModel({ responses: [{ content: [{ type: "toolCall", name, arguments: args }] }] });
-
 const mockAgent = (mock: MockModel, tools: AgentState["tools"] = [], extra = {}): Agent =>
 	makeAgent(mock.stream, tools, MODEL, extra);
-
-const yoloContext = {
-	getToolContext: () =>
-		({ settings: Settings.isolated({ "tools.approvalMode": "yolo" }), autoApprove: true }) as never,
-};
-const yoloSession = (): Partial<AgentSessionConfig> => ({
-	settings: Settings.isolated({ "compaction.enabled": false, "tools.approvalMode": "yolo" }),
-	autoApprove: true,
-});
 
 type Turn = (stream: AssistantMessageEventStream, signal: AbortSignal | undefined, context: Context) => void;
 
@@ -510,4 +492,3 @@ describe("AgentSession concurrent prompt guard", () => {
 		expect(mentions(mock.calls.at(-1)?.context.messages, "Background result")).toBe(true);
 	});
 });
-

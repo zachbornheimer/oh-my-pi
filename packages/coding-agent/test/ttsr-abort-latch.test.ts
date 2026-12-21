@@ -18,7 +18,7 @@ import { TtsrManager } from "@oh-my-pi/pi-coding-agent/export/ttsr";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { IrcBridge } from "@oh-my-pi/pi-coding-agent/session/irc-bridge";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
-import { convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
+import { type CustomMessage, convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { removeSyncWithRetries, Snowflake } from "@oh-my-pi/pi-utils";
 
@@ -140,7 +140,9 @@ describe("TTSR interject", () => {
 		const assistant = s.messages.find((message): message is AssistantMessage => message.role === "assistant");
 		expect(assistant?.stopReason).toBe("stop");
 		expect(assistant?.content).toEqual([{ type: "text", text: UNWRAP }]);
-		const injection = s.messages.find(message => message.role === "custom" && message.customType === "ttsr-injection");
+		const injection = s.messages.find(
+			(message): message is CustomMessage => message.role === "custom" && message.customType === "ttsr-injection",
+		);
 		expect(injection?.content).toContain("Your turn continues");
 		expect(injection?.content).not.toContain("Output interrupted");
 	});
@@ -150,7 +152,10 @@ describe("TTSR interject", () => {
 			let rewind: Promise<void> | undefined;
 			let interjectionDropped = false;
 			vi.spyOn(IrcBridge.prototype, "queueAside").mockImplementation(function (this: IrcBridge, messages) {
-				if (interjectionDropped || !messages.some(message => message.role === "custom" && message.customType === "ttsr-injection")) {
+				if (
+					interjectionDropped ||
+					!messages.some(message => message.role === "custom" && message.customType === "ttsr-injection")
+				) {
 					queueAside.call(this, messages);
 					return;
 				}
@@ -175,11 +180,15 @@ describe("TTSR interject", () => {
 			session = s;
 			await s.prompt("Write some Rust code");
 			await s.waitForIdle();
-			expect(s.messages.some(message => message.role === "custom" && message.customType === "ttsr-injection")).toBe(false);
+			expect(s.messages.some(message => message.role === "custom" && message.customType === "ttsr-injection")).toBe(
+				false,
+			);
 			await rewind;
 			await s.prompt("Try again");
 			await s.waitForIdle();
-			const injection = s.messages.find(message => message.role === "custom" && message.customType === "ttsr-injection");
+			const injection = s.messages.find(
+				(message): message is CustomMessage => message.role === "custom" && message.customType === "ttsr-injection",
+			);
 			expect(injection?.content).toContain("Your turn continues");
 		});
 	}

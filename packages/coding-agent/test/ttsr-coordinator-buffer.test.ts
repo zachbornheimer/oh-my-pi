@@ -819,7 +819,7 @@ describe("TTSR interject", () => {
 		const result = await coordinator.beforeToolCall({
 			toolCall,
 			args: toolCall.arguments,
-		} as Parameters<TtsrCoordinator["beforeToolCall"]>[0]);
+		} as unknown as Parameters<TtsrCoordinator["beforeToolCall"]>[0]);
 
 		expect(result).toEqual(expect.objectContaining({ block: true }));
 		expect(result?.reason).toContain("Your turn continues");
