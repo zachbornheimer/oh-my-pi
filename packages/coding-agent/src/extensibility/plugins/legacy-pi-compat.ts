@@ -3003,7 +3003,14 @@ function resolveLegacyPiSpecifier(args: { path: string; importer: string }): Leg
 	isResolvingLegacyPiSpecifier = true;
 	try {
 		const resolved = resolveRemappedLegacyPiSpecifier(remappedSpecifier, args);
-		// A canonical specifier that remaps to itself and already resolves to the
+		// A compat shim importing the package it stands in for (`legacy-pi-ai-shim.ts`
+		// re-exporting `@oh-my-pi/pi-ai`) must reach the real package, not itself:
+		// answering with the importer turns `export *` into a self-cycle and every
+		// named import from it (`streamSimple`) fails to link.
+		if (resolved && !resolved.namespace && resolved.path === args.importer) {
+			return undefined;
+		}
+		// A canonical specifier that remaps to itself
 		// same host file from its importer (host code, e.g. `/login` requiring
 		// `@oh-my-pi/pi-ai/index.js`) has nothing to rewrite: decline and let Bun
 		// resolve it natively. Answering it anyway breaks `require()` on Bun
