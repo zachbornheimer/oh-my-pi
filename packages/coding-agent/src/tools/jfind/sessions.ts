@@ -1,6 +1,7 @@
 /** Past-session lookup in Neon, ranked by distinct ideas in user-authored prompts. */
 import { SQL } from "bun";
 import { resumeCommand } from "../../utils/resume-command";
+import { ToolError } from "../tool-errors";
 
 const SESSION_ID = /_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
 const STOPWORDS = new Set(
@@ -110,23 +111,23 @@ export function sessionWindow(path: string, query: string, now = new Date()): Se
 	const until = params.get("until");
 	if (since !== null || until !== null) {
 		const parsed = parseBound(since ?? "14d", now);
-		if (!parsed) throw new Error("Invalid session `since`: use yesterday, today, last week, Nd or YYYY-MM-DD.");
+		if (!parsed) throw new ToolError("Invalid session `since`: use yesterday, today, last week, Nd or YYYY-MM-DD.");
 		// A date after `since` is a lower bound, whereas yesterday/today select a calendar day.
 		if (since && /^\d{4}-\d{2}-\d{2}$/.test(since)) parsed.untilMs = now.getTime() + 1;
 		if (until !== null) {
 			const end = /^\d{4}-\d{2}-\d{2}$/.test(until) ? parseBound(until, now)?.sinceMs : undefined;
 			if (end === undefined || end <= parsed.sinceMs)
-				throw new Error("Session `until` must be a YYYY-MM-DD date after `since` (the end date is exclusive).");
+				throw new ToolError("Session `until` must be a YYYY-MM-DD date after `since` (the end date is exclusive).");
 			return { ...parsed, untilMs: end, label: `${parsed.label} before ${until}` };
 		}
-		if (parsed.untilMs <= parsed.sinceMs) throw new Error("Session `since` must precede the current time.");
+		if (parsed.untilMs <= parsed.sinceMs) throw new ToolError("Session `since` must precede the current time.");
 		return parsed;
 	}
 	const namedDay = /\b(yesterday|today|last week)\b/i.exec(query)?.[1];
 	const dated = /\b\d{4}-\d{2}-\d{2}\b/.exec(query)?.[0];
 	const bound = namedDay ?? dated ?? "14d";
 	const parsed = parseBound(bound, now);
-	if (!parsed) throw new Error(`Invalid session date: ${bound}`);
+	if (!parsed) throw new ToolError(`Invalid session date: ${bound}`);
 	return parsed;
 }
 
@@ -259,12 +260,12 @@ export async function searchPastSessions(options: {
 	now?: Date;
 	signal?: AbortSignal;
 }): Promise<SessionSearchResult> {
+	options.signal?.throwIfAborted();
 	const window = sessionWindow(options.path, options.query, options.now);
 	const groups = sessionGroups(options.query, options.extraTerms);
 	if (!groups.length) return { window, hits: [], note: "The query had no distinctive words." };
 	const databaseUrl = options.databaseUrl ?? process.env.SESSIONS_DB_URL;
-	if (!databaseUrl) throw new Error("SESSIONS_DB_URL is not set. Session transcripts are only in that database.");
-	options.signal?.throwIfAborted();
+	if (!databaseUrl) throw new ToolError("SESSIONS_DB_URL is not set. Session transcripts are only in that database.");
 	const sql = new SQL(databaseUrl, { max: 1 });
 	const abort = () => {
 		void sql.close({ timeout: 0 }).catch(() => {});
@@ -289,6 +290,10 @@ export async function searchPastSessions(options: {
 					}
 				: {}),
 		};
+	} catch (error) {
+		// Aborting closes the connection, so the query fails with a driver error: report the caller's reason instead.
+		options.signal?.throwIfAborted();
+		throw error;
 	} finally {
 		options.signal?.removeEventListener("abort", abort);
 		await sql.close();

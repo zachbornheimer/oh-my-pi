@@ -181,21 +181,16 @@ export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 
 	async #executeSessions(params: FindToolInput, signal?: AbortSignal): Promise<AgentToolResult<FindSessionsDetails>> {
 		const query = params.query!.trim();
-		try {
-			const result = await searchPastSessions({
-				path: params.path!,
-				query,
-				extraTerms: params.grep_keywords,
-				excludeId: this.session.getSessionId?.() ?? undefined,
-				signal,
-			});
-			return toolResult<FindSessionsDetails>({ mode: "sessions", query, ...result })
-				.text(formatSessionSearch(query, result))
-				.done();
-		} catch (error) {
-			signal?.throwIfAborted();
-			throw new ToolError(error instanceof Error ? error.message : String(error));
-		}
+		const result = await searchPastSessions({
+			path: params.path!,
+			query,
+			extraTerms: params.grep_keywords,
+			excludeId: this.session.getSessionId?.() ?? undefined,
+			signal,
+		});
+		return toolResult<FindSessionsDetails>({ mode: "sessions", query, ...result })
+			.text(formatSessionSearch(query, result))
+			.done();
 	}
 	async #executeSemantic(
 		toolCallId: string,
