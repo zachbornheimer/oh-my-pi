@@ -82,7 +82,7 @@ export type MergeResult = { merged: string } | { conflicts: string[] };
 /** Canonical text of a present value; absent is its own text so a deletion is visible. */
 function propertyText(row: Model<Api> | undefined, key: string): string {
 	if (row === undefined || !Object.hasOwn(row, key)) return "absent";
-	const value = (row as Record<string, unknown>)[key];
+	const value = (row as unknown as Record<string, unknown>)[key];
 	return value === undefined ? "undefined" : canonical(value);
 }
 
@@ -110,7 +110,7 @@ function mergeRow(
 			continue;
 		}
 		if (picked !== undefined && Object.hasOwn(picked, key)) {
-			merged[key] = (picked as Record<string, unknown>)[key];
+			merged[key] = (picked as unknown as Record<string, unknown>)[key];
 		}
 	}
 	if (conflicts.length > 0) return { properties: conflicts.sort() };
