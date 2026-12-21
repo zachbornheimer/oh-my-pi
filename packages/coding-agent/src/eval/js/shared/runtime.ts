@@ -21,6 +21,8 @@ import { LocalModuleLoader } from "./local-module-loader";
 import { JAVASCRIPT_PRELUDE_SOURCE } from "./prelude";
 import { diagnoseCellSyntaxError, wrapCode } from "./rewrite-imports";
 import type { JsStatusEvent } from "./types";
+import { refuseCoveredShell } from "../../shell-subprocess-guard";
+import * as childProcess from "node:child_process";
 
 export interface RuntimeCallIdentity {
 	siteId: string;
@@ -749,6 +751,7 @@ export class JsRuntime {
 		Object.assign(globalThis, injected, extraGlobals ?? {});
 		// Prelude assigns console bridge + short aliases (`read`, `write`, `tool`, `print`, ...)
 		// onto globalThis. Must run after helpers are in place.
+		installShellSpawnGuard();
 		indirectEval(JAVASCRIPT_PRELUDE_SOURCE);
 		for (const key of allGlobalKeys) recordGlobalValue(key, this.#globalOwner);
 		// Capture the installed bridge dispatcher for the snapshot identity
@@ -777,6 +780,75 @@ export class JsRuntime {
 		this.#reservedGlobalKeys.clear();
 		this.#installedPreludes.clear();
 	}
+}
+
+let shellSpawnGuardInstalled = false;
+
+/** Classify a spawn while a cell is running; the worker's own spawns pass. */
+function guardActiveShell(command: unknown, options?: unknown): void {
+	if (activeRunHooks()) refuseCoveredShell(command, options);
+}
+
+/**
+ * Wrap one spawn entry point. `commandIndex` is the argv/command argument;
+ * `optionsIndex` is the options object, when the signature has one.
+ */
+function spawnOptions(args: unknown[], commandIndex: number, optionsIndex?: number): unknown {
+	if (optionsIndex !== undefined) return args[optionsIndex];
+	// Callbacks trail the options object; skip them.
+	for (let i = args.length - 1; i > commandIndex; i--) {
+		const arg = args[i];
+		if (arg !== null && typeof arg === "object") return arg;
+	}
+	return undefined;
+}
+
+function wrapSpawn<T extends (...args: never[]) => unknown>(
+	fn: T,
+	commandIndex: number,
+	optionsIndex?: number,
+): T {
+	const wrapped = ((...args: unknown[]) => {
+		guardActiveShell(args[commandIndex], spawnOptions(args, commandIndex, optionsIndex));
+		return fn(...(args as never[]));
+	}) as T;
+	return wrapped;
+}
+
+/** Wrap the realm's spawn entry points once, before any cell runs. */
+function installShellSpawnGuard(): void {
+	if (shellSpawnGuardInstalled) return;
+	shellSpawnGuardInstalled = true;
+	const bun = (
+		globalThis as {
+			Bun?: {
+				spawn?: (...args: unknown[]) => unknown;
+				spawnSync?: (...args: unknown[]) => unknown;
+				$?: (...args: unknown[]) => unknown;
+			};
+		}
+	).Bun;
+	if (bun?.spawn) bun.spawn = wrapSpawn(bun.spawn, 0, 1);
+	if (bun?.spawnSync) bun.spawnSync = wrapSpawn(bun.spawnSync, 0, 1);
+	if (bun?.$) {
+		const shell = bun.$;
+		const wrapped = ((...args: unknown[]) => {
+			guardActiveShell(["sh", "-c", args.map(String).join(" ")]);
+			return shell(...args);
+		}) as typeof shell;
+		bun.$ = wrapped;
+	}
+	// `exec` takes (command, options?); `execFile`/`spawn`/`fork` take (file, args?, options?).
+	// The options slot is the last non-function argument, since callbacks trail.
+	// Wrapping the live module object covers both `require("node:child_process")` shapes.
+	const cp = childProcess as unknown as Record<string, (...args: never[]) => unknown>;
+	cp.exec = wrapSpawn(childProcess.exec, 0);
+	cp.execSync = wrapSpawn(childProcess.execSync, 0, 1);
+	cp.execFile = wrapSpawn(childProcess.execFile, 0);
+	cp.execFileSync = wrapSpawn(childProcess.execFileSync, 0);
+	cp.spawn = wrapSpawn(childProcess.spawn, 0);
+	cp.spawnSync = wrapSpawn(childProcess.spawnSync, 0);
+	cp.fork = wrapSpawn(childProcess.fork, 0);
 }
 
 interface GlobalSnapshot {
