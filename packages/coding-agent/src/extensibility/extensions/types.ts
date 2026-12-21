@@ -2925,7 +2925,7 @@ export interface Extension {
 	/** Link schemes claimed with `registerLinkScheme`, lowercase. */
 	linkSchemes: string[];
 	/** Read schemes registered with `registerReadScheme`, lowercase, each with its one-line advertisement. */
-	readSchemes: Array<{ scheme: string; description: string }>;
+	readSchemes?: Array<{ scheme: string; description: string }>;
 	fileWriteFallbackHandlers: FileWriteFallbackHandler[];
 	fileDeleteFallbackHandlers: FileDeleteFallbackHandler[];
 	messageRenderers: Map<string, MessageRenderer>;
