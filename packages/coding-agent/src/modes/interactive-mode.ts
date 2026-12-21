@@ -4685,6 +4685,48 @@ export class InteractiveMode implements InteractiveModeContext {
 		await this.#applyPlanModelTransition(this.session.model, resolved);
 	}
 
+<<<<<<< HEAD
+=======
+	/** Identity of the default role's model while this session follows that role. */
+	#defaultModelKey(): string | undefined {
+		const resolved = this.session.resolveRoleModelWithThinking("default");
+		return resolved.model ? formatModelStringWithRouting(resolved.model) : undefined;
+	}
+
+	/**
+	 * Applies a `modelRoles.default` edit to the live session while its active model still
+	 * follows the previous default; a model the user picked stays. A switch mid-turn is
+	 * deferred to {@link flushPendingModelSwitch}, like the plan-role switch.
+	 */
+	async #reapplyDefaultModelOnRoleChange(): Promise<void> {
+		const current = this.session.model ? formatModelStringWithRouting(this.session.model) : undefined;
+		const resolved = this.session.resolveRoleModelWithThinking("default");
+		const next = resolved.model ? formatModelStringWithRouting(resolved.model) : undefined;
+		const previous = this.#followedDefaultModel;
+		this.#followedDefaultModel = next;
+		if (!resolved.model || next === undefined) return;
+		if (
+			defaultModelFollowAction({
+				previousDefault: previous,
+				current,
+				nextDefault: next,
+				fallbackFrom: this.session.activeRetryFallbackOriginalSelector,
+			}) !== "switch"
+		)
+			return;
+		const thinkingLevel = resolved.explicitThinkingLevel ? resolved.thinkingLevel : undefined;
+		if (this.session.isStreaming) {
+			this.#pendingModelSwitch = { model: resolved.model, thinkingLevel };
+			return;
+		}
+		try {
+			await this.session.setModelTemporary(resolved.model, thinkingLevel, { explicit: false });
+		} catch (error) {
+			this.showWarning(`Failed to switch to the new default model: ${errorMessage(error)}`);
+		}
+	}
+
+>>>>>>> bac2a20f7d1 (fix(session): prevent retry fallback after explicit model selection)
 	/** Drop a stale deferred switch queued for a previous plan-role assignment (others stay). */
 	#clearPendingPlanModelSwitch(): void {
 		if (!this.#pendingPlanModelSwitch) return;
@@ -4703,7 +4745,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.#pendingPlanModelSwitch = true;
 		} else if (transition.kind === "apply") {
 			try {
-				await this.session.setModelTemporary(transition.model, transition.thinkingLevel);
+				await this.session.setModelTemporary(transition.model, transition.thinkingLevel, { explicit: false });
 			} catch (error) {
 				this.showWarning(`Failed to switch to plan model for plan mode: ${errorMessage(error)}`);
 			}
@@ -4717,7 +4759,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#pendingPlanModelSwitch = false;
 		if (!pending) return;
 		try {
-			await this.session.setModelTemporary(pending.model, pending.thinkingLevel);
+			await this.session.setModelTemporary(pending.model, pending.thinkingLevel, { explicit: false });
 		} catch (error) {
 			this.showWarning(`Failed to switch model after streaming: ${errorMessage(error)}`);
 		}
@@ -4959,7 +5001,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.#pendingModelSwitch = { model: prev.model, thinkingLevel: prev.thinkingLevel };
 			this.#pendingPlanModelSwitch = false;
 		} else {
-			await this.session.setModelTemporary(prev.model, prev.thinkingLevel);
+			await this.session.setModelTemporary(prev.model, prev.thinkingLevel, { explicit: false });
 		}
 	}
 

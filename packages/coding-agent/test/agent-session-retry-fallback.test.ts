@@ -21,6 +21,7 @@ import { ExtensionRuntime, loadExtensionFromFactory } from "@oh-my-pi/pi-coding-
 import { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/runner";
 import { USER_INTERRUPT_LABEL, convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { TEMPORARY_MODEL_CHANGE_ROLE } from "@oh-my-pi/pi-coding-agent/session/session-entries";
 import { cfgRetryUsageReservePolicy } from "@oh-my-pi/pi-coding-agent/session/settings";
 import { computerTurnInFlight, registerComputerController } from "@oh-my-pi/pi-coding-agent/tools/computer/supervisor";
 import { editVariantForModel } from "@oh-my-pi/pi-coding-agent/utils/edit-mode";
@@ -2043,6 +2044,77 @@ describe("AgentSession retry fallback", () => {
 			applied(SONNET, MINI, "anthropic/*", "unrecoverable model quirk"),
 		]);
 		expect(lastAssistant(session).stopReason).toBe("stop");
+	});
+
+	it("does not fall back after an explicit session-only model selection", async () => {
+		const { session, sessionManager, requested, events } = h.fallback({
+			model: MINI,
+			chains: [SONNET],
+			respond: { [GPT4O]: HARD_ERROR },
+		});
+
+		await session.setModelTemporary(bundled(GPT4O));
+
+		expect(sessionManager.getBranch().at(-1)).toMatchObject({
+			type: "model_change",
+			model: GPT4O,
+			role: "temporary",
+			explicit: true,
+		});
+		await turn(session, "Stay on the model I selected");
+
+		expect(requested).toEqual([GPT4O]);
+		expect(events("retry_fallback_applied")).toEqual([]);
+		expect(sel(session.model!)).toBe(GPT4O);
+		expect(lastAssistant(session).stopReason).toBe("error");
+	});
+
+	it("still falls back after an automatic session-only model switch", async () => {
+		const { session, requested, events } = h.fallback({
+			model: MINI,
+			chains: [SONNET],
+			respond: { [GPT4O]: HARD_ERROR },
+		});
+
+		await session.setModelTemporary(bundled(GPT4O), undefined, { explicit: false });
+		await turn(session, "Fall back after the automatic switch");
+
+		expect(requested).toEqual([GPT4O, MINI]);
+		expect(events("retry_fallback_applied")).toHaveLength(1);
+		expect(sel(session.model!)).toBe(MINI);
+	});
+
+	it("does not fall back for a legacy temporary selection without an explicit flag", async () => {
+		const { session, sessionManager, requested, events } = h.fallback({
+			model: MINI,
+			chains: [SONNET],
+			respond: { [GPT4O]: HARD_ERROR },
+		});
+
+		await session.setModelTemporary(bundled(GPT4O));
+		sessionManager.appendModelChange(GPT4O, TEMPORARY_MODEL_CHANGE_ROLE);
+		await turn(session, "Stay on the legacy model selection");
+
+		expect(requested).toEqual([GPT4O]);
+		expect(events("retry_fallback_applied")).toEqual([]);
+		expect(sel(session.model!)).toBe(GPT4O);
+	});
+
+	it("does not fall back after an explicit selection on a retryable request error", async () => {
+		const { session, requested, events } = h.fallback({
+			model: MINI,
+			chains: [SONNET],
+			settings: { "retry.maxRetries": 1 },
+			respond: { [GPT4O]: { throw: OVERLOADED_503 } },
+		});
+
+		await session.setModelTemporary(bundled(GPT4O));
+		await turn(session, "Keep the model I selected");
+
+		expect(requested.length).toBeGreaterThan(0);
+		expect(requested.every(selector => selector === GPT4O)).toBe(true);
+		expect(events("retry_fallback_applied")).toEqual([]);
+		expect(sel(session.model!)).toBe(GPT4O);
 	});
 
 	it("surfaces a non-retryable error without same-model retries when no fallback candidate has a credential", async () => {
