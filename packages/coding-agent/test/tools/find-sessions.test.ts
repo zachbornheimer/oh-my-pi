@@ -37,15 +37,14 @@ describe("find session mode", () => {
 		expect(inferFindMode({ path: "src", query: "memory" })).toBe("semantic");
 		expect(resolveFindCall({ path: "session://?since=yesterday", query: "deepseek memory" })).toEqual({
 			mode: "sessions",
-			notes: [],
+			ignoredKeys: [],
 		});
 		expect(() => resolveFindCall({ path: "session://" })).toThrow(/needs `query`/);
 	});
 
 	it("reports arguments a session lookup does not use and lists the lookup for an empty call", () => {
-		const { notes } = resolveFindCall({ path: "session://", query: "memory", limit: 5, glob: "*.ts" });
-		expect(notes).toHaveLength(2);
-		expect(notes.join("\n")).toContain("does not apply to sessions mode");
+		const { ignoredKeys } = resolveFindCall({ path: "session://", query: "memory", limit: 5, glob: "*.ts" });
+		expect(ignoredKeys).toEqual(["limit", "glob"]);
 		expect(() => resolveFindCall({})).toThrow(/session:\/\//);
 	});
 });

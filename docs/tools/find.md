@@ -7,6 +7,9 @@
 - Entry: `packages/coding-agent/src/tools/jfind/index.ts`
 - Model-facing prompt: `packages/coding-agent/src/prompts/tools/find.md`
 - Key collaborators:
+  - `packages/coding-agent/src/tools/jfind/modes.ts` — mode selection, the arguments a mode ignores, and the `grep`/`glob` inputs of the exact modes; `packages/coding-agent/src/tools/jfind/usage.ts` — the model-facing wording for both
+  - `packages/coding-agent/src/tools/jfind/semantic.ts` — the judged mode: scope and judge resolution, the `find.timeoutMs` budget, and the model-facing report
+  - `packages/coding-agent/src/tools/jfind/exact-case.ts` — refuses a path that exists only under a different letter case
   - `packages/coding-agent/src/tools/jfind/cascade.ts` — the search strategy and its bounded-parallel request dispatcher
   - `packages/coding-agent/src/tools/jfind/keywords.ts` — query → lexical keywords (quoted phrases, stopword removal, cheap stemming)
   - `packages/coding-agent/src/tools/jfind/lexical.ts` — native grep keyword index, IDF weights, file scoring

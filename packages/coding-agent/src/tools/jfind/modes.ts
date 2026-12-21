@@ -1,10 +1,13 @@
+/** `find`'s input contract: the mode a call selects, the arguments that mode ignores, and the `grep`/`glob` inputs of the exact modes. */
 import { type } from "@oh-my-pi/omptype";
-import { ToolError } from "../tool-errors";
-import { hasGlobPathChars } from "../path-utils";
-import { isSessionScope } from "./sessions";
-import type { GrepToolInput } from "../grep";
 import type { GlobToolInput } from "../glob";
+import type { GrepToolInput } from "../grep";
+import { hasGlobPathChars } from "../path-utils";
+import { ToolError } from "../tool-errors";
+import { isSessionScope } from "./sessions";
+import { MISSING_SEARCH_INPUT, MISSING_SESSION_QUERY } from "./usage";
 
+/** Declared order is the order strict tool decoding emits arguments in; prompts name them in this order. */
 export const findSchema = type({
 	"query?": "string",
 	"grep_keywords?": "string[]",
@@ -25,64 +28,54 @@ const MODE_ARGUMENTS: Record<FindMode, Partial<Record<keyof FindToolInput, true>
 	content: { pattern: true, glob: true, path: true, case: true, gitignore: true, skip: true },
 	names: { glob: true, path: true, hidden: true, gitignore: true, limit: true },
 };
-const MODE_PURPOSE: Record<FindMode, string> = {
-	sessions:
-		"`query` (+ `grep_keywords`) + `path` `session://`: a past session and its `omp --resume <id>`; a named time goes in the URL (`session://?since=yesterday`)",
-	semantic: "`query` (+ `grep_keywords`, `path`): judged search by description; can miss, takes seconds",
-	content: "`pattern` (+ `glob`, `path`, `case`, `gitignore`, `skip`): exact regex over file contents",
-	names: "`glob` or `path` alone (+ `hidden`, `gitignore`, `limit`): exact file and directory names, also lists a directory",
-};
-const present = (value: unknown): boolean =>
-	value !== undefined && value !== null && (typeof value !== "string" || value.trim() !== "");
-function isDefaultValued(key: keyof FindToolInput, value: unknown): boolean {
-	if (!present(value) && typeof value !== "string") return true;
+
+const hasText = (value: string | undefined): value is string => typeof value === "string" && value.trim() !== "";
+
+/** An argument at the value its absence already means; models echo these without intending anything. */
+function isNeutral(key: keyof FindToolInput, value: unknown): boolean {
+	if (value === undefined || value === null) return true;
 	if (key === "case" || key === "gitignore") return value === true;
 	if (key === "hidden") return value === false;
 	if (key === "skip") return value === 0;
 	if (key === "grep_keywords") return Array.isArray(value) && value.length === 0;
 	return false;
 }
+
 /** A `session://` scope wins outright; otherwise exact content search takes precedence over a simultaneous judged description. */
 export function inferFindMode(params: FindToolInput): FindMode {
 	if (isSessionScope(params.path)) return "sessions";
-	if (present(params.pattern)) return "content";
-	if (present(params.query)) return "semantic";
-	return present(params.glob) || present(params.path) ? "names" : "semantic";
+	if (hasText(params.pattern)) return "content";
+	if (hasText(params.query)) return "semantic";
+	return hasText(params.glob) || hasText(params.path) ? "names" : "semantic";
 }
-export function resolveFindCall(params: FindToolInput): { mode: FindMode; notes: string[] } {
+
+/**
+ * The call's mode, and the arguments it gave that the mode does not take, in call order.
+ * @throws {ToolError} a mode that needs `query` got none.
+ */
+export function resolveFindCall(params: FindToolInput): { mode: FindMode; ignoredKeys: Array<keyof FindToolInput> } {
 	const mode = inferFindMode(params);
-	if (mode === "sessions" && !present(params.query))
-		throw new ToolError(
-			'`path` `session://` needs `query` describing the past session, written before `path`: {"query": "unifying memory and tooling, controlling deepseek", "path": "session://?since=yesterday"}.',
-		);
-	if (mode === "semantic" && !present(params.query))
-		throw new ToolError(
-			"`find` needs a `query`, `pattern`, `glob` or `path`. " + Object.values(MODE_PURPOSE).join("\n"),
-		);
-	const notes: string[] = [];
-	for (const key of Object.keys(params) as Array<keyof FindToolInput>) {
-		if (key in MODE_ARGUMENTS[mode] || isDefaultValued(key, params[key])) continue;
-		notes.push(
-			key === "query"
-				? "`query` was not used: a `pattern` was given, and the exact content search answers completely where the judged `query` search can miss. Drop `pattern` to search by description instead."
-				: `\`${key}\` does not apply to ${mode} mode and was not used (${MODE_PURPOSE[mode]}).`,
-		);
-	}
-	return { mode, notes };
+	if (mode === "sessions" && !hasText(params.query)) throw new ToolError(MISSING_SESSION_QUERY);
+	if (mode === "semantic" && !hasText(params.query)) throw new ToolError(MISSING_SEARCH_INPUT);
+	const ignoredKeys = (Object.keys(params) as Array<keyof FindToolInput>).filter(
+		key => !(key in MODE_ARGUMENTS[mode]) && !isNeutral(key, params[key]),
+	);
+	return { mode, ignoredKeys };
 }
-/** Cross product of explicit roots and filename patterns; exclusions retain their scope. */
-export function scopeWithGlob(path: string | undefined, glob: string | undefined): string | undefined {
-	if (!present(glob)) return path;
-	const globs = glob!
+
+const listEntries = (list: string): string[] =>
+	list
 		.split(";")
 		.map(entry => entry.trim())
 		.filter(Boolean);
-	if (!present(path)) return globs.join(";");
+
+/** Cross product of explicit roots and filename patterns; exclusions retain their scope. */
+export function scopeWithGlob(path: string | undefined, glob: string | undefined): string | undefined {
+	if (!hasText(glob)) return path;
+	const globs = listEntries(glob);
+	if (!hasText(path)) return globs.join(";");
 	const joined: string[] = [];
-	for (const root of path!
-		.split(";")
-		.map(entry => entry.trim())
-		.filter(Boolean)) {
+	for (const root of listEntries(path)) {
 		if (root.startsWith("!")) {
 			joined.push(root);
 			continue;
@@ -95,23 +88,24 @@ export function scopeWithGlob(path: string | undefined, glob: string | undefined
 	}
 	return joined.join(";");
 }
-function only<K extends string, V>(key: K, value: V | undefined): { [P in K]?: V } {
-	return (value === undefined ? {} : { [key]: value }) as { [P in K]?: V };
-}
+
 export function contentParams(params: FindToolInput): GrepToolInput {
+	const scope = scopeWithGlob(params.path, params.glob);
 	return {
 		pattern: params.pattern ?? "",
-		...only("path", scopeWithGlob(params.path, params.glob)),
-		...only("case", params.case),
-		...only("gitignore", params.gitignore),
-		...only("skip", params.skip),
+		...(scope === undefined ? {} : { path: scope }),
+		...(params.case === undefined ? {} : { case: params.case }),
+		...(params.gitignore === undefined ? {} : { gitignore: params.gitignore }),
+		...(params.skip === undefined ? {} : { skip: params.skip }),
 	};
 }
+
 export function nameParams(params: FindToolInput): GlobToolInput {
+	const scope = scopeWithGlob(params.path, params.glob);
 	return {
-		...only("path", scopeWithGlob(params.path, params.glob)),
-		...only("hidden", params.hidden),
-		...only("gitignore", params.gitignore),
-		...only("limit", params.limit),
+		...(scope === undefined ? {} : { path: scope }),
+		...(params.hidden === undefined ? {} : { hidden: params.hidden }),
+		...(params.gitignore === undefined ? {} : { gitignore: params.gitignore }),
+		...(params.limit === undefined ? {} : { limit: params.limit }),
 	};
 }

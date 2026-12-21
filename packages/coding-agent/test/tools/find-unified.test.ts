@@ -60,9 +60,9 @@ describe("unified find routing", () => {
 	});
 	it("ignores echoed defaults and reports meaningful unused arguments", async () => {
 		expect(
-			resolveFindCall({ path: "src", case: true, hidden: false, gitignore: true, limit: 50, skip: 0 }).notes,
+			resolveFindCall({ path: "src", case: true, hidden: false, gitignore: true, limit: 50, skip: 0 }).ignoredKeys,
 		).toEqual([]);
-		expect(resolveFindCall({ pattern: "x", hidden: true }).notes[0]).toContain("does not apply");
+		expect(resolveFindCall({ pattern: "x", hidden: true }).ignoredKeys).toEqual(["hidden"]);
 		expect(
 			text(await find.execute("e", { pattern: "MaxRetries", case: true, gitignore: true, skip: 0 })),
 		).not.toContain("not used");
