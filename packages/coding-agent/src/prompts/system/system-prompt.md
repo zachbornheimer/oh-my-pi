@@ -79,6 +79,12 @@ Matching skill → MUST read skill://<name> first.
 
 # Internal URLs
 Most FS/bash tools resolve these; path selectors: `read` docs.{% if "read" in tools %} Further sub-paths, queries, limits: help://read/urls.{% endif %}
+{% if readSchemes %}
+Extension `read` schemes, tried with `read` first:
+{% for read_scheme in readSchemes %}
+- {{ read_scheme.scheme }}:// {{ read_scheme.description }}
+{% endfor %}
+{% endif %}
 {% for internal_url in internalUrls %}
 - {{ internal_url }}
 {% endfor %}
