@@ -35,6 +35,19 @@ const REAP_WAIT_MS = 5_000;
 const REAP_POLL_MS = 10;
 
 /**
+ * The last pid the system handed out (Linux), or undefined where it does not say. The engine lists a program only
+ * once its spawn returns, after the program already runs: a program at most this pid started before this moment.
+ */
+function lastPid(): number | undefined {
+	try {
+		const pid = Number.parseInt(fs.readFileSync("/proc/sys/kernel/ns_last_pid", "utf8"), 10);
+		return Number.isSafeInteger(pid) && pid > 0 ? pid : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
  * Wait, at most {@link REAP_WAIT_MS}, until every one of `pids` is reaped (an
  * unreaped zombie still answers {@link isPidAlive}): this process is their
  * parent, so exiting earlier would leave them dying or zombies behind it.
@@ -71,14 +84,16 @@ export async function runShellProcess(args: readonly string[]): Promise<never> {
 	};
 	// The terminal sends its interrupt to the whole foreground group, the externals included.
 	const interrupt = (status: number): void => {
-		const running = shell.pids();
-		if (running.length === 0) {
+		const running = new Set(shell.pids());
+		// A program the engine has not listed yet also got the interrupt; one started after it did not.
+		const before = lastPid();
+		if (running.size === 0 && before === undefined) {
 			stop(status);
 			return;
 		}
 		setTimeout(() => {
-			const alive = new Set(shell.pids());
-			if (!running.some(pid => alive.has(pid))) stop(status);
+			const alive = shell.pids();
+			if (!alive.some(pid => running.has(pid) || (before !== undefined && pid <= before))) stop(status);
 		}, INTERRUPT_SETTLE_MS);
 	};
 	// The CLI's own handlers exit at once, racing the cancel that ends the
