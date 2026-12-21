@@ -1,6 +1,6 @@
 # find
 
-> One search tool: exact regex over contents (`pattern`), exact filenames/directories (`glob` or `path`), judged semantic search (`query`), or past-session lookup (`path` `session://` + `query`). Shown as `Find` in the UI.
+> One search tool: exact regex over contents (`pattern`), exact filenames/directories (`glob` or `path`), judged semantic search (`query`), or past-session lookup (`query` + `path` `session://`). Shown as `Find` in the UI.
 
 ## Source
 
@@ -46,7 +46,7 @@ Use `query` when the implementing behavior/location is unknown, `pattern` for kn
 
 ## Past sessions
 
-`path` starting with `session://` selects the session lookup in `packages/coding-agent/src/tools/jfind/sessions.ts`; it needs `query` and accepts `grep_keywords` as extra terms. It answers "which session was that, and how do I resume it".
+`path` starting with `session://` selects the session lookup in `packages/coding-agent/src/tools/jfind/sessions.ts`; it needs `query` and accepts `grep_keywords` as extra terms. It answers "which session was that, and how do I resume it". Callers write `query` before `path`: strict tool decoding emits arguments in schema order, so a `query` written after `path` is dropped and the call is refused.
 
 | URL                                           | Window                                                                                      |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------- |

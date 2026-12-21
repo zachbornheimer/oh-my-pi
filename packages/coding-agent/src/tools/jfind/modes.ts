@@ -27,7 +27,7 @@ const MODE_ARGUMENTS: Record<FindMode, Partial<Record<keyof FindToolInput, true>
 };
 const MODE_PURPOSE: Record<FindMode, string> = {
 	sessions:
-		"`path` `session://` + `query` (+ `grep_keywords`): a past session and its `omp --resume <id>`; a named time goes in the URL (`session://?since=yesterday`)",
+		"`query` (+ `grep_keywords`) + `path` `session://`: a past session and its `omp --resume <id>`; a named time goes in the URL (`session://?since=yesterday`)",
 	semantic: "`query` (+ `grep_keywords`, `path`): judged search by description; can miss, takes seconds",
 	content: "`pattern` (+ `glob`, `path`, `case`, `gitignore`, `skip`): exact regex over file contents",
 	names: "`glob` or `path` alone (+ `hidden`, `gitignore`, `limit`): exact file and directory names, also lists a directory",
@@ -53,7 +53,7 @@ export function resolveFindCall(params: FindToolInput): { mode: FindMode; notes:
 	const mode = inferFindMode(params);
 	if (mode === "sessions" && !present(params.query))
 		throw new ToolError(
-			'`path` `session://` needs `query` describing the past session. Example: `query` "unifying memory and tooling, controlling deepseek", `path` "session://?since=yesterday".',
+			'`path` `session://` needs `query` describing the past session, written before `path`: {"query": "unifying memory and tooling, controlling deepseek", "path": "session://?since=yesterday"}.',
 		);
 	if (mode === "semantic" && !present(params.query))
 		throw new ToolError(

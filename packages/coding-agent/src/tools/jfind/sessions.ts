@@ -208,7 +208,7 @@ export function formatSessionSearch(query: string, result: SessionSearchResult):
 	for (const hit of result.hits.slice(0, HITS_SHOWN)) {
 		lines.push(`- ${hit.resume} · ${hit.at} · ${hit.matched}/${hit.groups} ideas`, `  ${hit.excerpt}`);
 	}
-	lines.push("Resume with the `omp --resume <id>` command. Read `session://<id>` for the transcript.");
+	lines.push("Resume with the `omp --resume <id>` command.");
 	return lines.join("\n");
 }
 
