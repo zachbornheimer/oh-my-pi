@@ -970,13 +970,18 @@ export class SelectorController {
 	 * A `speed` sets the main session's tier once the switch lands, like `/fast` does.
 	 * Failures surface as status errors.
 	 */
-	async switchSessionModel(model: Model, thinkingLevel?: ConfiguredThinkingLevel, speed?: ModelSpeed): Promise<void> {
+	async switchSessionModel(
+		model: Model,
+		thinkingLevel?: ConfiguredThinkingLevel,
+		speed?: ModelSpeed,
+		role?: string,
+	): Promise<void> {
 		if (speed && this.ctx.focusedAgentId) {
 			this.ctx.showError(`A :${speed} suffix sets the main session's service tier; unfocus the subagent first.`);
 			return;
 		}
 		try {
-			await this.#applySessionModel(model, `${model.provider}/${model.id}`, thinkingLevel);
+			await this.#applySessionModel(model, `${model.provider}/${model.id}`, thinkingLevel, role);
 			if (speed) {
 				this.ctx.session.setModelSpeed(speed);
 				this.ctx.statusLine.refresh();
@@ -998,10 +1003,11 @@ export class SelectorController {
 		model: Model,
 		selector: string,
 		thinkingLevel: ConfiguredThinkingLevel | undefined,
+		role?: string,
 	): Promise<void> {
 		const focusedAgentId = this.ctx.focusedAgentId;
 		// Without a slider level, the session's level carries over (clamped to the model).
-		await this.ctx.viewSession.setModelTemporary(model, thinkingLevel);
+		await this.ctx.viewSession.setModelTemporary(model, thinkingLevel, role ? { role } : undefined);
 		this.ctx.statusLine.refresh();
 		this.ctx.updateEditorBorderColor();
 		if (focusedAgentId) {

@@ -656,4 +656,19 @@ describe("AgentSession model persistence", () => {
 	] as const)("lists restorable models for a %s last role", (role, expected) => {
 		expect(getRestorableSessionModels({ default: S45, [role]: S46 }, role)).toEqual([...expected]);
 	});
+
+	it("keeps a manual slow hop after hibernation instead of restoring the default model", () => {
+		expect(
+			getRestorableSessionModels(
+				{
+					default: "gw/anthropic/claude-sonnet-5-5",
+					slow: "gw/anthropic/claude-opus-5-5",
+					[EPHEMERAL_MODEL_CHANGE_ROLE]: "gw/xai-oauth/grok-4.7",
+				},
+				EPHEMERAL_MODEL_CHANGE_ROLE,
+				{ slow: ["gw/anthropic/claude-opus-5-5:auto", "gw/xai-oauth/grok-4.7"] },
+				"slow",
+			),
+		).toEqual(["gw/xai-oauth/grok-4.7", "gw/anthropic/claude-sonnet-5-5"]);
+	});
 });
