@@ -415,6 +415,7 @@ describe("browser targets with the relay", () => {
 		);
 	}, 20_000);
 });
+<<<<<<< HEAD
 
 describe("browser targets with a relay per Chrome profile", () => {
 	/**
@@ -619,6 +620,8 @@ describe("browser targets with a relay per Chrome profile", () => {
 		}
 	}, 20_000);
 });
+=======
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 describe("browser targets timeout diagnostics", () => {
 	it("keeps the relay and the stalled readiness/acquisition phase when the relay never answers its probe", async () => {
 		for (const key of ENV_KEYS) delete process.env[key];
@@ -656,10 +659,14 @@ describe("browser targets timeout diagnostics", () => {
 			app: "relay",
 		}).catch((error: unknown) => error);
 		const message = String(failure);
+<<<<<<< HEAD
 		expect(message).toContain("Nothing serves the omp browser relay");
 		expect(message).toContain(app);
 		expect(message).toContain("Open Chrome");
 		expect(message).toContain("browser-relay install");
+=======
+		expect(message).toContain("not reachable");
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		expect(message).toContain("browser-relay");
 		expect(message).not.toMatch(/timed out after/);
 	}, 20_000);

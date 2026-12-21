@@ -43,7 +43,17 @@ import {
 	writeStderrLineFlushed,
 } from "./persistence-failure";
 import { initializeExtensions } from "./runtime-init";
+<<<<<<< HEAD
 import { submitCliPrompt } from "./skill-command";
+=======
+import {
+	correctionPrompt,
+	OUTPUT_SCHEMA_MAX_CORRECTIONS,
+	outputContractPrompt,
+	resolveStructuredOutput,
+	type StructuredOutcome,
+} from "./output-schema";
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 
 import { cfgPlanDefaultOnStartup, cfgPlanEnabled } from "../plan-mode/settings";
 import { cfgAsyncPrintWake } from "../tools/settings";
@@ -70,6 +80,11 @@ export interface PrintModeOptions {
 	planYolo?: boolean;
 	/** Manager returned by session creation; only print mode waits for its servers. */
 	mcpManager?: MCPManager;
+	/**
+	 * `--output-schema`: validated JSON Schema for the final answer. Text mode only. Success prints exactly one
+	 * JSON value; any other outcome prints nothing on stdout and exits nonzero with a stderr diagnostic.
+	 */
+	outputSchema?: Record<string, unknown>;
 	/** `--max-time` deadline (epoch ms). It aborts running turns; the background-job wait enforces it itself. */
 	deadline?: number;
 	/** `--output-schema`: the run's result is its `yield`, checked against this schema; without an accepted one it exits 4. */
@@ -237,10 +252,16 @@ async function runPrintModeCore(
 		messages = [],
 		initialMessage,
 		initialImages,
+<<<<<<< HEAD
 		initialAudios,
 		initialCommandStart,
 		printThoughts,
 		planYolo = false,
+=======
+		printThoughts,
+		planYolo = false,
+		outputSchema,
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	} = options;
 	session.disableStopTimeTodoReminders();
 
@@ -675,12 +696,19 @@ async function runPrintModeCore(
 		if (!(await prepareAgentTurn())) return;
 		admittedAgentTurn = true;
 		costCapRefusalBeforeTurn = session.costCapRefusal;
+<<<<<<< HEAD
 		// Each prompt owes its own result; a `/retry` goes on with the same prompt.
 		if (schemaRun) {
 			forgetYield();
 			consecutiveYieldErrors = 0;
 		}
 		await logger.time("print:prompt", () => submitCliPrompt(cliPromptHost, text, { images, audios, commandStart }));
+=======
+		const framed = outputSchema ? `${text}\n\n${outputContractPrompt(outputSchema)}` : text;
+		await logger.time("print:prompt", () =>
+			images !== undefined ? session.prompt(framed, { images }) : session.prompt(framed),
+		);
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	};
 
 	// Inputs run in order. The merged stdin/@file message is never dispatched
@@ -790,11 +818,38 @@ async function runPrintModeCore(
 	// refusal is pruned from active context at settle, and an aborted turn
 	// can trail synthetic tool results — both would hide the terminal
 	// assistant message (and its error) from a last-element read.
-	const assistantMsg = admittedAgentTurn ? session.getLastAssistantMessage() : undefined;
+	let assistantMsg = admittedAgentTurn ? session.getLastAssistantMessage() : undefined;
 	// A request refused during the last admitted turn ends the run short of an
 	// answer; the refusal (already on stderr, or a `cost-gate` notice in the JSON
 	// stream) is the outcome, with its own exit code.
-	const costCapped = admittedAgentTurn && !strictMCPFailure && session.costCapRefusal !== costCapRefusalBeforeTurn;
+	let costCapped = admittedAgentTurn && !strictMCPFailure && session.costCapRefusal !== costCapRefusalBeforeTurn;
+	// `--output-schema`: the answer must validate locally before it can be printed. A wrong answer earns a
+	// bounded number of tool-less correction turns, so nothing a tool already did is replayed.
+	let structured: StructuredOutcome | undefined;
+	if (outputSchema && admittedAgentTurn && !strictMCPFailure && !asyncWaitExpired && !costCapped) {
+		structured = resolveStructuredOutput(assistantMsg, outputSchema);
+		if (!structured.ok && structured.retryable && !signalTeardownActive()) {
+			await session.setActiveToolsByName([]);
+			for (
+				let attempt = 0;
+				attempt < OUTPUT_SCHEMA_MAX_CORRECTIONS && !structured.ok && structured.retryable;
+				attempt++
+			) {
+				writeStderrLine(
+					`Output schema: ${structured.reason}; correction ${attempt + 1}/${OUTPUT_SCHEMA_MAX_CORRECTIONS}.`,
+				);
+				costCapRefusalBeforeTurn = session.costCapRefusal;
+				await session.prompt(correctionPrompt(structured.reason));
+				await session.waitForIdle();
+				assistantMsg = session.getLastAssistantMessage();
+				if (session.costCapRefusal !== costCapRefusalBeforeTurn) {
+					costCapped = true;
+					break;
+				}
+				structured = resolveStructuredOutput(assistantMsg, outputSchema);
+			}
+		}
+	}
 	// The terminal stop reason decides the process exit code in every output
 	// mode: `--mode json` used to report success for the same turn-fatal error
 	// text mode exits 1 on (issue #11498). Silent aborts (plan-mode compaction
@@ -867,7 +922,11 @@ async function runPrintModeCore(
 	// In text mode, output the final response. A terminal failure prints only
 	// the error line below; JSON mode already emitted the assistant message and
 	// stop reason through the event subscription.
+<<<<<<< HEAD
 	if (mode === "text" && answered) {
+=======
+	if (mode === "text" && !outputSchema && !terminalFailure && !strictMCPFailure && !asyncWaitExpired && !costCapped) {
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		if (assistantMsg) {
 			if (
 				assistantMsg.errorMessage &&
@@ -893,6 +952,16 @@ async function runPrintModeCore(
 		session.setTextOutputCommitted(true);
 	}
 
+<<<<<<< HEAD
+=======
+	// `--output-schema` success: the one JSON value, printed only after local validation passed. Every other
+	// outcome leaves stdout empty and is reported on stderr below.
+	const schemaFailure = outputSchema !== undefined && structured?.ok !== true;
+	if (structured?.ok) {
+		stdout.writeLine(`${structured.json}\n`);
+		session.setTextOutputCommitted(true);
+	}
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 
 	// A turn-fatal exit cannot hold automation for the full normal drain budget. A run
 	// past --max-time skips the drain entirely: its jobs are still live until dispose.
@@ -949,7 +1018,15 @@ async function runPrintModeCore(
 		}
 	}
 
+	if (schemaFailure && !terminalFailure && !strictMCPFailure && !asyncWaitExpired && !costCapped) {
+		const reason =
+			structured && !structured.ok ? structured.reason : "no model turn ran, so there is no result to validate";
+		writeStderrLine(
+			`Error: --output-schema: no valid result (${singleLine(reason)}). Nothing was written to stdout.`,
+		);
+	}
 	await stderrTail;
+<<<<<<< HEAD
 	// A run without a valid result exits 4, even when a command was refused or persistence failed: the schema
 	// check runs only when no turn failed, no wait expired and strict MCP held, so it outranks only those two.
 	if (schemaFailed) return OUTPUT_SCHEMA_NO_RESULT_EXIT_CODE;
@@ -957,5 +1034,17 @@ async function runPrintModeCore(
 	// Required work a stop hook still holds is not a completed run, whatever the model last said.
 	if (pendingObligations.length > 0) return PRINT_MODE_PENDING_OBLIGATIONS_EXIT_CODE;
 	if (incompleteCompletion) return 1;
+=======
+	if (
+		terminalFailure ||
+		durabilityFailure ||
+		strictMCPFailure ||
+		builtinFailed ||
+		asyncWaitExpired ||
+		(schemaFailure && !costCapped)
+	) {
+		return 1;
+	}
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	return costCapped ? PRINT_MODE_COST_CAP_EXIT_CODE : 0;
 }

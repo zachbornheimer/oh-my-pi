@@ -9,7 +9,7 @@ import { InternalUrlRouter } from "@oh-my-pi/pi-coding-agent/internal-urls/route
 import { SshProtocolHandler } from "@oh-my-pi/pi-coding-agent/internal-urls/ssh-protocol";
 import { closeConnection, ensureConnection } from "@oh-my-pi/pi-coding-agent/ssh/connection-manager";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { GrepTool } from "@oh-my-pi/pi-coding-agent/tools/grep";
+import { ContentSearch } from "@oh-my-pi/pi-coding-agent/tools/jfind/content-search";
 import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
 import { WriteTool } from "@oh-my-pi/pi-coding-agent/tools/write";
 import { ptree, readLines, TempDir } from "@oh-my-pi/pi-utils";
@@ -201,8 +201,8 @@ describe.skipIf(!SSH_OK)("ssh:// through the real read/grep/write tools (localho
 		expect(range).not.toContain("OMEGALINE");
 	});
 
-	it("GrepTool reports matches under the ssh:// URL with no scratch-temp leak", async () => {
-		const result = await new GrepTool(session).execute("s", {
+	it("ContentSearch reports matches under the ssh:// URL with no scratch-temp leak", async () => {
+		const result = await new ContentSearch(session).execute("s", {
 			pattern: "beta",
 			path: `ssh://localhost${TMP}/read.txt`,
 		});

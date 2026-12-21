@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
+<<<<<<< HEAD
 import { bindPreparedExtensions, loadExtensions } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
+=======
+import {
+	bindPreparedExtensions,
+	loadExtensions,
+} from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 import type { ExtensionAPI, LoadedSourceProvenance } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import {
 	__collectLegacyPiExtensionSourcesForTests,
@@ -174,8 +181,12 @@ describe("extension loaded-source provenance", () => {
 		expect(() => api.getLoadedSourceProvenance(["/etc/passwd"])).toThrow(TypeError);
 		expect(() => api.getLoadedSourceProvenance(["../outside.ts"])).toThrow(TypeError);
 		expect(() => api.getLoadedSourceProvenance(["hooks/../../outside.ts"])).toThrow(TypeError);
+<<<<<<< HEAD
 		expect(
 			api.getLoadedSourceProvenance(Array.from({ length: 16 }, (_, index) => `module-${index}.ts`)).modules,
 		).toHaveLength(16);
+=======
+		expect(api.getLoadedSourceProvenance(Array.from({ length: 16 }, (_, index) => `module-${index}.ts`)).modules).toHaveLength(16);
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	});
 });

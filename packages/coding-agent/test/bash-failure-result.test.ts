@@ -25,9 +25,13 @@ function makeSession(settings: Record<string, unknown> = {}): ToolSession {
 			"bashInterceptor.enabled": false,
 			"astGrep.enabled": false,
 			"astEdit.enabled": false,
+<<<<<<< HEAD
 			"grep.enabled": false,
 			"glob.enabled": false,
 			...settings,
+=======
+			"find.enabled": "off",
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		}),
 		getClientBridge: () => undefined,
 	} as unknown as ToolSession;

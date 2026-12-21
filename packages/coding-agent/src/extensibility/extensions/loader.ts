@@ -264,6 +264,10 @@ function buildLoadedSourceProvenance(
 		}),
 	};
 }
+<<<<<<< HEAD
+=======
+
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 	readonly supportsRequiredAssistantMessage = true as const;
 	readonly logger = logger;
@@ -284,7 +288,7 @@ class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 	constructor(
 		private readonly extension: Extension,
 		private readonly runtime: IExtensionRuntime,
-		private readonly cwd: string,
+	private readonly cwd: string,
 		public readonly events: EventBus,
 		private readonly sourceSnapshot?: LoadedSourceProvenanceSnapshot,
 	) {
@@ -318,6 +322,7 @@ class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 		this.extension.handlers.set(event, list);
 	}
 
+<<<<<<< HEAD
 	register(registration: CompletionHookRegistration): void {
 		registerCompletionHook(this.extension, registration, this.cwd);
 	}
@@ -330,6 +335,8 @@ class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 		if (actions.has(name)) throw new Error(`Duplicate stop action ${name}`);
 		actions.set(name, execute);
 	}
+=======
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	getLoadedSourceProvenance(moduleIds: readonly string[]): LoadedSourceProvenance {
 		return buildLoadedSourceProvenance(this.sourceSnapshot, moduleIds);
 	}
@@ -628,7 +635,14 @@ async function runExtensionFactory(
 export async function importExtensionModule(extensionPath: string, cwd: string): Promise<PreparedExtension> {
 	const resolvedPath = resolvePath(extensionPath, cwd);
 	try {
+<<<<<<< HEAD
 		const loaded = await withHostGuard(() => loadLegacyPiModuleWithSourceSnapshot(resolvedPath), resolvedPath);
+=======
+		const loaded = await withHostGuard(
+			() => loadLegacyPiModuleWithSourceSnapshot(resolvedPath),
+			resolvedPath,
+		);
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		const module = loaded.module as LoadedExtensionModule;
 		const factory = getExtensionFactory(module);
 
@@ -670,8 +684,12 @@ async function bindExtension(
 	const scopedBus = new ScopedEventBus(eventBus);
 	try {
 		const extension = createExtension(extensionPath, imported.resolvedPath);
+<<<<<<< HEAD
 		extension.disposeEventSubscriptions = () => scopedBus.disposeAll();
 		const api = new ConcreteExtensionAPI(extension, runtime, cwd, scopedBus, imported.sourceSnapshot);
+=======
+		const api = new ConcreteExtensionAPI(extension, runtime, cwd, eventBus, imported.sourceSnapshot);
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		await withHostGuard(() => runExtensionFactory(factory, api, runtime), imported.resolvedPath);
 
 		return { extension, error: null };

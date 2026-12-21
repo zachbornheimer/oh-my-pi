@@ -7,7 +7,7 @@ import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { EditTool } from "@oh-my-pi/pi-coding-agent/edit";
 import { getEditStore } from "@oh-my-pi/pi-coding-agent/edit/store";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { GrepTool } from "@oh-my-pi/pi-coding-agent/tools/grep";
+import { ContentSearch } from "@oh-my-pi/pi-coding-agent/tools/jfind/content-search";
 import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
 import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES } from "@oh-my-pi/pi-coding-agent/tools/streaming-output";
 import { generateFileMentionMessages } from "@oh-my-pi/pi-coding-agent/utils/file-mentions";
@@ -56,7 +56,7 @@ const read = async (selector: string) => textOutput(await new ReadTool(session).
 const put = async (header: string, line: number, text: string) =>
 	textOutput(await editTool.execute("edit", { input: `${header}\nPUT ${line}.=${line}:\n+${text}\n` }));
 const grep = async (pattern: string, selector: string, options?: { contextBefore: number; contextAfter: number }) =>
-	textOutput(await new GrepTool(session, options).execute("grep", { pattern, path: selector }));
+	textOutput(await new ContentSearch(session, options).execute("grep", { pattern, path: selector }));
 const numberedRows = (output: string) => output.split("\n").filter(row => /^[ *]\d+:/.test(row));
 const rowLine = (row: string | undefined) => Number(/\d+/.exec(row ?? "")?.[0]);
 

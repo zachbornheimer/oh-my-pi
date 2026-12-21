@@ -119,8 +119,14 @@ import type { ShakeMode, ShakeResult } from "../../session/agent-session-types";
 import type { ExtensionShakeOptions, ShakeOptions } from "../../session/extension-shake";
 import type { CustomMessagePayload } from "../../session/messages";
 import type { ReadonlySessionManager, SessionManager } from "../../session/session-manager";
+<<<<<<< HEAD
 import type { BashToolInput, GlobToolInput, GrepToolInput, ReadToolInput, WriteToolInput } from "../../tools";
 import type { TodoOperation, TodoPhase } from "../../tools/details/todo";
+=======
+import type { BashToolInput, FindToolInput, ReadToolInput, WriteToolInput } from "../../tools";
+import type { FindAnyDetails } from "@oh-my-pi/pi-tui/tools/find";
+import type { ReadToolDetails } from "@oh-my-pi/pi-tui/tools/read";
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 import type { ApprovalMode } from "../../tools/approval";
 import type { FileDeleteFallbackHandler, FileWriteFallbackHandler } from "../../tools/file-write-fallback";
 import type { EventBus } from "../../utils/event-bus";
@@ -135,6 +141,7 @@ import type {
 	CacheWarmingDecisionEventResult,
 	ContextEvent,
 	GoalUpdatedEvent,
+	TurnCancelledEvent,
 	RetryFallbackAppliedEvent,
 	RetryFallbackSucceededEvent,
 	SessionBeforeBranchEvent,
@@ -1498,6 +1505,8 @@ export type {
 	SessionSwitchEvent,
 	SessionTreeEvent,
 	TreePreparation,
+	TurnCancelledEvent,
+	TurnCancelledReason,
 } from "../shared-events";
 
 // ============================================================================
@@ -1958,14 +1967,9 @@ export interface WriteToolCallEvent extends ToolCallEventBase {
 	input: WriteToolInput;
 }
 
-export interface GrepToolCallEvent extends ToolCallEventBase {
-	toolName: "grep";
-	input: GrepToolInput;
-}
-
-export interface GlobToolCallEvent extends ToolCallEventBase {
-	toolName: "glob";
-	input: GlobToolInput;
+export interface FindToolCallEvent extends ToolCallEventBase {
+	toolName: "find";
+	input: FindToolInput;
 }
 
 export interface CustomToolCallEvent extends ToolCallEventBase {
@@ -1979,10 +1983,10 @@ export type ToolCallEvent =
 	| ReadToolCallEvent
 	| EditToolCallEvent
 	| WriteToolCallEvent
-	| GrepToolCallEvent
-	| GlobToolCallEvent
+	| FindToolCallEvent
 	| CustomToolCallEvent;
 
+<<<<<<< HEAD
 export type {
 	BashToolResultEvent,
 	CustomToolResultEvent,
@@ -1993,6 +1997,54 @@ export type {
 	ToolResultEvent,
 	WriteToolResultEvent,
 } from "../shared-events";
+=======
+interface ToolResultEventBase {
+	type: "tool_result";
+	toolCallId: string;
+	input: Record<string, unknown>;
+	content: (TextContent | ImageContent)[];
+	isError: boolean;
+}
+
+export interface BashToolResultEvent extends ToolResultEventBase {
+	toolName: "bash";
+	details: BashToolDetails | undefined;
+}
+
+export interface ReadToolResultEvent extends ToolResultEventBase {
+	toolName: "read";
+	details: ReadToolDetails | undefined;
+}
+
+export interface EditToolResultEvent extends ToolResultEventBase {
+	toolName: "edit";
+	details: EditToolDetails | undefined;
+}
+
+export interface WriteToolResultEvent extends ToolResultEventBase {
+	toolName: "write";
+	details: undefined;
+}
+
+export interface FindToolResultEvent extends ToolResultEventBase {
+	toolName: "find";
+	details: FindAnyDetails | undefined;
+}
+
+export interface CustomToolResultEvent extends ToolResultEventBase {
+	toolName: string;
+	details: unknown;
+}
+
+/** Fired after a tool executes. Can modify result. */
+export type ToolResultEvent =
+	| BashToolResultEvent
+	| ReadToolResultEvent
+	| EditToolResultEvent
+	| WriteToolResultEvent
+	| FindToolResultEvent
+	| CustomToolResultEvent;
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 
 /**
  * Type guard for narrowing ToolCallEvent by tool name.
@@ -2018,8 +2070,7 @@ export function isToolCallEventType(toolName: "bash", event: ToolCallEvent): eve
 export function isToolCallEventType(toolName: "read", event: ToolCallEvent): event is ReadToolCallEvent;
 export function isToolCallEventType(toolName: "edit", event: ToolCallEvent): event is EditToolCallEvent;
 export function isToolCallEventType(toolName: "write", event: ToolCallEvent): event is WriteToolCallEvent;
-export function isToolCallEventType(toolName: "grep", event: ToolCallEvent): event is GrepToolCallEvent;
-export function isToolCallEventType(toolName: "glob", event: ToolCallEvent): event is GlobToolCallEvent;
+export function isToolCallEventType(toolName: "find", event: ToolCallEvent): event is FindToolCallEvent;
 export function isToolCallEventType<TName extends string, TInput extends Record<string, unknown>>(
 	toolName: TName,
 	event: ToolCallEvent,
@@ -2081,6 +2132,7 @@ export type ExtensionEvent =
 	| TtsrTriggeredEvent
 	| TodoReminderEvent
 	| GoalUpdatedEvent
+	| TurnCancelledEvent
 	| CredentialDisabledEvent
 	| ExtensionHandlerSettledEvent
 	| McpNotificationEvent
@@ -2324,6 +2376,10 @@ export interface LoadedSourceProvenanceSnapshot {
 	readonly generation: string;
 	readonly modules: ReadonlyMap<string, string>;
 }
+<<<<<<< HEAD
+=======
+
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 export interface ExtensionAPI {
 	/** Register an invisible host-owned completion gate. */
 	register(registration: CompletionHookRegistration): void;
@@ -2352,6 +2408,15 @@ export interface ExtensionAPI {
 
 	/** Injected pi-coding-agent exports for accessing SDK utilities */
 	pi: typeof PiCodingAgent;
+	/**
+	 * Fingerprint the sources this extension's import actually evaluated.
+	 *
+	 * Ids are forward-slash paths relative to the entry module's directory; the
+	 * answer carries only SHA-256 digests, never paths or source text. A module
+	 * the load graph discovered but never evaluated (a lazy dynamic import) is
+	 * `unknown`. At most 16 ids per call; absolute ids and `..` segments throw.
+	 */
+	getLoadedSourceProvenance(moduleIds: readonly string[]): LoadedSourceProvenance;
 
 	/**
 	 * Fingerprint the sources this extension's import actually evaluated.
@@ -2433,6 +2498,8 @@ export interface ExtensionAPI {
 	on(event: "ttsr_triggered", handler: ExtensionHandler<TtsrTriggeredEvent>): void;
 	on(event: "todo_reminder", handler: ExtensionHandler<TodoReminderEvent>): void;
 	on(event: "goal_updated", handler: ExtensionHandler<GoalUpdatedEvent>): void;
+/** Esc cancelled a submission before its turn started; fires after the composer was restored. */
+	on(event: "turn_cancelled", handler: ExtensionHandler<TurnCancelledEvent>): void;
 	on(event: "credential_disabled", handler: ExtensionHandler<CredentialDisabledEvent>): void;
 	on(event: "input", handler: ExtensionHandler<InputEvent, InputEventResult>): void;
 	on(event: "tool_approval_requested", handler: ExtensionHandler<ToolApprovalRequestedEvent>): void;

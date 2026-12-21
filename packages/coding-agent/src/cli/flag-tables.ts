@@ -220,6 +220,7 @@ export const STRING_SETTERS: Record<string, StringSetter> = {
 		if (!value.trim()) throw new CliUsageError("--output-schema requires a schema file path.");
 		result.outputSchema = value;
 	},
+<<<<<<< HEAD
 	"--max-time": assign("maxTime", parseMaxTimeSeconds),
 	"--warn-cost": assign("warnCost", parseCostUsd),
 	"--max-cost": assign("maxCost", parseCostUsd),
@@ -227,6 +228,89 @@ export const STRING_SETTERS: Record<string, StringSetter> = {
 		if (isServiceTierOpenAISettingValue(value)) return value;
 		throw new CliUsageError(
 			`Invalid --service-tier value: ${JSON.stringify(value)}. Expected one of: ${SERVICE_TIER_OPENAI_VALUES.join(", ")}.`,
+=======
+	"--plan": (result, value) => {
+		result.plan = value;
+	},
+	"--prewalk-into": (result, value) => {
+		result.prewalkInto = value;
+	},
+	"--plan-yolo-into": (result, value) => {
+		result.planYoloInto = value;
+	},
+	"--max-time": (result, value) => {
+		result.maxTime = parseMaxTimeSeconds(value);
+	},
+	"--output-schema": (result, value) => {
+		if (!value.trim()) throw new CliUsageError("--output-schema requires a schema file path.");
+		result.outputSchema = value;
+	},
+	"--warn-cost": (result, value) => {
+		result.warnCost = parseCostUsd("--warn-cost", value);
+	},
+	"--max-cost": (result, value) => {
+		result.maxCost = parseCostUsd("--max-cost", value);
+	},
+	"--service-tier": (result, value) => {
+		if (!isServiceTierOpenAISettingValue(value)) {
+			throw new CliUsageError(
+				`Invalid --service-tier value: ${JSON.stringify(value)}. Expected one of: ${SERVICE_TIER_OPENAI_VALUES.join(", ")}.`,
+			);
+		}
+		result.serviceTier = value;
+	},
+	"--spinner-interval": (result, value) => {
+		try {
+			result.spinnerInterval = parseSpinnerInterval(value);
+		} catch (error) {
+			throw new CliUsageError(`--spinner-interval: ${(error as Error).message}`);
+		}
+	},
+	"--max-fps": (result, value) => {
+		try {
+			result.maxFps = parseMaxFps(value);
+		} catch (error) {
+			throw new CliUsageError(`--max-fps: ${(error as Error).message}`);
+		}
+	},
+	"--motion": (result, value) => {
+		try {
+			result.motion = parseMotionMode(value);
+		} catch (error) {
+			throw new CliUsageError(`--motion: ${(error as Error).message}`);
+		}
+	},
+	"--api-key": (result, value) => {
+		result.apiKey = value;
+	},
+	"--system-prompt": (result, value) => {
+		result.systemPrompt = value;
+	},
+	"--system-prompt-template": (result, value) => {
+		result.systemPromptTemplate = value;
+	},
+	"--append-system-prompt": (result, value) => {
+		result.appendSystemPrompt = value;
+	},
+	"--provider-session-id": (result, value) => {
+		result.providerSessionId = value;
+	},
+	"--prompt-cache-key": (result, value) => {
+		result.providerPromptCacheKey = value;
+	},
+	"--session-dir": (result, value) => {
+		result.sessionDir = value;
+	},
+	"--models": (result, value) => {
+		result.models = value.split(",").map(s => s.trim());
+	},
+	"--tools": (result, value, deps) => {
+		const names = deps.normalizeToolNames(
+			value
+				.split(",")
+				.map(s => s.trim())
+				.filter(Boolean),
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		);
 	}),
 	"--spinner-interval": assign("spinnerInterval", withFlagError(parseSpinnerInterval)),

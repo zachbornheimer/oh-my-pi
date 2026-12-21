@@ -9,7 +9,12 @@ import { FileType } from "@oh-my-pi/pi-natives";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { Settings } from "../../src/config/settings";
 import type { ToolSession } from "../../src/tools";
+<<<<<<< HEAD
 import { GlobTool, type GlobToolInput } from "../../src/tools/glob";
+=======
+import { NameSearch, type GlobToolInput } from "../../src/tools/jfind/name-search";
+import type { GlobToolDetails } from "@oh-my-pi/pi-tui/tools/glob";
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 import { findUniqueWorkspaceSuffixWithGlobForTest } from "../../src/tools/path-utils";
 import { ToolAbortError, ToolError } from "../../src/tools/tool-errors";
 
@@ -31,6 +36,7 @@ function textOf(result: AgentToolResult<GlobToolDetails>): string {
 	return first?.type === "text" ? (first.text ?? "") : "";
 }
 
+<<<<<<< HEAD
 /** Tracks whether `promise` has settled, without consuming its rejection. */
 function settledFlag(promise: Promise<unknown>): () => boolean {
 	let settled = false;
@@ -54,6 +60,28 @@ describe("GlobTool.execute", () => {
 		await expect(globTool().execute("glob-glob-arg", { path: ".", glob: "*.ts" } as GlobToolInput)).rejects.toThrow(
 			"glob has no `glob` argument; put the glob in `path`",
 		);
+=======
+async function expectRootSearchRejected(searchPath: string): Promise<void> {
+	const tool = new NameSearch(createSession());
+	let thrown: unknown;
+	try {
+		await tool.execute("glob-root-regression", { path: searchPath });
+	} catch (error) {
+		thrown = error;
+	}
+
+	if (!(thrown instanceof Error)) {
+		throw new Error(`Expected glob path ${JSON.stringify(searchPath)} to reject`);
+	}
+
+	expect(thrown).toBeInstanceOf(ToolError);
+	expect(thrown.message).toBe(ROOT_SEARCH_ERROR);
+}
+
+describe("NameSearch.execute", () => {
+	test.each(["/", "//"])("rejects bare root search path %s", async searchPath => {
+		await expectRootSearchRejected(searchPath);
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	});
 
 	test("rejects a caller abort during preparation without launching a native scan", async () => {
@@ -61,7 +89,11 @@ describe("GlobTool.execute", () => {
 		const statStarted = Promise.withResolvers<void>();
 		const releaseStat = Promise.withResolvers<void>();
 		let nativeStarted = false;
+<<<<<<< HEAD
 		const tool = globTool({
+=======
+		const tool = new NameSearch(createSession(), {
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 			stat: async () => {
 				statStarted.resolve();
 				await releaseStat.promise;
@@ -85,7 +117,11 @@ describe("GlobTool.execute", () => {
 		const timeoutObserved = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
 		let nativeSettled = false;
+<<<<<<< HEAD
 		const tool = globTool({
+=======
+		const tool = new NameSearch(createSession(), {
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 			timeoutMs: 100,
 			nativeGlob: async options => {
 				if (!(options.signal instanceof AbortSignal)) throw new Error("Missing native cancellation signal");
@@ -113,10 +149,17 @@ describe("GlobTool.execute", () => {
 		const allStarted = Promise.withResolvers<void>();
 		const allAborted = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
+<<<<<<< HEAD
 		let started = 0;
 		let aborted = 0;
 		let settledScans = 0;
 		const tool = globTool({
+=======
+		let startedCount = 0;
+		let abortedCount = 0;
+		let settledCount = 0;
+		const tool = new NameSearch(createSession(), {
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 			timeoutMs: 5000,
 			nativeGlob: async options => {
 				if (!(options.signal instanceof AbortSignal)) throw new Error("Missing native cancellation signal");
@@ -174,6 +217,7 @@ describe("GlobTool.execute", () => {
 	});
 });
 
+<<<<<<< HEAD
 describe("GlobTool `!glob` exclusions", () => {
 	function workspace(files: string[]): { root: TempDir; tool: GlobTool } {
 		const root = TempDir.createSync("pi-glob-exclude-");
@@ -246,6 +290,21 @@ describe("GlobTool hard-cap limit notice", () => {
 	}
 
 	const limitNotice = (result: AgentToolResult<GlobToolDetails>) => formatOutputNotice(result.details?.meta);
+=======
+describe("NameSearch hard-cap limit notice", () => {
+	const files230 = Array.from({ length: 230 }, (_, i) => `file-${String(i).padStart(3, "0")}.txt`);
+
+	function globToolWith(files: string[]): NameSearch {
+		return new NameSearch(createSession(), {
+			nativeGlob: async () => ({
+				matches: files.map(file => ({ path: file, mtime: 0, fileType: FileType.File })),
+				totalMatches: files.length,
+			}),
+		});
+	}
+
+	type GlobExecuteResult = Awaited<ReturnType<NameSearch["execute"]>>;
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 
 	/** A clamp report naming the requested 400 and the effective 200, in that order. */
 	const CLAMPED_FROM_400 = /\b400\b.*clamp.*\b200\b/i;
@@ -283,6 +342,7 @@ describe("GlobTool hard-cap limit notice", () => {
 	});
 });
 
+<<<<<<< HEAD
 describe("GlobTool custom backend contract", () => {
 	test("keeps an explicit path when the pattern has no glob entries", async () => {
 		for (const pattern of ["", "   ", "; ;"]) {
@@ -296,6 +356,10 @@ describe("GlobTool custom backend contract", () => {
 					},
 				},
 			});
+=======
+describe("NameSearch custom backend contract", () => {
+	type GlobExecuteResult = AgentToolResult<GlobToolDetails>;
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 
 			const args = { path: "src", pattern };
 			const result = await tool.execute("glob-empty-pattern-scope", args);
@@ -305,8 +369,19 @@ describe("GlobTool custom backend contract", () => {
 		}
 	});
 
+<<<<<<< HEAD
 	test("rejects a pattern with no glob entries when no path is supplied", async () => {
 		const tool = globTool({
+=======
+	test("stops reporting at the tool deadline when a custom backend never settles", async () => {
+		// A custom backend is third-party code that can hang forever. Before the
+		// deadline was applied to this branch, execute() simply awaited it, so the
+		// call never returned at all: the test failed by timing out, not by
+		// asserting.
+		let receivedSignal: AbortSignal | undefined;
+		const tool = new NameSearch(createSession(), {
+			timeoutMs: 200,
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 			operations: {
 				exists: () => true,
 				glob: () => [],
@@ -346,12 +421,58 @@ describe("GlobTool custom backend contract", () => {
 		expect(textOf(result)).not.toContain("No files found");
 	});
 
+<<<<<<< HEAD
 	test("applies the caller's hidden and gitignore policy through the backend options", async () => {
 		// The backend reads both flags as decisions: a field that never arrives (undefined) is not the caller's `false`.
 		const corpus = ["hidden", "gitignored", "plain"].flatMap(kind =>
 			[0, 1, 2].map(i => (kind === "hidden" ? `src/.hidden-${i}.ts` : `src/${kind}-${i}.ts`)),
 		);
 		const tool = globTool({
+=======
+	test("reports a timeout, not a missing path, when the deadline expires during exists()", async () => {
+		// exists() is the first call a custom backend sees, so a backend that is
+		// slow to answer (a cold SSH round trip, say) burns the whole deadline
+		// before any match is looked for. The old `false` fallback for the
+		// un-answered call then read as "the root does not exist" and the
+		// single-root path threw `Path not found: <root>`, telling the model the
+		// directory is gone when in fact the scan simply ran out of time.
+		const tool = new NameSearch(createSession(), {
+			timeoutMs: 100,
+			operations: {
+				exists: () => Promise.withResolvers<boolean>().promise,
+				glob: () => ["src/kept.ts"],
+			},
+		});
+
+		let thrown: unknown;
+		let result: GlobExecuteResult | undefined;
+		try {
+			result = await tool.execute("glob-custom-exists-deadline", { path: "src/**/*.ts" });
+		} catch (error) {
+			thrown = error;
+		}
+
+		expect(thrown).toBeUndefined();
+		expect(detailsOf(result as GlobExecuteResult).timedOut).toBe(true);
+		expect(textOf(result as GlobExecuteResult)).toContain("timed out");
+		expect(textOf(result as GlobExecuteResult)).not.toContain("No files found");
+	});
+
+	test("applies the caller's hidden and gitignore policy through the backend options", async () => {
+		// Asserted on what the caller ends up seeing, never on the bag the backend
+		// was handed: a backend that read a missing field as its own default left
+		// the previous version of this test green whether or not the tool
+		// forwarded anything. Both flags are read here the way a remote delegate
+		// must read a decision rather than a preference, so a field that never
+		// arrives (undefined) is visibly not the `false` the caller asked for.
+		// The corpus is small enough that the result cap cannot trim the evidence.
+		const corpus = [
+			...Array.from({ length: 3 }, (_, i) => `src/.hidden-${i}.ts`),
+			...Array.from({ length: 3 }, (_, i) => `src/gitignored-${i}.ts`),
+			...Array.from({ length: 3 }, (_, i) => `src/plain-${i}.ts`),
+		];
+		const tool = new NameSearch(createSession(), {
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 			operations: {
 				exists: () => true,
 				glob: (_pattern, _cwd, options) =>
@@ -376,8 +497,16 @@ describe("GlobTool custom backend contract", () => {
 		// The tool re-caps the returned array at its own limit (keeping the oldest), so the backend slices from the end:
 		// only a backend that honored `options.limit` returns the newest seven.
 		const corpus = Array.from({ length: 20 }, (_, i) => `src/file-${String(i).padStart(2, "0")}.ts`);
+<<<<<<< HEAD
 		const tool = globTool({
 			operations: { exists: () => true, glob: (_pattern, _cwd, options) => corpus.slice(-options.limit) },
+=======
+		const tool = new NameSearch(createSession(), {
+			operations: {
+				exists: () => true,
+				glob: (_pattern, _cwd, options) => corpus.slice(-options.limit),
+			},
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		});
 		const result = await tool.execute("glob-custom-policy-limit", { path: "src/**/*.ts", limit: 7 });
 		expect(textOf(result)).toContain("file-19.ts");

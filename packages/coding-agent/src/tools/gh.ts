@@ -19,8 +19,13 @@ import {
 	parseRepoRef,
 	resolveGitHubRepo,
 } from "./gh-common";
+<<<<<<< HEAD
 import { pushLine } from "./gh-format";
 import { executePrCheckout, executePrCreate, executePrPush, executePrUpdate } from "./gh-pr-checkout";
+=======
+import { executePrCheckout, executePrCreate, executePrPush } from "./gh-pr-checkout";
+import { executeRunLogs } from "./gh-run-logs";
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 import { executeRunWatch } from "./gh-run-watch";
 import {
 	executeSearchCode,
@@ -54,6 +59,7 @@ export {
 	type ViewLookupResult,
 } from "./gh-view";
 
+<<<<<<< HEAD
 type GithubOpHandler = (
 	session: ToolSession,
 	params: GithubInput,
@@ -79,6 +85,48 @@ const GITHUB_OPS: Record<GithubInput["op"], { readonly: boolean; run: GithubOpHa
 		run: (session, params, signal, onUpdate) => executeRunWatch(session, "github", params, signal, onUpdate),
 	},
 };
+=======
+const GITHUB_READONLY_OPS: ReadonlySet<string> = new Set([
+	"repo_view",
+	"file_read",
+	"search_issues",
+	"search_prs",
+	"search_code",
+	"search_commits",
+	"search_repos",
+	"run_watch",
+	"run_logs",
+]);
+
+const githubSchema = type({
+	op: type(
+		"'repo_view' | 'file_read' | 'pr_create' | 'pr_checkout' | 'pr_push' | 'search_issues' | 'search_prs' | 'search_code' | 'search_commits' | 'search_repos' | 'run_watch' | 'run_logs'",
+	).describe("github operation"),
+	"repo?": type("string").describe("owner/repo"),
+	"branch?": type("string").describe("branch"),
+	"path?": type("string").describe("repository-relative file path"),
+	"pr?": type("string | string[]").describe("pr number, url, or branch"),
+	"force?": type("boolean").describe("reset existing local branch"),
+	"forceWithLease?": type("boolean").describe("force-with-lease push"),
+	"title?": type("string").describe("pr title"),
+	"body?": type("string").describe("pr body markdown"),
+	"base?": type("string").describe("pr base branch"),
+	"head?": type("string").describe("pr head branch"),
+	"draft?": type("boolean").describe("open pr as draft"),
+	"fill?": type("boolean").describe("auto-fill pr title/body from commits"),
+	"reviewer?": type("string[]").describe("reviewers"),
+	"assignee?": type("string[]").describe("assignees"),
+	"label?": type("string[]").describe("labels"),
+	"query?": type("string").describe("search query"),
+	"since?": type("string").describe("lower-bound date filter"),
+	"until?": type("string").describe("upper-bound date filter"),
+	"dateField?": type("'created' | 'updated'").describe("date field"),
+	"limit?": type("number").describe("max results"),
+	"run?": type("string").describe("actions run id or url"),
+	"job?": type("string").describe("actions job name, id, or name prefix"),
+	"tail?": type("number").describe("log lines per failed job, or trailing lines for run_logs"),
+});
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 
 interface GitHubContentsEntry {
 	name?: string;
@@ -207,7 +255,38 @@ export class GithubTool implements AgentTool<typeof githubSchema, GhToolDetails>
 		signal?: AbortSignal,
 		onUpdate?: AgentToolUpdateCallback<GhToolDetails>,
 	): Promise<AgentToolResult<GhToolDetails>> {
+<<<<<<< HEAD
 		return untilAborted(signal, () => GITHUB_OPS[params.op].run(this.#session, params, signal, onUpdate));
+=======
+		return untilAborted(signal, async () => {
+			switch (params.op) {
+				case "repo_view":
+					return executeRepoView(this.session, params, signal);
+				case "file_read":
+					return executeFileRead(this.session, params, signal);
+				case "pr_create":
+					return executePrCreate(this.session, params, signal);
+				case "pr_checkout":
+					return executePrCheckout(this.session, params, signal);
+				case "pr_push":
+					return executePrPush(this.session, params, signal);
+				case "search_issues":
+					return executeSearchIssues(this.session, params, signal);
+				case "search_prs":
+					return executeSearchPrs(this.session, params, signal);
+				case "search_code":
+					return executeSearchCode(this.session, params, signal);
+				case "search_commits":
+					return executeSearchCommits(this.session, params, signal);
+				case "search_repos":
+					return executeSearchRepos(this.session, params, signal);
+				case "run_watch":
+					return executeRunWatch(this.session, this.name, params, signal, onUpdate);
+				case "run_logs":
+					return executeRunLogs(this.session, params, signal);
+			}
+		});
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	}
 }
 

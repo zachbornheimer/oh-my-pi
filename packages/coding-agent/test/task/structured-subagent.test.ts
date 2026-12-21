@@ -368,6 +368,28 @@ describe("structured subagent policy", () => {
 			if (previous === undefined) delete Bun.env.PI_BLOCKED_AGENT;
 			else Bun.env.PI_BLOCKED_AGENT = previous;
 		}
+<<<<<<< HEAD
+=======
+	});
+
+	it("attenuates plan-mode agents and rejects mutable isolation controls before discovery", async () => {
+		mockDiscovery();
+		const policy = await resolveEffectiveSubagentPolicy(
+			request({ session: session({ planMode: true }), enableLsp: true, enableIrc: true }),
+		);
+		expect(policy.effectiveAgent.tools).toEqual(["read", "find", "web_search", "ast_grep"]);
+		expect(policy.effectiveAgent.spawns).toBeUndefined();
+		expect(policy.enableLsp).toBe(false);
+		expect(policy.enableIrc).toBe(false);
+
+		vi.restoreAllMocks();
+		const discover = vi.spyOn(discoveryModule, "discoverAgents");
+		await expect(
+			resolveEffectiveSubagentPolicy(
+				request({ session: session({ planMode: true }), isolation: { requested: false } }),
+			),
+		).rejects.toThrow("isolation, apply, and merge controls are unavailable in plan mode");
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 
 		const planSession = session({ planMode: true });
 		await expect(

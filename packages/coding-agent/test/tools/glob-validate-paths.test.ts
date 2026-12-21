@@ -131,27 +131,27 @@ describe("delimited path expansion", () => {
 	});
 });
 
-describe("glob tool card", () => {
+describe("find name-search tool card", () => {
 	it("accepts a single string paths value before validation", () => {
 		const args = { paths: "src/**/*.ts" };
 		const renderings = [
-			toolCallText(new ToolCall({ id: "call-1", name: "glob", args }), 160),
+			toolCallText(new ToolCall({ id: "call-1", name: "find", args }), 160),
 			toolText({
-				name: "glob",
+				name: "find",
 				args,
 				result: { content: [{ type: "text", text: "src/index.ts\n" }] },
 				partial: true,
 				width: 160,
 			}),
 			toolText({
-				name: "glob",
+				name: "find",
 				args,
 				result: { content: [{ type: "text", text: "" }], details: { fileCount: 0, files: [] } },
 				partial: true,
 				width: 160,
 			}),
 			toolText({
-				name: "glob",
+				name: "find",
 				args,
 				result: {
 					content: [{ type: "text", text: "src/index.ts" }],

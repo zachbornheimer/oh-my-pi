@@ -67,8 +67,13 @@ describe("JS eval cell settlement", () => {
 
 		expect(result.cancelled).toBe(true);
 		expect(result.exitCode).toBeUndefined();
+<<<<<<< HEAD
 		expect(result.output).toMatch(/timed out/i);
 		expect(result.output).toMatch(/killed/i);
+=======
+		expect(result.output).toContain("Command timed out");
+		expect(result.output).toContain("force-killed");
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	}, 20_000);
 
 	it("leaves pure computation unchanged", async () => {

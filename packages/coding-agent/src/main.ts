@@ -30,6 +30,7 @@ import {
 	reportUnrecognizedFlags,
 	validateGoalLaunch,
 	validateGoalStartup,
+	validateOutputSchemaLaunch,
 	validateRestoreLaunch,
 	validateRestorePrompt,
 	validateToolNames,
@@ -38,12 +39,19 @@ import { applyExtensionFlags, type ExtensionFlagSink } from "./cli/extension-fla
 import { isSessionPathArg } from "./cli/flag-tables";
 import type * as FileProcessor from "./cli/file-processor";
 import { buildInitialMessage } from "./cli/initial-message";
+<<<<<<< HEAD
 import { KeybindingsManager } from "./config/keybindings/keybindings";
 import { formatKeyHint } from "./ui/keys/hints";
 import type { SessionPickerOptions } from "./modes/view-model/apps/session-picker";
 import type * as BuildService from "./cli/build-service";
 import type * as AutoUpdate from "./cli/auto-update";
 import type * as UpdateCli from "./cli/update-cli";
+=======
+import { loadOutputSchema } from "./modes/output-schema";
+import { formatKeyHint, KeybindingsManager } from "@oh-my-pi/pi-tui/app-keybindings";
+import type { SessionPickerOptions } from "@oh-my-pi/pi-tui/apps/session-picker";
+import { fetchBuild } from "./cli/build-service";
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 import { applyStartupCwd } from "./cli/startup-cwd";
 import { currentForkBuild, fetchLatestForkReleaseTag, isNewerRelease, staleBuildWarning } from "./cli/fork-release";
 import { isSourceCheckout, managedInstallName } from "./cli/managed-install";
@@ -1985,11 +1993,24 @@ export async function runRootCommand(
 		// Before session resolution, so a usage error leaves no forked/imported transcript behind.
 		validateGoalLaunch(parsedArgs, isInteractive);
 		validateRestoreLaunch(parsedArgs, isInteractive);
+<<<<<<< HEAD
 		// Built-in schema flags are judged on the startup parse, as --goal and --restore are, so a bad schema exits
 		// before --fork or an import writes anything. An extension that registers the flag owns it: once extensions
 		// load, that takes the run out of schema mode (or, for the mode flag alone, back to the default mode).
 		const outputSchema = await resolveOutputSchema(parsedArgs, isInteractive, isProtocolMode);
 		// An argv prompt is settled only by the post-extension reparse; fail early only when unambiguous.
+=======
+		validateOutputSchemaLaunch(parsedArgs, isInteractive);
+		// A malformed, unreadable or unsupported schema fails here, before any session, tool or model call.
+		const outputSchema = parsedArgs.outputSchema
+			? (await loadOutputSchema(parsedArgs.outputSchema)).schema
+			: undefined;
+		// Without piped text the prompt must come from argv, which only the
+		// post-extension reparse can settle: an extension string flag's value
+		// (`--spawn-peer reviewer`) looks like a prompt here, and a boolean flag
+		// shadowing a built-in (`--mode compact`) hides one. Fail early only for
+		// an unambiguous argv; otherwise the recheck there decides.
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		const autoPrintNeedsArgPrompt = autoPrint && pipedInput === undefined;
 		if (
 			autoPrintNeedsArgPrompt &&
@@ -2837,6 +2858,7 @@ export async function runRootCommand(
 					subagentEventBus,
 					initialMessage,
 					initialImages,
+<<<<<<< HEAD
 					initialCommandStart,
 					parsedArgs.join,
 					startDeferredStartupWork,
@@ -2853,6 +2875,20 @@ export async function runRootCommand(
 				);
 			} finally {
 				startupLease?.dispose();
+=======
+					printThoughts: initialArgs.printThoughts,
+					planYolo: parsedArgs.planYolo,
+					outputSchema,
+					mcpManager,
+					deadline: sessionOptions.deadline,
+				});
+				if ($env.PI_TIMING) {
+					logger.printTimings();
+				}
+				await disposeSessionQuietly(session);
+				stopThemeWatcher();
+				await postmortem.quit(exitCode);
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 			}
 		} else {
 			stopStartupWatchdog();

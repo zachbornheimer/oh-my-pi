@@ -7,6 +7,7 @@
 import type { AgentTool } from "@oh-my-pi/pi-agent-core";
 import { EditTool } from "./edit";
 import type { ExtensionAgentIdentity, ExtensionRunner } from "./extensibility/extensions";
+<<<<<<< HEAD
 import { ExtensionToolWrapper } from "./extensibility/extensions/wrapper";
 import type { GrepToolOptions, Tool, ToolSession } from "./tools";
 import { FindTool } from "./tools/jfind";
@@ -15,12 +16,29 @@ import { FindTool } from "./tools/jfind";
  * Build the bridge's `createGrepTool` factory for one tool session. A `pi_grep` frame carries its own context width
  * and match cap, which the shared `grep` instance fixes at construction, so each call gets a fresh, wrapped tool.
  * `agent` is the `ctx.agent` its extension events report.
+=======
+import { ExtensionToolWrapper } from "./extensibility/extensions";
+import type { ContentSearchOptions, Tool, ToolSession } from "./tools";
+import { FindTool } from "./tools";
+
+/**
+ * Build the bridge's `createGrepTool` factory for one tool session: a `find` whose content mode runs with the frame's options.
+ *
+ * A `pi_grep` frame carries its own context width and total match cap. Neither
+ * is expressible in the model-facing `find` schema — context comes from
+ * `grep.contextBefore`/`grep.contextAfter`, fixed when the shared instance is
+ * constructed — so honoring them needs a fresh tool per call.
+ *
+ * The result is wrapped exactly like a registry tool: the approval gate runs on
+ * every call site, and a per-call instance is no exception. `agent` is the
+ * `ctx.agent` its extension events report (see `ExtensionToolWrapper`).
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
  */
 export function createBridgeGrepFactory(
 	session: ToolSession,
 	extensionRunner: ExtensionRunner,
 	agent?: ExtensionAgentIdentity,
-): (options: GrepToolOptions) => AgentTool {
+): (options: ContentSearchOptions) => AgentTool {
 	return options => {
 		const grepTool: Tool = new FindTool(session, { content: options });
 		return new ExtensionToolWrapper(grepTool, extensionRunner, agent);

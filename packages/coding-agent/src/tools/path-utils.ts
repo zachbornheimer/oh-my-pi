@@ -1440,7 +1440,18 @@ export interface ResolvedExternalSearchUrl {
 	immutable?: boolean;
 }
 
+<<<<<<< HEAD
 /** Suggest a unique suffix, case correction, or the nearest existing directory. */
+=======
+/** Entries listed from the nearest existing directory when a searched path is missing. */
+const MISSING_PATH_LISTING_LIMIT = 12;
+
+/**
+ * What a model would otherwise spend a turn finding out about a path that does not exist: the unique workspace
+ * file whose trailing path matches it, else the same name differing only by case, else what the nearest existing
+ * directory holds. Undefined for URLs and unreadable directories, which have nothing useful to add.
+ */
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 export async function missingPathRecovery(
 	missing: string,
 	cwd: string,
@@ -1454,7 +1465,13 @@ export async function missingPathRecovery(
 	while (existing !== path.dirname(existing)) {
 		try {
 			if ((await fs.promises.stat(existing)).isDirectory()) break;
+<<<<<<< HEAD
 		} catch {}
+=======
+		} catch {
+			// Keep walking up: this segment is missing too.
+		}
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		walked.unshift(path.basename(existing));
 		existing = path.dirname(existing);
 	}
@@ -1465,16 +1482,29 @@ export async function missingPathRecovery(
 		return undefined;
 	}
 	const where = formatPathRelativeToCwd(existing, cwd) || ".";
+<<<<<<< HEAD
 	const twin = entries.find(entry => entry.name.toLowerCase() === walked[0]?.toLowerCase());
 	if (twin) return `Did you mean \`${path.join(where, twin.name)}\`? Names are case-sensitive.`;
 	const names = entries
 		.map(entry => (entry.isDirectory() ? `${entry.name}/` : entry.name))
 		.sort()
 		.slice(0, 12);
+=======
+	const caseTwin = entries.find(entry => entry.name.toLowerCase() === walked[0]?.toLowerCase());
+	if (caseTwin) return `Did you mean \`${path.join(where, caseTwin.name)}\`? Names are case-sensitive.`;
+	const names = entries
+		.map(entry => (entry.isDirectory() ? `${entry.name}/` : entry.name))
+		.sort()
+		.slice(0, MISSING_PATH_LISTING_LIMIT);
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	const more = entries.length - names.length;
 	return `\`${where}\` exists and holds: ${names.join(", ")}${more > 0 ? ` (+${more} more)` : ""}`;
 }
 
+<<<<<<< HEAD
+=======
+/** The "Path not found" message for a search path, with {@link missingPathRecovery} appended when it has any. */
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 export async function missingPathMessage(missing: string, cwd: string, signal?: AbortSignal): Promise<string> {
 	const recovery = await missingPathRecovery(missing, cwd, signal);
 	return recovery ? `Path not found: ${missing}. ${recovery}` : `Path not found: ${missing}`;

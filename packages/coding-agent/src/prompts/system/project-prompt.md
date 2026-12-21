@@ -27,21 +27,34 @@ Before changes in these directories, MUST read:
 </dir-context>
 {% endif %}
 
+<<<<<<< HEAD
 {% if contextFiles or agentsMdSearch.files %}
 Context files above auto-loaded. NEVER `grep`/`glob` for `AGENTS.md`, `CLAUDE.md`, `.cursorrules`, or similar agent/context files: relevant files already in context; others noise.
 {% endif %}
+=======
+{{#ifAny contextFiles.length agentsMdSearch.files.length}}
+Context files above auto-loaded. NEVER search (`find`, `grep`, `rg`) for `AGENTS.md`, `CLAUDE.md`, `.cursorrules`, or similar agent/context files: relevant files already in context; others noise.
+{{/ifAny}}
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 
 {% if includeWorkspaceTree and workspaceTree.rendered %}
 <workspace-tree>
 Working-directory layout: newest mtime first; depth ≤ 3.
 {{workspaceTree.rendered}}
+<<<<<<< HEAD
 {% if workspaceTree.truncated and "glob" in tools and "read" in tools %}
 Some entries elided to shorten tree — use `{{toolRefs.glob}}`/`{{toolRefs.read}}` to drill in.
 {% endif %}
+=======
+{{#if workspaceTree.truncated}}
+{{#has tools "find"}}{{#has tools "read"}}Some entries elided to shorten tree — use `{{toolRefs.find}}`/`{{toolRefs.read}}` to drill in.{{/has}}{{/has}}
+{{/if}}
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 </workspace-tree>
 {% endif %}
 {% if additionalWorkspaceRoots %}
 <workspace-roots>
+<<<<<<< HEAD
 {% set pathTools %}
 {% for name in ["read", "grep", "glob", "edit"] if name in tools sep "/" %}`{{ toolRefs[name] }}`{% endfor %}
 {% endset %}
@@ -52,6 +65,17 @@ Additional workspace directories. This CURRENT workspace state supersedes worksp
 </workspace-roots>
 {% endif %}
 {% if activeRepoContext %}
+=======
+Additional workspace directories. This CURRENT workspace state supersedes workspace changes mentioned earlier in the conversation. {{#ifAny (includes tools "read") (includes tools "find") (includes tools "edit")}}Use absolute paths under these roots to {{#has tools "read"}}`{{toolRefs.read}}`{{/has}}{{#has tools "find"}}{{#ifAny (includes tools "read")}}/{{/ifAny}}`{{toolRefs.find}}`{{/has}}{{#has tools "edit"}}{{#ifAny (includes tools "read") (includes tools "find")}}/{{/ifAny}}`{{toolRefs.edit}}`{{/has}}.{{/ifAny}} Manage with `/add-dir` and `/remove-dir`; `/dirs` lists them.
+{{#each additionalWorkspaceRoots}}
+
+- {{this}}
+{{/each}}
+</workspace-roots>
+
+{{/if}}
+{{#if activeRepoContext}}
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 {{activeRepoContext}}
 {% endif %}
 </project-context>

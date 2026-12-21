@@ -8,7 +8,7 @@ import { InternalUrlFilesystem } from "@oh-my-pi/pi-coding-agent/internal-urls/u
 import { AgentRegistry, type AgentRegistryApi, MAIN_AGENT_ID } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
 import { ensurePersistedRoster } from "@oh-my-pi/pi-coding-agent/registry/persisted-agents";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { GrepTool } from "@oh-my-pi/pi-coding-agent/tools/grep";
+import { ContentSearch } from "@oh-my-pi/pi-coding-agent/tools/jfind/content-search";
 import { ShellFsOp } from "@oh-my-pi/pi-natives";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { resourceText } from "../helpers/resource-text";
@@ -108,7 +108,7 @@ describe("internal URL tools resolve against the caller root (A/B same ids)", ()
 	async function grep(root: string, label: "A" | "B", scheme: "history" | "agent") {
 		const pattern = (rootLabel: string) =>
 			scheme === "history" ? `secret-${rootLabel}-line` : `${rootLabel} OUTPUT`;
-		const result = await new GrepTool(makeSession(dir, root)).execute("grep-worker", {
+		const result = await new ContentSearch(makeSession(dir, root)).execute("find-worker", {
 			pattern: pattern(label),
 			path: `${scheme}://Worker`,
 		});

@@ -287,6 +287,7 @@ describe("createAgentSession defaultInactive tool activation", () => {
 		},
 	);
 
+<<<<<<< HEAD
 	it("keeps tool commands mounted when an extension proxies bash through the native tool (#18339)", async () => {
 		const session = await open({ extensions: [proxiedBashExtension, toolActivationExtension] });
 		// The proxy owns the registry slot but the native bash still runs the commands.
@@ -328,6 +329,33 @@ describe("createAgentSession defaultInactive tool activation", () => {
 		expect(session.getToolByName("bash")?.label).toBe("Proxied Bash");
 		expect(session.getToolCommandEntries()).toEqual([]);
 		expect(session.getActiveToolNames()).toContain("default_active_tool");
+=======
+		const { session } = await createAgentSession({
+			...baseOptions(tempDir),
+			toolNames: ["read", "find"],
+			extensions: [toolActivationExtension],
+		});
+
+		try {
+			// The device-only xd:// transport write is surfaced in the active set...
+			expect(session.getActiveToolNames()).toEqual(expect.arrayContaining(["read", "find", "write"]));
+			// ...so a discoverable extension tool mounts under xd:// instead of
+			// shipping its full schema top-level on every request.
+			const deviceNames = session.getXdevToolEntries().map(entry => entry.name);
+			expect(deviceNames).toContain("default_active_tool");
+			expect(session.getActiveToolNames()).not.toContain("default_active_tool");
+			expect(session.getActiveToolNames()).not.toContain("default_inactive_tool");
+
+			// The transport write rejects filesystem targets: the grant is xd:// only.
+			const write = session.getToolByName("write");
+			expect(write).toBeDefined();
+			await expect(
+				write!.execute("device-only-fs", { path: path.join(tempDir, "nope.txt"), content: "x" }),
+			).rejects.toThrow("Other filesystem paths are refused");
+		} finally {
+			await session.dispose();
+		}
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	});
 
 	it("activates the private think tool when external thinking is toggled at runtime", async () => {
@@ -983,10 +1011,30 @@ describe("createAgentSession defaultInactive tool activation", () => {
 	});
 
 	it("activates the yield tool when requireYieldTool is set and toolNames is explicit", async () => {
+<<<<<<< HEAD
 		// Regression for #1408: plan-mode subagents pass an explicit `toolNames` list; `yield` ended up
 		// registered but not active, so the model could not satisfy the idle-reminder contract.
 		const session = await open({ requireYieldTool: true, toolNames: ["read", "grep", "glob", "web_search"] });
 		expect(session.getActiveToolNames()).toContain("yield");
+=======
+		// Regression for #1408: plan-mode subagents pass an explicit `toolNames` list
+		// (e.g. `["read", "find", "lsp", "web_search"]`). Without this
+		// invariant, `yield` ended up registered but not active, and the model
+		// could not satisfy the idle-reminder contract that demands a `yield` call.
+		const tempDir = makeTempDir();
+
+		const { session } = await createAgentSession({
+			...baseOptions(tempDir),
+			requireYieldTool: true,
+			toolNames: ["read", "find", "web_search"],
+		});
+
+		try {
+			expect(session.getActiveToolNames()).toContain("yield");
+		} finally {
+			await session.dispose();
+		}
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	});
 
 	it("resets reused yield state through the SDK extension wrapper", async () => {
@@ -1001,11 +1049,80 @@ describe("createAgentSession defaultInactive tool activation", () => {
 	});
 
 	it("normalizes legacy builtin toolNames before selecting the active SDK tools", async () => {
+<<<<<<< HEAD
 		const session = await open({ toolNames: ["read", "search", "glob", "grep"] });
 		expect(session.getActiveToolNames()).toEqual(expect.arrayContaining(["read", "find"]));
 		expect(session.getActiveToolNames()).not.toContain("grep");
 		expect(session.getActiveToolNames()).not.toContain("glob");
 		expect(session.getActiveToolNames()).not.toContain("search");
+=======
+		const tempDir = makeTempDir();
+
+		const { session } = await createAgentSession({
+			...baseOptions(tempDir),
+			toolNames: ["read", "search", "glob"],
+		});
+
+		try {
+			const activeToolNames = session.getActiveToolNames();
+
+			expect(activeToolNames).toContain("read");
+			expect(activeToolNames).toContain("find");
+			expect(activeToolNames).not.toContain("grep");
+			expect(activeToolNames).not.toContain("glob");
+			expect(activeToolNames).not.toContain("search");
+		} finally {
+			await session.dispose();
+		}
+	});
+
+	it("keeps the write tool registered for plan mode even when no deferrable tool is requested", async () => {
+		// Regression for #1428 (adapted to the xd://propose device): plan mode
+		// submits its finalized plan by writing the chosen slug/title to
+		// xd://propose, dispatched through the plan-proposal handler
+		// (interactive-mode.ts: `setPlanProposalHandler`). With an explicit
+		// read-only `toolNames` (e.g. `read`, `search`, `find`, `web_search`)
+		// the registry has no `write` and no `deferrable` tool; dropping it would
+		// silently activate plan mode with no way to submit the plan.
+		const tempDir = makeTempDir();
+
+		const { session } = await createAgentSession({
+			...baseOptions(tempDir),
+			toolNames: ["read", "find", "web_search"],
+		});
+
+		try {
+			expect(session.getToolByName("write")).toBeDefined();
+		} finally {
+			await session.dispose();
+		}
+	});
+
+	it("keeps an idle device-only write out of the active tool set", async () => {
+		const tempDir = makeTempDir();
+
+		const settings = Settings.isolated();
+		cfgPlanEnabled.set(settings, false);
+
+		const { session } = await createAgentSession({
+			...baseOptions(tempDir),
+			settings,
+			toolNames: ["read", "find", "web_search"],
+		});
+
+		try {
+			// The dormant transport remains registered for later xd:// discovery,
+			// but does not add an inert schema to a pure read-only surface.
+			expect(session.getActiveToolNames()).not.toContain("write");
+			const write = session.getToolByName("write");
+			expect(write).toBeDefined();
+			await expect(
+				write!.execute("device-only-fs", { path: path.join(tempDir, "nope.txt"), content: "x" }),
+			).rejects.toThrow("Other filesystem paths are refused");
+		} finally {
+			await session.dispose();
+		}
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	});
 
 	it("does not activate write merely because plan mode is available", async () => {

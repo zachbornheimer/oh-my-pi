@@ -101,6 +101,16 @@ let hostGuardTerminalDriver: ProcessTerminalDriver | null = null;
 const hostGuardWindows = new Map<string, number>();
 
 /**
+ * Load windows currently open, keyed by the entry being imported. Loads
+ * interleave, so this is a count per entry rather than one current label: an
+ * exit intercepted while several windows are open must name all of them, never
+ * whichever was entered last. The map is stamped on the exit replacements under
+ * {@link postmortem.HOST_GUARD_EXIT_INFO} and read by the host's own shutdown
+ * (#ZYS-10217).
+ */
+const hostGuardWindows = new Map<string, number>();
+
+/**
  * Run `fn` with host-owned process state fenced off from third-party module
  * evaluation, restored in `finally`. Guards the dynamic-import and
  * factory-invocation sites that load extension / hook / tool / plugin modules

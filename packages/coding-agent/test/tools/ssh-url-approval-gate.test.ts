@@ -70,6 +70,7 @@ describe("ssh:// tools are exec-gated through the production approval wrapper", 
 		} as AgentToolContext;
 	}
 
+<<<<<<< HEAD
 	it.each([
 		["read", "always-ask", { path: "ssh://localhost/etc/hostname" }, { path: "local.txt" }, "hello-local"],
 		[
@@ -84,6 +85,63 @@ describe("ssh:// tools are exec-gated through the production approval wrapper", 
 			"write",
 			"write",
 			{ path: "ssh://localhost/tmp/x", content: "x" },
+=======
+	it("read: ssh:// requires approval (exec), a local path runs (read)", async () => {
+		await expect(
+			tool("read").execute(
+				"r-ssh",
+				{ path: "ssh://localhost/etc/hostname" },
+				undefined,
+				undefined,
+				ctx("always-ask"),
+			),
+		).rejects.toThrow(APPROVAL_RE);
+		const ok = await tool("read").execute("r-local", { path: "local.txt" }, undefined, undefined, ctx("always-ask"));
+		expect(JSON.stringify(ok.content)).toContain("hello-local");
+	});
+
+	it("grep: a delimited ssh:// entry requires approval before path expansion", async () => {
+		// The wrapper sees `path` verbatim (pre-expansion), so the substring scan must trip exec here.
+		await expect(
+			tool("find").execute(
+				"s-ssh",
+				{ pattern: "x", path: "local.txt,ssh://localhost/etc/hosts" },
+				undefined,
+				undefined,
+				ctx("always-ask"),
+			),
+		).rejects.toThrow(APPROVAL_RE);
+		const ok = await tool("find").execute(
+			"s-local",
+			{ pattern: "hello", path: "." },
+			undefined,
+			undefined,
+			ctx("always-ask"),
+		);
+		expect(ok).toBeDefined();
+	});
+
+	it("glob: an ssh:// path requires approval (exec), a local glob runs (read)", async () => {
+		await expect(
+			tool("find").execute("g-ssh", { path: "ssh://localhost/etc" }, undefined, undefined, ctx("always-ask")),
+		).rejects.toThrow(APPROVAL_RE);
+		const ok = await tool("find").execute("g-local", { path: "*.txt" }, undefined, undefined, ctx("always-ask"));
+		expect(JSON.stringify(ok.content)).toContain("local.txt");
+	});
+
+	it("write: ssh:// requires approval (exec), a local write runs (write tier, write mode)", async () => {
+		await expect(
+			tool("write").execute(
+				"w-ssh",
+				{ path: "ssh://localhost/tmp/x", content: "x" },
+				undefined,
+				undefined,
+				ctx("write"),
+			),
+		).rejects.toThrow(APPROVAL_RE);
+		const ok = await tool("write").execute(
+			"w-local",
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 			{ path: "out.txt", content: "data\n" },
 			"out.txt",
 		],

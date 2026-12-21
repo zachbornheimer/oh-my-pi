@@ -95,11 +95,16 @@ import { bashMatcherDigest } from "./bash-matcher-digest";
 import { canUseInteractiveBashPty } from "./bash-pty-selection";
 import { invalidateGithubCacheForBashCommand, invalidateGithubCacheForBashResult } from "./gh-cache-invalidation";
 import { serviceLogs, startService, type ServiceReady } from "../launch/services";
+<<<<<<< HEAD
 import { O2CTL_COMMAND, o2ctlNamespaces, shellCommandsWithO2ctl } from "../o2ctl";
 import { canLaunchNamed, canManageServices } from "../o2ctl/services";
 import { brokerJobOwner, spawnBrokerJob } from "./job-owner";
 import { formatArtifactErrorNotice } from "./output-meta-format";
 import { formatOutputNotice } from "./output-meta-format";
+=======
+import { formatArtifactErrorNotice } from "@oh-my-pi/pi-tui/tools/output-meta";
+import { formatOutputNotice } from "@oh-my-pi/pi-tui/tools/output-meta";
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 import { outputMeta, resolveInlineByteCapBudget } from "./output-meta";
 import { resolveShellDirectory } from "./path-utils";
 import {
@@ -123,7 +128,18 @@ import { toolResult } from "./tool-result";
 import { clampTimeout, TOOL_TIMEOUTS } from "./tool-timeouts";
 import type { ToolCommandDispatch } from "./tool-commands";
 
+<<<<<<< HEAD
 import { cfgToolsMaxTimeout } from "./settings";
+=======
+import {
+	cfgAstEditEnabled,
+	cfgAstGrepEnabled,
+	cfgFindEnabled,
+	cfgAsyncEnabled,
+	cfgLaunchEnabled,
+	cfgToolsMaxTimeout,
+} from "./settings";
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 import {
 	type BashApprovalPatternRule,
 	type BashPatternApproval,
@@ -1176,12 +1192,27 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		return prompt.render(bashDescription, {
 			// The deadline an omitted `timeout` resolves to, after the `tools.maxTimeout` cap.
 			defaultTimeoutSec: clampTimeout("bash", undefined, cfgToolsMaxTimeout.get(this.session.settings)),
+<<<<<<< HEAD
 			strictJobScope: !!this.session.strictJobScope,
 			timedPromotion: this.session.timedPromotion !== false,
 			autoBackgroundSeconds: FOREGROUND_WINDOW_MS / 1000,
 			approvalPatternsActive,
 			allowCompoundCommands:
 				cfgBashAllowCompoundCommands.get(this.session.settings) && bashApprovalDialect(shellConfig.shell) !== null,
+=======
+			autoBackgroundEnabled: cfgBashAutoBackgroundEnabled.get(this.session.settings),
+			autoBackgroundSeconds: cfgBashAutoBackgroundThresholdMs.get(this.session.settings) / 1000,
+			hasAstGrep: isToolActive("ast_grep", cfgAstGrepEnabled.get(this.session.settings)),
+			hasAstEdit: isToolActive("ast_edit", cfgAstEditEnabled.get(this.session.settings)),
+			hasFind: isToolActive("find", cfgFindEnabled.get(this.session.settings) !== "off"),
+			hasRead: isToolActive("read", true),
+			// Frozen at the last prompt rebuild (managed sessions). SDK consumers
+			// building a bare ToolSession lack the rebuild lifecycle, so fall back
+			// to the derived form (skillful && skills) instead of dropping the hint.
+			hasSkills:
+				(this.session.skillHintVisible ??
+					(cfgSkillful.get(this.session.settings) && (this.session.skills?.length ?? 0) > 0)) === true,
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 			hasLaunch: this.#launchEnabled,
 			canManageServices: canManageServices(this.session),
 			hasMcpMount: this.#mcpEnabled,

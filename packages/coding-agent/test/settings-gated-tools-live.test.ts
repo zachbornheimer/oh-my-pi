@@ -14,6 +14,13 @@ import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manage
 import { cfgGithubEnabled, cfgFindEnabled } from "@oh-my-pi/pi-coding-agent/tools/settings";
 import { removeSyncWithRetries, Snowflake } from "@oh-my-pi/pi-utils";
 
+<<<<<<< HEAD
+=======
+import { cfgEditMode } from "@oh-my-pi/pi-coding-agent/edit/settings";
+import { cfgBashEnabled } from "@oh-my-pi/pi-coding-agent/exec/settings";
+import { cfgFindEnabled, cfgGithubEnabled } from "@oh-my-pi/pi-coding-agent/tools/settings";
+
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 // Tool-gating settings (`find.enabled`, `*.enabled`, ...) must reconcile a live
 // session's tools and prompt instead of waiting for the next session.
 describe("settings-gated tools in a live session", () => {
@@ -79,15 +86,27 @@ describe("settings-gated tools in a live session", () => {
 	}
 
 	it("removes and restores find in the request tools and system prompt", async () => {
+<<<<<<< HEAD
+=======
+		// Set through the setter, not `isolated` overrides: an override outranks later `set` calls, so the live toggle would never apply.
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		const settings = Settings.isolated({});
+		cfgFindEnabled.set(settings, "on");
 		const session = await startSession(settings);
 		expect(session.getActiveToolNames()).toContain("find");
 		expect(promptToolNames(session)).toContain("find");
 
 		cfgFindEnabled.set(settings, "off");
 		await settle(session);
+<<<<<<< HEAD
 		expect(session.getToolByName("find")).toBeUndefined();
 		expect(session.getActiveToolNames()).not.toContain("find");
+=======
+		expect(session.getActiveToolNames()).not.toContain("find");
+		expect(session.getToolByName("find")).toBeUndefined();
+		expect(promptToolNames(session)).not.toContain("find");
+		expect(promptToolNames(session)).toContain("read");
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		expect(session.getActiveToolNames()).toContain("read");
 		expect(promptToolNames(session)).not.toContain("find");
 		expect(promptToolNames(session)).toContain("read");
@@ -116,7 +135,12 @@ describe("settings-gated tools in a live session", () => {
 	});
 
 	it("never widens an explicit tool list", async () => {
+<<<<<<< HEAD
 		const settings = Settings.isolated({ "find.enabled": "off", "github.enabled": false });
+=======
+		const settings = Settings.isolated({ "github.enabled": false });
+		cfgFindEnabled.set(settings, "off");
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		const session = await startSession(settings, ["read", "bash"]);
 		const before = session.getActiveToolNames();
 		expect(before).not.toContain("find");
@@ -125,6 +149,10 @@ describe("settings-gated tools in a live session", () => {
 		cfgGithubEnabled.set(settings, true);
 		await settle(session);
 		expect(session.getActiveToolNames()).toEqual(before);
+<<<<<<< HEAD
+=======
+		expect(session.getToolByName("find")).toBeUndefined();
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 
 		cfgBashEnabled.set(settings, false);
 		await settle(session);

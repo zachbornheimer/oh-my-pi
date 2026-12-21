@@ -459,6 +459,13 @@
           case 'grep':
             return `[grep: /${args.pattern || ''}/ in ${shortenPath(String((args.paths || [args.path || '.']).join(', ')))}]`;
           case 'find':
+            if (args.pattern !== undefined) {
+              return `[grep: /${args.pattern}/ in ${shortenPath(String((args.paths || [args.path || '.']).join(', ')))}]`;
+            }
+            if (args.query !== undefined) {
+              return `[find: ${String(args.query).slice(0, 50)}]`;
+            }
+            return `[glob: ${shortenPath(String(args.paths || args.glob || args.path || '.'))}]`;
           case 'glob':
             return `[glob: ${shortenPath(String((args.paths || [args.pattern || '.']).join(', ')))}]`;
           case 'ls':
@@ -1170,7 +1177,31 @@
           const msg = entry.message;
 
           if (msg.role === 'user') {
+<<<<<<< HEAD
             return `<div class="user-message" id="${entryId}">${copyBtnHtml}${tsHtml}${renderMessageContent(msg.content)}</div>`;
+=======
+            let html = `<div class="user-message" id="${entryId}">${copyBtnHtml}${tsHtml}`;
+            const content = msg.content;
+
+            if (Array.isArray(content)) {
+              const images = content.filter(c => c.type === 'image');
+              if (images.length > 0) {
+                html += '<div class="message-images">';
+                for (const img of images) {
+                  html += `<img src="data:${img.mimeType};base64,${img.data}" class="message-image" />`;
+                }
+                html += '</div>';
+              }
+            }
+
+            const text = typeof content === 'string' ? content :
+              content.filter(c => c.type === 'text').map(c => c.text).join('\n');
+            if (text.trim()) {
+              html += `<div class="markdown-content">${safeMarkedParse(text)}</div>`;
+            }
+            html += '</div>';
+            return html;
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
           }
 
           if (msg.role === 'developer') {

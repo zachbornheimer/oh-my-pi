@@ -8,6 +8,7 @@
  * or answering. The runaway is *not* byte-identical, so a cheap verbatim
  * tail-repeat check alone misses it.
  *
+<<<<<<< HEAD
  * This guard watches streamed deltas and, on a match, cuts the attempt off and
  * continues the turn: a follow-up request, with the same options and context
  * so the provider's prompt cache and response chain still apply, appends what
@@ -19,8 +20,16 @@
  * empty, so no runaway is committed or replayed. Tagged with
  * `AIError.Flag.ThinkingLoop`, that error lets `AgentSession` discard the turn
  * and re-sample.
+=======
+ * This guard watches streamed deltas and, on a match, terminates the stream with
+ * a synthetic `error` {@link AssistantMessage} whose terminal content is empty.
+ * Deltas emitted before enough evidence accumulates may already be observable to
+ * a live streaming consumer; the empty terminal prevents the failed attempt from
+ * being committed or replayed. Tagged with `AIError.Flag.ThinkingLoop`, the
+ * result lets callers discard the runaway and retry only with changed input.
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
  *
- * Four failure shapes are detected:
+ * Five failure shapes are detected:
  * 1. **Exact suffix cycles** — a byte-identical unit repeated back-to-back,
  *    including long cycles such as the observed 311-character Kiro runaway.
  *    This bounded detector applies to every model the guard covers. A cycle
@@ -38,11 +47,21 @@
  *    vocabulary and name nothing concrete. Caught by a run of low-novelty,
  *    anchor-free segments; a segment naming a path/identifier resets the run, so
  *    genuine but vocabulary-repetitive work (per-file templates) is spared.
+<<<<<<< HEAD
  * 4. **Gemini summary-header runaway** — distinct titled thoughts with no tool
  *    call ({@link GeminiHeaderRunDetector}). Nothing repeats, so the cut keeps
  *    all the reasoning and the notice asks for a tool call instead. Gemini
  *    only, on the first attempt of a request; `loopGuard.toolCallReminder:
  *    false` turns it off.
+=======
+ * 4. **Gemini summary-header runaway** — handled separately by
+ *    {@link GeminiHeaderRunDetector}.
+
+ * 5. **One-word thoughts** — an unbroken run of single-word reasoning lines
+ *    ("Go.", "Emit.", "Writing.", "OK."), the shape `deepseek-v4.1-flash`
+ *    collapsed into on 2026-12-02; caught by {@link OneWordThoughtDetector}.
+ *    Unlike shapes 1-3 it needs no repetition: the words themselves may differ.
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
  *
  * The semantic heuristics (2, 3) judge prose only: code-shaped lines are dropped
  * before analysis because legitimate code repeats one keyword skeleton with
@@ -55,16 +74,24 @@
  *
  * Scope: the `thinking-loop-guard` catalog axis picks the level per model line
  * ({@link loopGuardLevel}): exact cycles by default, plus semantic heuristics
- * for Gemini, DeepSeek, and Grok, and no guard for Claude. Thinking stays armed
+ * for Gemini, DeepSeek, and Grok, and no guard for Claude. The one-word-thought
+ * check is level-independent: it runs at every non-off level. Thinking stays armed
  * after a tool call starts — xAI/Grok can keep emitting `thinking_delta` after
  * `toolcall_start`, and those deltas count as stream progress so the idle
  * watchdog never fires. Visible assistant text still latches the thinking
  * detector off. Native thinking is checked first; assistant text can also be
+<<<<<<< HEAD
  * checked for providers that surface reasoning as visible prose. A repetition
  * stop the provider reports itself (a `ThinkingLoop`-flagged error) is
  * continued the same way, with nothing carried over. This guard is the only
  * layer that recovers from loops; its stall error is an ordinary retryable
  * failure to callers. Disable detection with `PI_NO_THINKING_LOOP_GUARD=1`.
+=======
+ * checked for providers that surface reasoning as visible prose. On a hit the
+ * failed turn is emitted as an empty ThinkingLoop error. Completion callers
+ * return that error once; recovery must change the request before retrying.
+ * Disable detection with `PI_NO_THINKING_LOOP_GUARD=1`.
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
  */
 import { resolveCatalogPolicy } from "@oh-my-pi/pi-catalog/compat/catalog-policy";
 import { logger, prompt } from "@oh-my-pi/pi-utils";
@@ -83,9 +110,7 @@ import type {
 } from "../types";
 import { AssistantMessageEventStream } from "./event-stream";
 
-/** Stable lead phrase of the guard's error message; exported for tests. The
- *  message also carries "stream stall" so the session + transport retry
- *  classifiers treat it as a transient (retryable) stop without bespoke rules. */
+/** Stable lead phrase of the guard's error message; classification uses ThinkingLoop. */
 export const THINKING_LOOP_ERROR_MARKER = "Thinking loop detected";
 
 /** Rolling tail retained for exact suffix-cycle detection. */
@@ -497,6 +522,7 @@ export class GeminiHeaderRunDetector {
 	}
 }
 
+<<<<<<< HEAD
 /** Loop-guard settings for one request. */
 interface GuardConfig {
 	/** Run the near-duplicate and progress-lexicon heuristics, not only exact cycles. */
@@ -506,6 +532,116 @@ interface GuardConfig {
 	/** Cut a Gemini planning-header runaway on the first attempt. */
 	headerRunaway: boolean;
 }
+=======
+/** Consecutive one-word reasoning thoughts that trip the one-word-thought guard.
+ *  Calibrated on the 2026-12-02 `deepseek-v4.1-flash` runaway (session
+ *  01a23803): its reasoning collapsed into isolated one-word paragraphs —
+ *  "Go." / "Emit." / "Writing." / "OK." — cycled for thousands of
+ *  characters, which the exact-cycle detector only caught after ~30 repeats.
+ *  The stored transcript's worst block ran 54 of them back-to-back. Legitimate
+ *  reasoning rarely emits five consecutive bare single-word thoughts — code
+ *  fences, tables, bullet lists and markup are all excluded — so five fires well
+ *  inside the pathological run and clear of the noise floor. */
+export const ONE_WORD_THOUGHT_RUN = 5;
+
+/** A reasoning line that is a single word: one run of letters (internal hyphens
+ *  and apostrophes allowed) optionally closed by sentence punctuation. Two
+ *  letters are required, so "I."/"A." fragments never count, and every
+ *  code/markup delimiter is forbidden, so fences, paths, tags and table rules
+ *  never count. */
+const ONE_WORD_LINE = /^[\p{L}][\p{L}'-]+[.!?:]?$/u;
+
+/**
+ * Counts consecutive one-word reasoning thoughts. A model that has collapsed
+ * re-emits its chain of thought as a run of isolated words rather than
+ * sentences; the run is the runaway, and the words need not repeat — the
+ * observed shape cycled a small set ("Go.", "Emit.", "Writing.", "OK."), one
+ * per paragraph. A blank line separates thoughts, so it does not end the run;
+ * a fenced code line or any line that is not a single word does.
+ *
+ * {@link push} returns a human-readable reason the first time the run reaches
+ * {@link ONE_WORD_THOUGHT_RUN}; the caller stops after the first hit. Fenced
+ * code blocks are skipped (their lines are legitimately word-shaped).
+ */
+export class OneWordThoughtDetector {
+	/** Reasoning text not yet split into completed lines. */
+	#pending = "";
+	/** One-word lines seen in the current run. */
+	#run = 0;
+	/** Whether the cursor sits inside a fenced code block. */
+	#fence = false;
+	/** Latches after the first threshold hit so each run fires at most once. */
+	#fired = false;
+
+	/** Feed a thinking delta. Returns a reason the first time the run trips. */
+	push(delta: string): string | null {
+		if (this.#fired || !delta) return null;
+		this.#pending += delta;
+		let nl = this.#pending.indexOf("\n");
+		while (nl !== -1) {
+			const reason = this.#consumeLine(this.#pending.slice(0, nl).trim());
+			this.#pending = this.#pending.slice(nl + 1);
+			if (reason) {
+				this.#fired = true;
+				return reason;
+			}
+			nl = this.#pending.indexOf("\n");
+		}
+		return null;
+	}
+
+	/** Classify one completed line; returns a reason when the run trips. */
+	#consumeLine(line: string): string | null {
+		if (line.startsWith("```")) {
+			this.#fence = !this.#fence;
+			this.#run = 0;
+			return null;
+		}
+		// A blank line separates thoughts, not the run: the observed runaway put
+		// each one-word thought in its own paragraph ("Go.\n\nEmit."). A fenced
+		// code line, or a line that is not a single word, ends the run.
+		if (line === "") return null;
+		if (this.#fence || !ONE_WORD_LINE.test(line)) {
+			this.#run = 0;
+			return null;
+		}
+		if (++this.#run >= ONE_WORD_THOUGHT_RUN) {
+			return `${this.#run} consecutive one-word thoughts`;
+		}
+		return null;
+	}
+
+	/** Re-arm for a fresh reasoning block: clears the buffer, run, and latch. */
+	reset(): void {
+		this.#pending = "";
+		this.#run = 0;
+		this.#fence = false;
+		this.#fired = false;
+	}
+}
+
+/**
+ * Wrap a provider stream with the loop guard. `controller` is the guard's own
+ * abort handle: aborting it (after wiring it into the provider's signal via
+ * {@link withThinkingLoopGuard}) tears down the upstream once a loop
+ * trips.
+ */
+export function guardThinkingLoopStream(
+	inner: AssistantMessageEventStream,
+	model: Model<Api>,
+	controller: AbortController,
+	options?: StreamOptions,
+): AssistantMessageEventStream {
+	const outer = new AssistantMessageEventStream();
+	const guardLevel = loopGuardLevel(model, options);
+	const semanticHeuristics = guardLevel === "semantic";
+	const thinkingDetector = new ThinkingLoopDetector(semanticHeuristics);
+	const textDetector = new ThinkingLoopDetector(semanticHeuristics);
+	// One-word-thought runaway is orthogonal to the cycle/paragraph shapes and
+	// cheap enough to run at every non-off level; only `off` disables it.
+	const oneWordDetector = guardLevel === "off" ? null : new OneWordThoughtDetector();
+	const checkAssistantContent = options?.loopGuard?.checkAssistantContent !== false;
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 
 /** Where a guarded attempt stopped making progress. */
 interface LoopCut {
@@ -566,12 +702,95 @@ export function withThinkingLoopGuard<
 	const first = launch(context, options);
 	void (async () => {
 		try {
+<<<<<<< HEAD
 			const cut = await pumpAttempt(first.events, outer, config);
 			if (!cut) return;
 			const prior = abandon(first.controller, model, cut);
 			if (caller?.aborted) {
 				outer.push({ type: "error", reason: "error", error: prior.failed });
 				return;
+=======
+			for await (const event of inner) {
+				const next = "partial" in event ? event.partial : event.type === "done" ? event.message : undefined;
+				if (next) {
+					if (next.timestamp !== attemptStart) {
+						attemptStart = next.timestamp;
+						firstDeltaAt = undefined;
+					}
+					snapshot = next;
+				}
+				if (
+					firstDeltaAt === undefined &&
+					(event.type === "text_delta" || event.type === "thinking_delta" || event.type === "toolcall_delta")
+				) {
+					firstDeltaAt = Date.now();
+				}
+				let detail: string | null = null;
+				if (event.type === "thinking_delta") {
+					// Re-arm after thinking_end / toolcall_start unless visible answer
+					// text has already latched the detector off. Grok/xAI Responses can
+					// keep reasoning after the first toolcall_start; those deltas still
+					// count as stream progress while the TUI sits on a streamed preview.
+					if (!textStarted) {
+						thinkingArmed = true;
+						detail = thinkingDetector.push(event.delta);
+						if (!detail && oneWordDetector) detail = oneWordDetector.push(event.delta);
+					}
+				} else if (event.type === "thinking_end") {
+					if (thinkingArmed) {
+						detail = thinkingDetector.flush();
+					}
+					oneWordDetector?.reset();
+				} else if (event.type === "text_start") {
+					// Responses emits this as soon as an empty message item is added.
+					// No visible answer text yet — do not latch the thinking detector.
+				} else if (event.type === "text_delta") {
+					if (event.delta.length > 0) {
+						thinkingArmed = false;
+						textStarted = true;
+					}
+					if (textArmed) {
+						detail = textDetector.push(event.delta);
+					}
+				} else if (event.type === "toolcall_start" || event.type === "toolcall_delta") {
+					textArmed = false;
+					// A tool call ends the reasoning channel; a later thinking block
+					// (Grok keeps reasoning after toolcall_start) starts a fresh run.
+					if (event.type === "toolcall_start") oneWordDetector?.reset();
+				} else if (event.type === "done") {
+					if (thinkingArmed) {
+						detail = thinkingDetector.flush();
+					}
+					if (textArmed) {
+						detail = detail || textDetector.flush();
+					}
+				}
+				if (detail) {
+					logger.warn("Thinking loop detected; aborting stream.", {
+						model: model.id,
+						provider: model.provider,
+						detail,
+					});
+					controller.abort(
+						AIError.attach(new Error(THINKING_LOOP_ERROR_MARKER), AIError.create(AIError.Flag.ThinkingLoop)),
+					);
+					outer.push({
+						type: "error",
+						reason: "error",
+						error: buildThinkingLoopError(model, detail, snapshot, firstDeltaAt),
+					});
+					return;
+				}
+				outer.push(event);
+				if (outer.done) return;
+			}
+			if (!outer.done) {
+				try {
+					outer.end(await inner.result());
+				} catch (err) {
+					outer.fail(err);
+				}
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 			}
 			logger.warn("Loop guard cut the reasoning; continuing from the progress before it.", {
 				model: model.id,
@@ -599,9 +818,16 @@ export function withThinkingLoopGuard<
 }
 
 /**
+<<<<<<< HEAD
  * Forward one attempt's events to `outer` until it ends or loops. A loop is
  * returned, never forwarded. A continuation's events (`prior` set) are shifted
  * behind the cut attempt by {@link behindCut}, so `outer` reads as one message.
+=======
+ * Apply the loop guard around a provider dispatch at the model's
+ * {@link loopGuardLevel}; `off` dispatches unwrapped. The guard injects an
+ * abort signal into the provider call so a detected loop tears down the
+ * upstream, then wraps the returned stream. Callers must change input before retrying.
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
  */
 async function pumpAttempt(
 	inner: AssistantMessageEventStream,
@@ -875,9 +1101,9 @@ function buildThinkingLoopError(
 		// Cloned: the provider keeps mutating its output while it tears down.
 		usage: snapshot?.usage ? structuredClone(snapshot.usage) : zeroUsage(),
 		stopReason: "error",
-		// "stream stall" makes the transport/session retry classifiers treat this
-		// as a transient (retryable) failure with no bespoke rule.
-		errorMessage: `${THINKING_LOOP_ERROR_MARKER}: the model repeated near-identical content (${detail}). Treating as a stream stall and retrying.`,
+		// Loops are model failures, not transient stalls. The typed flag lets a
+		// caller recover with changed input without replaying the same request.
+		errorMessage: `${THINKING_LOOP_ERROR_MARKER}: the model repeated near-identical content (${detail}). Request ended; change the request before retrying.`,
 		errorId: AIError.create(AIError.Flag.ThinkingLoop),
 		...(snapshot?.responseId && { responseId: snapshot.responseId }),
 		...(duration !== undefined && { duration }),

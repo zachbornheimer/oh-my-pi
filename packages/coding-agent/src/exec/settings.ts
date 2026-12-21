@@ -51,12 +51,21 @@ export const DEFAULT_BASH_INTERCEPTOR_RULES: BashInterceptorRule[] = [
 		pattern: "^\\s*(grep|rg|ripgrep|ag|ack)\\s+",
 		tool: "find",
 		message:
+<<<<<<< HEAD
 			"Use `find` with `pattern` for exact content search; it respects .gitignore and returns structured output.",
+=======
+			"Use the `find` tool with `pattern` (regex over contents) instead of grep/rg. It respects .gitignore, groups matches by file, and reads no judge model.",
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	},
 	{
 		pattern: "^\\s*(find|fd|locate)\\s+.*(-name|-iname|-type|--type|-glob)",
 		tool: "find",
+<<<<<<< HEAD
 		message: "Use `find` with `glob` for exact filename search; it respects .gitignore.",
+=======
+		message:
+			"Use the `find` tool with `glob` (names) instead of find/fd/locate. It respects .gitignore and returns paths `read` can open.",
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	},
 	{
 		pattern: "^\\s*sed\\s+(-i|--in-place)",

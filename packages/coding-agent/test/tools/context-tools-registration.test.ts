@@ -19,6 +19,7 @@ function createSession(enabled: boolean, { restricted = false, idSuffix = "" } =
 	});
 }
 
+<<<<<<< HEAD
 const toolNames = async (session: ToolSession, requested: string[]) =>
 	(await createTools(session, requested)).map(tool => tool.name);
 
@@ -47,6 +48,81 @@ test("SDK preserves the notes pair in an explicit runtime tool set and stores no
 		sessionManager,
 		settings: Settings.isolated({ "compaction.experimentalContextManagement": true }),
 		toolNames: ["read", "grep"],
+=======
+describe("experimental context tool registration", () => {
+	test("disabled sessions cannot activate context tools even by explicit name", async () => {
+		const tools = await createTools(createSession(false), ["read", "find", "context_notes", "new_context"]);
+		expect(tools.map(tool => tool.name)).not.toContain("context_notes");
+		expect(tools.map(tool => tool.name)).not.toContain("new_context");
+	});
+
+	test("enabling the experiment adds callable notes and rollover to an unrestricted recovery-capable set", async () => {
+		const tools = await createTools(createSession(true), ["read", "find"]);
+		const names = tools.map(tool => tool.name);
+		expect(names).toContain("context_notes");
+		expect(names).toContain("new_context");
+	});
+
+	test("restricted read-only sessions retain their explicit capability boundary", async () => {
+		const tools = await createTools(createSession(true, true), ["read", "find"]);
+		expect(tools.map(tool => tool.name)).not.toContain("context_notes");
+		expect(tools.map(tool => tool.name)).not.toContain("new_context");
+	});
+
+	test("advisor identities cannot acquire a parent's journal tools", async () => {
+		const session = createSession(true);
+		session.getSessionId = () => `${session.sessionManager!.getSessionId!()}-advisor`;
+		const tools = await createTools(session, ["context_notes", "new_context"]);
+		expect(tools.map(tool => tool.name)).not.toContain("context_notes");
+		expect(tools.map(tool => tool.name)).not.toContain("new_context");
+	});
+	test("SDK preserves the recovery-capable notes pair in an explicit runtime tool set", async () => {
+		using tempDir = TempDir.createSync("@omp-context-tools-sdk-");
+		const authStorage = await AuthStorage.create(tempDir.join("auth.db"));
+		const fetchSpy = vi
+			.spyOn(globalThis, "fetch")
+			.mockRejectedValue(new Error("network disabled in registration test"));
+		try {
+			const sessionManager = SessionManager.inMemory(tempDir.path());
+			const { session } = await createAgentSession({
+				cwd: tempDir.path(),
+				agentDir: tempDir.path(),
+				sessionManager,
+				settings: Settings.isolated({ "compaction.experimentalContextManagement": true }),
+				modelRegistry: new ModelRegistry(authStorage),
+				model: getBundledModel("openai", "gpt-4o-mini"),
+				toolNames: ["read", "find"],
+				disableExtensionDiscovery: true,
+				skills: [],
+				contextFiles: [],
+				promptTemplates: [],
+				slashCommands: [],
+				enableMCP: false,
+				enableLsp: false,
+				skipPythonPreflight: true,
+			});
+			try {
+				expect(session.getEnabledToolNames()).toEqual(expect.arrayContaining(["context_notes", "new_context"]));
+				const notes = session.getToolByName("context_notes");
+				if (!notes) throw new Error("expected registered context notes tool");
+				await notes.execute("store-notebook", { text: "stored through SDK registration" });
+				expect(sessionManager.getBranch()).toEqual(
+					expect.arrayContaining([
+						expect.objectContaining({
+							type: "custom",
+							customType: "experimental_context_notes",
+							data: { version: 1, text: "stored through SDK registration" },
+						}),
+					]),
+				);
+			} finally {
+				await session.dispose();
+			}
+		} finally {
+			fetchSpy.mockRestore();
+			authStorage.close();
+		}
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	});
 	expect(session.getEnabledToolNames()).toEqual(expect.arrayContaining(CONTEXT_TOOLS));
 	await session.getToolByName("context_notes")?.execute("store", { text: "stored through SDK" });

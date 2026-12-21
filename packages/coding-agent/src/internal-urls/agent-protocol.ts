@@ -86,6 +86,7 @@ function pidTarget(url: InternalUrl): PidTarget | undefined {
 	return { address: { pid, ...(id ? { id } : {}) }, segments, local: pid === process.pid };
 }
 
+<<<<<<< HEAD
 /**
  * One roster entry per instance: `- agent://<pid> (<status>): <title>`, then
  * what that instance advertises of its cwd, session and last activity.
@@ -129,6 +130,8 @@ function peersByProject(peers: MeshPeer[], own: string | undefined, now: number)
 		.map(([project, group]) => `## ${project}${project === own ? " (this project)" : ""}\n${peerLines(group, now)}`)
 		.join("\n\n");
 }
+=======
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**

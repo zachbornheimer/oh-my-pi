@@ -650,7 +650,14 @@ const ARG_SCHEMAS: Record<string, ArgSchema> = {
 		"path input old_string new_string replace_all edits old_text new_text oldText newText op rename file_path diff content",
 	),
 	bash: argSchema("command timeout# cwd pty async name ready log port# host description"),
+<<<<<<< HEAD
 	find: argSchema("query grep_keywords pattern glob path case gitignore hidden limit# skip#"),
+=======
+	// `grep` and `glob` were folded into `find`; sessions recorded before that still carry the old names and arguments.
+	grep: argSchema("pattern path case gitignore skip# limit# hidden glob context#"),
+	glob: argSchema("path pattern hidden gitignore limit# skip#"),
+	find: argSchema("query grep_keywords pattern glob path case gitignore hidden skip# limit#"),
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	eval: argSchema("code language title timeout# reset"),
 	task: argSchema("op context tasks name task agent solutionSpace tools isolated schemaMode"),
 	todo: argSchema("op items task phase list reason tasks content status phase_note"),
@@ -1283,8 +1290,22 @@ const ENV_REF = /^\$\{?\w+\}?$/;
 const ENV_ASSIGN = /^([A-Za-z_]\w*)=([\s\S]*)$/;
 const MAX_PLACEHOLDER_LENGTH = 120;
 
+<<<<<<< HEAD
+=======
+function isObject(value: unknown): value is JsonObject {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Tool names folded into `find`; recorded sessions still carry them, with their own argument schemas above. */
+const RETIRED_BUILTIN_TOOL_NAMES: Record<string, true> = { grep: true, glob: true };
+
+/** A built-in tool name, or a retired one (`grep`, `glob`) that sessions recorded before the `find` merge still carry. */
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 function isBuiltinTool(name: unknown): boolean {
-	return typeof name === "string" && (BUILTIN_TOOL_NAMES as readonly string[]).includes(name);
+	return (
+		typeof name === "string" &&
+		((BUILTIN_TOOL_NAMES as readonly string[]).includes(name) || name in RETIRED_BUILTIN_TOOL_NAMES)
+	);
 }
 
 function looksLikePath(value: string): boolean {

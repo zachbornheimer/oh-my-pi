@@ -5,6 +5,7 @@
  * contract and the model-facing report.
  */
 import * as path from "node:path";
+<<<<<<< HEAD
 import { GrepTool, type GrepToolOptions } from "../grep";
 import { GlobTool } from "../glob";
 import type { GrepToolDetails } from "../details/grep";
@@ -22,6 +23,11 @@ import type { AgentTool, AgentToolContext, AgentToolResult, AgentToolUpdateCallb
 import type { FindToolDetails } from "../details/find";
 import { earlierCalls, OBSERVED_BY } from "../earlier-calls";
 import { ToolError } from "../tool-errors";
+=======
+import type { AgentTool, AgentToolContext, AgentToolResult, AgentToolUpdateCallback } from "@oh-my-pi/pi-agent-core";
+import type { FindAnyDetails, FindToolDetails } from "@oh-my-pi/pi-tui/tools/find";
+import { ToolError } from "@oh-my-pi/pi-tui/tools/tool-errors";
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 import { formatBytes, formatDuration, formatNumber } from "@oh-my-pi/pi-utils";
 import { sessionResolveContext } from "../../internal-urls/context";
 import { InternalUrlFilesystem } from "../../internal-urls/url-filesystem";
@@ -45,8 +51,23 @@ import {
 import { searchApprovalCacheTargets, searchApprovalDetails } from "../search-approval-targets";
 import { cfgFindVerifyModel } from "../settings";
 import { toolResult } from "../tool-result";
+<<<<<<< HEAD
 import { Semaphore } from "../../task/parallel";
 import { type CascadeResult, PARALLEL, runCascade } from "./cascade";
+=======
+import { type CascadeResult, runCascade } from "./cascade";
+import { ContentSearch, type ContentSearchOptions } from "./content-search";
+import {
+	contentParams,
+	type FindToolInput,
+	findSchema,
+	inferFindMode,
+	nameParams,
+	resolveFindMode,
+	scopeWithGlob,
+} from "./modes";
+import { NameSearch } from "./name-search";
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 import { rankedHeat } from "./passages";
 import { resolveSearchRoot } from "./tree";
 
@@ -55,11 +76,30 @@ import { grep, GrepOutputMode } from "@oh-my-pi/pi-natives";
 import { readdir } from "node:fs/promises";
 const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+<<<<<<< HEAD
 export { findSchema, type FindToolInput };
 export type FindAnyDetails =
 	| FindToolDetails
 	| (GrepToolDetails & { mode: "content" })
 	| (GlobToolDetails & { mode: "names" });
+=======
+export { type FindToolInput, findSchema };
+export {
+	ContentSearch,
+	type ContentSearchOptions,
+	DEFAULT_FILE_LIMIT,
+	type GrepToolInput,
+	MULTI_FILE_PER_FILE_MATCHES,
+	SINGLE_FILE_MATCHES,
+} from "./content-search";
+export {
+	type GlobOperations,
+	type GlobOperationsOptions,
+	type GlobToolInput,
+	type GlobToolOptions,
+	NameSearch,
+} from "./name-search";
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 
 /** Line ranges shown per hit in the model-facing text, strongest first. */
 const RANGES_SHOWN = 3;
@@ -89,19 +129,32 @@ export function findHintVisible(session: ToolSession): boolean {
 	return session.findHintVisible ?? session.isToolActive?.("find") ?? isFindEnabled(session);
 }
 
+<<<<<<< HEAD
 /** Semantic search tool: describe a behavior, get files and line ranges that implement it. */
+=======
+/** Construction-time overrides; the Cursor bridge builds a scoped `find` per frame to honor the frame's context width and match cap. */
+export interface FindToolOptions {
+	content?: ContentSearchOptions;
+}
+/** Unified search: judged semantic search, exact content search and exact name matching behind one tool; {@link resolveFindMode} picks the engine. */
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 	readonly name = "find";
 	readonly approval = (args: unknown) => {
 		const params = (args ?? {}) as FindToolInput;
 		return searchPathTier({ path: scopeWithGlob(params.path, params.glob) });
 	};
+<<<<<<< HEAD
+=======
+	/** `always-ask-cached` keys: whatever the engine this call routes to would key. */
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	readonly approvalCacheTargets = (args: unknown): readonly string[] | undefined => {
 		const params = (args ?? {}) as FindToolInput;
 		const mode = inferFindMode(params);
 		if (mode === "content") return this.#content.approvalCacheTargets(contentParams(params));
 		if (mode === "names") return this.#names.approvalCacheTargets(nameParams(params));
 		return searchApprovalCacheTargets(params.path ? [params.path] : [], this.session.cwd, entry => entry);
+<<<<<<< HEAD
 	};
 	readonly formatApprovalDetails = (args: unknown): string[] => {
 		const a = args as { query?: unknown; path?: unknown } | null | undefined;
@@ -111,12 +164,31 @@ export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 	readonly loadMode = "essential";
 	readonly label = "Find";
 	readonly summary = "Search files by description (judged), content regex, or name/glob";
+=======
+	};
+	readonly loadMode = "essential";
+	readonly label = "Find";
+	readonly summary = "Search files: by description (judged), by regex over contents, or by name/glob";
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	readonly description = findDescription;
 	readonly parameters = findSchema;
 	readonly strict = true;
 
+<<<<<<< HEAD
 	readonly #content: GrepTool;
 	readonly #names: GlobTool;
+=======
+	readonly #content: ContentSearch;
+	readonly #names: NameSearch;
+
+	constructor(
+		private readonly session: ToolSession,
+		options?: FindToolOptions,
+	) {
+		this.#content = new ContentSearch(session, options?.content);
+		this.#names = new NameSearch(session, { rootPathAlias: true });
+	}
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 
 	readonly literalGrep: typeof grep;
 
@@ -140,6 +212,7 @@ export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 		params: FindToolInput,
 		signal?: AbortSignal,
 		onUpdate?: AgentToolUpdateCallback<FindAnyDetails>,
+<<<<<<< HEAD
 	): Promise<AgentToolResult<FindAnyDetails>>;
 	async execute(
 		toolCallId: string,
@@ -184,12 +257,27 @@ export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 		return notes.length
 			? { ...result, content: [...result.content, { type: "text", text: notes.join("\n") }] }
 			: result;
+=======
+		context?: AgentToolContext,
+	): Promise<AgentToolResult<FindAnyDetails>> {
+		const mode = resolveFindMode(params);
+		if (mode === "content") {
+			const result = await this.#content.execute(toolCallId, contentParams(params), signal, undefined, context);
+			return { ...result, details: result.details && { ...result.details, mode } };
+		}
+		if (mode === "names") {
+			const result = await this.#names.execute(toolCallId, nameParams(params), signal, undefined, context);
+			return { ...result, details: result.details && { ...result.details, mode } };
+		}
+		return this.#executeSemantic(toolCallId, params, signal, onUpdate);
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	}
 
 	async #executeSemantic(
 		toolCallId: string,
 		params: FindToolInput,
 		signal?: AbortSignal,
+<<<<<<< HEAD
 		onUpdate?: AgentToolUpdateCallback<FindToolDetails>,
 		context?: AgentToolContext,
 	): Promise<AgentToolResult<FindToolDetails>> {
@@ -197,6 +285,11 @@ export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 		if (earlier) await earlier;
 		const query = (params.query ?? "").trim();
 		if (query.length === 0) throw new ToolError("`query` must be a non-empty description");
+=======
+		onUpdate?: AgentToolUpdateCallback<FindAnyDetails>,
+	): Promise<AgentToolResult<FindToolDetails>> {
+		const query = (params.query ?? "").trim();
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		const cwd = this.session.cwd;
 		const rawScopeInput = params.path === undefined ? "" : normalizePathLikeInput(params.path);
 		// Host paths stay native; internal URLs (`local://`, `omp://`, …) are
@@ -214,7 +307,11 @@ export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 		if (!registry) throw new ToolError("find has no model registry to resolve a judge from");
 		const sessionModel = this.session.getActiveModel?.();
 		const rejected = nativeJudgeRejection(this.session.settings, registry, sessionModel);
-		if (rejected) throw new ToolError(`find is disabled for this session: judge ${rejected}. Use grep.`);
+		if (rejected) {
+			throw new ToolError(
+				`find is disabled for this session: judge ${rejected}. \`query\` needs a judge model; use \`pattern\` (regex over contents) or \`glob\` (names), which need none.`,
+			);
+		}
 		const judgeDeps: JudgeDeps = {
 			settings: this.session.settings,
 			registry,
@@ -261,6 +358,7 @@ export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 			if (!deadline.aborted && !signal?.aborted) throw error;
 		}
 		if (!result) {
+<<<<<<< HEAD
 			const cause = signal?.aborted
 				? "find aborted"
 				: `find timed out after ${formatDuration(timeoutMs)} at "${phase}"`;
@@ -284,6 +382,10 @@ export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 			const rows = literal.matches.map(
 				match =>
 					`${formatPathRelativeToCwd(resolveSearchResultPath(root.path, match.path), cwd)}:${match.lineNumber}  ${match.line}`,
+=======
+			throw new ToolError(
+				`find timed out after ${formatDuration(FIND_TIMEOUT_MS)} at "${phase}", before any file was judged. Narrow \`path\` to a smaller tree, or use \`pattern\` (exact regex, no judge) to search it directly.`,
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 			);
 			return toolResult<FindToolDetails>()
 				.text(
@@ -342,7 +444,7 @@ export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 			coverage === "unavailable" ? nativeJudgeRejection(this.session.settings, registry, sessionModel) : undefined;
 		if (disabled) {
 			out.push(
-				`find is disabled for this session: judge ${disabled}. Nothing was judged for "${query}"${where}; use grep.`,
+				`find is disabled for this session: judge ${disabled}. Nothing was judged for "${query}"${where}; use \`pattern\` (regex over contents) instead, which needs no judge.`,
 			);
 		} else if (coverage === "unavailable") {
 			const failed =
@@ -350,18 +452,26 @@ export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 					? `${stats.failed} judge requests failed and ${stats.expired} ran out of time`
 					: `all ${stats.requests} judge requests failed`;
 			out.push(
+<<<<<<< HEAD
 				`find unavailable for "${query}"${where}: ${failed}, nothing was judged. This is not evidence of absence; use grep.`,
+=======
+				`find unavailable for "${query}"${where}: all ${stats.requests} judge requests failed, nothing was judged. This is not evidence of absence; use \`pattern\` (exact regex, no judge) to search directly.`,
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 			);
 		} else if (timeout?.verified === 0) {
 			// Every request sent ran out of its wave's time: the judge is slow, so a narrower scope alone may not help.
 			const slow =
 				stats.requests > 0 && stats.expired === stats.requests ? " (the judge answered no request in time)" : "";
 			out.push(
+<<<<<<< HEAD
 				`find timed out after ${formatDuration(timeoutMs)} at "${phase}", before any passage was verified${slow}. This is not evidence of absence; narrow \`path\`, or use grep.`,
+=======
+				`find timed out after ${formatDuration(FIND_TIMEOUT_MS)} at "${phase}", before any passage was verified. This is not evidence of absence; narrow \`path\`, or use \`pattern\` (exact regex, no judge).`,
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 			);
 		} else if (stats.listed === 0) {
 			out.push(
-				`no eligible files${where || " in the workspace"}: find skips gitignored, hidden, binary and credential files and build/vendor dirs (dist, build, out, target, node_modules, …). grep with \`gitignore: false\` searches them.`,
+				`no eligible files${where || " in the workspace"}: find skips gitignored, hidden, binary and credential files and build/vendor dirs (dist, build, out, target, node_modules, …). \`pattern\` or \`glob\` with \`gitignore: false\` searches them.`,
 			);
 		} else if (hits.length === 0) {
 			out.push(`no hits for "${query}"${where} (τ ${threshold.toFixed(2)})`);

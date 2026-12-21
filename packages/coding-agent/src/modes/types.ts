@@ -33,6 +33,7 @@ import type {
 	PlanReviewChoice,
 	PlanReviewRequestedEvent,
 } from "../extensibility/extensions/types";
+import type { TurnCancelledReason } from "../extensibility/shared-events";
 import type { Skill } from "../extensibility/skills";
 import type { DialogVim } from "../ui/composer/vim-editor";
 import type { SecretPasteAnswer, SecretPasteQuestion } from "../ui/overlays/panels/secret-paste-prompt";
@@ -935,6 +936,7 @@ export interface InteractiveModeContext {
 		},
 		options?: { preserveDraft?: boolean; clearEditor?: boolean },
 	): SubmittedUserInput;
+<<<<<<< HEAD
 	cancelPendingSubmission(): boolean;
 	/**
 	 * Withdraw a turn the model has not answered yet — no text, reasoning, or tool call — and
@@ -943,6 +945,9 @@ export interface InteractiveModeContext {
 	 * the turn already produced output; the caller then stops it the ordinary way.
 	 */
 	restoreUnstartedTurn(beforeAbort?: () => void): boolean;
+=======
+	cancelPendingSubmission(reason?: TurnCancelledReason): boolean;
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	/** Put a prompt that never reached the agent (and its unsent follow-ups, as one `=>` list) back in an empty editor. */
 	restoreDroppedPrompt(prompt: DroppedPrompt): void;
 	markPendingSubmissionStarted(input: SubmittedUserInput): boolean;

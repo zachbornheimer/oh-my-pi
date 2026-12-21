@@ -2374,6 +2374,7 @@ function toAdvertisedEffortThinking(
 	};
 }
 
+<<<<<<< HEAD
 // OpenRouter's live reasoning controls; a `mandatory` endpoint without `supported_efforts`
 // keeps the reference/policy ladder plus `requiresEffort`, so thinking-off clamps.
 function mapOpenRouterThinking(
@@ -2412,6 +2413,26 @@ export type OpenRouterChatModelsOptions = Partial<
 export function fetchOpenRouterChatModels(
 	options: OpenRouterChatModelsOptions = {},
 ): Promise<ModelSpec<"openrouter">[] | null> {
+=======
+/**
+ * Embeddings-only OpenRouter key: its workspace guardrail admits only
+ * embedding models, so never discover chat models with it.
+ */
+export function openrouterEmbeddingsModelManagerOptions(
+	config?: OpenRouterModelManagerConfig,
+): ModelManagerOptions<"openai-embeddings"> {
+	const baseUrl = (config?.baseUrl?.trim() || "https://openrouter.ai/api/v1").replace(/\/+$/, "");
+	return {
+		providerId: "openrouter-embeddings",
+		staticModels: seedModels<"openai-embeddings">("openrouter-embeddings").map(model => ({ ...model, baseUrl })),
+	};
+}
+
+export function openrouterModelManagerOptions(config?: OpenRouterModelManagerConfig): ModelManagerOptions<Api> {
+	const apiKey = config?.apiKey;
+	const baseUrl = (config?.baseUrl ?? "https://openrouter.ai/api/v1").replace(/\/+$/g, "");
+	const decisionsBaseUrl = openrouterDecisionsBaseUrl(baseUrl);
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	const references = createBundledReferenceMap<"openrouter">("openrouter");
 	return fetchOpenAICompatibleModels({
 		api: "openrouter",

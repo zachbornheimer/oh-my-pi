@@ -56,6 +56,7 @@ describe("search tools with external URL paths", () => {
 		await removeWithRetries(testDir);
 	});
 
+<<<<<<< HEAD
 	/** The `name` tool of a session whose fetches only answer `url` with `body`. */
 	async function toolWith(name: string, url: string, body: string | (() => string)) {
 		const request = stubTextResponse(url, body);
@@ -63,6 +64,13 @@ describe("search tools with external URL paths", () => {
 		if (!tool) throw new Error(`${name} is not available`);
 		return { tool, request };
 	}
+=======
+	it("search fetches a URL and greps the rendered text", async () => {
+		stubLoadPage("alpha\nremote needle\nomega\n", "text/plain");
+		const tools = await createTools(createSession(testDir));
+		const tool = tools.find(entry => entry.name === "find");
+		expect(tool).toBeDefined();
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 
 	it.each([
 		["fetches a URL and greps the rendered text", "https://example.com/notes.txt", "https://example.com/notes.txt"],
@@ -86,9 +94,27 @@ describe("search tools with external URL paths", () => {
 
 	it("refetches the same URL before each search", async () => {
 		let body = "first needle\n";
+<<<<<<< HEAD
 		const { tool, request } = await toolWith("find", "https://example.com/live.txt", () => body);
 		const args = { pattern: "first|second", path: "https://example.com/live.txt" };
 		const first = await tool.execute("search-url-first", args);
+=======
+		const loadPage = vi.spyOn(scrapers, "loadPage").mockImplementation(async requestedUrl => ({
+			ok: true,
+			status: 200,
+			finalUrl: requestedUrl,
+			contentType: "text/plain",
+			content: body,
+		}));
+		const tools = await createTools(createSession(testDir));
+		const tool = tools.find(entry => entry.name === "find");
+		expect(tool).toBeDefined();
+
+		const first = await tool!.execute("search-url-first", {
+			pattern: "first|second",
+			path: "https://example.com/live.txt",
+		});
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		body = "second needle\n";
 		const second = await tool.execute("search-url-second", args);
 
@@ -99,6 +125,7 @@ describe("search tools with external URL paths", () => {
 	});
 
 	it("search applies URL line-range selectors after materialization", async () => {
+<<<<<<< HEAD
 		const { tool } = await toolWith(
 			"find",
 			"https://example.com/notes.txt",
@@ -110,6 +137,19 @@ describe("search tools with external URL paths", () => {
 				path: "https://example.com/notes.txt:2-2",
 			}),
 		);
+=======
+		stubLoadPage("outside before\nremote needle\noutside after\n", "text/plain");
+		const tools = await createTools(createSession(testDir));
+		const tool = tools.find(entry => entry.name === "find");
+		expect(tool).toBeDefined();
+
+		const result = await tool!.execute("search-url-range", {
+			pattern: "outside|remote needle",
+			path: "https://example.com/notes.txt:2-2",
+		});
+
+		const text = resultText(result);
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		expect(text).toContain("remote needle");
 		expect(text).not.toContain("outside");
 	});
@@ -137,6 +177,7 @@ describe("search tools with external URL paths", () => {
 		expect(text).not.toContain("Parse issues");
 	});
 
+<<<<<<< HEAD
 	it.each([
 		["an existing local directory named like a www. host", "www.example.com", "notes.txt"],
 		["plain relative paths", "src", "notes.txt"],
@@ -152,6 +193,78 @@ describe("search tools with external URL paths", () => {
 
 	it("search rejects unsupported URL schemes explicitly", async () => {
 		const { tool } = await toolWith("find", "ftp://example.com/notes.txt", "remote body\n");
+=======
+	it("search materializes a scheme-less www. scope like its canonical spelling", async () => {
+		const loadPage = stubLoadPage("alpha\nremote needle\nomega\n", "text/plain");
+		const tools = await createTools(createSession(testDir));
+		const tool = tools.find(entry => entry.name === "find");
+		expect(tool).toBeDefined();
+
+		const result = await tool!.execute("search-url-www", {
+			pattern: "remote needle",
+			path: "www.example.com/notes.txt",
+		});
+
+		expect(resultText(result)).toContain("remote needle");
+		expect(loadPage).toHaveBeenCalledWith("https://www.example.com/notes.txt", expect.anything());
+	});
+
+	it("search repairs a collapsed https:/ scheme before materializing", async () => {
+		const loadPage = stubLoadPage("alpha\nremote needle\nomega\n", "text/plain");
+		const tools = await createTools(createSession(testDir));
+		const tool = tools.find(entry => entry.name === "find");
+		expect(tool).toBeDefined();
+
+		const result = await tool!.execute("search-url-collapsed", {
+			pattern: "remote needle",
+			path: "https:/example.com/notes.txt",
+		});
+
+		expect(resultText(result)).toContain("remote needle");
+		expect(loadPage).toHaveBeenCalledWith("https://example.com/notes.txt", expect.anything());
+	});
+
+	it("search prefers an existing local directory named like a www. host", async () => {
+		const loadPage = stubLoadPage("remote body\n", "text/plain");
+		await fs.mkdir(path.join(testDir, "www.example.com"), { recursive: true });
+		await fs.writeFile(path.join(testDir, "www.example.com", "notes.txt"), "local needle\n");
+		const tools = await createTools(createSession(testDir));
+		const tool = tools.find(entry => entry.name === "find");
+		expect(tool).toBeDefined();
+
+		const result = await tool!.execute("search-local-dir", {
+			pattern: "local needle",
+			path: "www.example.com",
+		});
+
+		expect(resultText(result)).toContain("local needle");
+		expect(loadPage).not.toHaveBeenCalled();
+	});
+
+	it("search leaves plain relative paths untouched by URL materialization", async () => {
+		const loadPage = stubLoadPage("remote body\n", "text/plain");
+		await fs.mkdir(path.join(testDir, "src"), { recursive: true });
+		await fs.writeFile(path.join(testDir, "src", "notes.txt"), "local needle\n");
+		const tools = await createTools(createSession(testDir));
+		const tool = tools.find(entry => entry.name === "find");
+		expect(tool).toBeDefined();
+
+		const result = await tool!.execute("search-local-rel", {
+			pattern: "local needle",
+			path: "src/notes.txt",
+		});
+
+		expect(resultText(result)).toContain("local needle");
+		expect(loadPage).not.toHaveBeenCalled();
+	});
+
+	it("search rejects unsupported URL schemes explicitly", async () => {
+		stubLoadPage("remote body\n", "text/plain");
+		const tools = await createTools(createSession(testDir));
+		const tool = tools.find(entry => entry.name === "find");
+		expect(tool).toBeDefined();
+
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		await expect(
 			tool.execute("search-url-ftp", { pattern: "needle", path: "ftp://example.com/notes.txt" }),
 		).rejects.toThrow("Cannot search external URL");

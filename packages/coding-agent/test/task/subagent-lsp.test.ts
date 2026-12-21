@@ -159,6 +159,7 @@ describe("subagent LSP availability", () => {
 
 	it("clamps plan-mode mixed-capability tools despite ordinary settings", async () => {
 		const planMode = { enabled: true, planFilePath: "local://PLAN.md" };
+<<<<<<< HEAD
 		const options = await dispatch(createSession({ planMode, taskEnableLsp: true }), [
 			"bash",
 			"ast_grep",
@@ -172,5 +173,21 @@ describe("subagent LSP availability", () => {
 			restrictToolNames: true,
 			toolNames: ["read", "find", "web_search", "ast_grep"],
 		});
+=======
+
+		const tool = await TaskTool.create(createSession({ planMode, taskEnableLsp: true }));
+		await tool.execute("tool-call", TEST_TASK);
+
+		const options = getOptions();
+		expect(options?.enableLsp).toBe(false);
+		expect(options?.enableIrc).toBe(false);
+		expect(options?.restrictToolNames).toBe(true);
+		expect(options?.toolNames).toEqual(["read", "find", "web_search", "ast_grep"]);
+		expect(options?.toolNames).not.toContain("lsp");
+		expect(options?.toolNames).not.toContain("bash");
+		expect(options?.toolNames).not.toContain("memory_edit");
+		expect(options?.toolNames).not.toContain("retain");
+		expect(options?.toolNames).not.toContain("todo");
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	});
 });

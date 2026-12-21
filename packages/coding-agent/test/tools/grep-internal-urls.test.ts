@@ -25,8 +25,8 @@ import { cfgReadSummarizeEnabled } from "@oh-my-pi/pi-coding-agent/tools/setting
 import { ShellFsOp } from "@oh-my-pi/pi-natives";
 import { removeWithRetries } from "@oh-my-pi/pi-utils";
 import { AstGrepTool } from "../../src/tools/ast-grep";
-import { GlobTool } from "../../src/tools/glob";
-import { GrepTool } from "../../src/tools/grep";
+import { NameSearch } from "../../src/tools/jfind/name-search";
+import { ContentSearch } from "../../src/tools/jfind/content-search";
 
 function getResultText(result: { content: Array<{ type: string; text?: string }> }): string {
 	return result.content
@@ -65,7 +65,7 @@ function noSshCapabilities(): void {
 	} as CapabilityResult<unknown>);
 }
 
-describe("GrepTool internal URL resolution", () => {
+describe("ContentSearch internal URL resolution", () => {
 	let tmpDir: string;
 	let artifactsDir: string;
 	let localRoot: string;
@@ -117,12 +117,12 @@ describe("GrepTool internal URL resolution", () => {
 	}
 
 	async function grep(pattern: string, target: string, session = createSession()) {
-		const result = await new GrepTool(session).execute("grep", { pattern, path: target });
+		const result = await new ContentSearch(session).execute("grep", { pattern, path: target });
 		return { text: getResultText(result), details: result.details };
 	}
 
 	async function glob(target: string, session = createSession()) {
-		const result = await new GlobTool(session).execute("glob", { path: target });
+		const result = await new NameSearch(session).execute("glob", { path: target });
 		return { text: getResultText(result), details: result.details };
 	}
 
@@ -177,7 +177,7 @@ describe("GrepTool internal URL resolution", () => {
 
 	it("reports a glob in a skill:// name through the nameless skill root's error", async () => {
 		await registerSkillDirectory();
-		for (const tool of [new GlobTool(createSession()), new GrepTool(createSession())]) {
+		for (const tool of [new NameSearch(createSession()), new ContentSearch(createSession())]) {
 			await expect(tool.execute("id-glob", { pattern: "needle", path: "skill://*/SKILL.md" })).rejects.toThrow(
 				"skill:// URL requires a skill name",
 			);
@@ -439,9 +439,9 @@ describe("GrepTool internal URL resolution", () => {
 	});
 
 	it("greps and globs omp:// documentation by URL without edit anchors", async () => {
-		const root = (await grep("Grep file contents with a regex across files", "omp://")).text;
-		expect(root).toContain("# omp://tools/grep.md");
-		expect(root).toContain("Grep file contents with a regex across files");
+		const root = (await grep("Exact regex search over file contents across files", "omp://")).text;
+		expect(root).toContain("# omp://tools/find-content-search.md");
+		expect(root).toContain("Exact regex search over file contents across files");
 
 		const { text, details } = await grep(
 			"Read files, directories, archives",
@@ -454,7 +454,7 @@ describe("GrepTool internal URL resolution", () => {
 
 		const globbed = (await glob("omp://tools/*.md")).text;
 		expect(globbed).toContain("omp://tools/read.md");
-		expect(globbed).toContain("omp://tools/grep.md");
+		expect(globbed).toContain("omp://tools/find-content-search.md");
 	});
 
 	it("resolves local:// URLs before file-name lookup", async () => {
@@ -539,7 +539,11 @@ describe("GrepTool internal URL resolution", () => {
 
 	it("reports 'No more results' instead of 'No matches found' when skip is past the end", async () => {
 		await writeFiles(tmpDir, { "a.txt": "needle in a\n", "b.txt": "needle in b\n" });
-		const result = await new GrepTool(createSession()).execute("skip", { pattern: "needle", path: ".", skip: 5 });
+		const result = await new ContentSearch(createSession()).execute("skip", {
+			pattern: "needle",
+			path: ".",
+			skip: 5,
+		});
 		const text = getResultText(result);
 		expect(text).toContain("No more results");
 		expect(text).toContain("2 files total");

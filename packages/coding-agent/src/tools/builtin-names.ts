@@ -10,7 +10,10 @@ export const BUILTIN_TOOL_NAMES = [
 	"debug",
 	"eval",
 	"github",
+<<<<<<< HEAD
 	"gitlab",
+=======
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	"find",
 	"lsp",
 	"checkpoint",
@@ -27,8 +30,14 @@ export const BUILTIN_TOOL_NAMES = [
 	"retain",
 	"recall",
 	"reflect",
+<<<<<<< HEAD
 	"autolearn_learn",
 	"autolearn_manage_skill",
+=======
+	"learn",
+	"manage_skill",
+	"discover_tools",
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 ] as const;
 
 export type BuiltinToolName = (typeof BUILTIN_TOOL_NAMES)[number];
@@ -45,7 +54,11 @@ export const BUILTIN_TOOL_HELP: Record<BuiltinToolName, BuiltinToolHelp> = {
 	write: { summary: "Create or overwrite files", defaultState: "on" },
 	bash: { summary: "Execute shell commands", defaultState: "on" },
 	find: {
+<<<<<<< HEAD
 		summary: "Search files by content regex, name/glob, or judged description",
+=======
+		summary: "Search files by regex, by name or glob, or (with a judge model) by description",
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		defaultState: "on",
 	},
 	eval: { summary: "Run Python/JS cells with browser, computer, and binary-analysis helpers", defaultState: "on" },
@@ -68,8 +81,14 @@ export const BUILTIN_TOOL_HELP: Record<BuiltinToolName, BuiltinToolHelp> = {
 	recall: { summary: "Search long-term memory", defaultState: "off" },
 	reflect: { summary: "Synthesize an answer from long-term memory", defaultState: "off" },
 	memory_edit: { summary: "Edit or forget long-term memories", defaultState: "off" },
+<<<<<<< HEAD
 	autolearn_learn: { summary: "Capture reusable lessons in long-term memory", defaultState: "off" },
 	autolearn_manage_skill: { summary: "Create, update, or delete managed skills", defaultState: "off" },
+=======
+	learn: { summary: "Capture reusable lessons in long-term memory", defaultState: "off" },
+	manage_skill: { summary: "Create, update, or delete managed skills", defaultState: "off" },
+	discover_tools: { summary: "List every tool this session can call", defaultState: "on" },
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	security_scan: { summary: "Run security scans", defaultState: "off" },
 };
 
@@ -77,7 +96,19 @@ export const HIDDEN_TOOL_NAMES = ["yield", "goal", "think", "video_read"] as con
 
 export type HiddenToolName = (typeof HIDDEN_TOOL_NAMES)[number];
 
+<<<<<<< HEAD
 const CANONICAL_TOOL_NAMES: ReadonlySet<string> = new Set([...BUILTIN_TOOL_NAMES, ...HIDDEN_TOOL_NAMES]);
+=======
+/** Retired tool names that now resolve to `find`: `grep` (content mode) and `glob` (names mode) were folded into it. */
+const LEGACY_BUILTIN_TOOL_NAME_ALIASES: ReadonlyMap<string, BuiltinToolName> = new Map([
+	["search", "find"],
+	["grep", "find"],
+	["glob", "find"],
+]);
+const CANONICAL_TOOL_NAMES: Record<string, true> = Object.fromEntries(
+	[...BUILTIN_TOOL_NAMES, ...HIDDEN_TOOL_NAMES].map(name => [name, true]),
+);
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 
 /** Canonicalize built-in IDs and legacy aliases. Leave plugin names unchanged. */
 export function normalizeToolName(name: string): string {

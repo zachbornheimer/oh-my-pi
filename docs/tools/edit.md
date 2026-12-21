@@ -52,7 +52,7 @@ Files are independent. An unfinished, declined, timed-out, or rejected section l
 | ------- | -------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `input` | `string` | Yes      | One or more `[PATH#TAG]` sections containing hashline operations. The strict custom-tool grammar wraps the sections in `*** Begin Patch` / `*** End Patch`; the normal parser also accepts an unwrapped payload. |
 
-Each section edits one existing file and MUST copy the four-uppercase-hex snapshot tag from the latest anchored `read`, `grep`, or successful `edit` result:
+Each section edits one existing file and MUST copy the four-uppercase-hex snapshot tag from the latest anchored `read`, `find` (`pattern` mode), or successful `edit` result:
 
 ```text
 [src/example.ts#1A2B]
@@ -150,6 +150,7 @@ MV lib/welcome.py
 | `apply_patch` | `input`                                                                                           | Combined `*** Begin Patch` payload with `*** Add File`, `*** Update File`, `*** Move to`, and `*** Delete File` sections. |
 | `sloppy`      | `input`                                                                                           | `@@:open path`, then `@@:find` and one of `@@:rep`, `@@:repn`, `@@:before`, or `@@:after`. |
 
+<<<<<<< HEAD
 ### Sloppy mode (default)
 
 `@@:find` takes literal source text. `@@:rep` replaces one unambiguous match; `@@:repn` replaces every match, matching whole words for a bare identifier. Both bodies are raw text: indentation and leading `+` or `-` are part of the source. An empty replacement deletes; one blank body row replaces with a blank line. Include surrounding text on both sides to distinguish duplicate matches. A `…` row in the anchor captures omitted text; the replacement can re-emit it with `…`.
@@ -171,6 +172,9 @@ returnValue
 `@@:before` and `@@:after` insert lines beside a unique anchor. All operations in a file match against its original contents: keep them disjoint or use separate calls. Repeat `@@:open` to edit another file; JSON-quote a path when its leading or trailing whitespace is significant. Headers are lowercase and start at column zero. To include a literal header row in an anchor or action, add one leading backslash (`\@@:open jobs.ts`); add one more if that literal already begins with backslashes. Other backslashes are unchanged.
 
 Sloppy mode also recovers update-only patches with `*** Update File: path` and bare `@@` hunks. Each hunk's old/context lines must match exactly once. Recovery does not guess a missing target or accept file creation, deletion, or moves.
+=======
+`sloppy` uses existing-text anchors, not snapshot tags. Find must identify one match unless the file header ends in `all`; bare `*** Edit File:` continues the current target. Bodies are raw text, without diff prefixes or closing markers. `…` in Find captures omitted text; Replace re-emits those captures in order. Insert keeps the anchor and treats `…` literally. Every pair addresses the original file; matching/validation failures occur before writes.
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 
 The mode prompts in `crates/edit/prompts/` define the full syntax.
 
@@ -207,7 +211,7 @@ For multi-section calls, every section is parsed and prepared before writes begi
 
 - Snapshot tags are four uppercase hexadecimal characters derived from normalized file content and recorded in the session snapshot store.
 - A section with a placeholder tag (`#AUTO`, `#????`, a bare `#`) or no tag, and input that is only a header with no ops, are rejected without writing. Like an unknown-tag mismatch, the reply carries the file's current tag, plus anchored context when the section has anchors.
-- `read`/`grep` exposure matters: with `edit.enforceSeenLines=true` (default), edits targeting lines outside recorded visible ranges are rejected. Re-read elided or undisplayed ranges before editing them. When the store holds no read of the tagged content (new process, evicted snapshot), only anchors on lines longer than the narrowest display column cap (grep's 512 bytes, or a lower `tools.outputMaxColumns`) are rejected, since only those can have been shown cut.
+- `read`/`find` exposure matters: with `edit.enforceSeenLines=true` (default), edits targeting lines outside recorded visible ranges are rejected. Re-read elided or undisplayed ranges before editing them. When the store holds no read of the tagged content (new process, evicted snapshot), only anchors on lines longer than the narrowest display column cap (content search's 512 bytes, or a lower `tools.outputMaxColumns`) are rejected, since only those can have been shown cut.
 - Ranges are inclusive, must be ordered, and are bounded by a parser amplification limit of 100,000 expanded lines before the target file's actual bounds are checked.
 - Conflicting overlapping ranges are rejected. Exact repeated replacement ranges can coalesce to the later body with a warning; author one final-content hunk per range.
 - The rows a mismatch reply prints count as seen for a resend under the tag it hands back: content no retained snapshot holds starts from them, and a retained read's seen set gains them. A resend anchored elsewhere gets the seen-line rejection and reveal. Content recorded with no or an empty seen set (as `write` records) stays unrestricted.

@@ -608,8 +608,13 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 	}
 
 	async execute(
+<<<<<<< HEAD
 		toolCallId: string,
 		{ path: rawPath, content, invalid = false }: WriteToolInput,
+=======
+		_toolCallId: string,
+		{ path: rawPath, content, invalid = false }: WriteParams,
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		signal?: AbortSignal,
 		onUpdate?: AgentToolUpdateCallback<WriteToolDetails>,
 		context?: AgentToolContext,
@@ -629,6 +634,31 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 		const recovered = recoverConflictUriPrefix(router.peelWriteSelector(unwrapHashlineHeaderPath(rawPath), "write"));
 		const path = recovered.path;
 		const target = router.writeTarget(path);
+<<<<<<< HEAD
+=======
+		if (
+			invalid &&
+			(target ||
+				path.includes("://") ||
+				parseArchivePathCandidates(path).some(candidate => candidate.archivePath !== path) ||
+				parseSqlitePathCandidates(path).some(candidate => candidate.sqlitePath !== path))
+		) {
+			throw new ToolError(
+				"invalid: true supports plain text files only, not URLs, archive members or SQLite selectors.",
+			);
+		}
+		const policy = target?.spec.write;
+		// Coordination writes (peer messages, background-work cancellation) and replies to the
+		// user touch no files, so neither gate below applies to them.
+		const touchesNoFiles =
+			policy?.scope === "coordination" ||
+			policy?.scope === "reply" ||
+			(target !== undefined && policy?.cancels?.(target.url) === true);
+		// A device-only session grants `write` purely as the device transport (see
+		// createTools): device dispatches, file-free writes, and the session's
+		// local:// sandbox proceed; every other target is rejected before any
+		// handler, guard, conflict resolver, or bridge sees it.
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		if (
 			invalid &&
 			(target ||
@@ -650,8 +680,14 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 				details: resolvedPath ? { resolvedPath } : {},
 			});
 		return untilAborted(signal, async () => {
+<<<<<<< HEAD
 			// Text payloads lose hashline display prefixes copied from read output; verbatim payloads
 			// (messages, stdin, setting values, conflict directives) reach their handler as written.
+=======
+			// Text payloads get hashline display prefixes ([PATH#HASH] + LINE:) stripped if the model
+			// copied them from read output. Verbatim payloads (messages, process stdin, setting
+			// values, conflict directives) reach their handler exactly as the model wrote them.
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 			const verbatim = invalid || policy?.payload === "verbatim";
 			const { text: cleanContent, stripped } = verbatim
 				? { text: content, stripped: false }
@@ -817,7 +853,12 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 				};
 			};
 
+<<<<<<< HEAD
 			// Editor-visible paths go through the ACP bridge; internal artifacts (local:// plans) are OMP's.
+=======
+			// Try ACP bridge first for editor-visible filesystem paths. Internal
+			// artifacts such as local:// plans are owned by OMP, not the editor.
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 			const bridgeWrite = invalid
 				? undefined
 				: await routeWriteThroughBridge(this.session, path, absolutePath, cleanContent, signal);

@@ -52,15 +52,36 @@ describe("createTools", () => {
 	});
 
 	it("creates all builtin tools by default", async () => {
+<<<<<<< HEAD
 		// Tool-command mounting (default-on) would move discoverables like lsp and web_search into bash commands.
 		const names = await toolNames({}, { "tools.commands": false });
 		for (const name of ["eval", "bash", "read", "edit", "write", "find", "lsp", "task", "todo", "web_search"]) {
 			expect(names).toContain(name);
 		}
+=======
+		// xdev mounting (default-on) would unmount discoverables like lsp and
+		// web_search into xd://; disable it to assert the full builtin set.
+		const session = createTestSession({ settings: createSettingsWithOverrides({ "tools.xdev": false }) });
+		const tools = await createTools(session);
+		const names = tools.map(t => t.name);
+
+		// Core tools should always be present
+		expect(names).toContain("eval");
+		expect(names).toContain("bash");
+		expect(names).toContain("read");
+		expect(names).toContain("edit");
+		expect(names).toContain("write");
+		expect(names).toContain("find");
+		expect(names).toContain("lsp");
+		expect(names).toContain("task");
+		expect(names).toContain("todo");
+		expect(names).toContain("web_search");
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		expect(names).not.toContain("fetch");
 		expect(names).not.toContain("vim");
 	});
 
+<<<<<<< HEAD
 	it.each<[string, Partial<ToolSession>, Record<string, unknown>, string[], string[]]>([
 		["normalizes legacy names", {}, { "astGrep.enabled": false }, ["search", "glob", "grep"], ["find"]],
 		["lowercases a requested subset", {}, {}, ["Read", "Write"], ["read", "write"]],
@@ -90,6 +111,19 @@ describe("createTools", () => {
 		],
 	])("%s", async (_name, overrides, settings, requested, expected) => {
 		expect(await toolNames(overrides, settings, requested)).toEqual(expected);
+=======
+	it("normalizes legacy explicit tool names", async () => {
+		const session = createTestSession({
+			settings: createSettingsWithOverrides({ "astGrep.enabled": false }),
+		});
+		const tools = await createTools(session, ["search", "glob", "grep"]);
+		const names = tools.map(t => t.name);
+
+		expect(names.filter(name => name === "find")).toHaveLength(1);
+		expect(names).not.toContain("grep");
+		expect(names).not.toContain("glob");
+		expect(names).not.toContain("search");
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	});
 
 	it("publishes exact modes independently of semantic judge detection", async () => {
@@ -157,11 +191,40 @@ describe("createTools", () => {
 	});
 
 	it("filters disabled builtin tools by settings", async () => {
+<<<<<<< HEAD
 		const disabled = ["glob", "grep", "astGrep", "astEdit", "bash", "launch", "web_search", "browser"];
 		const names = await toolNames({}, Object.fromEntries(disabled.map(name => [`${name}.enabled`, false])));
 		for (const name of ["bash", "launch", "glob", "grep", "ast_grep", "ast_edit", "web_search", "browser"]) {
 			expect(names).not.toContain(name);
 		}
+=======
+		const session = createTestSession({
+			settings: createSettingsWithOverrides({
+				"find.enabled": "off",
+				"astGrep.enabled": false,
+				"astEdit.enabled": false,
+				"bash.enabled": false,
+				"launch.enabled": false,
+				"web_search.enabled": false,
+				"browser.enabled": false,
+			}),
+		});
+		const tools = await createTools(session);
+		const names = tools.map(t => t.name);
+
+		expect(names).not.toContain("bash");
+		expect(names).not.toContain("launch");
+		expect(names).not.toContain("find");
+		expect(names).not.toContain("ast_grep");
+		expect(names).not.toContain("ast_edit");
+		expect(names).not.toContain("web_search");
+		expect(names).not.toContain("browser");
+
+		const requestedTools = await createTools(createTestSession({ settings: session.settings }), ["bash", "read"]);
+		// `write` joins as the device-only xd:// transport: read was granted,
+		// write omitted (see the "device-only xd:// transport write" test).
+		expect(requestedTools.map(t => t.name)).toEqual(["read", "write"]);
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	});
 
 	it("presents report_issue top-level without bash and as a command with it when Auto-QA is on", async () => {

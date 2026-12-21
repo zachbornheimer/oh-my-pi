@@ -748,6 +748,7 @@ function configureGrammarDir(bindings, nativesDir) {
 }
 
 
+<<<<<<< HEAD
 /**
  * Path a compiled binary loads its addon from: this build's `embedded-<hash>/`
  * path when it embeds an addon (the shared `versionedDir/<filename>` path is
@@ -758,6 +759,27 @@ function compiledAddonPath(ctx) {
 	return file ? embeddedAddonPath(ctx.versionedDir, file) : path.join(ctx.versionedDir, ctx.addonFilename);
 }
 
+=======
+// Standalone installs may extract into a content-addressed embedded-* child.
+// Never search other releases or arbitrary descendants of the cache root.
+function workspaceCacheCandidates(versionedDir, addonFilenames) {
+	let entries;
+	try {
+		entries = fs.readdirSync(versionedDir, { withFileTypes: true });
+	} catch {
+		// The cache is optional; diagnostics still name its expected location.
+		return addonFilenames.map(filename => path.join(versionedDir, filename));
+	}
+	const directories = [
+		versionedDir,
+		...entries
+			.filter(entry => entry.isDirectory() && /^embedded-[a-f0-9]+$/.test(entry.name))
+			.map(entry => path.join(versionedDir, entry.name))
+			.sort(),
+	];
+	return addonFilenames.flatMap(filename => directories.map(directory => path.join(directory, filename)));
+}
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 function buildHelpMessage(ctx) {
 	if (ctx.isCompiledBinary) {
 		const targetPath = compiledAddonPath(ctx);
@@ -768,10 +790,18 @@ function buildHelpMessage(ctx) {
 			`  curl -fsSL "${downloadUrl}" -o "${targetPath}"`
 		);
 	}
+	const cacheRootHint = "Set PI_NATIVES_DIR to an absolute cache root containing <version>/.";
+	const cacheHelp = ctx.isWorkspaceLoad
+		? `\nPrebuilt addons for this release: ${ctx.versionedDir} (including embedded-* subdirectories).\n` +
+			`${cacheRootHint} Other releases are not searched.`
+		: ctx.stageFromNodeModules
+			? `\nInstalled addons are staged in ${ctx.versionedDir} on Windows.\n${cacheRootHint}`
+			: "";
 	return (
 		"If installed via npm/bun, try reinstalling: bun install @oh-my-pi/pi-natives\n" +
 		"If developing locally, build with: bun --cwd=packages/natives run build\n" +
-		"Explicit targets: bun scripts/bazel-natives.ts <target> --dest packages/natives/native"
+		"Explicit targets: bun scripts/bazel-natives.ts <target> --dest packages/natives/native" +
+		cacheHelp
 	);
 }
 
@@ -837,6 +867,8 @@ export function initLoaderContext(overrides = {}) {
 		userDataDir,
 	});
 
+	const cacheCandidates = isWorkspaceLoad ? workspaceCacheCandidates(versionedDir, addonFilenames) : [];
+	candidates.push(...cacheCandidates);
 	// Release validation compares `__piNativesBuildVersion()` — the version the
 	// build pipeline stamps into the addon after linking
 	// (`scripts/stamp-native-version.ts`) — with `package.json#version`, so a
@@ -854,6 +886,7 @@ export function initLoaderContext(overrides = {}) {
 		stageFromNodeModules,
 		addonFilename,
 		candidates,
+		cacheCandidates,
 		isWorkspaceLoad,
 		nativesDir,
 	};
@@ -909,6 +942,7 @@ export function loadNative() {
 	for (const candidate of runtimeCandidates) {
 		try {
 			startupMarker(`native:require:${path.basename(candidate)}`);
+<<<<<<< HEAD
 			const bindings = openNativeAddon(candidate);
 			validateLoadedBindings(ctx, bindings, candidate);
 			installNativeTokioRuntime(bindings);
@@ -922,6 +956,17 @@ export function loadNative() {
 				cleanupStaleNativeVersions({ nativesDir: ctx.nativesDir, currentVersion: ctx.packageVersion });
 				if (embeddedFile) pruneStaleEmbeddedAddons({ targetDir: ctx.versionedDir, keepHash: embeddedFile.hash });
 			}
+=======
+			const bindings = require_(candidate);
+			// Local development builds may be stale; cache loads use release validation.
+			const candidateContext = ctx.cacheCandidates.includes(candidate) ? { ...ctx, isWorkspaceLoad: false } : ctx;
+			validateLoadedBindings(candidateContext, bindings, candidate);
+			installNativeTokioRuntime(bindings);
+			configureGrammarDir(bindings, ctx.nativesDir);
+			loadedAddon = describeLoadedAddon(bindings, candidate, ctx);
+			reportStaleWorkspaceAddon(candidateContext, loadedAddon);
+	        cleanupStaleNativeVersions({ nativesDir: ctx.nativesDir, currentVersion: ctx.packageVersion });
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 			startupMarker("native:loadNative:done");
 			return bindings;
 		} catch (err) {

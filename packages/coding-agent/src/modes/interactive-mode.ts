@@ -97,6 +97,7 @@ import type {
 	SessionModeState,
 	ExtensionCustomFactory,
 } from "../extensibility/extensions/types";
+import type { TurnCancelledReason } from "../extensibility/shared-events";
 import type { Skill } from "../extensibility/skills";
 import { type FileSlashCommand, loadSlashCommands } from "../extensibility/slash-commands";
 import { rescopeSessionToCwd } from "../session/cwd-rescope";
@@ -3506,10 +3507,16 @@ export class InteractiveMode implements InteractiveModeContext {
 					case "resume": {
 						if (this.goalModeEnabled) return undefined;
 						if (!this.#getPausedGoalState()) return invalid("There is no paused goal to resume.");
+<<<<<<< HEAD
 						if (!cfgGoalEnabled.get(this.session.settings)) return goalDisabled;
 						if (this.planModeEnabled) return conflict("plan");
 						if (this.vibeModeEnabled) return conflict("vibe");
 						if (this.preciseModeEnabled) return conflict("precise");
+=======
+						if (!cfgGoalEnabled.get(this.session.settings)) {
+							return { code: "disabled", message: "Goal mode is disabled in settings (goal.enabled)." };
+						}
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 						const spent = this.#spentGoalBudgetMessage();
 						if (spent) return invalid(spent);
 						return () => this.#enterGoalMode({ resume: true });
@@ -3710,7 +3717,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		return submission;
 	}
 
-	cancelPendingSubmission(): boolean {
+	cancelPendingSubmission(reason: TurnCancelledReason = "escape"): boolean {
 		const submission = this.#pendingSubmittedInput;
 		if (!submission || submission.started) return false;
 		const preserveDraft = this.#pendingSubmissionPreservesDraft;
@@ -3720,7 +3727,14 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.clearOptimisticUserMessage();
 		this.#working.setMessage(undefined);
 		if (submission.customType === "goal-continuation") this.#releaseGoalContinuationTurn();
+<<<<<<< HEAD
 		this.clearWorking("turn");
+=======
+		if (this.loadingAnimation) {
+			this.#stopLoadingAnimation(true);
+		}
+		let restoredText = "";
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		if (!submission.customType && !preserveDraft) {
 			// Keep anything typed or attached since Enter cleared the draft, after the recovered input.
 			const composer = this.composer;
@@ -3729,6 +3743,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			const images = [...restored.images, ...composer.pendingImages];
 			const links = [...restored.images.map((_, i) => restored.links?.[i]), ...composer.pendingImageLinks];
 			this.rebuildChatFromMessages();
+<<<<<<< HEAD
 			composer.setRichText(
 				later.length
 					? [restored.richText, "\n", shiftImageAtoms(later, restored.images.length)]
@@ -3738,6 +3753,23 @@ export class InteractiveMode implements InteractiveModeContext {
 			);
 		}
 		this.updateEditorBorderColor();
+=======
+			this.editor.setCollapsedText(recoveredText);
+			restoredText = recoveredText;
+		}
+		this.updateEditorBorderColor();
+		this.ui.requestRender();
+		// No agent_start/agent_end follows a submission cancelled before its turn: this is the only signal extensions get.
+		// Emitted after the editor restoration so the payload describes what the composer now holds.
+		void this.session.extensionRunner
+			?.emit({
+				type: "turn_cancelled",
+				reason,
+				recoveredText: restoredText,
+				...(submission.customType ? { customType: submission.customType } : {}),
+			})
+			.catch((error: unknown) => logger.warn("turn_cancelled handler failed", { error: String(error) }));
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		return true;
 	}
 
@@ -4616,6 +4648,13 @@ export class InteractiveMode implements InteractiveModeContext {
 	#getPausedGoalState(): GoalModeState | undefined {
 		const state = this.session.getGoalModeState();
 		return !state?.goal || state.enabled || state.goal.status !== "paused" ? undefined : state;
+	}
+
+	/** A paused goal whose recorded usage already meets its budget cannot resume until the budget is raised. */
+	#spentGoalBudgetMessage(): string | undefined {
+		const goal = this.#getPausedGoalState()?.goal;
+		if (!goal || goal.tokenBudget === undefined || goal.tokensUsed < goal.tokenBudget) return undefined;
+		return `Goal is out of token budget (used ${goal.tokensUsed} of ${goal.tokenBudget}); raise the budget first.`;
 	}
 
 	/** A paused goal whose recorded usage already meets its budget cannot resume until the budget is raised. */

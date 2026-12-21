@@ -56,6 +56,7 @@ it.each([
 	expect(parseArgs([flag, "continue"])).toMatchObject({ [key]: true, messages: ["continue"], unrecognizedFlags: [] });
 });
 
+<<<<<<< HEAD
 it("prefers --session-dir over PI_CODING_AGENT_SESSION_DIR", () => {
 	const previous = Bun.env.PI_CODING_AGENT_SESSION_DIR;
 	Bun.env.PI_CODING_AGENT_SESSION_DIR = "/env/sessions";
@@ -66,6 +67,19 @@ it("prefers --session-dir over PI_CODING_AGENT_SESSION_DIR", () => {
 		if (previous === undefined) delete Bun.env.PI_CODING_AGENT_SESSION_DIR;
 		else Bun.env.PI_CODING_AGENT_SESSION_DIR = previous;
 	}
+=======
+describe("--tools validation", () => {
+	it("maps legacy search and grep to find and dedupes", () => {
+		const result = parseArgs(["--tools", "search,find,grep"]);
+
+		expect(result.tools).toEqual(["find"]);
+	});
+
+	it("defers unknown-name validation until all session tools are discovered", () => {
+		expect(parseArgs(["--tools", "bash,intercom"]).tools).toEqual(["bash", "intercom"]);
+		expect(parseArgs(["--tools", "read,custom_tool"], new Map()).tools).toEqual(["read", "custom_tool"]);
+	});
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 });
 
 describe("--tools", () => {

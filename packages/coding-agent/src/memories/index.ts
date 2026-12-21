@@ -818,6 +818,7 @@ function shouldPersistResponseItemForMemories(message: AgentMessage): boolean {
 	}
 	if (role !== "toolResult") return false;
 	const toolName = (message as { toolName?: string }).toolName;
+<<<<<<< HEAD
 	if (
 		toolName === "bash" ||
 		toolName === "eval" ||
@@ -825,6 +826,9 @@ function shouldPersistResponseItemForMemories(message: AgentMessage): boolean {
 		toolName === "find" ||
 		toolName === "grep"
 	) {
+=======
+	if (toolName === "bash" || toolName === "eval" || toolName === "read" || toolName === "find") {
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		const text = extractMessageText(message);
 		return text.length > 0 && text.length <= 32_000;
 	}

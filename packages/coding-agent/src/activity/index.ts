@@ -132,6 +132,49 @@ function searchTextOf(row: AgentActivityRow): string {
 	return text;
 }
 
+<<<<<<< HEAD
+=======
+function firstString(value: Record<string, unknown>, ...keys: string[]): string | undefined {
+	for (const key of keys) {
+		const candidate = value[key];
+		if (typeof candidate === "string" && candidate.trim()) return activityOneLine(candidate);
+	}
+	return undefined;
+}
+
+function argumentsSummary(toolName: string, value: unknown): string {
+	const args = recordOf(value) ?? {};
+	const intent = firstString(args, "i", "intent");
+	if (intent) return intent;
+	switch (toolName) {
+		case "read":
+			return firstString(args, "path") ?? "Read resource";
+		case "find": {
+			const needle = firstString(args, "pattern", "query", "glob");
+			const path = firstString(args, "path");
+			return [needle, path].filter(Boolean).join(" · ") || "Search files";
+		}
+		case "bash":
+			return firstString(args, "command") ?? "Run command";
+		case "write":
+		case "edit":
+			return firstString(args, "path") ?? `${toolName === "write" ? "Write" : "Edit"} files`;
+		case "wait":
+			return "Waiting for background work or a peer";
+		default: {
+			const common = firstString(args, "path", "query", "name", "task", "title");
+			if (common) return common;
+			try {
+				const encoded = activityOneLine(JSON.stringify(args));
+				return encoded === "{}" ? toolName : encoded;
+			} catch {
+				return toolName;
+			}
+		}
+	}
+}
+
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 function toolBlocks(content: unknown): Array<{ id: string; name: string; args: unknown }> {
 	if (!Array.isArray(content)) return [];
 	const calls: Array<{ id: string; name: string; args: unknown }> = [];

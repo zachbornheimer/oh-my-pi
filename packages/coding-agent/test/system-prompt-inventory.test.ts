@@ -676,6 +676,7 @@ describe("system prompt tool inventory", () => {
 		});
 	});
 
+<<<<<<< HEAD
 	it("renders scout and todo guidance only when those tools are available", async () => {
 		const scout = async (scoutAvailable: boolean) =>
 			(await prompt({ toolNames: ["read", "bash", "task"], tools: TOOLS, delegationBias: "eager", scoutAvailable }))
@@ -687,6 +688,30 @@ describe("system prompt tool inventory", () => {
 			(await prompt({ toolNames, tools: TOOLS, nativeTools: true, inlineToolDescriptors: false })).text;
 		expect(await todo(["read", "bash", "todo"])).toContain("Update todos");
 		expect(await todo(["read", "bash"])).not.toContain("Update todos");
+=======
+	it("omits skill URL guidance when find is the only active resolver", async () => {
+		const { systemPrompt } = await buildSystemPrompt({
+			cwd: tempDir,
+			contextFiles: [],
+			skills: [
+				{
+					name: "find-only-skill",
+					description: "Cannot be read through find",
+					filePath: path.join(tempDir, "SKILL.md"),
+					baseDir: tempDir,
+					source: "test",
+				},
+			],
+			rules: [],
+			toolNames: ["find"],
+			tools: TOOLS,
+			workspaceTree: { ...EMPTY_TREE, rootPath: tempDir },
+		});
+		const text = systemPrompt.join("\n\n");
+
+		expect(text).not.toContain("find-only-skill");
+		expect(text).not.toContain("skill://<name>");
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	});
 
 	// A session without `read` cannot open `help://read/urls`, so the grammar that link stands for must ship inline.

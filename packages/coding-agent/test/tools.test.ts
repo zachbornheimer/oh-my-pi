@@ -20,8 +20,9 @@ import * as toolTimeouts from "@oh-my-pi/pi-coding-agent/tools/tool-timeouts";
 import { WriteTool } from "@oh-my-pi/pi-coding-agent/tools/write";
 import { $which, removeSyncWithRetries, Snowflake, spillFileName, spillUrl } from "@oh-my-pi/pi-utils";
 import { encodeArchive, openArchive, readArchiveEntries, writeArchive } from "@oh-my-pi/pi-utils/ar";
-import { GlobTool } from "../src/tools/glob";
-import { DEFAULT_FILE_LIMIT, GrepTool, MULTI_FILE_PER_FILE_MATCHES } from "../src/tools/grep";
+import { NameSearch } from "../src/tools/jfind/name-search";
+import { ContentSearch, DEFAULT_FILE_LIMIT, MULTI_FILE_PER_FILE_MATCHES } from "../src/tools/jfind/content-search";
+import { FindTool } from "../src/tools/jfind";
 
 import { cfgEditFuzzyMatch, cfgEditFuzzyThreshold } from "@oh-my-pi/pi-coding-agent/edit/settings";
 import { cfgReadDefaultLimit } from "@oh-my-pi/pi-coding-agent/tools/settings";
@@ -212,8 +213,8 @@ describe("Coding Agent Tools", () => {
 	let writeTool: WriteTool;
 	let editTool: EditTool;
 	let bashTool: BashTool;
-	let searchTool: GrepTool;
-	let findTool: GlobTool;
+	let searchTool: AgentTool<any, any, any>;
+	let findTool: AgentTool<any, any, any>;
 	let originalEditVariant: string | undefined;
 	const closers: Array<() => Promise<unknown>> = [];
 
@@ -231,12 +232,17 @@ describe("Coding Agent Tools", () => {
 
 	const read = async (target: string) => getTextOutput(await readTool.execute("read", { path: target }));
 	/** A meta-notice-wrapped `Tool` over the test dir with its own settings. */
-	function toolWith<T extends ReadTool | GrepTool | BashTool>(
+	function toolWith<T extends ReadTool | ContentSearch | BashTool>(
 		Tool: new (session: ToolSession) => T,
 		settings: Record<string, unknown>,
 		overrides: Partial<ToolSession> = {},
 	): T {
-		return wrapToolWithMetaNotice(new Tool(createTestToolSession(testDir, Settings.isolated(settings), overrides)));
+		// The engines (ContentSearch) predate the full AgentTool surface — they ship
+		// behind FindTool — so the wrapper constraint is satisfied by cast.
+		return wrapToolWithMetaNotice(
+			new Tool(createTestToolSession(testDir, Settings.isolated(settings), overrides)) as T &
+				AgentTool<any, any, any>,
+		);
 	}
 
 	/** A session persisted on disk with a 20KB spill threshold, plus read tools wired to its artifacts. */
@@ -286,8 +292,8 @@ describe("Coding Agent Tools", () => {
 		writeTool = wrapToolWithMetaNotice(new WriteTool(session));
 		editTool = wrapToolWithMetaNotice(new EditTool(session));
 		bashTool = wrapToolWithMetaNotice(new BashTool(session));
-		searchTool = wrapToolWithMetaNotice(new GrepTool(session));
-		findTool = wrapToolWithMetaNotice(new GlobTool(session));
+		searchTool = wrapToolWithMetaNotice(new FindTool(session));
+		findTool = wrapToolWithMetaNotice(new FindTool(session));
 	});
 
 	afterEach(async () => {
@@ -1634,7 +1640,7 @@ describe("Coding Agent Tools", () => {
 		it("renders configured context lines, separating non-contiguous match blocks with a gap", async () => {
 			const testFile = put("context.txt", "before\nmatch one\nafter\nmiddle\nmatch two\nafter two");
 			const grep = async (context: number) => {
-				const tool = toolWith(GrepTool, { "grep.contextBefore": context, "grep.contextAfter": context });
+				const tool = toolWith(ContentSearch, { "grep.contextBefore": context, "grep.contextAfter": context });
 				return getTextOutput(await tool.execute("grep", { pattern: "match", path: testFile }));
 			};
 
@@ -1739,9 +1745,10 @@ describe("Coding Agent Tools", () => {
 			put("cool.txt", "needle cool");
 
 			const multi = await searchTool.execute("grep", { pattern: "needle", path: testDir });
-			expect(multi.details?.fileMatches?.find(entry => entry.path.endsWith("hot.txt"))?.count).toBe(
-				MULTI_FILE_PER_FILE_MATCHES,
-			);
+			expect(
+				multi.details?.fileMatches?.find((entry: { path: string; count: number }) => entry.path.endsWith("hot.txt"))
+					?.count,
+			).toBe(MULTI_FILE_PER_FILE_MATCHES);
 			expect(multi.details?.perFileLimitReached).toBe(MULTI_FILE_PER_FILE_MATCHES);
 
 			const single = await searchTool.execute("grep", { pattern: "needle", path: hot });

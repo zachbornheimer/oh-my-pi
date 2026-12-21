@@ -5,6 +5,7 @@ import { assistant as replayedAssistant } from "./helpers/tai7";
  * so output is never duplicated.
  */
 import { describe, expect, it } from "bun:test";
+<<<<<<< HEAD
 import type { AssistantMessage, AssistantMessageEvent, Context, ToolCall } from "@oh-my-pi/pi-ai/types";
 import {
 	MAX_EMPTY_COMPLETION_RETRIES,
@@ -12,6 +13,11 @@ import {
 	type StreamRetryOptions,
 	withReplaySafeStreamRetry,
 } from "@oh-my-pi/pi-ai/utils/empty-completion-retry";
+=======
+import * as AIError from "@oh-my-pi/pi-ai/error";
+import type { AssistantMessage, AssistantMessageEvent, Context, Usage } from "@oh-my-pi/pi-ai/types";
+import { MAX_EMPTY_COMPLETION_RETRIES, withReplaySafeStreamRetry } from "@oh-my-pi/pi-ai/utils/empty-completion-retry";
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 
 import { createCodexModel } from "./helpers";
@@ -211,6 +217,7 @@ describe("withReplaySafeStreamRetry", () => {
 		expect(run.waits).toEqual([]);
 	});
 
+<<<<<<< HEAD
 	it.each([false, true])("transient error replay after text is committed: %s", async committed => {
 		const message = socketFailure(committed ? ["partial"] : []);
 		const events = committed ? textEvents(message, "partial").slice(0, 2) : [];
@@ -222,6 +229,90 @@ describe("withReplaySafeStreamRetry", () => {
 		expect(received.at(-1)?.type).toBe(committed ? "error" : "done");
 		expect(result.stopReason).toBe(committed ? "error" : "stop");
 		expect(result.content).toEqual(committed ? [{ type: "text", text: "partial" }] : hello);
+=======
+	it.each(["The socket connection was closed unexpectedly", "stream stall: no deltas received"])(
+		"retries a genuine pre-output failure: %s",
+		async errorMessage => {
+			let attempts = 0;
+			const stream = withReplaySafeStreamRetry(
+				{},
+				CTX,
+				{ providerRetryWait: async () => {} },
+				() => {
+					attempts++;
+					if (attempts > 1) return contentAttempt();
+					const message = assistant();
+					message.stopReason = "error";
+					message.errorMessage = errorMessage;
+					return streamFromEvents([
+						{ type: "start", partial: message },
+						{ type: "error", reason: "error", error: message },
+					]);
+				},
+				{ retryProviderErrors: true, maxProviderErrorRetries: 1 },
+			);
+
+			const events = await drain(stream);
+			const result = await stream.result();
+
+			expect(attempts).toBe(2);
+			expect(events.filter(event => event.type === "start")).toHaveLength(1);
+			expect(result.content).toEqual([{ type: "text", text: "hello" }]);
+		},
+	);
+
+	it("surfaces one typed thinking-loop error even with legacy stall wording", async () => {
+		let attempts = 0;
+		const waits: number[] = [];
+		const message = assistant();
+		message.stopReason = "error";
+		message.errorId = AIError.create(AIError.Flag.ThinkingLoop | AIError.Flag.Transient);
+		message.errorMessage = "Thinking loop detected. Treating as a stream stall and retrying.";
+		const stream = withReplaySafeStreamRetry(
+			{},
+			CTX,
+			{ providerRetryWait: async ms => void waits.push(ms) },
+			() => {
+				attempts++;
+				return streamFromEvents([{ type: "error", reason: "error", error: message }]);
+			},
+			{ retryEmptyCompletion: true, retryProviderErrors: true, maxProviderErrorRetries: 10 },
+		);
+		const events = await drain(stream);
+		expect(attempts).toBe(1);
+		expect(waits).toEqual([]);
+		expect(events).toEqual([{ type: "error", reason: "error", error: message }]);
+		expect(await stream.result()).toBe(message);
+	});
+	it("does not retry a transient provider error after output commits", async () => {
+		let attempts = 0;
+		const message = assistant(["partial"]);
+		message.stopReason = "error";
+		message.errorMessage = "The socket connection was closed unexpectedly";
+		const stream = withReplaySafeStreamRetry(
+			{},
+			CTX,
+			{ providerRetryWait: async () => {} },
+			() => {
+				attempts++;
+				return streamFromEvents([
+					{ type: "start", partial: message },
+					{ type: "text_start", contentIndex: 0, partial: message },
+					{ type: "text_delta", contentIndex: 0, delta: "partial", partial: message },
+					{ type: "error", reason: "error", error: message },
+				]);
+			},
+			{ retryProviderErrors: true, maxProviderErrorRetries: 1 },
+		);
+
+		const events = await drain(stream);
+		const result = await stream.result();
+
+		expect(attempts).toBe(1);
+		expect(events.at(-1)?.type).toBe("error");
+		expect(result.stopReason).toBe("error");
+		expect(result.content).toEqual([{ type: "text", text: "partial" }]);
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	});
 
 	it("settles the outer stream when the attempt factory throws synchronously", async () => {

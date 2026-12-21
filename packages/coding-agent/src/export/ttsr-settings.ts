@@ -104,6 +104,24 @@ export const cfgTtsrRepeatGap = register({
 	},
 });
 
+/**
+ * Reply elements the harness owns: the payloads the Stop gates read and the reader never sees.
+ * A `scope: text` condition must not match inside one, so a rule never fires on a gate payload.
+ */
+export const DEFAULT_GATE_ELEMENTS: string[] = ["evidence-check", "happiness-check", "hapiness-check"];
+
+export const cfgTtsrGateElements = register({
+	id: "ttsr.gateElements",
+	type: "array",
+	default: DEFAULT_GATE_ELEMENTS,
+	ui: {
+		tab: "context",
+		group: "Rules (TTSR)",
+		label: "Gate Elements",
+		description: "Reply element names whose bodies a text-scope rule never matches (gate-owned payloads)",
+	},
+});
+
 export const cfgTtsrBuiltinRules = register({
 	id: "ttsr.builtinRules",
 	type: "boolean",
@@ -137,6 +155,7 @@ export const cfgTtsr = combine({
 	repeatMode: cfgTtsrRepeatMode,
 	repeatGap: cfgTtsrRepeatGap,
 	builtinRules: cfgTtsrBuiltinRules,
+	gateElements: cfgTtsrGateElements,
 	disabledRules: cfgTtsrDisabledRules,
 });
 

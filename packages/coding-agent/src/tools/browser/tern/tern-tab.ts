@@ -399,11 +399,15 @@ export function userSourceFunction(source: string): string {
 	return `function () {\n${expression}\n}`;
 }
 
+/** Let transient duplicate renders settle without spending the whole action budget. */
+const AMBIGUOUS_SELECTOR_GRACE_MS = 250;
 /** Why an element never became actionable, as the kit's `target()` and the native `resolve` loop report it. */
 interface TargetFailure {
 	reason: TernTargetFailure;
 	count: number;
 	detail?: string;
+	/** The first match, which an action on a multi-match selector tried; named in the failure. */
+	candidate?: string;
 }
 
 /** The error of an action whose element did not become actionable within `elapsedMs`. */
@@ -424,6 +428,7 @@ function targetTimeout(label: string, elapsedMs: number, failure?: TargetFailure
 							: failure.reason === "offViewport"
 								? "the element is outside the viewport"
 								: "the element keeps moving";
+<<<<<<< HEAD
 	return new ToolError(`${message}: ${why} (${failure.count} match(es))`);
 }
 
@@ -438,6 +443,14 @@ function rethrowTargetReadFailure(
 		return;
 	}
 	throw error;
+=======
+	const ambiguity =
+		failure.count > 1
+			? `; ambiguous selector matches ${failure.count} elements; first candidate${failure.candidate ? ` (${failure.candidate})` : ""} is not actionable. Narrow the selector or pass tab.id(n)`
+			: "";
+	const matches = failure.count > 1 ? ambiguity : ` (${failure.count} match(es))`;
+	return new ToolError(`${label} timed out after ${elapsedMs}ms: ${why}${matches}`);
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 }
 
 /** The error of an observation id whose element left the page. */
@@ -1937,6 +1950,7 @@ export class TernTab implements InProcessRunTab {
 			// A round starting at the deadline has no budget left for its reads: under a
 			// binding cell budget they would only time out.
 			if (elapsed + delay >= timeoutMs) break;
+			if (last.count > 1 && elapsed >= AMBIGUOUS_SELECTOR_GRACE_MS) break;
 			if (last.reason === "missing" && explicitTimeout === undefined && elapsed >= ZERO_MATCH_FAIL_FAST_MS) break;
 			await untilAborted(this.#signal, () => Bun.sleep(delay));
 			delay = Math.min(250, Math.round(delay * 1.5));
@@ -2038,7 +2052,10 @@ export class TernTab implements InProcessRunTab {
 	}
 
 	/** The element `spec` names and how many elements match; a ref or an observation id needs no read. */
-	async #locate(spec: TernSelector, frame: FramePath): Promise<{ ref: DomRef; count: number } | null> {
+	async #locate(
+		spec: TernSelector,
+		frame: FramePath,
+	): Promise<{ ref: DomRef; count: number; candidate?: string } | null> {
 		if (spec.engine === "ref") return { ref: spec.ref, count: 1 };
 		if (spec.engine === "id") return { ref: this.#observedRef(spec.id), count: 1 };
 		// The first visible match, as Chromium's handle resolution picks: pages keep hidden
@@ -2047,8 +2064,10 @@ export class TernTab implements InProcessRunTab {
 		const shown = visible.nodes[0]?.ref;
 		if (shown !== undefined) return { ref: shown, count: visible.total };
 		const { nodes, total } = await this.#query(spec, frame, { limit: 1 });
-		const ref = nodes[0]?.ref;
-		return ref === undefined ? null : { ref, count: total };
+		const first = nodes[0];
+		return first === undefined
+			? null
+			: { ref: first.ref, count: total, candidate: total > 1 ? describeDomNode(first) : undefined };
 	}
 
 	/** Whether the element hit at `point` (viewport CSS pixels) is `spec`'s element or one of its ancestors. */
@@ -2222,12 +2241,28 @@ export class TernTab implements InProcessRunTab {
 							node: resolved.node,
 						};
 					}
+<<<<<<< HEAD
 					last = { reason: "disabled", count: found.count };
+=======
+					last = { reason: "disabled", count: found.count, candidate: found.candidate };
+				} else if (
+					resolved.scroll &&
+					(resolved.state === "offViewport"
+						? wheels < SCROLL_WHEEL_LIMIT
+						: resolved.state === "covered" && !recentred)
+				) {
+					if (resolved.state === "covered") recentred = true;
+					wheels++;
+					const { at, dx, dy } = resolved.scroll;
+					await this.#input([{ type: "wheel", x: at[0], y: at[1], dx, dy, mods: [] }]);
+					continue;
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 				} else if (resolved.state === "detached") {
 					if (spec.engine === "id") throw staleId(spec.id);
 					last = { reason: "missing", count: 0 };
 					// A dead ref never names an element again.
 					if (spec.engine === "ref") break;
+<<<<<<< HEAD
 				} else {
 					// The hit test lands on an element that contains the target (a `pointer-events: none`
 					// label or icon inside a link or button): clicking there is the click a user makes on it.
@@ -2272,6 +2307,17 @@ export class TernTab implements InProcessRunTab {
 						await this.#input([{ type: "wheel", x: at[0], y: at[1], dx, dy, mods: [] }]);
 						continue;
 					}
+=======
+				} else if (resolved.state === "covered") {
+					last = {
+						reason: "covered",
+						count: found.count,
+						candidate: found.candidate,
+						detail: resolved.coveredBy ? describeDomNode(resolved.coveredBy) : undefined,
+					};
+				} else {
+					last = { reason: resolved.state, count: found.count, candidate: found.candidate };
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 				}
 				const now = Date.now();
 				if (now + delay >= deadline) break;
@@ -2285,6 +2331,7 @@ export class TernTab implements InProcessRunTab {
 				await untilAborted(this.#signal, () => Bun.sleep(delay));
 				delay = Math.min(250, Math.round(delay * 1.5));
 			}
+<<<<<<< HEAD
 			if (last?.reason === "covered" && coveredBy) {
 				const cover = coveredBy;
 				// Description is read-only and can use a short diagnostic budget after the last action attempt.
@@ -2293,6 +2340,18 @@ export class TernTab implements InProcessRunTab {
 			}
 			throw targetTimeout(label, Date.now() - started, last);
 		});
+=======
+			const elapsed = Date.now() - started;
+			// A round starting at the deadline has no budget left for its reads: under a
+			// binding cell budget they time out and mask the diagnosis below.
+			if (elapsed + delay >= timeoutMs) break;
+			if (last.count > 1 && elapsed >= AMBIGUOUS_SELECTOR_GRACE_MS) break;
+			if (last.reason === "missing" && explicitTimeout === undefined && elapsed >= ZERO_MATCH_FAIL_FAST_MS) break;
+			await untilAborted(this.#signal, () => Bun.sleep(delay));
+			delay = Math.min(250, Math.round(delay * 1.5));
+		}
+		throw targetTimeout(label, Date.now() - started, last);
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	}
 
 	/**

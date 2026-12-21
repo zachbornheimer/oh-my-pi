@@ -39,7 +39,11 @@ import {
 import { EditTool } from "@oh-my-pi/pi-coding-agent/edit";
 import type { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
 import { ExtensionToolWrapper } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
+<<<<<<< HEAD
 import { BUILTIN_TOOLS, ReadTool, type Tool, type ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+=======
+import { BUILTIN_TOOLS, FindTool, ReadTool, type Tool, type ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 import { BashTool } from "@oh-my-pi/pi-coding-agent/tools/bash";
 import type { TodoPhase } from "@oh-my-pi/pi-coding-agent/tools/details/todo";
 import type { TruncationMeta } from "@oh-my-pi/pi-coding-agent/tools/output-meta-format";
@@ -135,6 +139,7 @@ function passthroughRunner(onCall: (toolName: string) => unknown = () => {}): Ex
 	} as unknown as ExtensionRunner;
 }
 
+<<<<<<< HEAD
 /** A tool that records the validated args of every call. */
 function recorder(name: string, parameters: AgentTool["parameters"] = type({})) {
 	const calls: unknown[] = [];
@@ -276,6 +281,20 @@ describe("grep bridges against real files", () => {
 		bridge({
 			tools: { find: new FindTool(testSession()) },
 			createGrepTool: options => new FindTool(testSession(), { content: options }),
+=======
+describe("CursorExecHandlers.grep bridge", () => {
+	let cwd: string;
+	let searchTool: FindTool;
+	let handlers: CursorExecHandlers;
+
+	beforeEach(async () => {
+		cwd = await fs.mkdtemp(path.join(os.tmpdir(), "cursor-exec-test-"));
+		await Bun.write(path.join(cwd, "sample.txt"), "Hello World\nhello world\n");
+		searchTool = new FindTool(createTestSession(cwd));
+		handlers = new CursorExecHandlers({
+			cwd,
+			tools: new Map([["find", searchTool as any]]),
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		});
 	const piGrep = (h: CursorExecHandlers, args: Record<string, unknown>) =>
 		h.piGrep({ toolCallId: "c", args } as never);
@@ -294,9 +313,16 @@ describe("grep bridges against real files", () => {
 	it("uses independent legacy grep context widths and zero defaults instead of session settings", async () => {
 		const target = await writeFixture("context.txt", "before two\nbefore one\nneedle\nafter one\nafter two\n");
 		const settings = Settings.isolated({ "grep.contextBefore": 2, "grep.contextAfter": 2 });
+<<<<<<< HEAD
 		const session = testSession({ settings });
 		const h = bridge({
 			tools: { find: new FindTool(session) },
+=======
+		const session = createTestSession(cwd, { settings });
+		const scopedHandlers = new CursorExecHandlers({
+			cwd,
+			tools: new Map<string, Tool>([["find", new FindTool(session)]]),
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 			createGrepTool: createBridgeGrepFactory(session, passthroughRunner()),
 			getToolContext: contextOf(settings),
 		});
@@ -314,12 +340,25 @@ describe("grep bridges against real files", () => {
 		}
 	});
 
+<<<<<<< HEAD
 	it("honors pi_grep's match limit and context width through a per-call tool", async () => {
 		// Neither field has a model-facing schema parameter: only a per-call instance carries them.
 		await writeFixture("many.txt", Array.from({ length: 10 }, (_, i) => `needle ${i}`).join("\n"));
 		const h = scoped();
 		expect(matchCount(await piGrep(h, { pattern: "needle", path: cwd, limit: 3 }))).toBe(3);
 		expect(matchCount(await piGrep(h, { pattern: "needle", path: cwd }))).toBe(10);
+=======
+	it("honors pi_grep's requested match limit against real files", async () => {
+		// The frame's `limit` caps total surfaced matches. The model-facing schema
+		// has no such parameter, so without a per-call tool the cap is dropped and
+		// the search returns everything it found.
+		await Bun.write(path.join(cwd, "many.txt"), Array.from({ length: 10 }, (_, i) => `needle ${i}`).join("\n"));
+		const scopedHandlers = new CursorExecHandlers({
+			cwd,
+			tools: new Map<string, Tool>([["find", searchTool]]),
+			createGrepTool: options => new FindTool(createTestSession(cwd), { content: options }),
+		});
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 
 		const ctx = await writeFixture("ctx.txt", "before line\nneedle here\nafter line\n");
 		const lines = ["before line", "after line"];
@@ -327,6 +366,7 @@ describe("grep bridges against real files", () => {
 		expectText(textOf(await piGrep(h, { pattern: "needle here", path: ctx, context: 1 })), lines, []);
 	});
 
+<<<<<<< HEAD
 	// Local grep windows results to 20 files and advises `skip`, which the frame lacks; `perFileLimitReached`
 	// (`match_limit_reached`) is its only clip signal, so a cap of 24 over 25 one-match files is clipped and 25 is not.
 	it.each([
@@ -334,11 +374,48 @@ describe("grep bridges against real files", () => {
 		[24, 24, 24],
 		[25, 25, undefined],
 	])("satisfies a pi_grep limit of %p spanning more files than one page", async (limit, count, clipped) => {
+=======
+	it("honors pi_grep's requested context width against real files", async () => {
+		// `context` has no schema parameter either: the width is read from
+		// settings fixed at tool construction, so the frame's value only lands
+		// through a per-call instance.
+		await Bun.write(path.join(cwd, "ctx.txt"), "before line\nneedle here\nafter line\n");
+		const scopedHandlers = new CursorExecHandlers({
+			cwd,
+			tools: new Map<string, Tool>([["find", searchTool]]),
+			createGrepTool: options => new FindTool(createTestSession(cwd), { content: options }),
+		});
+
+		const noContext = await scopedHandlers.piGrep({
+			toolCallId: "c1",
+			args: { pattern: "needle here", path: path.join(cwd, "ctx.txt"), context: 0 },
+		} as never);
+		const noContextText = noContext.content.map(c => (c.type === "text" ? c.text : "")).join("");
+		expect(noContextText).not.toContain("before line");
+		expect(noContextText).not.toContain("after line");
+
+		const withContext = await scopedHandlers.piGrep({
+			toolCallId: "c2",
+			args: { pattern: "needle here", path: path.join(cwd, "ctx.txt"), context: 1 },
+		} as never);
+		const withContextText = withContext.content.map(c => (c.type === "text" ? c.text : "")).join("");
+		expect(withContextText).toContain("before line");
+		expect(withContextText).toContain("after line");
+	});
+
+	it("satisfies a pi_grep limit that spans more files than one page", async () => {
+		// The local tool windows results to the first 20 files and tells the
+		// caller to paginate with `skip`. `PiGrepExecArgs` has no `skip` field,
+		// so a frame asking for 100 matches across 25 one-match files would get
+		// 20, no `match_limit_reached`, and advice it cannot act on — output
+		// silently short of what it asked for and labelled complete.
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		const spread = path.join(cwd, "spread");
 		await fs.mkdir(spread);
 		await Promise.all(
 			Array.from({ length: 25 }, (_, i) => Bun.write(path.join(spread, `f${i}.txt`), "needle here\n")),
 		);
+<<<<<<< HEAD
 		const details = (await piGrep(scoped(), { pattern: "needle", path: spread, limit })).details as
 			| { matchCount?: number; perFileLimitReached?: number; fileLimitReached?: number }
 			| undefined;
@@ -347,6 +424,44 @@ describe("grep bridges against real files", () => {
 			clipped,
 			undefined,
 		]);
+=======
+		const scopedHandlers = new CursorExecHandlers({
+			cwd,
+			tools: new Map<string, Tool>([["find", searchTool]]),
+			createGrepTool: options => new FindTool(createTestSession(cwd), { content: options }),
+		});
+
+		const wide = await scopedHandlers.piGrep({
+			toolCallId: "c1",
+			args: { pattern: "needle", path: spread, limit: 100 },
+		} as never);
+		const details = wide.details as { matchCount?: number; fileLimitReached?: number } | undefined;
+		expect(details?.matchCount).toBe(25);
+		// Nothing was clipped, so no pagination advice the frame cannot follow.
+		expect(details?.fileLimitReached).toBeUndefined();
+
+		// The cap still binds when the matches really do exceed it, and says so:
+		// `match_limit_reached` is the frame's only signal that output was cut,
+		// and one match per file makes the boundary sharp — a cap of 24 over 25
+		// files is clipped, a cap of 25 is complete. Reading only `cap` files
+		// cannot tell those apart.
+		const capped = await scopedHandlers.piGrep({
+			toolCallId: "c2",
+			args: { pattern: "needle", path: spread, limit: 24 },
+		} as never);
+		const cappedDetails = capped.details as { matchCount?: number; perFileLimitReached?: number } | undefined;
+		expect(cappedDetails?.matchCount).toBe(24);
+		expect(cappedDetails?.perFileLimitReached).toBe(24);
+
+		// Exactly at the cap is complete, not clipped.
+		const exact = await scopedHandlers.piGrep({
+			toolCallId: "c3",
+			args: { pattern: "needle", path: spread, limit: 25 },
+		} as never);
+		const exactDetails = exact.details as { matchCount?: number; perFileLimitReached?: number } | undefined;
+		expect(exactDetails?.matchCount).toBe(25);
+		expect(exactDetails?.perFileLimitReached).toBeUndefined();
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	});
 });
 
@@ -448,6 +563,7 @@ describe("bridge tool resolution beyond the model-facing registry", () => {
 		expect(granted.get("edit")).toBe(advisorEdit);
 	});
 
+<<<<<<< HEAD
 	it.each<[string, () => BridgeInit, string]>([
 		// `executeTool` prefers the factory's tool, so a session without `grep` must not get one.
 		["no grep tool was granted", () => ({}), "not available"],
@@ -466,6 +582,138 @@ describe("bridge tool resolution beyond the model-facing registry", () => {
 		await writeFixture("hit.txt", "needle\n");
 		const result = await bridge(init()).piGrep({
 			toolCallId: "g",
+=======
+	it("runs the replace-mode instance even when the registry still holds another mode", async () => {
+		// Hashline `edit` stays advertised as MCP. `executeTool` prefers the map
+		// over the `getTool` fallback, so without an explicit replace-mode
+		// accessor every native `pi_edit` fails validation against the hashline
+		// schema.
+
+		const target = path.join(cwd, "sample.txt");
+		await Bun.write(target, "alpha\nbeta\n");
+		const session = createTestSession(cwd);
+		const configuredEdit = new EditTool(session);
+		expect(configuredEdit.mode).not.toBe("replace");
+
+		const handlers = new CursorExecHandlers({
+			cwd,
+			tools: new Map<string, Tool>([["edit", configuredEdit]]),
+			getEditReplaceTool: () => createBridgeEditTool(session, passthroughRunner()),
+			getToolContext: () => yoloToolContext(),
+		});
+		const result = await handlers.piEdit({
+			toolCallId: "e5",
+			args: { path: target, edits: [{ oldText: "beta", newText: "gamma" }] },
+		} as never);
+
+		expect(result.isError).toBeFalsy();
+		expect(await Bun.file(target).text()).toBe("alpha\ngamma\n");
+	});
+
+	it("still refuses a pi_edit frame when the session granted no edit tool", async () => {
+		// The accessor carries the grant: a restricted roster returns undefined
+		// from it, and no other resolution path may substitute a mutating tool
+		// (issue #5680). Building the instance provider-independently must not
+		// weaken that.
+		const target = path.join(cwd, "sample.txt");
+		await Bun.write(target, "alpha\nbeta\n");
+		const handlers = new CursorExecHandlers({
+			cwd,
+			tools: new Map<string, Tool>(),
+			getEditReplaceTool: () => undefined,
+		});
+		const result = await handlers.piEdit({
+			toolCallId: "e6",
+			args: { path: target, edits: [{ oldText: "beta", newText: "gamma" }] },
+		} as never);
+
+		expect(result.isError).toBe(true);
+		expect(await Bun.file(target).text()).toBe("alpha\nbeta\n");
+	});
+
+	it("leaves an ungranted tool map without an edit tool", async () => {
+		// The bridge tool is constructed, not looked up, so substituting for a
+		// roster that was never granted `edit` would hand a read-only advisor a
+		// mutating tool (issue #5680). The frame must fail instead.
+		const target = path.join(cwd, "sample.txt");
+		await Bun.write(target, "alpha\nbeta\n");
+		const session = createTestSession(cwd);
+		let built = 0;
+		const withheld = bridgeToolMap(new Map<string, Tool>(), () => {
+			built++;
+			return createBridgeEditTool(session, passthroughRunner());
+		});
+		expect(withheld.has("edit")).toBe(false);
+		expect(built).toBe(0);
+
+		const handlers = new CursorExecHandlers({ cwd, tools: withheld });
+		const result = await handlers.piEdit({
+			toolCallId: "e4",
+			args: { path: target, edits: [{ oldText: "beta", newText: "gamma" }] },
+		} as never);
+
+		expect(result.isError).toBe(true);
+		expect(await Bun.file(target).text()).toBe("alpha\nbeta\n");
+	});
+
+	it("refuses a scoped pi_grep when no grep tool was granted", async () => {
+		// The factory builds a fresh tool and `executeTool` prefers that override
+		// over the registry, so a session that withheld `grep` must not install
+		// one — otherwise a frame carrying `context`/`limit` searches anyway.
+		await Bun.write(path.join(cwd, "hit.txt"), "needle\n");
+		const denied = new CursorExecHandlers({ cwd, tools: new Map<string, Tool>() });
+		const result = await denied.piGrep({
+			toolCallId: "g0",
+			args: { pattern: "needle", path: cwd, limit: 5 },
+		} as never);
+
+		expect(result.isError).toBe(true);
+		expect(result.content.map(c => (c.type === "text" ? c.text : "")).join("")).toContain("not available");
+	});
+
+	it("denies a native pi_edit frame the user's policy blocks", async () => {
+		// The bridge's `edit` is wrapped, but `ExtensionToolWrapper` reads the
+		// approval mode and per-tool policies only from the execute-time
+		// context — without it the call fails closed, and a configured `deny`
+		// must still win when the context *is* supplied.
+		const target = path.join(cwd, "denied.txt");
+		await Bun.write(target, "alpha\nbeta\n");
+		const settings = Settings.isolated({ "tools.approval": { edit: "deny" } });
+		const session = createTestSession(cwd, { settings });
+		const handlers = new CursorExecHandlers({
+			cwd,
+			tools: bridgeToolMap(new Map<string, Tool>([["edit", new EditTool(session)]]), () =>
+				createBridgeEditTool(session, passthroughRunner()),
+			),
+			getToolContext: () => ({ settings }) as AgentToolContext,
+		});
+
+		const result = await handlers.piEdit({
+			toolCallId: "e5",
+			args: { path: target, edits: [{ oldText: "beta", newText: "gamma" }] },
+		} as never);
+
+		expect(result.isError).toBe(true);
+		expect(await Bun.file(target).text()).toBe("alpha\nbeta\n");
+	});
+
+	it("denies a scoped pi_grep frame the user's policy blocks", async () => {
+		// Same gate on the other bridge-only tool: the per-call `grep` the
+		// factory builds for a frame carrying `context`/`limit` must answer to
+		// `tools.approval.find` like every registry call.
+		await Bun.write(path.join(cwd, "hit.txt"), "needle\n");
+		const settings = Settings.isolated({ "tools.approval": { find: "deny" } });
+		const session = createTestSession(cwd, { settings });
+		const handlers = new CursorExecHandlers({
+			cwd,
+			tools: new Map<string, Tool>(),
+			createGrepTool: createBridgeGrepFactory(session, passthroughRunner()),
+			getToolContext: () => ({ settings }) as AgentToolContext,
+		});
+
+		const result = await handlers.piGrep({
+			toolCallId: "g2",
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 			args: { pattern: "needle", path: cwd, context: 1, limit: 5 },
 		} as never);
 		expect(result.isError).toBe(true);
@@ -473,8 +721,16 @@ describe("bridge tool resolution beyond the model-facing registry", () => {
 	});
 
 	it("wraps the per-call grep the real bridge factory builds", async () => {
+<<<<<<< HEAD
 		// A raw `new GrepTool(...)` in the shared factory would skip the approval gate.
 		await writeFixture("hit.txt", "needle\n");
+=======
+		// The reviewed bypass was in the factory the session hands the bridge,
+		// not in the bridge: a raw `new FindTool(...)` there skips the approval
+		// gate every registry tool goes through. Exercise the shared factory
+		// both callsites use, so a regression in it fails here.
+		await Bun.write(path.join(cwd, "hit.txt"), "needle\n");
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		const intercepted: string[] = [];
 		const factory = createBridgeGrepFactory(
 			testSession(),
@@ -486,6 +742,12 @@ describe("bridge tool resolution beyond the model-facing registry", () => {
 			toolCallId: "g1",
 			args: { pattern: "needle", path: cwd, limit: 5 },
 		} as never);
+<<<<<<< HEAD
+=======
+
+		// The wrapper ran (its extension hook fired) and the frame's cap still
+		// reached the underlying tool.
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		expect(intercepted).toEqual(["find"]);
 		expect((result.details as { matchCount?: number } | undefined)?.matchCount).toBe(1);
 	});
@@ -684,10 +946,29 @@ describe("CursorExecHandlers error results", () => {
 	});
 
 	it("names the granted tools when a shell frame asks for an unavailable bash", async () => {
+<<<<<<< HEAD
 		const h = bridge({ tools: { read: failing("read"), find: failing("find") } });
 		const result = await h.shellStream(create(ShellArgsSchema, { toolCallId: "c", command: "echo hi" }), noStream);
 		expect(result.isError).toBe(true);
 		expectText(textOf(result), ['Tool "bash" not available to this agent', "read, find"], []);
+=======
+		const handlers = new CursorExecHandlers({
+			cwd: ".",
+			tools: new Map([
+				["read", rewrittenErrorTool("read")],
+				["find", rewrittenErrorTool("find")],
+			]),
+		});
+
+		const result = await handlers.shellStream(
+			create(ShellArgsSchema, { toolCallId: "call-shell-missing", command: "echo hi" }),
+			{ onStdout: () => {}, onStderr: () => {} },
+		);
+		expect(result.isError).toBe(true);
+		const text = result.content.map(c => (c.type === "text" ? c.text : "")).join("");
+		expect(text).toContain('Tool "bash" not available to this agent');
+		expect(text).toContain("read, find");
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	});
 
 	it("omits unset optional kwargs from shellStream start events and execute args", async () => {
@@ -1229,6 +1510,7 @@ describe("CursorExecHandlers Pi frame translation", () => {
 		expect(calls).toEqual([expected]);
 	});
 
+<<<<<<< HEAD
 	it("sends a multi-replacement pi_edit frame as one batched tool call", async () => {
 		// One frame stays one tool lifecycle: replacements ride the `edits` batch, in frame order.
 		const { handlers, calls } = recorder("edit");
@@ -1240,6 +1522,85 @@ describe("CursorExecHandlers Pi frame translation", () => {
 		await handlers.piEdit({ toolCallId: "c1", args: { path: "a.ts", edits } } as never);
 		const expected = pairs.map(([old_string, new_string]) => ({ old_string, new_string }));
 		expect(calls).toEqual([{ path: "a.ts", edits: expected }]);
+=======
+	afterEach(async () => {
+		await removeWithRetries(cwd);
+	});
+
+	/** Captures the args one local tool was invoked with. */
+	function recordingHandlers(toolName: string): { handlers: CursorExecHandlers; calls: unknown[] } {
+		const calls: unknown[] = [];
+		const tool: AgentTool = {
+			name: toolName,
+			label: toolName,
+			description: "records its args",
+			parameters: type({}),
+			execute: async (_toolCallId: string, params: unknown) => {
+				calls.push(params);
+				return { content: [{ type: "text" as const, text: "ok" }] };
+			},
+		};
+		const handlers = new CursorExecHandlers({ cwd, tools: new Map([[toolName, tool]]) });
+		return { handlers, calls };
+	}
+
+	it("inverts pi_grep's ignore_case into the local tool's case-sensitivity flag", async () => {
+		// `ignore_case` and `case` are opposites. Passing the frame's value
+		// straight through would flip every search's matching.
+		const { handlers, calls } = recordingHandlers("find");
+
+		await handlers.piGrep({ toolCallId: "c1", args: { pattern: "x", ignoreCase: true } } as never);
+		await handlers.piGrep({ toolCallId: "c2", args: { pattern: "x", ignoreCase: false } } as never);
+
+		expect(calls).toEqual([
+			{ pattern: "x", path: ".", case: false },
+			// Case-sensitive is the local default, so `false` maps to unset —
+			// the key is omitted rather than written as `case: undefined`.
+			{ pattern: "x", path: "." },
+		]);
+	});
+
+	it("folds pi_grep's separate glob onto the local tool's single path spec", async () => {
+		const { handlers, calls } = recordingHandlers("find");
+
+		await handlers.piGrep({ toolCallId: "c1", args: { pattern: "x", path: "src", glob: "**/*.ts" } } as never);
+		await handlers.piGrep({ toolCallId: "c2", args: { pattern: "x", glob: "**/*.ts" } } as never);
+		await handlers.piGrep({ toolCallId: "c3", args: { pattern: "x", path: ".", glob: "**/*.ts" } } as never);
+		await handlers.piGrep({ toolCallId: "c4", args: { pattern: "x", path: "src", glob: "/abs/**/*.ts" } } as never);
+
+		// `piJoinPath` joins with `node:path`; the local tools normalize separators.
+		expect((calls[0] as { path: string }).path).toBe(path.join("src", "**/*.ts"));
+		// An absent or "." path leaves the glob standing alone: a "./"-prefixed
+		// spec is a needlessly different path expression for the same scope.
+		expect((calls[1] as { path: string }).path).toBe("**/*.ts");
+		expect((calls[2] as { path: string }).path).toBe("**/*.ts");
+		// An absolute glob ignores the frame's path entirely.
+		expect((calls[3] as { path: string }).path).toBe("/abs/**/*.ts");
+	});
+
+	it("composes pi_read's offset/limit onto the path as the read tool's range selector", async () => {
+		// `read` takes no range kwargs, so a dropped offset/limit silently returns
+		// the whole file. `offset` is a 1-indexed start and `limit` a line count,
+		// which is exactly the `:N+K` selector — `raw`, since a plain range pads
+		// with context lines the frame never asked for.
+		const { handlers, calls } = recordingHandlers("read");
+
+		await handlers.piRead({ toolCallId: "c1", args: { path: "a.ts", offset: 5, limit: 20 } } as never);
+		await handlers.piRead({ toolCallId: "c2", args: { path: "a.ts", offset: 5 } } as never);
+		await handlers.piRead({ toolCallId: "c3", args: { path: "a.ts", limit: 20 } } as never);
+		await handlers.piRead({ toolCallId: "c4", args: { path: "a.ts" } } as never);
+		// `optional int32`: a present 0 offset is not "unset". The reference
+		// clamps it to the first line rather than falling back to no range.
+		await handlers.piRead({ toolCallId: "c5", args: { path: "a.ts", offset: 0, limit: 20 } } as never);
+
+		expect(calls).toEqual([
+			{ path: "a.ts:raw:5+20" },
+			{ path: "a.ts:raw:5-" },
+			{ path: "a.ts:raw:1+20" },
+			{ path: "a.ts:raw" },
+			{ path: "a.ts:raw:1+20" },
+		]);
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	});
 
 	it("answers a present pi_read limit of zero with empty output instead of the whole file", async () => {
@@ -1251,6 +1612,35 @@ describe("CursorExecHandlers Pi frame translation", () => {
 		expect(result.content).toEqual([{ type: "text", text: "" }]);
 	});
 
+<<<<<<< HEAD
+=======
+	it("composes the legacy read frame's offset/limit the same way pi_read does", async () => {
+		// Modern Cursor builds paginate the legacy `read` frame too. Dropping the
+		// range returns the whole file for every page, so a model walking a large
+		// file never advances past the first window.
+		const { handlers, calls } = recordingHandlers("read");
+
+		await handlers.read({ toolCallId: "c1", path: "a.ts", offset: 5, limit: 20 } as never);
+		await handlers.read({ toolCallId: "c2", path: "a.ts" } as never);
+
+		expect(calls).toEqual([{ path: "a.ts:raw:5+20" }, { path: "a.ts" }]);
+	});
+
+	it("forwards the legacy grep frame's offset as the local tool's file skip", async () => {
+		// `grep` paginates by file and reports "use skip=N for the next page" in
+		// that same unit. An unforwarded offset re-runs the identical search, so
+		// every page after the first repeats page one.
+		const { handlers, calls } = recordingHandlers("find");
+
+		await handlers.grep({ toolCallId: "c1", pattern: "x", path: "src", offset: 20 } as never);
+		await handlers.grep({ toolCallId: "c2", pattern: "x", path: "src" } as never);
+		// A present 0 is "start at the beginning", which is the unset search.
+		await handlers.grep({ toolCallId: "c3", pattern: "x", path: "src", offset: 0 } as never);
+
+		expect(calls.map(call => (call as { skip?: number }).skip)).toEqual([20, undefined, undefined]);
+	});
+
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	it("returns exactly the lines a pi_read range asked for", async () => {
 		// A plain `:N+K` selector pads with context lines the frame cannot tell apart from content.
 		await writeFixture("n.txt", numbered(40));
@@ -1325,6 +1715,77 @@ describe("CursorExecHandlers Pi frame translation", () => {
 			expect(result.content).toEqual([{ type: "text", text: "cursor-spill-content\n" }]);
 		}
 	});
+<<<<<<< HEAD
+=======
+
+	it("escapes pi_grep's pattern when the frame asks for a literal search", async () => {
+		// The local tool is regex-only, so an unescaped literal turns regex
+		// metacharacters into operators and matches the wrong lines.
+		const { handlers, calls } = recordingHandlers("find");
+
+		await handlers.piGrep({ toolCallId: "c1", args: { pattern: "a.b(c)", literal: true } } as never);
+		await handlers.piGrep({ toolCallId: "c2", args: { pattern: "a.b(c)" } } as never);
+
+		expect((calls[0] as { pattern: string }).pattern).toBe("a\\.b\\(c\\)");
+		expect((calls[1] as { pattern: string }).pattern).toBe("a.b(c)");
+	});
+
+	it("routes pi_find to the names mode of find, joining its pattern onto the path", async () => {
+		// `pi_find` searches filenames, so it sends only `path`/`limit` (no `pattern`).
+		// A `pattern` arg would select content mode and search file contents.
+		const { handlers, calls } = recordingHandlers("find");
+
+		await handlers.piFind({ toolCallId: "c1", args: { pattern: "*.ts", path: "src", limit: 10 } } as never);
+		await handlers.piFind({ toolCallId: "c2", args: { pattern: "*.ts", limit: 0 } } as never);
+		await handlers.piFind({ toolCallId: "c3", args: { pattern: "*.ts" } } as never);
+
+		expect(calls).toEqual([
+			{ path: path.join("src", "*.ts"), limit: 10 },
+			// `optional int32`: a present 0 is clamped to 1 (as the reference
+			// does), not silently widened to the tool's default.
+			{ path: "*.ts", limit: 1 },
+			// Genuinely unset leaves the local tool's own default in place.
+			{ path: "*.ts", limit: undefined },
+		]);
+	});
+
+	it("sends a multi-replacement pi_edit frame as one batched tool call", async () => {
+		// One frame must stay one tool lifecycle: looping per replacement would
+		// emit duplicate start/end events under the same toolCallId and return
+		// only the last replacement's diff. Multi-replacement frames therefore
+		// ride the internal `edits` batch form, in frame order.
+		const { handlers, calls } = recordingHandlers("edit");
+
+		await handlers.piEdit({
+			toolCallId: "c1",
+			args: {
+				path: "a.ts",
+				edits: [
+					{ oldText: "one", newText: "ONE" },
+					{ oldText: "two", newText: "TWO" },
+				],
+			},
+		} as never);
+
+		expect(calls).toEqual([
+			{
+				path: "a.ts",
+				edits: [
+					{ old_string: "one", new_string: "ONE" },
+					{ old_string: "two", new_string: "TWO" },
+				],
+			},
+		]);
+	});
+
+	it("lists directories for pi_ls through read, defaulting an empty path to cwd", async () => {
+		const { handlers, calls } = recordingHandlers("read");
+
+		await handlers.piLs({ toolCallId: "c1", args: { path: "" } } as never);
+
+		expect(calls[0]).toEqual({ path: "." });
+	});
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 });
 
 describe("CursorExecHandlers passive tool context", () => {

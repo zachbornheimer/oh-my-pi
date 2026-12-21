@@ -713,7 +713,7 @@ describe("Cursor modern exec frames: Pi tools", () => {
 			{ truncation: { truncated: false, totalLines: 1 } },
 			undefined,
 		],
-		// `GrepTool` folds its internal cap into the flat `details.truncated` alone.
+		// `ContentSearch` (find's content mode) folds its internal cap into the flat `details.truncated` alone.
 		[
 			"the native grep backend's cap",
 			execFrame.piGrep({ pattern: "hit" }),

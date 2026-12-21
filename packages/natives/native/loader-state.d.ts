@@ -64,6 +64,7 @@ export interface NativeLoaderContext {
 	stageFromNodeModules: boolean;
 	addonFilename: string;
 	candidates: string[];
+	cacheCandidates: string[];
 	isWorkspaceLoad: boolean;
 	nativesDir: string;
 }

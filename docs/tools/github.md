@@ -26,7 +26,11 @@
 
 - `github.enabled` defaults to `false`; enable the GitHub CLI tool in **Settings → Tools** before use.
 - The tool is discoverable and strict-schema, and is created only when `gh` is available on `PATH`. Authentication is checked by the CLI when an operation runs.
+<<<<<<< HEAD
 - `repo_view`, `file_read`, every `search_*` operation, and `run_watch` request read approval. `pr_create`, `pr_update`, `pr_checkout`, and `pr_push` request execution approval.
+=======
+- `repo_view`, `file_read`, every `search_*` operation, `run_watch`, and `run_logs` request read approval.
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 
 ## Inputs
 
@@ -72,6 +76,7 @@ Most operations return a text result built by `buildTextResult()` in `packages/c
    - Artifacts are allocated with `session.allocateOutputArtifact("github")`; captured logs and diagnostics are saved as the spill file `<id>.log` (`local://<id>.log`) in the session's `local://` root; sessions without a session file spill under `$TMPDIR/omp-local/<sessionId>`.
 
 - `run_watch` is the only streaming op. It emits `onUpdate` snapshots while polling, then returns one final text result. Empty search results and commit watches that find no runs are marked `useless: true`.
+- `run_logs` reads one job's log without polling: `run` names the workflow run (numeric ID or run URL), `job` matches a job name, ID, or unique name prefix, and `tail` keeps the last N lines. It works while the run is queued, in progress, or finished; terminal escape sequences are stripped from the returned text. A selector matching no job, or several, fails and lists the run's job names.
 
 ## Flow
 

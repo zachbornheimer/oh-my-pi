@@ -1,5 +1,12 @@
 import * as crypto from "node:crypto";
+<<<<<<< HEAD
 import { Effort, type StandardEffort } from "@oh-my-pi/pi-catalog/effort";
+=======
+import * as fsSync from "node:fs";
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+import type { Effort } from "@oh-my-pi/pi-catalog/effort";
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 import {
 	hasVertexUrlTemplate,
 	isVertexAnthropicRawPredictUrl,
@@ -735,6 +742,7 @@ function streamDispatch<TApi extends Api>(
 	}
 }
 
+<<<<<<< HEAD
 /**
  * The final message of a stream whose deltas the caller does not read. Draining
  * them as they arrive keeps the event queue from retaining the whole response.
@@ -743,6 +751,22 @@ async function finalMessage(response: AssistantMessageEventStream): Promise<Assi
 	for await (const _event of response) {
 	}
 	return response.result();
+=======
+/** Drain one completion without retaining deltas or re-sampling errors. */
+async function resolveCompletion(
+	dispatch: () => AssistantMessageEventStream,
+	onAttempt?: (message: AssistantMessage) => void,
+	signal?: AbortSignal,
+): Promise<AssistantMessage> {
+	const response = dispatch();
+	for await (const _event of response) {
+		// Completion callers do not consume deltas; drain them to avoid retaining the response history.
+	}
+	const message = await response.result();
+	onAttempt?.(message);
+	if (AIError.is(message.errorId, AIError.Flag.ThinkingLoop)) signal?.throwIfAborted();
+	return message;
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 }
 
 export async function complete<TApi extends Api>(
@@ -750,7 +774,11 @@ export async function complete<TApi extends Api>(
 	context: Context,
 	options?: OptionsForApi<TApi>,
 ): Promise<AssistantMessage> {
+<<<<<<< HEAD
 	return finalMessage(stream(model, context, options));
+=======
+	return resolveCompletion(() => stream(model, context, options), undefined, options?.signal);
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 }
 
 type AuthRetryFailure = {
@@ -1257,9 +1285,20 @@ function streamSimpleDispatch<TApi extends Api>(
 export async function completeSimple<TApi extends Api>(
 	model: Model<TApi>,
 	context: Context,
+<<<<<<< HEAD
 	options?: SimpleStreamOptions,
 ): Promise<AssistantMessage> {
 	return finalMessage(streamSimple(model, context, options));
+=======
+	options?: SimpleStreamOptions & {
+		/** Receives the completed result, including a terminal thinking-loop error. */
+		onAttempt?: (message: AssistantMessage) => void;
+	},
+): Promise<AssistantMessage> {
+	const { onAttempt, ...streamOptions } = options ?? {};
+	const sessionOptions = withInferenceSessionId(streamOptions);
+	return resolveCompletion(() => streamSimple(model, context, sessionOptions), onAttempt, options?.signal);
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 }
 
 const MIN_OUTPUT_TOKENS = 1024;

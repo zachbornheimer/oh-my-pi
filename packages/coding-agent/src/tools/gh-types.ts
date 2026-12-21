@@ -1,4 +1,45 @@
+<<<<<<< HEAD
 import { type } from "@oh-my-pi/omptype";
+=======
+export interface GithubInput {
+	op:
+		| "repo_view"
+		| "file_read"
+		| "pr_create"
+		| "pr_checkout"
+		| "pr_push"
+		| "search_issues"
+		| "search_prs"
+		| "search_code"
+		| "search_commits"
+		| "search_repos"
+		| "run_watch"
+		| "run_logs";
+	repo?: string;
+	branch?: string;
+	path?: string;
+	pr?: string | string[];
+	force?: boolean;
+	forceWithLease?: boolean;
+	title?: string;
+	body?: string;
+	base?: string;
+	head?: string;
+	draft?: boolean;
+	fill?: boolean;
+	reviewer?: string[];
+	assignee?: string[];
+	label?: string[];
+	query?: string;
+	since?: string;
+	until?: string;
+	dateField?: "created" | "updated";
+	limit?: number;
+	run?: string;
+	job?: string;
+	tail?: number;
+}
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 
 export const githubSchema = type({
 	op: type(

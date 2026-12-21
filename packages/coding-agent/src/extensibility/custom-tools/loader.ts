@@ -139,10 +139,17 @@ async function loadTool(
 	}
 
 	try {
+<<<<<<< HEAD
 		// Each session calls the factory with its own API regardless of `reload`.
 		const module = (await logger.time("module", () =>
 			withHostGuard(() => loadLegacyPiModule(resolvedPath, { reload }), resolvedPath),
 		)) as {
+=======
+		// `reload: false`: a tool module and its helpers are evaluated once per
+		// process and shared, as with a native import; each session still calls
+		// the factory with its own API.
+		const module = (await withHostGuard(() => loadLegacyPiModule(resolvedPath, { reload: false }), resolvedPath)) as {
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 			default?: unknown;
 		};
 		const factory = customToolFactoryOf(module);
@@ -151,9 +158,13 @@ async function loadTool(
 			return { tools: [], errors: [{ path: toolPath, error: "Tool must export a default function", source }] };
 		}
 
+<<<<<<< HEAD
 		const toolResult: unknown = await logger.time("factory", () =>
 			withHostGuard(async () => factory(sharedApi), resolvedPath),
 		);
+=======
+		const toolResult: unknown = await withHostGuard(async () => factory(sharedApi), resolvedPath);
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		const toolsArray = Array.isArray(toolResult) ? toolResult : [toolResult];
 
 		const loadedTools: LoadedCustomTool[] = [];

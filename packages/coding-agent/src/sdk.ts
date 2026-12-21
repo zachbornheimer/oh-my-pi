@@ -389,6 +389,13 @@ import {
 	createTools,
 	createToolCommandState,
 	type DeferredDiagnosticsEntry,
+<<<<<<< HEAD
+=======
+	defaultLoadModeForToolName,
+	discoverStartupLspServers,
+	EditTool,
+	EvalTool,
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	HIDDEN_TOOLS,
 	isBuiltinTaskPlanned,
 	resolveBuiltinToolPlan,
@@ -1346,8 +1353,6 @@ export {
 	createTools,
 	EditTool,
 	EvalTool,
-	GlobTool,
-	GrepTool,
 	HIDDEN_TOOLS,
 	ReadTool,
 	type ToolSession,
@@ -4874,6 +4879,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			},
 			readServerResource: (name, uri) => mcpManager.readServerResource(name, uri),
 		};
+<<<<<<< HEAD
 		const cursorExecHandlers = async () => {
 			const [{ CursorExecHandlers }, { createBridgeEditTool, createBridgeGrepFactory }] = await Promise.all([
 				import("./cursor"),
@@ -4929,6 +4935,45 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 					(toolSession.isToolActive?.("write") === true && toolRegistry.has("write")),
 			});
 		};
+=======
+		const cursorExecHandlers = new CursorExecHandlers({
+			cwd,
+			// The session's cwd moves (`/cd`, resume, branch restore) while this
+			// bridge is built once at startup. Path-confining frames — the native
+			// `delete` and a `download_path` resource read — resolve against
+			// whichever of the two they are given, so without the live resolver the
+			// primary would write into the workspace the session has left while
+			// reporting success for the path the server asked about. The advisor
+			// bridge already passes one.
+			getCwd: () => sessionManager.getCwd(),
+			tools: toolRegistry,
+			getExecutableTool: resolveDeviceTool,
+			// `pi_edit` needs the `replace`-mode instance specifically, and the
+			// registry may still hold the session's own `edit` (any mode) when
+			// this session did not start on Cursor.
+			getEditReplaceTool: getCursorBridgeEditTool,
+			getToolContext: () => toolContextStore.getContext(),
+			mcpResources: cursorMcpResources,
+			emitEvent: event => cursorEventEmitter?.(event),
+			getTodoPhases: () => session.getTodoPhases(),
+			commitTodoPhases: phases => session.commitTodoPhases(phases),
+			// `pi_grep` carries its own context width and match cap, which the
+			// shared grep instance fixed at construction cannot express. Gated on
+			// the grant: the factory builds a fresh tool and `executeTool` prefers
+			// it over the registry, so installing it unconditionally would let a
+			// session without `find` search anyway.
+			createGrepTool: toolRegistry.has("find") ? createBridgeGrepFactory(toolSession, extensionRunner) : undefined,
+			// Native delete and resource-download frames mutate files without a
+			// registry tool. Resolve both the transactional active predicate and
+			// live access mode: Agent.state.tools commits only after prompt rebuilding,
+			// while this predicate revokes before the await and rolls back on failure.
+			allowDirectFileMutation: () =>
+				(editWasGranted && toolSession.isToolActive?.("edit") === true) ||
+				(toolSession.isToolActive?.("write") === true &&
+					toolRegistry.has("write") &&
+					toolSession.deviceOnlyWrite !== true),
+		});
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 
 		// Resolve the live inline-descriptors setting against the active model.
 		// `auto` enforces the per-model policy (inline for Gemini, off otherwise), so

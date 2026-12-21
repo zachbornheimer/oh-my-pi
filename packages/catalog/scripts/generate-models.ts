@@ -106,6 +106,7 @@ const CREDENTIAL_SCOPED_PROVIDERS = new Set([
  * return as a previous-snapshot zombie. `local` lists exactly the on-device
  * workers this build ships, so a replaced one (Kokoro → Phonon) drops out.
  */
+<<<<<<< HEAD
 const STATIC_SEED_COMPLETE_PROVIDERS = new Set([
 	"yolo-auto",
 	"coralbricks",
@@ -113,6 +114,9 @@ const STATIC_SEED_COMPLETE_PROVIDERS = new Set([
 	"vercel-token-pass",
 	"local",
 ]);
+=======
+const STATIC_SEED_COMPLETE_PROVIDERS = new Set(["yolo-auto", "coralbricks", "openrouter-embeddings", "local"]);
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 
 /**
  * The rows one provider's authored seed (`rules/providers/<id>.kdl`) contributes

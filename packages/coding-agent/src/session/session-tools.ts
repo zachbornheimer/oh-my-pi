@@ -60,11 +60,17 @@ import evalPreludeNoticePrompt from "../prompts/system/eval-prelude-notice.md" w
 import mcpInstructionsNoticePrompt from "../prompts/system/mcp-instructions-notice.md" with { type: "text" };
 import sessionAgentNoticePrompt from "../prompts/system/session-agent-notice.md" with { type: "text" };
 import skillNoticePrompt from "../prompts/system/skill-notice.md" with { type: "text" };
+<<<<<<< HEAD
 import toolCommandMountNoticePrompt from "../prompts/system/tool-command-mount-notice.md" with { type: "text" };
 import toolRosterNoticePrompt from "../prompts/system/tool-roster-notice.md" with { type: "text" };
 import evalPreludeGuidePrompt from "../prompts/tools/eval-prelude-first-call.md" with { type: "text" };
 import { type BuildSystemPromptResult, toolReadsSkillUris } from "../system-prompt";
 import { isMCPToolName, normalizeToolNames, presentationOrder } from "../tools/builtin-names";
+=======
+import { formatToolRosterNotice } from "./tool-roster-notice";
+import xdevMountNoticePrompt from "../prompts/system/xdev-mount-notice.md" with { type: "text" };
+import { isMCPToolName, normalizeToolNames } from "../tools/builtin-names";
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 import {
 	type ApprovalMode,
 	approvalRestrictions,
@@ -2422,6 +2428,7 @@ export class SessionTools {
 	 * again). Derived from the committed head, the live roster and the last notice, and told once per
 	 * difference.
 	 */
+<<<<<<< HEAD
 	takePendingToolRosterNotice(): CustomMessage<ToolRosterNoticeDetails> | undefined {
 		const head = this.#headModelKey === undefined ? undefined : this.#heads.get(this.#headModelKey);
 		if (!head) return undefined;
@@ -2472,6 +2479,35 @@ export class SessionTools {
 				restored: restored.length > 0 ? restored.join(", ") : undefined,
 			}),
 			details: { added, removed, changed, ...(restored.length > 0 ? { restored } : {}) },
+=======
+	takePendingToolRosterNotice(options: {
+		baseDelivered: boolean;
+	}): CustomMessage<ToolRosterNoticeDetails> | undefined {
+		const pending =
+			options.baseDelivered && this.#basePromptReflectsRosterDelta
+				? this.#pendingToolRosterDeltaAfterBase
+				: this.#pendingToolRosterDelta;
+		const notice = this.#buildPendingToolRosterNotice(pending);
+		this.#pendingToolRosterDelta = undefined;
+		this.#pendingToolRosterDeltaAfterBase = undefined;
+		this.#basePromptReflectsRosterDelta = false;
+		return notice;
+	}
+
+	#buildPendingToolRosterNotice(
+		pending: { added: Set<string>; removed: Set<string> } | undefined,
+	): CustomMessage<ToolRosterNoticeDetails> | undefined {
+		if (!pending) return undefined;
+		const added = [...pending.added];
+		const removed = [...pending.removed];
+		const content = formatToolRosterNotice(added, removed);
+		if (content === undefined) return undefined;
+		return {
+			role: "custom",
+			customType: TOOL_ROSTER_NOTICE_MESSAGE_TYPE,
+			content,
+			details: { added, removed },
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 			attribution: "agent",
 			display: false,
 			timestamp: Date.now(),

@@ -16,7 +16,7 @@ import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
 import { GrepOutputMode } from "@oh-my-pi/pi-natives";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { runGrepCommand } from "../../src/cli/grep-cli";
-import { GrepTool } from "../../src/tools/grep";
+import { ContentSearch } from "../../src/tools/jfind/content-search";
 import { initTheme } from "../../src/ui/theme/service";
 
 function text(result: { content: Array<{ type: string; text?: string }> }): string {
@@ -61,7 +61,7 @@ async function read(file: string): Promise<string> {
 }
 
 async function grep(file: string, pattern = "needle"): Promise<string> {
-	return text(await new GrepTool(session).execute("grep-colon", { path: file, pattern }));
+	return text(await new ContentSearch(session).execute("grep-colon", { path: file, pattern }));
 }
 
 async function expectBothSplits(file: string, expected: { path: string; sel?: string }) {

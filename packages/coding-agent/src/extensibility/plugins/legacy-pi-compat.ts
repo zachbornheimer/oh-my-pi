@@ -19,7 +19,10 @@ import {
 	stripWindowsExtendedLengthPathPrefix,
 } from "@oh-my-pi/pi-utils";
 import { registerPluginCacheInvalidator } from "../../discovery/helpers";
+<<<<<<< HEAD
 import { assertBunCanImport } from "../module-path";
+=======
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 import type { LoadedSourceProvenanceSnapshot } from "../extensions/types";
 
 const USE_BUNDLED_PI_MODULES = isCompiledBinary() || Boolean(process.env.PI_BUNDLED);
@@ -63,6 +66,7 @@ interface ExtensionSpecifierReference {
 	readonly end: number;
 	/** Set for `import(...)`: the edge is lazy and does not evaluate the target eagerly. */
 	readonly dynamic?: boolean;
+<<<<<<< HEAD
 }
 
 /** Specifier of a `@jsxImportSource` pragma comment; offsets span the specifier text alone. */
@@ -77,6 +81,8 @@ interface SourceEdit {
 	readonly start: number;
 	readonly end: number;
 	readonly text: string;
+=======
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 }
 
 function parseExtensionSource(source: string, importerPath: string): ParseResult {
@@ -2477,6 +2483,10 @@ async function collectExtensionModules(
 	const queuedCacheBustResolvedImports = new Map<string, boolean>([[entryRealPath, true]]);
 	const queuedModuleKinds = new Map<string, ExtensionModuleKind>([[entryRealPath, "esm"]]);
 	const queuedEsmBranchPaths = new Set<string>();
+<<<<<<< HEAD
+=======
+	const sources = new ExtensionGraphSources();
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	const eagerEdges = new Map<string, string[]>();
 	const queue: Array<{
 		file: string;
@@ -2840,9 +2850,13 @@ function finishExtensionSourceCapture(
 	if (capture.modules.size === 0) {
 		// No hook delivered anything: Bun served the whole graph from its module
 		// cache, so this is the same identity, not a new generation.
+<<<<<<< HEAD
 		return (
 			extensionSourceSnapshots.get(entryRealPath) ?? { generation: capture.generation, modules: capture.modules }
 		);
+=======
+		return extensionSourceSnapshots.get(entryRealPath) ?? { generation: capture.generation, modules: capture.modules };
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	}
 	for (const [modulePath, source] of rawSources) {
 		const moduleId = extensionSourceModuleId(entryRealPath, modulePath);
@@ -2855,7 +2869,11 @@ function finishExtensionSourceCapture(
 	return snapshot;
 }
 
+<<<<<<< HEAD
 function installExtensionGraphHook(
+=======
+async function installExtensionGraphHook(
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	entryRealPath: string,
 	modules: Map<string, string>,
 	commonJsPaths: Set<string>,
@@ -2872,6 +2890,7 @@ function installExtensionGraphHook(
 	}
 
 	if (asyncModules.size > 0) {
+<<<<<<< HEAD
 		registerGraphLoadHook(entryRealPath, "async", [...asyncModules.keys()], args => {
 			const queryIndex = args.path.indexOf("?mtime=");
 			const sourcePath = queryIndex >= 0 ? args.path.slice(0, queryIndex) : args.path;
@@ -2911,10 +2930,53 @@ function installExtensionGraphHook(
 					loader: getLoader(sourcePath),
 				};
 			})();
+=======
+		const alternation = [...asyncModules.keys()].map(value => RegExp.escape(value)).join("|");
+		const filter = new RegExp(`^(?:${alternation})(?:\\?mtime=\\d+)?$`);
+		const hookId = Bun.hash(`${entryRealPath}\0async\0${[...asyncModules.keys()].join("\0")}`).toString(36);
+		Bun.plugin({
+			name: `omp:legacy-pi-ext:${hookId}`,
+			setup(build) {
+				build.onLoad({ filter, namespace: "file" }, args => {
+					const queryIndex = args.path.indexOf("?mtime=");
+					const sourcePath = queryIndex >= 0 ? args.path.slice(0, queryIndex) : args.path;
+					const mtimeTag = queryIndex >= 0 ? args.path.slice(queryIndex + "?mtime=".length) : null;
+					// A later reload can upgrade this module to synchronous loading (a
+					// new `require()` edge reaches it) without re-registering hooks:
+					// this filter keeps matching and `require()` rejects async onLoad
+					// results, so serve the pre-rewritten synchronous source inline.
+					// `ensureExtensionGraphHook` refreshes it on every (re)load.
+					const synchronousSource = synchronousModuleSources.get(sourcePath);
+					if (synchronousSource !== undefined) {
+						recordExtensionSourceFingerprint(entryRealPath, sourcePath, synchronousSource);
+						return { contents: synchronousSource, loader: getLoader(sourcePath) };
+					}
+					const cached = asyncModules.get(sourcePath);
+					const resolvedImportMtimeTag = cacheBustResolvedImportModules.has(sourcePath) ? mtimeTag : null;
+					return (async () => {
+						let raw: string;
+						if (cached !== undefined) {
+							// consume-once: preserves ?mtime edit-pickup for re-imports
+							asyncModules.delete(sourcePath);
+							raw = cached;
+						} else {
+							raw = await Bun.file(sourcePath).text();
+						}
+						recordExtensionSourceFingerprint(entryRealPath, sourcePath, raw);
+						const rewritten = await rewriteLegacyExtensionSource(raw, sourcePath, mtimeTag, resolvedImportMtimeTag);
+						return {
+							contents: rewritten,
+							loader: getLoader(sourcePath),
+						};
+					})();
+				});
+			},
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		});
 	}
 
 	if (commonJsPaths.size > 0) {
+<<<<<<< HEAD
 		registerGraphLoadHook(entryRealPath, "commonjs", [...commonJsPaths], args => {
 			const queryIndex = args.path.indexOf("?mtime=");
 			const sourcePath = queryIndex >= 0 ? args.path.slice(0, queryIndex) : args.path;
@@ -2929,6 +2991,33 @@ function installExtensionGraphHook(
 				for (const key of Object.getOwnPropertyNames(moduleExports)) {
 					if (key !== "default") {
 						moduleNamespace[key] = Reflect.get(moduleExports, key);
+=======
+		const alternation = [...commonJsPaths].map(value => RegExp.escape(value)).join("|");
+		const filter = new RegExp(`^(?:${alternation})(?:\\?mtime=\\d+)?$`);
+		const hookId = Bun.hash(`${entryRealPath}\0commonjs\0${[...commonJsPaths].join("\0")}`).toString(36);
+		Bun.plugin({
+			name: `omp:legacy-pi-ext:${hookId}`,
+			setup(build) {
+				build.onLoad({ filter, namespace: "file" }, args => {
+					const queryIndex = args.path.indexOf("?mtime=");
+					const sourcePath = queryIndex >= 0 ? args.path.slice(0, queryIndex) : args.path;
+					const moduleExports = evaluateGraphCommonJs(sourcePath);
+					const deliveredSource = commonJsModuleDefinitions.get(sourcePath)?.source;
+					if (deliveredSource !== undefined) {
+						recordExtensionSourceFingerprint(entryRealPath, sourcePath, deliveredSource);
+					}
+					const moduleNamespace: Record<string, unknown> = Object.create(null);
+					moduleNamespace.default = moduleExports;
+					if (
+						(typeof moduleExports === "object" && moduleExports !== null) ||
+						typeof moduleExports === "function"
+					) {
+						for (const key of Object.getOwnPropertyNames(moduleExports)) {
+							if (key !== "default") {
+								moduleNamespace[key] = Reflect.get(moduleExports, key);
+							}
+						}
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 					}
 				}
 			}
@@ -2937,6 +3026,7 @@ function installExtensionGraphHook(
 	}
 
 	if (synchronousSourcePaths.size > 0) {
+<<<<<<< HEAD
 		registerGraphLoadHook(entryRealPath, "sync-source", [...synchronousSourcePaths], args => {
 			const queryIndex = args.path.indexOf("?mtime=");
 			const sourcePath = queryIndex >= 0 ? args.path.slice(0, queryIndex) : args.path;
@@ -2946,6 +3036,25 @@ function installExtensionGraphHook(
 			}
 			recordExtensionSourceFingerprint(entryRealPath, sourcePath, source);
 			return { contents: source, loader: getLoader(sourcePath) };
+=======
+		const alternation = [...synchronousSourcePaths].map(value => RegExp.escape(value)).join("|");
+		const filter = new RegExp(`^(?:${alternation})(?:\\?mtime=\\d+)?$`);
+		const hookId = Bun.hash(`${entryRealPath}\0sync-source\0${[...synchronousSourcePaths].join("\0")}`).toString(36);
+		Bun.plugin({
+			name: `omp:legacy-pi-ext:${hookId}`,
+			setup(build) {
+				build.onLoad({ filter, namespace: "file" }, args => {
+					const queryIndex = args.path.indexOf("?mtime=");
+					const sourcePath = queryIndex >= 0 ? args.path.slice(0, queryIndex) : args.path;
+					const source = synchronousModuleSources.get(sourcePath);
+					if (source === undefined) {
+						throw new Error(`Missing pre-rewritten synchronous extension source: ${sourcePath}`);
+					}
+					recordExtensionSourceFingerprint(entryRealPath, sourcePath, source);
+					return { contents: source, loader: getLoader(sourcePath) };
+				});
+			},
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		});
 	}
 	return () => {
@@ -2965,6 +3074,7 @@ function installExtensionGraphHook(
  */
 async function ensureExtensionGraphHook(
 	entryRealPath: string,
+<<<<<<< HEAD
 	reload: boolean,
 ): Promise<
 	{ clear(): void; rawSources: ReadonlyMap<string, string>; evaluatedModules: ReadonlySet<string> } | undefined
@@ -2972,6 +3082,9 @@ async function ensureExtensionGraphHook(
 	// The CommonJS bridge still needs its definitions even when there are no edges.
 	const plainEntry = reload || /\.(?:cjs|cts)$/i.test(entryRealPath) ? undefined : entryRealPath;
 	const sources = new ExtensionGraphSources(plainEntry);
+=======
+): Promise<{ clear(): void; rawSources: ReadonlyMap<string, string>; evaluatedModules: ReadonlySet<string> }> {
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	const {
 		modules: currentModules,
 		commonJsPaths,
@@ -2979,7 +3092,11 @@ async function ensureExtensionGraphHook(
 		synchronousSourcePaths,
 		rawSources,
 		evaluatedModules,
+<<<<<<< HEAD
 	} = await collectExtensionModules(entryRealPath, sources);
+=======
+	} = await collectExtensionModules(entryRealPath);
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	let cacheBustResolvedImportModules = extensionGraphCacheBustResolvedImportModules.get(entryRealPath);
 	if (!cacheBustResolvedImportModules) {
 		cacheBustResolvedImportModules = new Set<string>();
@@ -3075,6 +3192,7 @@ export async function loadLegacyPiModuleWithSourceSnapshot(
 	resolvedPath: string,
 	options: { reload?: boolean } = {},
 ): Promise<{ module: unknown; sourceSnapshot: LoadedSourceProvenanceSnapshot }> {
+<<<<<<< HEAD
 	// Bun reports the realpath of a loaded module to `onLoad` and exposes it as
 	// `import.meta.url`. Resolve symlinks here too (macOS `/var`→`/private/var`,
 	// `bun link`/pnpm installs) so the rewrite filter matches the path Bun
@@ -3100,11 +3218,14 @@ export async function loadLegacyPiModuleWithSourceSnapshot(
 
 /** Import one legacy Pi module, discarding the provenance snapshot. */
 export async function loadLegacyPiModule(resolvedPath: string, options: { reload?: boolean } = {}): Promise<unknown> {
+=======
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	// Bun reports the realpath of a loaded module to `onLoad` and exposes it as
 	// `import.meta.url`. Resolve symlinks here too (macOS `/var`→`/private/var`,
 	// `bun link`/pnpm installs) so the rewrite filter matches the path Bun
 	// actually hands the hook.
 	const entryRealPath = await realpathOrSelf(path.resolve(resolvedPath));
+<<<<<<< HEAD
 	if (options.reload !== false) return importLegacyPiModule(entryRealPath, true);
 	let load = plainModuleLoads.get(entryRealPath);
 	if (!load) {
@@ -3124,7 +3245,16 @@ async function importLegacyPiModule(entryRealPath: string, reload: boolean): Pro
 		await ensureLegacyPiOverridesReady();
 		return ensureExtensionGraphHook(entryRealPath, reload);
 	});
+=======
+	await ensureLegacyPiOverridesReady();
+	const capture = { generation: crypto.randomUUID(), modules: new Map<string, string>() };
+	activeExtensionSourceCaptures.set(entryRealPath, capture);
+	let pendingSources:
+		| { clear(): void; rawSources: ReadonlyMap<string, string>; evaluatedModules: ReadonlySet<string> }
+		| undefined;
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	try {
+		pendingSources = await ensureExtensionGraphHook(entryRealPath);
 		// Dynamic import is required: legacy extension entry paths are user/plugin supplied at runtime.
 		// Use the raw filesystem path so Bun keys the `?mtime` suffix as part of
 		// the module identity (on Windows too); Bun ignores query strings on
@@ -3132,14 +3262,35 @@ async function importLegacyPiModule(entryRealPath: string, reload: boolean): Pro
 		const entrySpecifier = isBundledVirtualSpecifier(entryRealPath)
 			? toImportSpecifier(entryRealPath)
 			: stripWindowsExtendedLengthPathPrefix(entryRealPath);
+<<<<<<< HEAD
 		const specifier = reload ? `${entrySpecifier}?mtime=${nextLegacyPiLoadTag(entryRealPath)}` : entrySpecifier;
 		return await logger.time("importModule", () => import(specifier));
+=======
+		const moduleCacheQuery = options.reload === false ? null : `?mtime=${nextLegacyPiLoadTag()}`;
+		const module =
+			moduleCacheQuery === null ? await import(entrySpecifier) : await import(`${entrySpecifier}${moduleCacheQuery}`);
+		return {
+			module,
+				sourceSnapshot: finishExtensionSourceCapture(
+					entryRealPath,
+					capture,
+					pendingSources?.rawSources ?? new Map<string, string>(),
+					pendingSources?.evaluatedModules ?? new Set<string>(),
+				),
+		};
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 	} finally {
+		activeExtensionSourceCaptures.delete(entryRealPath);
 		// Drop whatever the initial import didn't consume: graph modules only
 		// reached by lazy dynamic imports must be read from disk at their actual
 		// import time, not served from this load-time snapshot.
 		pendingSources?.clear();
 	}
+}
+
+/** Import one legacy Pi module, discarding the provenance snapshot. */
+export async function loadLegacyPiModule(resolvedPath: string, options: { reload?: boolean } = {}): Promise<unknown> {
+	return (await loadLegacyPiModuleWithSourceSnapshot(resolvedPath, options)).module;
 }
 
 function getLoader(path: string): "js" | "jsx" | "ts" | "tsx" {

@@ -495,6 +495,11 @@
 - Kiro `/usage` shows purchased add-on credits, and an account whose plan credits are spent keeps serving while add-on credits remain ([#19724](https://github.com/can1357/oh-my-pi/pull/19724) by [@emotionbug](https://github.com/emotionbug))
 - Kiro Identity Center logins in AWS GovCloud (US) now list profiles in `us-gov-west-1` and `us-gov-east-1` instead of the commercial regions, which reject GovCloud tokens ([#19726](https://github.com/can1357/oh-my-pi/pull/19726) by [@TechDufus](https://github.com/TechDufus))
 - Statusless gateway errors reading `stream interrupted` now retry like `stream was interrupted` instead of ending the turn ([#19709](https://github.com/can1357/oh-my-pi/issues/19709)).
+### Fixed
+
+- Thinking-loop errors now end completion requests without resampling identical input. Genuine empty responses and stream stalls still retry; session recovery retries only when it can inject a changed prompt.
+
+- The thinking-loop guard now also ends a stream whose reasoning collapses into a run of single-word thoughts ("Go.", "Emit.", "Writing.", "OK."), the `deepseek-v4.1-flash` runaway first seen on 2026-12-02; it trips at five consecutive one-word thoughts, well before the ~30-repeat verbatim-cycle floor.
 
 ## [19.0.0] - 2026-11-18
 

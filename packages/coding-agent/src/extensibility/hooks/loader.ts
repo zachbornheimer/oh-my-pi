@@ -150,7 +150,10 @@ async function loadHook(hookPath: string, cwd: string): Promise<{ hook: LoadedHo
 
 	try {
 		// Import the module using native Bun import
+<<<<<<< HEAD
 		await assertBunCanImport(resolvedPath);
+=======
+>>>>>>> 41faccf8c8bb64fc0ab4706c444177ae95bbc85f
 		const module = await withHostGuard(() => import(resolvedPath), resolvedPath);
 		const factory = module.default as HookFactory;
 
