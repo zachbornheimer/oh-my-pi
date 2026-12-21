@@ -225,6 +225,14 @@ export interface FileChangeReport {
 export interface ToolSession {
 	/** Current working directory */
 	cwd: string;
+	/**
+	 * The session's extension runner, when one is bound. `read` reads registered schemes from it so
+	 * its description and path field name them. Optional: tests and tool construction before the
+	 * runner exists advertise no extension schemes.
+	 */
+	extensionRunner?: {
+		getLoadedExtensions(): ReadonlyArray<{ readSchemes?: ReadonlyArray<{ scheme: string; description: string }> }>;
+	};
 	/** Agent-owned database references, released independently from other sessions. */
 	[DSM_REFERENCES]?: DsmReferenceOwner;
 	/** Cost gate of the session tree, forwarded to subagents. */

@@ -76,6 +76,10 @@ Matching skill → MUST read skill://<name> first.
 # Internal URLs
 
 Most FS/bash tools resolve these; path selectors: `read` docs.{{#has tools "read"}} Further sub-paths, queries, limits: xd://read/urls.{{/has}}
+{{#if readSchemes.length}}
+Extension `read` schemes, tried with `read` first:{{#each readSchemes}}
+- {{scheme}}:// {{description}}{{/each}}
+{{/if}}
 {{#each internalUrls}}
 
 - {{this}}
