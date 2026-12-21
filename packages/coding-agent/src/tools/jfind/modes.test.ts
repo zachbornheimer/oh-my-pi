@@ -1,6 +1,14 @@
 import { describe, expect, it } from "bun:test";
 import { ToolError } from "@oh-my-pi/pi-tui/tools/tool-errors";
-import { contentParams, type FindToolInput, inferFindMode, nameParams, resolveFindMode, scopeWithGlob } from "./modes";
+import {
+	contentParams,
+	type FindMode,
+	type FindToolInput,
+	inferFindMode,
+	nameParams,
+	resolveFindMode,
+	scopeWithGlob,
+} from "./modes";
 
 describe("original find mode selection", () => {
 	it.each([
@@ -9,7 +17,7 @@ describe("original find mode selection", () => {
 		[{ glob: "*.ts", hidden: false, gitignore: false, limit: 1 }, "names"],
 		[{ path: "src" }, "names"],
 		[{ path: " SESSION://?since=yesterday ", query: "retry", grep_keywords: ["timeout"] }, "sessions"],
-	] satisfies Array<[FindToolInput, string]>)("resolves %j as %s", (params, mode) => {
+	] satisfies Array<[FindToolInput, FindMode]>)("resolves %j as %s", (params, mode) => {
 		expect(resolveFindMode(params)).toBe(mode);
 	});
 
@@ -92,11 +100,15 @@ describe("original exact-engine parameter translation", () => {
 	it("omits undefined keys instead of passing them to engine validators", () => {
 		expect(contentParams({})).toEqual({ pattern: "" });
 		expect(nameParams({})).toEqual({});
-		expect(contentParams({ pattern: "x", path: undefined, case: undefined, skip: undefined })).toEqual({ pattern: "x" });
+		expect(contentParams({ pattern: "x", path: undefined, case: undefined, skip: undefined })).toEqual({
+			pattern: "x",
+		});
 	});
 
 	it("retains false, null, and whitespace pattern values and joins the content scope", () => {
-		expect(contentParams({ pattern: " x ", path: "src;test", glob: "*.ts", case: false, gitignore: false, skip: null })).toEqual({
+		expect(
+			contentParams({ pattern: " x ", path: "src;test", glob: "*.ts", case: false, gitignore: false, skip: null }),
+		).toEqual({
 			pattern: " x ",
 			path: "src/*.ts;test/*.ts",
 			case: false,
@@ -106,7 +118,9 @@ describe("original exact-engine parameter translation", () => {
 	});
 
 	it("translates names options without forwarding parameters from other modes", () => {
-		expect(nameParams({ path: "src/", glob: "*.ts", hidden: false, gitignore: false, limit: 2, query: "unused" })).toEqual({
+		expect(
+			nameParams({ path: "src/", glob: "*.ts", hidden: false, gitignore: false, limit: 2, query: "unused" }),
+		).toEqual({
 			path: "src/*.ts",
 			hidden: false,
 			gitignore: false,
