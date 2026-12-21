@@ -153,6 +153,59 @@ describe("merge-model-catalog", () => {
 		expect(result.output).toBe(result.oursText);
 	});
 
+	it("merges a row changed on both sides per property when no property conflicts", () => {
+		const base = baseCatalog();
+		const ours = baseCatalog();
+		ours.alpha["a-1"] = row(template, "alpha", "a-1", { contextWindow: 111, maxTokens: 999 });
+		const theirs = baseCatalog();
+		theirs.alpha["a-1"] = row(template, "alpha", "a-1", { contextWindow: 111, name: "renamed" });
+		const result = merge(base, ours, theirs);
+		expect(result.stderr).toBe("");
+		expect(result.exitCode).toBe(0);
+		const merged = decodeCatalog(result.output).alpha["a-1"];
+		expect(merged.contextWindow).toBe(111);
+		expect(merged.maxTokens).toBe(999);
+		expect(merged.name).toBe("renamed");
+		expect(Object.keys(decodeCatalog(result.output).alpha)).toEqual(["a-1", "a-2"]);
+	});
+
+	it("treats an object property as one value when both sides change it differently", () => {
+		const base = baseCatalog();
+		const ours = baseCatalog();
+		ours.alpha["a-1"] = row(template, "alpha", "a-1", { cost: { ...template.cost, input: 1 } });
+		const theirs = baseCatalog();
+		theirs.alpha["a-1"] = row(template, "alpha", "a-1", { cost: { ...template.cost, output: 2 } });
+		const result = merge(base, ours, theirs);
+		expect(result.exitCode).toBe(1);
+		expect(result.stderr).toContain("alpha/a-1 (cost)");
+		expect(result.output).toBe(result.oursText);
+	});
+
+	it("names the property that both sides changed to different values", () => {
+		const base = baseCatalog();
+		const ours = baseCatalog();
+		ours.alpha["a-1"] = row(template, "alpha", "a-1", { contextWindow: 111, maxTokens: 5 });
+		const theirs = baseCatalog();
+		theirs.alpha["a-1"] = row(template, "alpha", "a-1", { contextWindow: 222, maxTokens: 5 });
+		const result = merge(base, ours, theirs);
+		expect(result.exitCode).toBe(1);
+		expect(result.stderr).toContain("alpha/a-1 (contextWindow)");
+		expect(result.stderr).not.toContain("maxTokens");
+		expect(result.output).toBe(result.oursText);
+	});
+
+	it("conflicts when both sides add the same row with a differing property", () => {
+		const base = baseCatalog();
+		const ours = baseCatalog();
+		ours.alpha["a-3"] = row(template, "alpha", "a-3", { contextWindow: 111 });
+		const theirs = baseCatalog();
+		theirs.alpha["a-3"] = row(template, "alpha", "a-3", { contextWindow: 222 });
+		const result = merge(base, ours, theirs);
+		expect(result.exitCode).toBe(1);
+		expect(result.stderr).toContain("alpha/a-3 (contextWindow)");
+		expect(result.output).toBe(result.oursText);
+	});
+
 	it("treats a row changed on one side and deleted on the other as a conflict", () => {
 		const base = baseCatalog();
 		const ours = baseCatalog();

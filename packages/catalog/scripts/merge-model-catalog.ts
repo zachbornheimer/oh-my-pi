@@ -7,10 +7,12 @@
  *
  * Arguments are git's `%O %A %B`. The merged catalog is written to <ours> and
  * the process exits 0. Rows are merged per `provider/model`: the side that
- * differs from base wins, identical changes agree, and a row changed
- * differently on both sides (or changed on one and deleted on the other) is a
- * conflict. Conflicting rows are listed on stderr, <ours> is left untouched and
- * the exit code is 1, as it is for an input that is not a compact catalog.
+ * differs from base wins and identical changes agree. A row changed on both
+ * sides is merged per top-level property the same way, treating each property
+ * value as atomic. A property changed differently on both sides, or a row
+ * changed on one side and deleted on the other, conflicts the row. Conflicting
+ * rows are listed on stderr, <ours> is left untouched and the exit code is 1,
+ * as it is for an input that is not a compact catalog.
  *
  * The output is `encodeModelCatalog` over the merged rows, exactly what
  * generate-models.ts writes, so a merge with no changes reproduces the file.
@@ -77,6 +79,44 @@ function decodeCatalog(file: string): Catalog {
 
 export type MergeResult = { merged: string } | { conflicts: string[] };
 
+/** Canonical text of a present value; absent is its own text so a deletion is visible. */
+function propertyText(row: Model<Api> | undefined, key: string): string {
+	if (row === undefined || !Object.hasOwn(row, key)) return "absent";
+	const value = (row as Record<string, unknown>)[key];
+	return value === undefined ? "undefined" : canonical(value);
+}
+
+/**
+ * Merge one row per top-level property. Returns the merged row, or the names of
+ * the properties both sides changed differently. An absent row has no properties.
+ */
+function mergeRow(
+	baseRow: Model<Api> | undefined,
+	ourRow: Model<Api> | undefined,
+	theirRow: Model<Api> | undefined,
+): { row: Model<Api> } | { properties: string[] } {
+	const keys = new Set([...Object.keys(baseRow ?? {}), ...Object.keys(ourRow ?? {}), ...Object.keys(theirRow ?? {})]);
+	const merged: Record<string, unknown> = {};
+	const conflicts: string[] = [];
+	for (const key of keys) {
+		const baseText = propertyText(baseRow, key);
+		const ourText = propertyText(ourRow, key);
+		const theirText = propertyText(theirRow, key);
+		let picked: Model<Api> | undefined;
+		if (ourText === theirText || theirText === baseText) picked = ourRow;
+		else if (ourText === baseText) picked = theirRow;
+		else {
+			conflicts.push(key);
+			continue;
+		}
+		if (picked !== undefined && Object.hasOwn(picked, key)) {
+			merged[key] = (picked as Record<string, unknown>)[key];
+		}
+	}
+	if (conflicts.length > 0) return { properties: conflicts.sort() };
+	return { row: merged as unknown as Model<Api> };
+}
+
 /** Three-way merge of decoded catalogs; returns the encoded result or the conflicting `provider/model` rows. */
 export function mergeCatalogs(base: Catalog, ours: Catalog, theirs: Catalog): MergeResult {
 	const merged: Catalog = {};
@@ -89,15 +129,20 @@ export function mergeCatalogs(base: Catalog, ours: Catalog, theirs: Catalog): Me
 		const ids = new Set([...Object.keys(b ?? {}), ...Object.keys(o ?? {}), ...Object.keys(t ?? {})]);
 		const rows: Record<string, Model<Api>> = {};
 		for (const id of ids) {
+			const baseRow = b?.[id];
 			const ourRow = o?.[id];
 			const theirRow = t?.[id];
-			const baseText = b?.[id] === undefined ? undefined : canonical(b[id]);
+			const baseText = baseRow === undefined ? undefined : canonical(baseRow);
 			const ourText = ourRow === undefined ? undefined : canonical(ourRow);
 			const theirText = theirRow === undefined ? undefined : canonical(theirRow);
 			let picked: Model<Api> | undefined;
 			if (ourText === theirText || theirText === baseText) picked = ourRow;
 			else if (ourText === baseText) picked = theirRow;
-			else {
+			else if (ourRow !== undefined && theirRow !== undefined) {
+				const mergedRow = mergeRow(baseRow, ourRow, theirRow);
+				if ("properties" in mergedRow) conflicts.push(`${provider}/${id} (${mergedRow.properties.join(", ")})`);
+				else picked = mergedRow.row;
+			} else {
 				conflicts.push(`${provider}/${id}`);
 				continue;
 			}
