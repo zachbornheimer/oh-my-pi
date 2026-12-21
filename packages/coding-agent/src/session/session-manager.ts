@@ -3612,7 +3612,10 @@ export class SessionManager {
 						await assertSourceIsOurs(oldSessionFile);
 						await claimDestination(newSessionFile);
 						try {
-							await fs.promises.rename(oldSessionFile, newSessionFile);
+							// Through the backend: under SQL storage the session is a row,
+							// and a raw filesystem rename finds no file, leaving the row at
+							// the old path while resume reads the new path as missing.
+							await this.#storage.rename(oldSessionFile, newSessionFile);
 						} catch (error) {
 							if (!isFsError(error) || error.code !== "EXDEV") throw error;
 							if (this.#sessionFileRelocating) this.#sessionFileRelocating.copying = true;
@@ -3649,7 +3652,7 @@ export class SessionManager {
 					if (sessionMoved) {
 						try {
 							try {
-								await fs.promises.rename(newSessionFile, oldSessionFile);
+								await this.#storage.rename(newSessionFile, oldSessionFile);
 							} catch (error) {
 								if (!isFsError(error) || error.code !== "EXDEV") throw error;
 								await moveFileAcrossDevices(newSessionFile, oldSessionFile);
