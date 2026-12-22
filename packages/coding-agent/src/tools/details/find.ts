@@ -1,4 +1,17 @@
+import type { SessionLookup, SessionRecall } from "../../memory-backend/archive/sessions";
 import type { OutputMeta } from "../output-meta-format";
+
+/** Details of a past-session search or an id lookup. */
+export interface FindSessionsDetails {
+	mode: "sessions";
+	query: string;
+	/** Present for a concept search. */
+	recall?: SessionRecall;
+	/** Present for an id lookup. */
+	lookup?: SessionLookup;
+	elapsedMs: number;
+	meta?: OutputMeta;
+}
 
 /** A verified line range with its yes-probability and a one-line preview. */
 export interface FindRange {
