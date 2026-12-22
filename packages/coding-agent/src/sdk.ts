@@ -7202,29 +7202,29 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				);
 			});
 		}
-			let extensionReconcile: Promise<void> = Promise.resolve();
-			const seenConfiguredExtensions = new Set(buildSessionExtensionRoots().configured);
-			const governedExtensionsByScope = new Map<string, Set<string>>();
-			// Sources already imported or attempted (startup failures were reported then);
-			// deferred sources load through the session's deferred loader instead.
-			const attemptedExtensionPaths = new Set(
-				[
-					...forwardableExtensionPaths,
-					...deferredExtensionPaths,
-					...extensionsResult.errors.map(failure => failure.path),
-				].map(extensionPath => resolvePath(extensionPath, cwd)),
+		let extensionReconcile: Promise<void> = Promise.resolve();
+		const seenConfiguredExtensions = new Set(buildSessionExtensionRoots().configured);
+		const governedExtensionsByScope = new Map<string, Set<string>>();
+		// Sources already imported or attempted (startup failures were reported then);
+		// deferred sources load through the session's deferred loader instead.
+		const attemptedExtensionPaths = new Set(
+			[
+				...forwardableExtensionPaths,
+				...deferredExtensionPaths,
+				...extensionsResult.errors.map(failure => failure.path),
+			].map(extensionPath => resolvePath(extensionPath, cwd)),
+		);
+		const discoverGovernedExtensions = async (
+			roots: EffectiveExtensionRoots,
+			scopeCwd: string,
+		): Promise<Set<string>> => {
+			const governedPaths = await discoverExtensionPaths(
+				[...roots.explicit, ...seenConfiguredExtensions],
+				scopeCwd,
+				[],
 			);
-			const discoverGovernedExtensions = async (
-				roots: EffectiveExtensionRoots,
-				scopeCwd: string,
-			): Promise<Set<string>> => {
-				const governedPaths = await discoverExtensionPaths(
-					[...roots.explicit, ...seenConfiguredExtensions],
-					scopeCwd,
-					[],
-				);
-				return new Set(governedPaths.map(extensionPath => resolvePath(extensionPath, scopeCwd)));
-			};
+			return new Set(governedPaths.map(extensionPath => resolvePath(extensionPath, scopeCwd)));
+		};
 		session.yieldQueue.register<McpNotificationEntry>("mcp-notification", {
 			build: buildMcpNotificationBatchMessage,
 		});
