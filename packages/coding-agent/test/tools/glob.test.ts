@@ -66,7 +66,7 @@ describe("NameSearch.execute", () => {
 				return { matches: [], totalMatches: 0 };
 			},
 		});
-		const execution = tool.execute("glob-preparation-abort", { path: "." }, controller.signal);
+		const execution = tool.execute("glob-preparation-abort", {}, controller.signal);
 
 		await statStarted.promise;
 		try {
@@ -103,7 +103,7 @@ describe("NameSearch.execute", () => {
 			},
 		});
 
-		const execution = tool.execute("glob-timeout-cleanup", { path: "." });
+		const execution = tool.execute("glob-timeout-cleanup", {});
 		let executionSettled = false;
 		void execution.then(
 			() => {
@@ -227,21 +227,21 @@ describe("NameSearch hard-cap limit notice", () => {
 
 	test("rejects a limit above the schema's maximum and an undeclared argument instead of dropping them", async () => {
 		const tool = globToolWith(files230);
-		await expect(tool.execute("glob-over-cap", { path: ".", limit: 1000 })).rejects.toThrow("at most 200");
-		await expect(tool.execute("glob-glob-arg", { path: ".", glob: "*.ts" } as GlobToolInput)).rejects.toThrow(
+		await expect(tool.execute("glob-over-cap", { limit: 1000 })).rejects.toThrow("at most 200");
+		await expect(tool.execute("glob-glob-arg", { glob: "*.ts" } as GlobToolInput)).rejects.toThrow(
 			"glob has no `glob` argument; put the glob in `path`",
 		);
 	});
 
 	test("the default limit sitting on the cap keeps the reached notice without doomed advice", async () => {
-		const result = await globToolWith(files230).execute("glob-cap-default", { path: ".", gitignore: false });
+		const result = await globToolWith(files230).execute("glob-cap-default", { gitignore: false });
 
 		expect(limitNotice(result)).toContain("200 results limit reached");
 		expect(limitNotice(result)).not.toContain("Use limit=");
 	});
 
 	test("below the cap the doubled suggestion is capped at the hard limit and stays usable", async () => {
-		const result = await globToolWith(files230).execute("glob-below-cap", { path: ".", limit: 50, gitignore: false });
+		const result = await globToolWith(files230).execute("glob-below-cap", { limit: 50, gitignore: false });
 
 		expect(limitNotice(result)).toContain("[50 results limit reached. Use limit=100 for more]");
 	});

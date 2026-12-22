@@ -41,13 +41,13 @@ describe("grep file pagination", () => {
 		};
 		const tool = new ContentSearch(session);
 
-		const first = await tool.execute("page-1", { pattern: "needle", path: "." });
+		const first = await tool.execute("page-1", { pattern: "needle" });
 		expect(first.details?.files).toEqual(names.slice(0, 20));
 		// The walk saw every file; only hot.txt's own cap bit, so the total is exact.
 		expect(textOf(first)).toContain("Showing files 1-20 of 26. Use skip=20 for the next page");
 		expect(textOf(first)).not.toContain("More than");
 
-		const second = await tool.execute("page-2", { pattern: "needle", path: ".", skip: 20 });
+		const second = await tool.execute("page-2", { pattern: "needle", skip: 20 });
 		expect(second.details?.files).toEqual([...names.slice(20), "hot.txt"]);
 		const text = textOf(second);
 		// The hot file keeps its first matches up to the cap, and the model is told so.
@@ -128,7 +128,6 @@ describe("grep file pagination", () => {
 		}
 		const result = await newTool({ contextBefore: 2, contextAfter: 0 }).execute("wide-many", {
 			pattern: "needle",
-			path: ".",
 		});
 		const text = textOf(result);
 		expect(result.details?.truncation?.truncated).toBe(true);
@@ -149,11 +148,11 @@ describe("grep file pagination", () => {
 		}
 		// A caller's total limit (the Cursor `pi_grep` bridge) leaves the capped files short.
 		const limited = textOf(
-			await newTool({ totalMatchLimit: 1 }).execute("limited", { pattern: "needle", path: "." }),
+			await newTool({ totalMatchLimit: 1 }).execute("limited", { pattern: "needle" }),
 		);
 		expect(limited).not.toContain("More than");
 
-		const both = textOf(await newTool().execute("both", { pattern: "needle", path: "." }));
+		const both = textOf(await newTool().execute("both", { pattern: "needle" }));
 		expect(both).toContain(`More than ${MULTI_FILE_PER_FILE_MATCHES} matches in a.txt, b.txt;`);
 	});
 
@@ -164,7 +163,7 @@ describe("grep file pagination", () => {
 				Array.from({ length: MULTI_FILE_PER_FILE_MATCHES + 1 }, () => "needle").join("\n"),
 			);
 		}
-		const text = textOf(await newTool().execute("six", { pattern: "needle", path: "." }));
+		const text = textOf(await newTool().execute("six", { pattern: "needle" }));
 		expect(text).toContain(
 			`More than ${MULTI_FILE_PER_FILE_MATCHES} matches in h0.txt, h1.txt, h2.txt, h3.txt, h4.txt and 1 more file;`,
 		);
