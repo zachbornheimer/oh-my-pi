@@ -76,6 +76,7 @@ function normalizePastedPath(path: string): string {
 }
 
 function isExplicitPastedPath(path: string): boolean {
+	if (/^screenshot:\/\//i.test(path)) return true;
 	if (ABSOLUTE_PATH_PREFIX_REGEX.test(path) || /^\.\.?[\\/]/.test(path)) return true;
 	if (URI_SCHEME_REGEX.test(path)) return false;
 	return path.includes("\\");
@@ -83,7 +84,9 @@ function isExplicitPastedPath(path: string): boolean {
 
 /** A pasted local image, video, or audio file can become a structured media attachment. */
 function isPreviewableAttachmentPath(path: string): boolean {
-	return BRACKETED_IMAGE_PATH_REGEX.test(path) || isVideoPath(path) || isAudioPath(path);
+	return (
+		/^screenshot:\/\//i.test(path) || BRACKETED_IMAGE_PATH_REGEX.test(path) || isVideoPath(path) || isAudioPath(path)
+	);
 }
 
 function splitPastedPathSegments(payload: string): string[] | undefined {
@@ -192,7 +195,12 @@ export function extractImagePastePathsFromText(text: string): string[] | undefin
  */
 function extractWholeTextAttachmentPath(text: string): string | undefined {
 	const trimmed = text.trim();
-	if (!trimmed || /[\r\n]/.test(trimmed) || !ABSOLUTE_PATH_PREFIX_REGEX.test(trimmed)) return undefined;
+	if (
+		!trimmed ||
+		/[\r\n]/.test(trimmed) ||
+		(!ABSOLUTE_PATH_PREFIX_REGEX.test(trimmed) && !/^screenshot:\/\//i.test(trimmed))
+	)
+		return undefined;
 	if (INTERIOR_PATH_ANCHOR_REGEX.test(trimmed)) return undefined;
 	const wholePath = normalizePastedPath(trimmed);
 	return wholePath && isExplicitPastedPath(wholePath) && isPreviewableAttachmentPath(wholePath)

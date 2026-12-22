@@ -173,10 +173,13 @@ export function shouldSkipHistory(slashText: string): boolean {
 /** An image-accepting prompt in the composer's place (see `InteractiveModeContext.promptPasteTarget`). */
 type PromptPasteTarget = NonNullable<InteractiveModeContext["promptPasteTarget"]>;
 
-/** Where a pasted image lands: the main editor's attachments, or a prompt that opted into images. */
 /** A URL scheme other than `file:`. Windows drive letters (`C:\`) lack the `//` and never match. */
 const NON_FILE_URL_SCHEME_REGEX = /^(?!file:)[a-z][a-z0-9+.-]+:\/\//i;
 
+/** macOS accounts live under this root; a path there names the terminal's filesystem, not this host's. */
+const MACOS_HOME_ROOT = "/Users/"; // portable-home-ok: the macOS home root, which no Linux host has
+
+/** Where a pasted image lands: the main editor's attachments, or a prompt that opted into images. */
 interface ImagePasteSink {
 	/**
 	 * Attach `image`, or the image a read still in progress yields (`null`: none came). Resolves once
@@ -3667,17 +3670,40 @@ export class InputController {
 		}
 	}
 
+	/** Use the session's extension-aware reader without submitting a model turn or recording a tool result. */
+	async #readPastedImage(url: string, sink: ImagePasteSink): Promise<boolean> {
+		try {
+			const read = this.ctx.session.getToolByName("read");
+			if (!read) return false;
+			// No tool context: the wrapper then takes the session's own approval settings and still
+			// emits `tool_call`, so registered read schemes and rules (e.g. screenshot://) apply.
+			const result = await read.execute(`paste-${crypto.randomUUID()}`, { path: url }, sink.signal);
+			if (result.isError) return false;
+			const image = result.content.find((block): block is ImageContent => block.type === "image");
+			if (!image) return false;
+			return await sink.attach(image, `Unsupported pasted image format: ${image.mimeType}`);
+		} catch {
+			// A resolver may be unavailable, refuse the read, or find no file. Keep the user's path.
+			return false;
+		}
+	}
 	/** `clipboard`: where an unreadable path falls back to the copied image ({@link #snapshotClipboard}). */
 	async #pasteImagePath(
 		path: string,
 		sink: ImagePasteSink,
 		clipboard: ClipboardReads = this.clipboard,
 	): Promise<void> {
-		// `screenshot://` and other non-file schemes are resolved by the `read` tool, never by this
-		// machine's filesystem; keep them as text without probing disk or the clipboard.
+		// Resolve screenshot URLs through the same extension rules and approvals as `read`, before
+		// any local filesystem/clipboard access. Other non-file URLs remain ordinary pasted text.
 		if (NON_FILE_URL_SCHEME_REGEX.test(path)) {
-			sink.pasteText(path);
+			if (/^screenshot:\/\//i.test(path) && (await this.#readPastedImage(path, sink))) return;
+			sink.pasteText(sanitizeText(path));
 			return;
+		}
+		// A Mac path pasted into a non-Mac host names the terminal's filesystem. Ask its screenshot
+		// resolver up front rather than first failing a local open or attaching the SSH host's clipboard.
+		if (process.platform !== "darwin" && path.startsWith(MACOS_HOME_ROOT)) {
+			if (await this.#readPastedImage(`screenshot://${path}`, sink)) return;
 		}
 		try {
 			if (isAudioPath(path)) {
@@ -3727,7 +3753,7 @@ export class InputController {
 				// No local file and no clipboard bitmap: the path names a file on another
 				// machine (over SSH, the terminal's host). Keep it as text; the `read`
 				// tool resolves such paths, so there is nothing to report.
-				sink.pasteText(path);
+				sink.pasteText(sanitizeText(path));
 				return;
 			}
 			if (await this.#tryPasteClipboardImage(sink, clipboard)) return;

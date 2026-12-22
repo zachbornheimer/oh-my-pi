@@ -705,8 +705,62 @@ describe("InputController image paste into an image-accepting prompt", () => {
 		expect(t.editor.pendingImages).toHaveLength(0);
 	});
 
-	it("keeps a pasted screenshot:// URL as text without probing the clipboard", async () => {
+	it.each([
+		"screenshot:///Users/me/Pictures/Screenshot 2026-12-22 at 9.41.03 AM.png",
+		"screenshot://zach-mbp/Users/me/Pictures/Screenshot 2026-12-22 at 9.41.03 AM.png",
+		...(process.platform === "darwin" ? [] : ["/Users/me/Pictures/Screenshot 2026-12-22 at 9.41.03 AM.png"]),
+	])("attaches %s through read resolution before any model turn", async pasted => {
 		const t = createPrompt({ acceptImages: true });
+		const remoteImage: ImageContent = { type: "image", data: TINY_PNG, mimeType: "image/png" };
+		const execute = vi.fn(async (_id: string, _args: { path: string }, _signal?: AbortSignal) => ({
+			content: [remoteImage],
+		}));
+		Object.assign(t.session, { getToolByName: () => ({ execute }) });
+		const readImage = vi.fn(PNG_CLIPBOARD.readImage);
+		const controller = new InputController(t.ctx, { readImage, readText: async () => "" });
+
+		await controller.handleImagePathPaste(pasted);
+
+		expect(t.attachImage).toHaveBeenCalledTimes(1);
+		expect(t.attachedSource()).toMatch(/^local:\/\/pasted-image-[0-9a-f]+\.png$/);
+		expect(t.insertText).not.toHaveBeenCalled();
+		expect(t.session.prompt).not.toHaveBeenCalled();
+		expect(readImage).not.toHaveBeenCalled();
+		expect(t.ctx.showStatus).not.toHaveBeenCalled();
+		expect(execute).toHaveBeenCalledTimes(1);
+		const [callId, args] = execute.mock.calls[0]!;
+		expect(String(callId)).toMatch(/^paste-/);
+		expect(args).toEqual({ path: pasted.startsWith("screenshot://") ? pasted : `screenshot://${pasted}` });
+	});
+
+	it.skipIf(process.platform === "darwin")(
+		"keeps an unresolved Mac path as text without an error notice",
+		async () => {
+			const t = createPrompt({ acceptImages: true });
+			Object.assign(t.session, {
+				getToolByName: () => ({
+					execute: async () => {
+						throw new Error("remote unavailable");
+					},
+				}),
+			});
+			const controller = new InputController(t.ctx, { readImage: async () => null, readText: async () => "" });
+			const path = "/Users/me/Pictures/No such screenshot.png";
+
+			await controller.handleImagePathPaste(path);
+
+			expect(t.insertText).toHaveBeenCalledWith(path);
+			expect(t.attachImage).not.toHaveBeenCalled();
+			expect(t.ctx.showStatus).not.toHaveBeenCalled();
+			expect(t.session.prompt).not.toHaveBeenCalled();
+		},
+	);
+
+	it("keeps an unresolved screenshot:// URL as text without probing the clipboard", async () => {
+		const t = createPrompt({ acceptImages: true });
+		Object.assign(t.session, {
+			getToolByName: () => ({ execute: async () => ({ content: [], isError: true }) }),
+		});
 		const readImage = vi.fn(async () => ({ data: PNG_BYTES, mimeType: "image/png" }));
 		const controller = new InputController(t.ctx, { readImage, readText: async () => "" });
 		const url = "screenshot:///Users/me/Pictures/Screenshots/inbox/Screenshot 2026-12-22 at 9.41.03 AM.png";
