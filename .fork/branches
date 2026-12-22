@@ -87,3 +87,4 @@ local/read-schemes-optional
 fix/catalog-compile-compat-without-natives
 style/format-upstream-drift
 fix/ask-dialog-test-import
+fix/paste-remote-path-and-screenshot-text
