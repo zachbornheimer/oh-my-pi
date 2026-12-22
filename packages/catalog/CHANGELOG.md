@@ -18,6 +18,8 @@
 ### Changed
 
 - Claude Opus 5.6 is now the default on Anthropic, Cursor, Kilo, Vercel AI Gateway, OpenCode Console, LiteLLM, and Bifrost. Command Code now defaults to Claude Sonnet 5.6, and the `slow` role tries Opus 5.6 before Opus 5.5.
+- Added Verda Inference provider: `/login verda` or `VERDA_INFERENCE_API_KEY`, with Kimi K3.1 Pro and DeepSeek V4.1 Flash 1017 ([#19496](https://github.com/can1357/oh-my-pi/pull/19496) by [@EzgiTastan](https://github.com/EzgiTastan))
+- Added `sort` (`price`, `throughput` or `latency`) to the `OpenRouterRouting` type.
 
 ### Fixed
 
