@@ -62,6 +62,8 @@ export async function selectSession<T extends SessionSelectorEntry>(
 					completeSessions={options.completeSessions}
 					historyMatcher={historyMatcher}
 					pinnedIds={pinnedIds}
+					initialQuery={options.initialQuery}
+					initialScope={options.initialScope}
 					title={options.title}
 					terminalRows={screen.rows}
 					showOverlay={(view, options) => screen.shell.overlays.show(view, options)}
