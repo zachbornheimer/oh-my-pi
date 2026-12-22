@@ -79,10 +79,8 @@ import { ensureSupportedImageInput, ImageInputTooLargeError } from "../../utils/
 import { loadImageInput } from "../../utils/image-loading";
 import { resizeImage } from "../../utils/image-resize";
 import { type ImageAttachmentSource, tagImageAttachmentSource } from "../../utils/image-source";
-import { shortenPath, TRUNCATE_LENGTHS } from "../../utils/render-utils";
 import { resendProgramStatus } from "../../utils/run-status";
 import { resendProgramResume } from "../../utils/program-resume";
-import { truncateToWidth } from "../../utils/text-width";
 import { commandUsage, hintUsage } from "../../utils/usage-counter";
 import { buildVideoContactSheetPng, probeVideo, VideoError } from "../../utils/video";
 import { AudioError, prepareAudioContent } from "../../utils/audio";
@@ -176,6 +174,9 @@ export function shouldSkipHistory(slashText: string): boolean {
 type PromptPasteTarget = NonNullable<InteractiveModeContext["promptPasteTarget"]>;
 
 /** Where a pasted image lands: the main editor's attachments, or a prompt that opted into images. */
+/** A URL scheme other than `file:`. Windows drive letters (`C:\`) lack the `//` and never match. */
+const NON_FILE_URL_SCHEME_REGEX = /^(?!file:)[a-z][a-z0-9+.-]+:\/\//i;
+
 interface ImagePasteSink {
 	/**
 	 * Attach `image`, or the image a read still in progress yields (`null`: none came). Resolves once
@@ -3672,6 +3673,12 @@ export class InputController {
 		sink: ImagePasteSink,
 		clipboard: ClipboardReads = this.clipboard,
 	): Promise<void> {
+		// `screenshot://` and other non-file schemes are resolved by the `read` tool, never by this
+		// machine's filesystem; keep them as text without probing disk or the clipboard.
+		if (NON_FILE_URL_SCHEME_REGEX.test(path)) {
+			sink.pasteText(path);
+			return;
+		}
 		try {
 			if (isAudioPath(path)) {
 				if (sink.attachAudio) {
@@ -3717,27 +3724,10 @@ export class InputController {
 				// path on the *local* filesystem. The bytes may still be on the
 				// clipboard (Win+Shift+S), so try those before giving up.
 				if (await this.#tryPasteClipboardImage(sink, clipboard)) return;
-				// Over SSH the clipboard lives on the remote host, so the path is
-				// genuinely unreachable; pasting it as text would look like the
-				// image was attached when nothing was sent. Surface an SSH-aware
-				// diagnostic instead. The pasted path is untrusted terminal input —
-				// strip control/ANSI/newlines, collapse home to `~`, and bound the
-				// displayed length before splicing it into the status string.
-				const env = process.env;
-				const overSsh = Boolean(env.SSH_CONNECTION || env.SSH_TTY || env.SSH_CLIENT);
-				const displayPath = truncateToWidth(
-					shortenPath(
-						sanitizeText(path)
-							.replace(/[\r\n\t]+/g, " ")
-							.trim(),
-					),
-					TRUNCATE_LENGTHS.CONTENT,
-				);
-				this.ctx.showStatus(
-					overSsh
-						? `Image not found at ${displayPath}. Over SSH this path is local to your terminal — paste the image directly (clipboard image-paste shortcut) to send its bytes.`
-						: `Image not found at ${displayPath}`,
-				);
+				// No local file and no clipboard bitmap: the path names a file on another
+				// machine (over SSH, the terminal's host). Keep it as text; the `read`
+				// tool resolves such paths, so there is nothing to report.
+				sink.pasteText(path);
 				return;
 			}
 			if (await this.#tryPasteClipboardImage(sink, clipboard)) return;

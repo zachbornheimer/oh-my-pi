@@ -683,7 +683,7 @@ describe("InputController image paste into an image-accepting prompt", () => {
 		expect(text.editor.text()).toBe("");
 	});
 
-	it("recovers the clipboard bitmap for a vanished path and reports a missing one like the main editor (#2375)", async () => {
+	it("recovers the clipboard bitmap for a vanished path and keeps a missing one as text (#2375)", async () => {
 		const t = createPrompt({ acceptImages: true });
 		let clipboardImage: { data: Uint8Array; mimeType: string } | null = { data: PNG_BYTES, mimeType: "image/png" };
 		const controller = new InputController(t.ctx, {
@@ -694,12 +694,29 @@ describe("InputController image paste into an image-accepting prompt", () => {
 		// Windows 11 Win+Shift+S: the pasted TempState path is already gone; the bitmap is on the clipboard.
 		await controller.handleImagePathPaste(tempDir.join("TempState", "gone.png"));
 		clipboardImage = null;
-		await controller.handleImagePathPaste(tempDir.join("missing.png"));
+		const missingPath = tempDir.join("missing.png");
+		await controller.handleImagePathPaste(missingPath);
 
 		expect(t.attachedSource()).toMatch(/^local:\/\/pasted-image-[0-9a-f]+\.png$/);
-		// The missing path is never pasted as text.
-		expect(t.ctx.showStatus).toHaveBeenCalledWith(expect.stringMatching(/^Image not found at /));
+		// A path missing on this machine may live on the terminal's host; the `read` tool resolves it.
+		expect(t.insertText).toHaveBeenCalledWith(missingPath);
+		expect(t.ctx.showStatus).not.toHaveBeenCalled();
 		expect(t.fn.shell.paste).not.toHaveBeenCalled();
+		expect(t.editor.pendingImages).toHaveLength(0);
+	});
+
+	it("keeps a pasted screenshot:// URL as text without probing the clipboard", async () => {
+		const t = createPrompt({ acceptImages: true });
+		const readImage = vi.fn(async () => ({ data: PNG_BYTES, mimeType: "image/png" }));
+		const controller = new InputController(t.ctx, { readImage, readText: async () => "" });
+		const url = "screenshot:///Users/me/Pictures/Screenshots/inbox/Screenshot 2026-12-22 at 9.41.03 AM.png";
+
+		await controller.handleImagePathPaste(url);
+
+		expect(t.insertText).toHaveBeenCalledWith(url);
+		expect(readImage).not.toHaveBeenCalled();
+		expect(t.ctx.showStatus).not.toHaveBeenCalled();
+		expect(t.attachImage).not.toHaveBeenCalled();
 		expect(t.editor.pendingImages).toHaveLength(0);
 	});
 
