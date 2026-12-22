@@ -694,39 +694,86 @@ describe("InputController image paste into an image-accepting prompt", () => {
 		// Windows 11 Win+Shift+S: the pasted TempState path is already gone; the bitmap is on the clipboard.
 		await controller.handleImagePathPaste(tempDir.join("TempState", "gone.png"));
 		clipboardImage = null;
-		await controller.handleImagePathPaste(tempDir.join("missing.png"));
+		const missingPath = tempDir.join("missing.png");
+		await controller.handleImagePathPaste(missingPath);
 
 		expect(t.attachedSource()).toMatch(/^local:\/\/pasted-image-[0-9a-f]+\.png$/);
-		// The path exists nowhere here, so it is kept as prompt text instead of dropped:
-		// omp's read rule resolves a pasted absolute image path on this machine and then on
-		// the tailnet's devices, so an agent can still send the image.
-		expect(t.fn.shell.paste).toHaveBeenCalledWith(tempDir.join("missing.png"));
-		expect(t.ctx.showStatus).toHaveBeenCalledWith(expect.stringMatching(/Kept the path/));
+		// A path missing on this machine may live on the terminal's host; the `read` tool resolves it.
+		expect(t.insertText).toHaveBeenCalledWith(missingPath);
+		expect(t.ctx.showStatus).not.toHaveBeenCalled();
+		expect(t.fn.shell.paste).not.toHaveBeenCalled();
 		expect(t.editor.pendingImages).toHaveLength(0);
 	});
 
-	it("points a missing pasted path at the tailnet fetch when it arrived over ssh", async () => {
+	it.each([
+		"screenshot:///Users/me/Pictures/Screenshot 2026-12-22 at 9.41.03 AM.png",
+		"screenshot://zach-mbp/Users/me/Pictures/Screenshot 2026-12-22 at 9.41.03 AM.png",
+		...(process.platform === "darwin" ? [] : ["/Users/me/Pictures/Screenshot 2026-12-22 at 9.41.03 AM.png"]),
+	])("attaches %s through read resolution before any model turn", async pasted => {
 		const t = createPrompt({ acceptImages: true });
-		const controller = new InputController(t.ctx, { readImage: async () => null, readText: async () => "" });
-		const keys = ["SSH_CONNECTION", "SSH_TTY", "SSH_CLIENT"] as const;
-		const saved = keys.map(key => [key, process.env[key]] as const);
-		process.env.SSH_CONNECTION = "10.0.0.9 52135 10.0.0.9 22";
-		delete process.env.SSH_TTY;
-		delete process.env.SSH_CLIENT;
-		try {
-			await controller.handleImagePathPaste(tempDir.join("missing.png"));
-		} finally {
-			for (const [key, value] of saved) {
-				if (value === undefined) delete process.env[key];
-				else process.env[key] = value;
-			}
-		}
+		const remoteImage: ImageContent = { type: "image", data: TINY_PNG, mimeType: "image/png" };
+		const execute = vi.fn(async (_id: string, _args: { path: string }, _signal?: AbortSignal) => ({
+			content: [remoteImage],
+		}));
+		Object.assign(t.session, { getToolByName: () => ({ execute }) });
+		const readImage = vi.fn(PNG_CLIPBOARD.readImage);
+		const controller = new InputController(t.ctx, { readImage, readText: async () => "" });
 
-		expect(t.fn.shell.paste).toHaveBeenCalledWith(tempDir.join("missing.png"));
-		expect(t.ctx.showStatus).toHaveBeenCalledWith(
-			expect.stringMatching(/on this machine\. Kept the path: the agent fetches it over the tailnet/),
-		);
+		await controller.handleImagePathPaste(pasted);
+
+		expect(t.attachImage).toHaveBeenCalledTimes(1);
+		expect(t.attachedSource()).toMatch(/^local:\/\/pasted-image-[0-9a-f]+\.png$/);
+		expect(t.insertText).not.toHaveBeenCalled();
+		expect(t.session.prompt).not.toHaveBeenCalled();
+		expect(readImage).not.toHaveBeenCalled();
+		expect(t.ctx.showStatus).not.toHaveBeenCalled();
+		expect(execute).toHaveBeenCalledTimes(1);
+		const [callId, args] = execute.mock.calls[0]!;
+		expect(String(callId)).toMatch(/^paste-/);
+		expect(args).toEqual({ path: pasted.startsWith("screenshot://") ? pasted : `screenshot://${pasted}` });
 	});
+
+	it.skipIf(process.platform === "darwin")(
+		"keeps an unresolved Mac path as text without an error notice",
+		async () => {
+			const t = createPrompt({ acceptImages: true });
+			Object.assign(t.session, {
+				getToolByName: () => ({
+					execute: async () => {
+						throw new Error("remote unavailable");
+					},
+				}),
+			});
+			const controller = new InputController(t.ctx, { readImage: async () => null, readText: async () => "" });
+			const path = "/Users/me/Pictures/No such screenshot.png";
+
+			await controller.handleImagePathPaste(path);
+
+			expect(t.insertText).toHaveBeenCalledWith(path);
+			expect(t.attachImage).not.toHaveBeenCalled();
+			expect(t.ctx.showStatus).not.toHaveBeenCalled();
+			expect(t.session.prompt).not.toHaveBeenCalled();
+		},
+	);
+
+	it("keeps an unresolved screenshot:// URL as text without probing the clipboard", async () => {
+		const t = createPrompt({ acceptImages: true });
+		Object.assign(t.session, {
+			getToolByName: () => ({ execute: async () => ({ content: [], isError: true }) }),
+		});
+		const readImage = vi.fn(async () => ({ data: PNG_BYTES, mimeType: "image/png" }));
+		const controller = new InputController(t.ctx, { readImage, readText: async () => "" });
+		const url = "screenshot:///Users/me/Pictures/Screenshots/inbox/Screenshot 2026-12-22 at 9.41.03 AM.png";
+
+		await controller.handleImagePathPaste(url);
+
+		expect(t.insertText).toHaveBeenCalledWith(url);
+		expect(readImage).not.toHaveBeenCalled();
+		expect(t.ctx.showStatus).not.toHaveBeenCalled();
+		expect(t.attachImage).not.toHaveBeenCalled();
+		expect(t.editor.pendingImages).toHaveLength(0);
+	});
+
 	it("keeps a pasted video path as text and says why in an image-accepting prompt", async () => {
 		const t = createPrompt({ acceptImages: true });
 		const videoPath = tempDir.join("clip.mp4");
