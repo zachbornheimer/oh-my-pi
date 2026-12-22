@@ -327,10 +327,73 @@ fn tree_changes(
 	Ok(out)
 }
 
+/// Tree the index is compared against for `git diff --cached`.
+///
+/// `head_tree_id_or_empty` peels the checked-out branch. A linked worktree can
+/// have that ref (`refs/heads/<branch>`) naming an object this store does not
+/// have, while `HEAD` names a commit that is present and `git rev-parse HEAD`
+/// accepts it. Read that commit from `HEAD`: a direct sha, or the branch the
+/// symbolic ref names when its object is present. A missing object is reported
+/// only when that commit itself does not resolve, and the message names the ref
+/// and the worktree instead of `git diff --cached`.
+fn cached_tree_id(repo: &gix::Repository) -> Result<gix::ObjectId> {
+	let head = std::fs::read_to_string(repo.path().join("HEAD"))
+		.map_err(|err| Error::backend("git rev-parse", err))?;
+	let head = head.trim();
+	let worktree = repo
+		.workdir()
+		.map(|path| path.display().to_string())
+		.unwrap_or_else(|| repo.path().display().to_string());
+	let missing = |label: &str, detail: String| {
+		Error::backend(
+			"git rev-parse",
+			format!("HEAD does not resolve: ref {label} in worktree {worktree}: {detail}"),
+		)
+	};
+	// Direct sha: the commit HEAD names, even when the branch ref is stale.
+	if head.len() >= 4 && head.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+		let id = gix::ObjectId::from_hex(head.as_bytes())
+			.map_err(|err| missing("HEAD", err.to_string()))?;
+		return commit_tree(repo, id, "HEAD", &worktree);
+	}
+	let ref_name = head.strip_prefix("ref:").map(str::trim).unwrap_or("HEAD");
+	// Symbolic HEAD. `rev-parse HEAD` follows it the way git does. An unborn
+	// branch is an empty tree. Anything else names the ref and the worktree.
+	match repo.rev_parse_single("HEAD") {
+		Ok(id) => commit_tree(repo, id.detach(), ref_name, &worktree),
+		Err(err) => {
+			let text = err.to_string();
+			if text.contains("unborn") || text.contains("Unborn") {
+				return Ok(repo.object_hash().null());
+			}
+			Err(missing(ref_name, text))
+		},
+	}
+}
+
+fn commit_tree(
+	repo: &gix::Repository,
+	id: gix::ObjectId,
+	label: &str,
+	worktree: &str,
+) -> Result<gix::ObjectId> {
+	let missing = |detail: String| {
+		Error::backend(
+			"git rev-parse",
+			format!("HEAD does not resolve: ref {label} in worktree {worktree}: {detail}"),
+		)
+	};
+	let object = repo.find_object(id).map_err(|err| missing(err.to_string()))?;
+	object
+		.peel_to_commit()
+		.map_err(|err| missing(err.to_string()))?
+		.tree_id()
+		.map(|id| id.detach())
+		.map_err(|err| missing(err.to_string()))
+}
+
 fn cached_changes(repo: &gix::Repository, files: &[String]) -> Result<Vec<FileChange>> {
-	let tree_id = repo
-		.head_tree_id_or_empty()
-		.map_err(|err| Error::backend("git diff --cached", err))?;
+	let tree_id = cached_tree_id(repo)?;
 	index_changes(repo, tree_id.detach(), files)
 }
 
@@ -1837,6 +1900,56 @@ mod tests {
 	}
 
 	#[test]
+/// Checkout whose checked-out ref names a missing object, while HEAD names a
+/// present commit directly. `head_tree_id_or_empty` peels the branch and fails;
+/// the staged diff must use the commit HEAD names.
+#[test]
+fn cached_changes_use_head_commit_when_branch_object_is_missing() {
+	let dir = fixture();
+	let head = git(dir.path(), &["rev-parse", "HEAD"]).trim().to_owned();
+	fs::write(dir.path().join("file.txt"), "one\nstaged\n").expect("edit");
+	git(dir.path(), &["add", "file.txt"]);
+	let missing = "7d35e8bf6e5f038e3779712399dc972ca94c8bad";
+	fs::write(dir.path().join(".git/refs/heads/main"), format!("{missing}\n"))
+		.expect("branch names a missing object");
+	fs::write(dir.path().join(".git/HEAD"), format!("{head}\n"))
+		.expect("HEAD names the present commit");
+	assert_eq!(git(dir.path(), &["cat-file", "-t", "HEAD"]).trim(), "commit");
+	assert_eq!(git(dir.path(), &["rev-parse", "HEAD"]).trim(), head);
+
+	let repo = GitRepo::discover(dir.path())
+		.expect("discover")
+		.expect("repository");
+	let options = DiffOptions { cached: true, ..DiffOptions::default() };
+	let actual = repo
+		.diff_text(&options)
+		.expect("draft against HEAD, not the stale branch");
+	assert_eq!(actual, git(dir.path(), &["diff", "--no-ext-diff", "--cached"]));
+	assert!(!actual.contains("Could not peel"));
+	assert!(actual.contains("staged"));
+}
+
+/// HEAD itself names a missing object. The failure names the ref and the
+/// worktree, and is not labeled `git diff --cached`.
+#[test]
+fn cached_changes_missing_head_names_ref_and_worktree() {
+	let dir = fixture();
+	let missing = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+	fs::write(dir.path().join(".git/HEAD"), format!("{missing}\n"))
+		.expect("point HEAD at missing object");
+	let repo = GitRepo::discover(dir.path())
+		.expect("discover")
+		.expect("repository");
+	let err = repo
+		.diff_text(&DiffOptions { cached: true, ..DiffOptions::default() })
+		.expect_err("missing HEAD object");
+	let message = err.to_string();
+	assert!(!message.starts_with("git diff --cached"), "{message}");
+	assert!(message.contains("HEAD"), "{message}");
+	assert!(message.contains("worktree"), "{message}");
+	assert!(message.contains(dir.path().to_str().expect("utf8")), "{message}");
+}
+
 	fn gitlink_patch_matches_git_and_preserves_commit_ids() {
 		let dir = fixture();
 		let old = git(dir.path(), &["rev-parse", "HEAD"]).trim().to_owned();
