@@ -13,6 +13,8 @@
 
 - Annotation review wraps long lines of unstyled ASCII text faster ([#23022](https://github.com/can1357/oh-my-pi/pull/23022) by [@itskaism](https://github.com/itskaism)).
 - Inline dock updates use less CPU in long sessions with settled transcript history ([#23011](https://github.com/can1357/oh-my-pi/pull/23011) by [@itskaism](https://github.com/itskaism)).
+- `TerminalDriverOptions.keepAliveOnDisconnect` is consulted when the terminal goes away; true restores the terminal without terminating the session.
+- `MarkdownOptions.codeFrame` / `MarkdownLook.codeFrame` (off by default) draw code blocks as dashed hairlines, the top one carrying the language, instead of ``` rows; the code rows are unchanged and the native view ignores it ([#20913](https://github.com/can1357/oh-my-pi/pull/20913) by [@wapenshaw](https://github.com/wapenshaw))
 
 ### Fixed
 
