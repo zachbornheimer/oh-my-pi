@@ -683,7 +683,7 @@ describe("InputController image paste into an image-accepting prompt", () => {
 		expect(text.editor.text()).toBe("");
 	});
 
-	it("recovers the clipboard bitmap for a vanished path and reports a missing one like the main editor (#2375)", async () => {
+	it("recovers the clipboard bitmap for a vanished path and keeps a missing one as text (#2375)", async () => {
 		const t = createPrompt({ acceptImages: true });
 		let clipboardImage: { data: Uint8Array; mimeType: string } | null = { data: PNG_BYTES, mimeType: "image/png" };
 		const controller = new InputController(t.ctx, {
@@ -694,12 +694,83 @@ describe("InputController image paste into an image-accepting prompt", () => {
 		// Windows 11 Win+Shift+S: the pasted TempState path is already gone; the bitmap is on the clipboard.
 		await controller.handleImagePathPaste(tempDir.join("TempState", "gone.png"));
 		clipboardImage = null;
-		await controller.handleImagePathPaste(tempDir.join("missing.png"));
+		const missingPath = tempDir.join("missing.png");
+		await controller.handleImagePathPaste(missingPath);
 
 		expect(t.attachedSource()).toMatch(/^local:\/\/pasted-image-[0-9a-f]+\.png$/);
-		// The missing path is never pasted as text.
-		expect(t.ctx.showStatus).toHaveBeenCalledWith(expect.stringMatching(/^Image not found at /));
+		// A path missing on this machine may live on the terminal's host; the `read` tool resolves it.
+		expect(t.insertText).toHaveBeenCalledWith(missingPath);
+		expect(t.ctx.showStatus).not.toHaveBeenCalled();
 		expect(t.fn.shell.paste).not.toHaveBeenCalled();
+		expect(t.editor.pendingImages).toHaveLength(0);
+	});
+
+	it.each([
+		"screenshot:///Users/me/Pictures/Screenshot 2026-12-22 at 9.41.03 AM.png",
+		"screenshot://zach-mbp/Users/me/Pictures/Screenshot 2026-12-22 at 9.41.03 AM.png",
+		...(process.platform === "darwin" ? [] : ["/Users/me/Pictures/Screenshot 2026-12-22 at 9.41.03 AM.png"]),
+	])("attaches %s through read resolution before any model turn", async pasted => {
+		const t = createPrompt({ acceptImages: true });
+		const remoteImage: ImageContent = { type: "image", data: TINY_PNG, mimeType: "image/png" };
+		const execute = vi.fn(async (_id: string, _args: { path: string }, _signal?: AbortSignal) => ({
+			content: [remoteImage],
+		}));
+		Object.assign(t.session, { getToolByName: () => ({ execute }) });
+		const readImage = vi.fn(PNG_CLIPBOARD.readImage);
+		const controller = new InputController(t.ctx, { readImage, readText: async () => "" });
+
+		await controller.handleImagePathPaste(pasted);
+
+		expect(t.attachImage).toHaveBeenCalledTimes(1);
+		expect(t.attachedSource()).toMatch(/^local:\/\/pasted-image-[0-9a-f]+\.png$/);
+		expect(t.insertText).not.toHaveBeenCalled();
+		expect(t.session.prompt).not.toHaveBeenCalled();
+		expect(readImage).not.toHaveBeenCalled();
+		expect(t.ctx.showStatus).not.toHaveBeenCalled();
+		expect(execute).toHaveBeenCalledTimes(1);
+		const [callId, args] = execute.mock.calls[0]!;
+		expect(String(callId)).toMatch(/^paste-/);
+		expect(args).toEqual({ path: pasted.startsWith("screenshot://") ? pasted : `screenshot://${pasted}` });
+	});
+
+	it.skipIf(process.platform === "darwin")(
+		"keeps an unresolved Mac path as text without an error notice",
+		async () => {
+			const t = createPrompt({ acceptImages: true });
+			Object.assign(t.session, {
+				getToolByName: () => ({
+					execute: async () => {
+						throw new Error("remote unavailable");
+					},
+				}),
+			});
+			const controller = new InputController(t.ctx, { readImage: async () => null, readText: async () => "" });
+			const path = "/Users/me/Pictures/No such screenshot.png";
+
+			await controller.handleImagePathPaste(path);
+
+			expect(t.insertText).toHaveBeenCalledWith(path);
+			expect(t.attachImage).not.toHaveBeenCalled();
+			expect(t.ctx.showStatus).not.toHaveBeenCalled();
+			expect(t.session.prompt).not.toHaveBeenCalled();
+		},
+	);
+
+	it("keeps an unresolved screenshot:// URL as text without probing the clipboard", async () => {
+		const t = createPrompt({ acceptImages: true });
+		Object.assign(t.session, {
+			getToolByName: () => ({ execute: async () => ({ content: [], isError: true }) }),
+		});
+		const readImage = vi.fn(async () => ({ data: PNG_BYTES, mimeType: "image/png" }));
+		const controller = new InputController(t.ctx, { readImage, readText: async () => "" });
+		const url = "screenshot:///Users/me/Pictures/Screenshots/inbox/Screenshot 2026-12-22 at 9.41.03 AM.png";
+
+		await controller.handleImagePathPaste(url);
+
+		expect(t.insertText).toHaveBeenCalledWith(url);
+		expect(readImage).not.toHaveBeenCalled();
+		expect(t.ctx.showStatus).not.toHaveBeenCalled();
+		expect(t.attachImage).not.toHaveBeenCalled();
 		expect(t.editor.pendingImages).toHaveLength(0);
 	});
 
