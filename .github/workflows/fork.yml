@@ -32,6 +32,7 @@ jobs:
     uses: zysys/github-workflows/.github/workflows/fork.yml@22d496915d089b1e4768c9bf30aadde61b06073d # 22d496915d089b1e4768c9bf30aadde61b06073d
     permissions:
       contents: write
+      attestations: read
     secrets: inherit
     with:
       scripts_ref: 22d496915d089b1e4768c9bf30aadde61b06073d
