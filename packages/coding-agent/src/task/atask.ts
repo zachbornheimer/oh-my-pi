@@ -18,6 +18,7 @@ const STATE_VERSION = 1;
 const FIRST_GENERATION = 1;
 const DIGEST_LENGTH = 32;
 const inflight = new Map<string, Promise<unknown>>();
+const inflightCwds = new Map<string, string>();
 /** The atask board refuses an outcome longer than this; the stored outcome is a summary, the worker gets the whole text. */
 const ATASK_OUTCOME_MAX_CHARS = 4000;
 const OUTCOME_TRUNCATION_MARK = " [full assignment in the worker instructions]";
@@ -39,6 +40,7 @@ export function boundedAtaskOutcome(assignment: string): string {
 }
 
 export interface AtaskTaskLifecycleState {
+	executionCwd: string;
 	backend: "atask" | "local";
 	status: "running" | "verified" | "blocked";
 	taskId?: string;
@@ -109,6 +111,7 @@ interface Claim {
 }
 
 interface TaskState {
+	executionCwd: string;
 	version: number;
 	sessionId: string;
 	key: string;
@@ -236,12 +239,56 @@ async function acquire(lock: string, options: RunAtaskTaskOptions, state: TaskSt
 	);
 }
 
+export interface AtaskBoardStatus {
+	taskId: string;
+	status: string;
+}
+
+/**
+ * Read a native task's authoritative board status without running its checks or starting a worker.
+ * Undefined when atask is unavailable or cannot answer, so a caller keeps its cached state.
+ */
+export async function readAtaskTaskStatus(
+	taskId: string,
+	cwd: string,
+	project?: string,
+): Promise<AtaskBoardStatus | undefined> {
+	const configuredBinary = process.env.ATASK_BIN || "atask";
+	const binary = $which(configuredBinary);
+	if (!binary) return undefined;
+	try {
+		const result = await runForgeCli(
+			{
+				bin: binary,
+				displayName: "atask",
+				installMessage: `Cannot find atask executable ${binary}`,
+				env: { ...process.env, ATASK_PROJECT: undefined, ATASK_OUTPUT: "json" },
+				timeoutMs: 15_000,
+			},
+			cwd,
+			["--json", ...(project ? ["--project", project] : []), "show", taskId],
+			undefined,
+			true,
+		);
+		const envelope = JSON.parse(result.stdout) as {
+			ok?: boolean;
+			result?: { id?: string; status?: string };
+		};
+		if (result.exitCode !== 0 || envelope.ok !== true || !envelope.result?.status) return undefined;
+		return { taskId: envelope.result.id ?? taskId, status: envelope.result.status };
+	} catch {
+		return undefined;
+	}
+}
+
 export interface AtaskTaskAttachment {
+	executionCwd?: string;
 	backend?: "atask" | "local";
 	localTaskId?: string;
 	phase: "planned" | "running" | "failed" | "complete";
 	taskId?: string;
 	nativeId: string;
+	project?: string;
 }
 
 export async function readAtaskTaskState(
@@ -255,15 +302,96 @@ export async function readAtaskTaskState(
 	return state
 		? {
 				phase: state.phase,
+				executionCwd: state.executionCwd,
 				taskId: state.taskId,
 				nativeId: state.nativeId,
 				backend: state.backend,
 				localTaskId: state.localTaskId,
+				...(state.project ? { project: state.project } : {}),
 			}
 		: undefined;
 }
 
+/** A live atask claim the calling session already holds on its own worktree. */
+export interface CallerAtaskClaim {
+	taskId: string;
+	workspace: string;
+}
+
+/**
+ * The live claim `cwd` resolves to, if any. A spawned worker edits under this claim instead of filing a second
+ * objective, because a second objective's claim cannot be taken from a worktree that already belongs to the first.
+ * `atask show` without an id succeeds only inside an active claim; every failure means there is none to attach to.
+ * Unlike the lifecycle's own calls, this keeps the caller's environment: the claim is resolved as the caller sees it.
+ */
+export async function callerAtaskClaim(cwd: string, signal?: AbortSignal): Promise<CallerAtaskClaim | undefined> {
+	const binary = $which(process.env.ATASK_BIN || "atask");
+	if (!binary) return undefined;
+	let result: Awaited<ReturnType<typeof runForgeCli>>;
+	try {
+		result = await runForgeCli(
+			{
+				bin: binary,
+				displayName: "atask",
+				installMessage: `Cannot find atask executable ${binary}`,
+				env: { ...process.env, ATASK_OUTPUT: "json" },
+				timeoutMs: CLI_TIMEOUT_MS,
+			},
+			cwd,
+			["--json", "show"],
+			signal,
+			true,
+		);
+	} catch (error) {
+		signal?.throwIfAborted();
+		if (error instanceof Error && error.name === "ToolAbortError") throw error;
+		return undefined;
+	}
+	if (result.exitCode !== 0) return undefined;
+	let envelope: { ok?: boolean; result?: TaskView & { attempt?: { workspace?: string; lease_active?: boolean } } };
+	try {
+		envelope = JSON.parse(result.stdout);
+	} catch {
+		return undefined;
+	}
+	const task = envelope.result;
+	if (envelope.ok !== true || !task?.id || task.status !== "claimed" || task.attempt?.lease_active === false) {
+		return undefined;
+	}
+	const workspace = task.attempt?.workspace;
+	if (!workspace && process.env.ATASK_SESSION) return undefined;
+	if (workspace && path.resolve(workspace) !== path.resolve(cwd)) return undefined;
+	return { taskId: task.id, workspace: workspace ?? cwd };
+}
+
+/**
+ * Run a worker inside the caller's claim. The caller keeps the claim, its renewal, `atask log` and `verify complete`;
+ * the worker only edits the claimed worktree, so nothing here claims, renews, releases or verifies.
+ */
+export function runInCallerClaim<T>(
+	options: Pick<RunAtaskTaskOptions, "task" | "signal">,
+	claim: CallerAtaskClaim,
+	body: (assignment: string, workspace: string, taskId: string, workerSignal: AbortSignal) => Promise<T>,
+): Promise<T> {
+	const assignment = prompt.render(taskPrompt, {
+		task: options.task,
+		taskId: claim.taskId,
+		workspace: claim.workspace,
+		attached: true,
+	});
+	return body(assignment, claim.workspace, claim.taskId, options.signal ?? new AbortController().signal);
+}
+
 /** Duplicate stops share this execution. Durable owners must be attached or explicitly recovered. */
+export async function resolveTaskExecutionCwd(cwd: string | undefined, parentCwd: string): Promise<string> {
+	if (cwd === undefined) return path.resolve(parentCwd);
+	if (typeof cwd !== "string" || !cwd.trim() || /^[a-z][a-z0-9+.-]*:\/\//i.test(cwd))
+		throw new Error("Task cwd must be a non-empty local directory, not a URI");
+	const resolved = await fs.realpath(path.resolve(parentCwd, cwd));
+	if (!(await fs.stat(resolved)).isDirectory()) throw new Error(`Task cwd is not a directory: ${resolved}`);
+	return resolved;
+}
+
 export function runAtaskTask<T>(
 	options: RunAtaskTaskOptions,
 	body: (assignment: string, workspace: string, taskId: string, workerSignal: AbortSignal) => Promise<T>,
@@ -272,11 +400,19 @@ export function runAtaskTask<T>(
 		JSON.stringify([process.env.ATASK_DB_URL, process.env.ATASK_DB, options.sessionId, options.key]),
 	);
 	const pending = inflight.get(identity);
-	if (pending) return pending as Promise<T | undefined>;
+	if (pending) {
+		if (inflightCwds.get(identity) !== options.cwd)
+			return Promise.reject(
+				new Error(`Atask execution cwd changed for ${options.key}; restore its original execution basis`),
+			);
+		return pending as Promise<T | undefined>;
+	}
+	inflightCwds.set(identity, options.cwd);
 	const execution = execute(options, identity, body);
 	inflight.set(identity, execution);
 	const settled = () => {
 		inflight.delete(identity);
+		inflightCwds.delete(identity);
 	};
 	void execution.then(settled, settled);
 	return execution;
@@ -305,6 +441,12 @@ async function execute<T>(
 	assertOwnerPrivateDir(directory, "Atask state directory");
 	const statePath = path.join(directory, `${identity}.json`);
 	let state = await readState(statePath);
+	if (state && state.executionCwd !== options.cwd)
+		throw new Error(`Atask execution cwd changed for ${options.key}; restore its original execution basis`);
+	const reportVerification = (state: Omit<AtaskTaskLifecycleState, "executionCwd">) => {
+		const receipt = { ...state, executionCwd: options.cwd };
+		options.onVerification?.(receipt);
+	};
 	const lock = path.join(directory, `${identity}.lock`);
 	await acquire(lock, options, state);
 	let bridge: AtaskCheckBridge | undefined;
@@ -317,7 +459,7 @@ async function execute<T>(
 	};
 	const local = async (reason: string): Promise<T | undefined> => {
 		if (!options.checks && (!options.proof || !options.regression)) {
-			options.onVerification?.({
+			reportVerification({
 				backend: "local",
 				status: "blocked",
 				taskId: state?.taskId ?? options.taskId,
@@ -369,6 +511,7 @@ async function execute<T>(
 		state ??= {
 			version: STATE_VERSION,
 			sessionId: options.sessionId,
+			executionCwd: options.cwd,
 			key: options.key,
 			generation: FIRST_GENERATION,
 			taskId: options.taskId,
@@ -385,7 +528,7 @@ async function execute<T>(
 		state.phase = "running";
 		state.locallyVerified = false;
 		await save();
-		options.onVerification?.({
+		reportVerification({
 			backend: "local",
 			status: "running",
 			taskId: state.taskId,
@@ -411,7 +554,7 @@ async function execute<T>(
 		state.phase = state.taskId ? "failed" : "complete";
 		await save();
 		if (state.taskId) {
-			options.onVerification?.({
+			reportVerification({
 				backend: "local",
 				status: "blocked",
 				taskId: state.taskId,
@@ -420,7 +563,7 @@ async function execute<T>(
 			});
 			throw new AtaskPendingCompletionError(state.taskId, state.localTaskId, reason);
 		}
-		options.onVerification?.({ backend: "local", status: "verified", localTaskId: state.localTaskId, reason });
+		reportVerification({ backend: "local", status: "verified", localTaskId: state.localTaskId, reason });
 		return result;
 	};
 	const cli = async <R>(args: string[], token?: string): Promise<R> => {
@@ -430,7 +573,14 @@ async function execute<T>(
 				bin: binary,
 				displayName: "atask",
 				installMessage: `Cannot find atask executable ${binary}`,
-				env: { ...process.env, ATASK_SESSION: token, ATASK_PROJECT: undefined, ATASK_OUTPUT: "json" },
+				// Interactive claims omit the token. A detached owner must renew its own lease after the UI exits.
+				env: {
+					...process.env,
+					ATASK_RUNTIME_ROOT: undefined,
+					ATASK_SESSION: token,
+					ATASK_PROJECT: undefined,
+					ATASK_OUTPUT: "json",
+				},
 				timeoutMs: CLI_TIMEOUT_MS,
 			},
 			options.cwd,
@@ -498,7 +648,7 @@ async function execute<T>(
 				state.regression = options.regression;
 				state.phase = "complete";
 				await save();
-				options.onVerification?.({ backend: "atask", status: "verified", taskId: state.taskId });
+				reportVerification({ backend: "atask", status: "verified", taskId: state.taskId });
 				return undefined;
 			}
 			if (current) {
@@ -550,7 +700,7 @@ async function execute<T>(
 		}
 		const satisfied = bridge ? (await bridge.check("proof")) && (await bridge.check("regression")) : false;
 		if (!state && !options.taskId && satisfied && binary) {
-			options.onVerification?.({
+			reportVerification({
 				backend: "atask",
 				status: "verified",
 				reason: "Live proof and regression already pass; no objective filed",
@@ -564,7 +714,7 @@ async function execute<T>(
 				);
 			}
 			if (satisfied) {
-				options.onVerification?.({
+				reportVerification({
 					backend: state.backend ?? "atask",
 					status: "verified",
 					taskId: state.taskId,
@@ -587,6 +737,7 @@ async function execute<T>(
 		state ??= {
 			version: STATE_VERSION,
 			sessionId: options.sessionId,
+			executionCwd: options.cwd,
 			key: options.key,
 			generation: FIRST_GENERATION,
 			nativeId: options.nativeId,
@@ -678,7 +829,7 @@ async function execute<T>(
 		}, RENEW_INTERVAL_MS);
 		renewTimer.unref();
 		state.backend = "atask";
-		options.onVerification?.({ backend: "atask", status: "running", taskId });
+		reportVerification({ backend: "atask", status: "running", taskId });
 		const assignment = prompt.render(taskPrompt, {
 			task: options.task,
 			taskId,
@@ -711,7 +862,7 @@ async function execute<T>(
 			throw new Error(`Atask did not confirm completed task ${taskId}`);
 		state.phase = "complete";
 		await save();
-		options.onVerification?.({ backend: "atask", status: "verified", taskId });
+		reportVerification({ backend: "atask", status: "verified", taskId });
 		return result;
 	} catch (caught) {
 		const error = renewError ?? caught;
@@ -724,7 +875,7 @@ async function execute<T>(
 					await save();
 				}
 				if (!(localError instanceof AtaskPendingCompletionError))
-					options.onVerification?.({
+					reportVerification({
 						backend: "local",
 						status: "blocked",
 						taskId: state?.taskId,
@@ -739,7 +890,7 @@ async function execute<T>(
 			await save();
 		}
 		if (!(error instanceof AtaskTaskAttachedError))
-			options.onVerification?.({
+			reportVerification({
 				backend: state?.backend ?? "atask",
 				status: "blocked",
 				taskId: state?.taskId,
