@@ -50,6 +50,7 @@ import {
 	systemPromptHash,
 	wireModelKey,
 	wireToolsHash,
+	Tokenizer,
 } from "@oh-my-pi/pi-agent-core";
 import {
 	type CompactionPreparation,
@@ -59,6 +60,7 @@ import {
 	generateBranchSummary,
 	getMessageFromEntry,
 	messageEstimateVersion,
+	promptBudgetTokens,
 } from "@oh-my-pi/pi-agent-core/compaction";
 import type {
 	AnthropicFallbackCreditHandle,
@@ -286,7 +288,7 @@ import { getMnemopiSessionState, type MnemopiSessionState, setMnemopiSessionStat
 import { MAGIC_KEYWORDS, type MagicKeywordContext, type MagicKeywordId } from "../modes/magic-keywords";
 import { containsMagicKeyword } from "./magic-keywords";
 import { parseTurnBudget } from "../modes/turn-budget";
-import { computeNonMessageTokens, type SystemPromptSources } from "./context-usage";
+import { computeNonMessageTokens, type SystemPromptSources, estimateContextToolSchemaTokens } from "./context-usage";
 import { type PlanApprovalDetails, resolveApprovedPlan } from "../plan-mode/approved-plan";
 import { listPlanFiles, readPlanFile, resolvePlanFilePath } from "../plan-mode/plan-files";
 import { loadOverallPlanReference } from "../plan-mode/plan-handoff";
@@ -334,6 +336,7 @@ import {
 	newSessionThinkingLevel,
 	parseConfiguredThinkingLevel,
 	shouldDisableReasoning,
+	toReasoningEffort,
 } from "../thinking/levels";
 import { type ConfiguredThinkingLevel } from "../utils/render-utils";
 import { isAttachmentOnlyTitleInput, isLowSignalTitleInput } from "../tiny/text";
@@ -851,6 +854,8 @@ import {
 	cfgToolsApproval,
 } from "../tools/settings";
 import { cfgTtsrJudge } from "../export/ttsr-settings";
+import { openAIResponsesReplaysNativeHistory } from "@oh-my-pi/pi-ai/providers/openai-responses-state";
+import { resolveModelCompactionSettings } from "./model-compaction-threshold";
 
 /** Advisor settings whose edit toggles or rebuilds a running advisor. */
 const cfgAdvisorRuntimeInputs = combine({
@@ -5177,7 +5182,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			for (const { spec, result, blockedAtTurn } of this.#nativeTasks.values()) {
 				if (result.status !== "running" && result.status !== "blocked") continue;
 				// The host could not run the check at all, and one turn must not re-run the same failing check twice.
-				if (result.status === "blocked" && (result.blocker?.includes("unavailable") || blockedAtTurn === this.#turnIndex)) continue;
+				if (
+					result.status === "blocked" &&
+					(result.blocker?.includes("unavailable") || blockedAtTurn === this.#turnIndex)
+				)
+					continue;
 				if (result.jobId && this.#asyncJobManager?.getJob(result.jobId)?.status === "running") continue;
 				await this.task(spec, { refresh: false });
 				if (epoch !== this.#asyncDeliveryEpoch || this.#isDisposed) return;
@@ -7953,6 +7962,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return this.#readStopObligationState().records;
 	}
 
+	/** `/obligations`: what is still owed plus what settled this session. Display only; no model reads it. */
+	get stopObligationState(): StopObligationState {
+		return this.#readStopObligationState();
+	}
+
 	/**
 	 * Cancel obligations on the user's explicit instruction (the `/obligations cancel` command). The issuing
 	 * hook hears of it on its next stop as `cancelled_obligations`. Never reachable from a model tool call.
@@ -8005,10 +8019,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			return false;
 		}
 		const generation = this.#promptGeneration;
-		if (!this.#nativeTaskStopRecheck) {
-			for (const { spec, result } of this.#nativeTasks.values()) {
-				if (result.status === "blocked") await this.task(spec);
-			}
+		// Automatic stops observe the board, never retry a failed assignment. Its owner requests recovery explicitly.
+		for (const { spec, result } of this.#nativeTasks.values()) {
+			if (result.status !== "blocked") continue;
+			await this.task(spec, { refresh: false });
 		}
 		const runner = this.#extensionRunner;
 		const outcome = await settleStopPass({
@@ -8096,7 +8110,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.#resetSessionStopContinuationState();
 			return false;
 		}
-		if (result?.decision !== "block" && this.#sessionStopContinuationCount >= SESSION_STOP_CONTINUATION_CAP) {
+		// Hard `block` counts toward the same cap as advisory continuation. A hook
+		// that keeps blocking used to restart forever; eight continuations is the limit.
+		if (this.#sessionStopContinuationCount >= SESSION_STOP_CONTINUATION_CAP) {
 			logger.warn("session_stop continuation cap reached", {
 				providerSessionId: this.sessionId,
 				cap: SESSION_STOP_CONTINUATION_CAP,
@@ -8104,7 +8120,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.#resetSessionStopContinuationState();
 			return false;
 		}
-		if (result?.decision !== "block") this.#sessionStopContinuationCount++;
+		this.#sessionStopContinuationCount++;
 		this.#sessionStopHookActive = true;
 		this.#queueHiddenNextTurnMessage(
 			{
@@ -9785,7 +9801,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	retryFallbackPrimary(): Model | undefined {
 		return this.#recovery.retryFallbackPrimary();
 	}
-
 	/** Selector the active retry fallback replaced, when one is armed. */
 	get activeRetryFallbackOriginalSelector(): string | undefined {
 		return this.#recovery.activeRetryFallbackOriginalSelector;
@@ -11790,6 +11805,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// A user turn owns the next decision; drop a queued forced choice from
 		// a reminder continuation this prompt just preempted.
 		this.#toolChoiceQueue.removeByLabel("plan-mode-decision");
+		// A new human prompt starts a fresh session_stop chain, including after the
+		// continuation cap stopped the previous one.
+		this.#resetSessionStopContinuationState();
 	}
 
 	async #prompt(text: string, options?: PromptOptions): Promise<boolean> {
@@ -13238,7 +13256,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			openPlanReview: async () => false,
 			resolveToolApproval: () => false,
 			getPendingToolApprovals: () => [],
-			task: spec => this.task(spec),
+			task: (spec, options) => this.task(spec, options),
 			getContextUsage: () => this.getContextUsage(),
 			getContextBreakdown: () => computeSessionContextBreakdownWithSavings(this),
 			getAsyncJobSnapshot: () => this.getAsyncJobSnapshot(),
@@ -18003,9 +18021,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				throw new Error(`${field} must be a positive safe integer.`);
 			}
 		}
-		const cappedBudgetThinking =
-			args.maxTokens !== undefined &&
-			(model.thinking?.mode === "budget" || model.thinking?.mode === "anthropic-budget-effort");
 		const maxTokensRejection = args.maxTokens !== undefined ? ephemeralMaxTokensRejection(model) : undefined;
 		if (maxTokensRejection) {
 			throw new Error(
@@ -18048,62 +18063,89 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			args.conversationKey,
 			reminder,
 		);
-		const llmMessages = await this.convertMessagesToLlm(snapshot, args.signal, model);
 		assertEphemeralTurnReady();
-		const buildSide = () => this.agent.buildSideRequestContext(llmMessages, undefined, args.signal);
-		const builtContext = await (this.#imageDescriptions?.sideRequest(buildSide) ?? buildSide());
-		// `AssistantMessageEventStream` has no iterator-return cancellation hook, so
-		// throwing out of the consumer loop below (a rejected `onTextDelta` delivery,
-		// an `error` event) would leave the transport streaming: still burning
-		// inference and queueing output nobody reads. Abort the request ourselves when
-		// we stop consuming it, without touching the caller's signal.
-		const streamAbort = new AbortController();
 		const sideSessionId = args.conversationKey
 			? `${cacheSessionId}:side:conversation:${args.conversationKey}`
 			: `${cacheSessionId}:side:${Snowflake.next()}`;
-		// Serialized BTW follow-ups reuse a topic-specific lineage; standalone side
-		// requests retain their unique request lineage.
-		const { context: sideContext, options } = this.prepareConversationRequest(
+		let streamAbort = new AbortController();
+		let route: { model: Model; thinkingLevel: ThinkingLevel | undefined; pinnedRole?: string } = {
 			model,
-			builtContext,
-			this.sideRequestOptions(model, sideSessionId, {
+			thinkingLevel: this.thinkingLevel,
+		};
+		const tried = new Set<string>();
+		const roundMessages: Message[] = [];
+		const rawRequests = new Map<string, Promise<{ context: Context; toolHistory: boolean }>>();
+		const rawRequestFor = (requestModel: Model) => {
+			const key = formatModelStringWithRouting(requestModel);
+			let cached = rawRequests.get(key);
+			if (!cached) {
+				cached = (async () => {
+					assertEphemeralTurnReady();
+					return this.#buildEphemeralRequest(snapshot, requestModel, args);
+				})();
+				rawRequests.set(key, cached);
+			}
+			return cached;
+		};
+		const sideOptionsFor = (currentRoute: typeof route) =>
+			this.sideRequestOptions(currentRoute.model, sideSessionId, {
+				reasoning: toReasoningEffort(currentRoute.thinkingLevel),
 				minimizeEffort: args.minimizeEffort,
 				// Budget-thinking transports can raise explicit caps to make room for their
 				// default thinking budget. A side turn's cap is a hard resource boundary.
-				disableReasoning: this.agent.state.disableReasoning || cappedBudgetThinking,
+				disableReasoning:
+					this.agent.state.disableReasoning ||
+					shouldDisableReasoning(currentRoute.thinkingLevel) ||
+					(args.maxTokens !== undefined &&
+						(currentRoute.model.thinking?.mode === "budget" ||
+							currentRoute.model.thinking?.mode === "anthropic-budget-effort")),
 				maxTokens: args.maxTokens,
 				signal: args.signal ? AbortSignal.any([args.signal, streamAbort.signal]) : streamAbort.signal,
-			}),
-		);
-		const toolHistory = sideContext.messages.some(
-			message =>
-				message.role === "toolResult" ||
-				(message.role === "assistant" &&
-					Array.isArray(message.content) &&
-					message.content.some(block => block.type === "toolCall")),
-		);
+			});
+		const prepareRouteRequest = async (currentRoute: typeof route) => {
+			const raw = await rawRequestFor(currentRoute.model);
+			const withRounds =
+				roundMessages.length > 0
+					? { ...raw.context, messages: [...raw.context.messages, ...roundMessages] }
+					: raw.context;
+			const prepared = this.prepareConversationRequest(currentRoute.model, withRounds, sideOptionsFor(currentRoute));
+			// Apply after context transforms, without mutating a potentially shared context.
+			const context = obfuscateProviderContext(
+				this.#obfuscator,
+				args.tools === false ? { ...prepared.context, tools: [] } : prepared.context,
+			);
+			return { context, options: prepared.options, toolHistory: raw.toolHistory };
+		};
+		const initialRequest = await prepareRouteRequest(route);
+		assertEphemeralTurnReady();
+		const toolHistory = initialRequest.toolHistory;
 		if (args.tools === false && requiresToolFreeHistoryForToolOptOut(model) && toolHistory) {
 			throw new Error(
 				`Model ${modelDescription} cannot support tools: false with historical tool calls. Omit tools: false or start from tool-free history.`,
 			);
 		}
-		// Apply after context transforms, without mutating a potentially shared context.
-		let context = obfuscateProviderContext(
-			this.#obfuscator,
-			args.tools === false ? { ...sideContext, tools: [] } : sideContext,
-		);
 		if (
 			args.maxContextBytes !== undefined &&
-			Buffer.byteLength(JSON.stringify(context), "utf8") > args.maxContextBytes
+			Buffer.byteLength(JSON.stringify(initialRequest.context), "utf8") > args.maxContextBytes
 		) {
 			throw new Error(`Ephemeral turn context exceeds the configured ${args.maxContextBytes}-byte limit.`);
 		}
-
-		if (args.tools === false) options.toolChoice = "none";
-
+		// Eligibility judges the frozen side request, not the live parent context:
+		// the parent's messages and provider usage do not describe what this turn sends.
+		const fitsFrozenSideContext = async (candidate: Model): Promise<boolean> => {
+			const request = await prepareRouteRequest({ model: candidate, thinkingLevel: route.thinkingLevel });
+			if (
+				args.maxContextBytes !== undefined &&
+				Buffer.byteLength(JSON.stringify(request.context), "utf8") > args.maxContextBytes
+			) {
+				return false;
+			}
+			return this.#frozenSideContextFitsModel(candidate, request.context);
+		};
 		let providerReplyText = "";
 		let emittedReplyText = "";
 		let assistantMessage: AssistantMessage | undefined;
+		let context = initialRequest.context;
 		// Reported where the provider settles the request, before any later step can throw it away.
 		const reportUsage = (message: AssistantMessage) => {
 			try {
@@ -18114,50 +18156,122 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				});
 			}
 		};
+		const acceptsSideModel = (candidate: Model): boolean =>
+			!(args.maxTokens !== undefined && ephemeralMaxTokensRejection(candidate)) &&
+			!(
+				args.tools === false &&
+				(requiresNativeTools(candidate) || (toolHistory && requiresToolFreeHistoryForToolOptOut(candidate)))
+			);
 		assertEphemeralTurnReady();
 		// A fresh slate per turn: its tool session, not main's, keeps what the calls record.
 		const slate = toolRounds > 0 ? this.#sideTools?.create(new Set(toolNames)) : undefined;
 		const sideTools = new Map(slate?.tools.map(tool => [tool.name, tool]));
-		const roundMessages: Message[] = [];
 		try {
 			for (let round = 0; ; round++) {
 				// Rounds read as one reply: what the model wrote before its calls, then after them.
 				if (round > 0 && providerReplyText && !providerReplyText.endsWith("\n\n")) providerReplyText += "\n\n";
 				let roundMessage: AssistantMessage | undefined;
-				const source = await this.#sideStreamFn(model, context, options);
-				const stream = obfuscateProviderStream(this.#obfuscator, source);
-				for await (const event of stream) {
-					if (event.type === "text_delta") {
-						providerReplyText += event.delta;
-						if (args.onTextDelta) {
-							const readyText = this.#obfuscator?.hasSecrets()
-								? stripPendingSecretPlaceholderSuffix(providerReplyText)
-								: providerReplyText;
-							if (readyText.length > emittedReplyText.length) {
-								const delta = readyText.slice(emittedReplyText.length);
-								emittedReplyText = readyText;
-								await args.onTextDelta(delta);
+				while (!roundMessage) {
+					assertEphemeralTurnReady();
+					tried.add(formatModelStringWithRouting(route.model));
+					const request = await prepareRouteRequest(route);
+					context = request.context;
+					assertEphemeralTurnReady();
+					const options = request.options;
+					if (args.tools === false) options.toolChoice = "none";
+					let failure: AssistantMessage | undefined;
+					let consumerFailed = false;
+					try {
+						const source = await this.#sideStreamFn(route.model, context, options);
+						const stream = obfuscateProviderStream(this.#obfuscator, source);
+						for await (const event of stream) {
+							if (event.type === "text_delta") {
+								providerReplyText += event.delta;
+								if (args.onTextDelta) {
+									const readyText = this.#obfuscator?.hasSecrets()
+										? stripPendingSecretPlaceholderSuffix(providerReplyText)
+										: providerReplyText;
+									if (readyText.length > emittedReplyText.length) {
+										const delta = readyText.slice(emittedReplyText.length);
+										emittedReplyText = readyText;
+										try {
+											await args.onTextDelta(delta);
+										} catch (error) {
+											consumerFailed = true;
+											throw error;
+										}
+									}
+								}
+								continue;
+							}
+							if (event.type === "done") {
+								// A well-formed provider "done" event carries `content: AssistantContentBlock[]`,
+								// but a proxy/wrapper (custom extension providers, gateway-wrapped OAuth streams,
+								// see #4323) can hand back a message whose `content` was dropped or replaced with
+								// `undefined`. Downstream `.content.filter` at the sanitize step below would then
+								// crash the recap turn with `TypeError: undefined is not an object (evaluating
+								// 'H.content.filter')`. Normalize to `[]` so the recap surfaces an empty reply
+								// instead of turning a malformed side-channel response into a session-mute crash.
+								const rawContent = Array.isArray(event.message.content) ? event.message.content : [];
+								roundMessage = { ...event.message, content: rawContent };
+								reportUsage(roundMessage);
+								break;
+							}
+							if (event.type === "error") {
+								reportUsage(event.error);
+								failure = event.error;
+								break;
 							}
 						}
-						continue;
+					} catch (error) {
+						// A rejected consumer delivery is the caller's failure, not the provider's:
+						// surface it unchanged and never replay the turn.
+						if (consumerFailed) {
+							streamAbort.abort();
+							throw error;
+						}
+						// An abort or user interrupt stays a cancellation, never a fallback trigger.
+						const errorId = AIError.classify(error);
+						if (
+							args.signal?.aborted ||
+							AIError.is(errorId, AIError.Flag.Abort) ||
+							AIError.is(errorId, AIError.Flag.UserInterrupt)
+						) {
+							streamAbort.abort();
+							throw error;
+						}
+						// A terminal failure need not close a custom provider's iterator; release
+						// the transport before judging fallback eligibility.
+						streamAbort.abort();
+						// A transport can reject instead of resolving an `error` event
+						// (`EventStream.fail` on credential/upstream failures). Normalize it to
+						// the same failure shape so fallback eligibility covers both paths.
+						// No usage reporter runs for a thrown attempt (there is no settled reply
+						// to account) and the normalization carries zero usage, so a fallback
+						// attempt cannot double-count quota.
+						failure = this.#providerFailureMessage(route.model, error);
 					}
-					if (event.type === "done") {
-						// A well-formed provider "done" event carries `content: AssistantContentBlock[]`,
-						// but a proxy/wrapper (custom extension providers, gateway-wrapped OAuth streams,
-						// see #4323) can hand back a message whose `content` was dropped or replaced with
-						// `undefined`. Downstream `.content.filter` at the sanitize step below would then
-						// crash the recap turn with `TypeError: undefined is not an object (evaluating
-						// 'H.content.filter')`. Normalize to `[]` so the recap surfaces an empty reply
-						// instead of turning a malformed side-channel response into a session-mute crash.
-						const rawContent = Array.isArray(event.message.content) ? event.message.content : [];
-						roundMessage = { ...event.message, content: rawContent };
-						reportUsage(roundMessage);
-						break;
-					}
-					if (event.type === "error") {
-						reportUsage(event.error);
-						throw new Error(event.error.errorMessage || "Ephemeral turn failed");
-					}
+					if (!failure) break;
+					// A terminal error event need not close a custom provider's iterator.
+					streamAbort.abort();
+					streamAbort = new AbortController();
+					// Never append a second answer after text has already reached the panel.
+					const next =
+						!providerReplyText &&
+						(await this.#recovery.nextSideRequestFallback(
+							failure,
+							route,
+							tried,
+							args.signal,
+							acceptsSideModel,
+							fitsFrozenSideContext,
+						));
+					assertEphemeralTurnReady();
+					if (!next)
+						throw new Error(
+							`${failure.errorMessage || "Ephemeral turn failed"}. No eligible fallback remains; retry /btw or check retry.fallbackChains and provider credentials.`,
+						);
+					route = next;
 				}
 				assistantMessage = roundMessage;
 				if (!roundMessage || !slate || round > toolRounds) break;
@@ -18172,7 +18286,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				const results = await Promise.all(
 					calls.map((call, index) =>
 						round < toolRounds
-							? this.#runSideTool(call, sideTools, model, streamAbort, args.signal, {
+							? this.#runSideTool(call, sideTools, route.model, streamAbort, args.signal, {
 									batchId: batch.batchId,
 									index,
 									total: batch.total,
@@ -18183,10 +18297,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				);
 				roundMessages.push(roundMessage, ...results);
 				assertEphemeralTurnReady();
-				context = obfuscateProviderContext(this.#obfuscator, {
-					...sideContext,
-					messages: [...sideContext.messages, ...roundMessages],
-				});
 			}
 		} catch (error) {
 			streamAbort.abort();
@@ -18257,6 +18367,89 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		} catch (error) {
 			return sideToolResult(call, toError(error).message);
 		}
+	}
+
+	/**
+	 * Build the raw provider context for one side-turn route from the captured
+	 * snapshot. The snapshot is the original AgentMessage list, so per-model
+	 * conversion (snapcompact reasoning/image views) and the shared context
+	 * transforms are applied to it, never to context converted for another model.
+	 */
+	async #buildEphemeralRequest(
+		snapshot: AgentMessage[],
+		requestModel: Model,
+		args: EphemeralTurnOptions,
+	): Promise<{ context: Context; toolHistory: boolean }> {
+		const llmMessages = await this.convertMessagesToLlm(snapshot, args.signal, requestModel);
+		const buildSide = () => this.agent.buildSideRequestContext(llmMessages, undefined, args.signal);
+		const sideContext = await (this.#imageDescriptions?.sideRequest(buildSide) ?? buildSide());
+		const toolHistory = sideContext.messages.some(
+			message =>
+				message.role === "toolResult" ||
+				(message.role === "assistant" &&
+					Array.isArray(message.content) &&
+					message.content.some(block => block.type === "toolCall")),
+		);
+		return { context: sideContext, toolHistory };
+	}
+
+	/**
+	 * Whether the frozen side request fits `model`'s usable window. Counts the
+	 * exact system prompt, tool schemas and messages this route would send, read
+	 * through `model`'s tokenizer, against the same reserve policy compaction
+	 * uses (`promptBudgetTokens`). The live parent context and its provider
+	 * usage describe a different request and must not decide this.
+	 */
+	#frozenSideContextFitsModel(model: Model, context: Context): boolean {
+		const contextWindow = model.contextWindow ?? 0;
+		if (contextWindow <= 0) return true;
+		const budget = promptBudgetTokens(contextWindow, resolveModelCompactionSettings(this.settings, model));
+		const tokenizerOptions = {
+			nativeHistoryReplay: openAIResponsesReplaysNativeHistory(model, this.#providerSessionState),
+		};
+		const tokenizer = this.agent.tokenizer.countsAlike(model, tokenizerOptions)
+			? this.agent.tokenizer
+			: new Tokenizer(model, tokenizerOptions);
+		const nonMessageTokens =
+			tokenizer.countTokens(context.systemPrompt ?? []) +
+			estimateContextToolSchemaTokens(context.tools ?? [], tokenizer, model, {
+				sourceRevision: this.settings.revision,
+				pruneDescriptions: this.agent.prunesToolDescriptions?.(model) === true,
+			});
+		const messageTokens = tokenizer.countMessages(context.messages, { excludeEncryptedReasoning: true });
+		return nonMessageTokens + messageTokens <= budget;
+	}
+
+	/** A thrown provider failure in the shape `nextSideRequestFallback` classifies. */
+	#providerFailureMessage(model: Model, error: unknown): AssistantMessage {
+		const carriedMessage = (error as { errorMessage?: unknown } | null)?.errorMessage;
+		const errorMessage =
+			typeof carriedMessage === "string" && carriedMessage.length > 0
+				? carriedMessage
+				: error instanceof Error
+					? error.message
+					: String(error);
+		const errorStatus = AIError.status(error);
+		return {
+			role: "assistant",
+			content: [],
+			errorMessage,
+			...(errorStatus !== undefined ? { errorStatus } : {}),
+			errorId: AIError.classify(error),
+			api: model.api,
+			provider: model.provider,
+			model: model.id,
+			usage: {
+				input: 0,
+				output: 0,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: 0,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+			},
+			stopReason: "error",
+			timestamp: Date.now(),
+		};
 	}
 
 	#prepareSideHistory(history: readonly Message[]): Promise<AgentMessage[]> {
@@ -18751,6 +18944,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			if (previousSessionState.sessionId !== this.sessionManager.getSessionId()) {
 				this.#notifySessionChangeCallbacks();
 			}
+			if (switchingToDifferentSession) this.sessionManager.appendHostEvent("resume", "command");
 			generationSettled.resolve();
 			this.#sessionGenerationSettled = previousSessionGenerationSettled;
 			if (modelFallbackWarning) {
