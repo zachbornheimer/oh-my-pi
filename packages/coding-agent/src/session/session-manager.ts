@@ -1734,9 +1734,10 @@ export class SessionManager {
 	 * `#sessionFile` when `error` reports that it changed since this manager
 	 * last wrote it, which the caller can recover from; `undefined` reports the
 	 * conflict as before. A fresh file that already exists is never recovered,
-	 * so a colliding sibling cannot move again. Backends that defer sync
-	 * publishes also report as before: there a conflict can be this manager
-	 * racing its own unconfirmed publish, not another writer.
+	 * so a colliding sibling cannot move again. On a backend that defers sync
+	 * publishes a conflict can also be this manager racing its own unconfirmed
+	 * publish; {@link #recoverFromWriteConflict} settles those publishes before
+	 * it reads the stored body, so what it finds is the store's truth either way.
 	 */
 	#conflictedSessionFile(error: unknown): string | undefined {
 		const sessionFile = this.#sessionFile;
@@ -1747,8 +1748,7 @@ export class SessionManager {
 			path.resolve(error.path) !== path.resolve(sessionFile) ||
 			!this.#persist ||
 			this.#released ||
-			this.#sessionFileRelocating ||
-			this.#storage.defersSyncPublish
+			this.#sessionFileRelocating
 		) {
 			return undefined;
 		}
@@ -1831,6 +1831,12 @@ export class SessionManager {
 		if (!contested) return undefined;
 		if (recoveries >= MAX_WRITE_CONFLICT_RECOVERIES) return this.#moveOffSessionFile("contested");
 		const epoch = this.#diskEpoch;
+		// Only the store's settled body tells another writer's entries from our own queued ones.
+		try {
+			await this.#storage.confirmWrites?.(contested);
+		} catch {
+			// A rejected publish of ours is already latched; the read below still shows the stored body.
+		}
 		let content: string;
 		try {
 			content = await this.#storage.readText(contested);
