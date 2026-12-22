@@ -3,7 +3,6 @@ import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
 import { RedisSessionStorage } from "@oh-my-pi/pi-coding-agent/session/redis-session-storage";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { SessionWriteConflictError } from "@oh-my-pi/pi-coding-agent/session/session-storage";
 import { createFakeRedis } from "../helpers/session-dirs-2";
 
 // `path.resolve` makes the virtual dirs absolute on every platform: on Windows
@@ -72,7 +71,7 @@ describe("SessionManager + RedisSessionStorage", () => {
 		await reopened.close();
 	});
 
-	it("rejects a stale rewrite after another Redis storage appends", async () => {
+	it("keeps another Redis storage's entries when a stale rewrite meets them", async () => {
 		const { redis, storage, sessionDir } = await setup("shared");
 		const { manager: first, sessionFile } = await createOnDisk(storage, sessionDir);
 
@@ -81,8 +80,12 @@ describe("SessionManager + RedisSessionStorage", () => {
 		second.appendMessage({ role: "user", content: "durable Redis peer turn", timestamp: Date.now() });
 		await second.close();
 
-		await expect(first.rewriteEntries()).rejects.toBeInstanceOf(SessionWriteConflictError);
-		expect(redis.strings.get(`omp:sessions:file:${sessionFile}`)).toContain("durable Redis peer turn");
+		first.appendMessage({ role: "user", content: "primary session turn", timestamp: Date.now() });
+		await first.rewriteEntries();
+		await first.close();
+		const stored = redis.strings.get(`omp:sessions:file:${sessionFile}`);
+		expect(stored).toContain("durable Redis peer turn");
+		expect(stored).toContain("primary session turn");
 	});
 
 	it("does not count a session as resumable while its Redis removal is in flight", async () => {
