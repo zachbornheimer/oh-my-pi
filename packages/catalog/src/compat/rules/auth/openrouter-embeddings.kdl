@@ -1,0 +1,8 @@
+auth "openrouter-embeddings" {
+	name "OpenRouter Embeddings"
+	login "api-key" {
+		auth-url "https://openrouter.ai/settings/keys"
+		instructions "Create an OpenRouter API key restricted to embedding models by an Embeddings Only guardrail. It uses a separate quota from the chat key."
+		prompt "Paste your embeddings-only OpenRouter key" placeholder="sk-or-..."
+	}
+}
