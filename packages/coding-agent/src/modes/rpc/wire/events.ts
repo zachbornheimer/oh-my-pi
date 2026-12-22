@@ -187,7 +187,16 @@ export const eventDefs = {
 		"The todo list was committed outside the native `todo` tool result path: a `todo` call inside an eval cell or through Cursor todo sync, or `/todo` and `set_todos`. A direct `todo` call reports its list in its tool result.",
 	),
 	IrcMessageEvent: { type: "'irc_message'", message: "CustomMessage" },
-	NoticeEvent: { type: "'notice'", level: "NotifyType", message: "string", "source?": "string" },
+	NoticeEvent: {
+		type: "'notice'",
+		level: "NotifyType",
+		message: "string",
+		"source?": "string",
+		"persistentKey?": doc(
+			"string",
+			"Retained UI notice identity; an empty message clears only this key. Replayed when a mode subscribes.",
+		),
+	},
 	ThinkingLevelChangedEvent: doc(
 		{
 			type: "'thinking_level_changed'",
