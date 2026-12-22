@@ -3954,6 +3954,20 @@ fn bang_stage(unit: &Unit, entry: u32) -> Option<BangStage> {
 			return Some(BangStage::Pipeline);
 		}
 	}
+	// `( … ) &`: the job forks the subshell its body is, and the
+	// subshell decides the job's pid in its place
+	// ([`hand_subshell_bang`]).
+	let mut at = entry;
+	while matches!(code(at), Some(Opcode::Not | Opcode::TimeStart)) {
+		at += 1;
+	}
+	if code(at) == Some(Opcode::Enter)
+		&& let Some(op) = unit.ops.get(at as usize + 1)
+		&& op.code == Opcode::Spawn
+		&& unit.spawns.get(op.a as usize).is_some_and(|s| s.kind == SpawnKind::Subshell)
+	{
+		return Some(BangStage::Subshell);
+	}
 	let group = [Opcode::Enter, Opcode::Exec, Opcode::Leave, Opcode::SubExit]
 		.iter()
 		.zip(entry..)
@@ -3971,6 +3985,30 @@ fn bang_stage(unit: &Unit, entry: u32) -> Option<BangStage> {
 	(group && exec).then_some(BangStage::Exec)
 }
 
+/// The subshell a job's body forks (`( … ) &`) decides the job's pid in its
+/// place ([`BangStage::Subshell`]): its own body is judged as a job body of
+/// its own would be, and the decision passes to the body's subshell when it
+/// forks one. A body that is not one program settles the job on its virtual
+/// pid at once.
+fn hand_subshell_bang(k: &mut Kernel, job_vproc: Vpid, subshell: Vpid, unit: &Unit, entry: u32) {
+	let Some(i) = k
+		.bangs
+		.iter()
+		.position(|b| b.vproc == job_vproc && b.stage == BangStage::Subshell)
+	else {
+		return;
+	};
+	match bang_stage(unit, entry) {
+		Some(stage) => {
+			let bang = &mut k.bangs[i];
+			bang.vproc = subshell;
+			bang.stage = stage;
+		},
+		None => k.settle_bang(job_vproc, None),
+	}
+}
+
+/// The pipeline a background job's body is ([`BangStage::Pipeline`])
 /// The pipeline a background job's body is ([`BangStage::Pipeline`])
 /// started `stages` (`(vproc, entry)`; the last one a child, or the job's
 /// own vproc under `lastpipe`): its last stage decides the job's pid as a
@@ -4040,7 +4078,12 @@ fn spawn(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>, unit: &Arc<Unit>, op: 
 				.bangs
 				.iter()
 				.any(|b| b.vproc == vp.vpid && b.stage == BangStage::Pipeline);
-		if !k.bangs.is_empty() && !own_pipeline {
+		let handing_off = info.kind == SpawnKind::Subshell
+			&& k
+				.bangs
+				.iter()
+				.any(|b| b.vproc == vp.vpid && b.stage == BangStage::Subshell);
+		if !k.bangs.is_empty() && !own_pipeline && !handing_off {
 			k.settle_bang(vp.vpid, None);
 		}
 		let mut children = Vec::with_capacity(info.stages.len());
@@ -4084,6 +4127,8 @@ fn spawn(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>, unit: &Arc<Unit>, op: 
 				k.spawned.push(Box::new(child));
 				if info.kind == SpawnKind::Background {
 					vp.last_bg = LastBg::new(vpid);
+				if info.kind == SpawnKind::Background {
+					vp.last_bg = LastBg::new(vpid);
 					// Known by its program's OS pid if the first command it runs
 					// spawns it (bash's subshell `exec`s a lone simple command):
 					// readers of the pid wait for that decision.
@@ -4103,6 +4148,9 @@ fn spawn(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>, unit: &Arc<Unit>, op: 
 					k.emit_op(cx, vp, op.node, EventData::Background { job, pid: vpid });
 					vp.status = 0;
 					return Flow::Jump(info.end);
+				}
+				if info.kind == SpawnKind::Subshell {
+					hand_subshell_bang(k, vp.vpid, vpid, unit, info.stages[0].entry);
 				}
 				k.emit_op(cx, vp, op.node, EventData::Subshell { child: vpid });
 			},
