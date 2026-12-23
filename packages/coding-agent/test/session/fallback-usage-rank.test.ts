@@ -1,40 +1,55 @@
 import { describe, expect, it } from "bun:test";
-import { orderBySpareRunway } from "../../src/session/fallback-usage-rank";
+import { orderByPacePass } from "../../src/session/fallback-usage-rank";
 
-const entry = (candidate: string, spareRunwayHours: number | undefined, paidRoute = false) => ({
+const entry = (candidate: string, daysAheadOfPace: number | undefined, paidRoute = false) => ({
 	candidate,
 	paidRoute,
-	spareRunwayHours,
+	daysAheadOfPace,
 });
 
-describe("orderBySpareRunway", () => {
-	it("puts the subscription with the most spare runway first", () => {
-		const order = orderBySpareRunway([entry("short", 10), entry("long", 200), entry("middle", 80)]);
-		expect(order).toEqual(["long", "middle", "short"]);
-	});
-
-	it("keeps chain order between equal runways", () => {
-		expect(orderBySpareRunway([entry("a", 50), entry("b", 50)])).toEqual(["a", "b"]);
-	});
-
-	it("ranks an unbounded runway above any finite one", () => {
-		expect(orderBySpareRunway([entry("busy", 500), entry("idle", Number.POSITIVE_INFINITY)])).toEqual([
-			"idle",
-			"busy",
+describe("orderByPacePass", () => {
+	it("walks subscriptions within their paced ceiling in chain order", () => {
+		expect(orderByPacePass([entry("gw", 0), entry("direct", 0), entry("other", 0)])).toEqual([
+			"gw",
+			"direct",
+			"other",
 		]);
 	});
 
-	it("tries entries with no measured runway after measured ones, in chain order", () => {
-		expect(
-			orderBySpareRunway([entry("blind", undefined), entry("measured", 5), entry("also-blind", undefined)]),
-		).toEqual(["measured", "blind", "also-blind"]);
+	it("treats an unmeasured window as within pace, in chain order", () => {
+		expect(orderByPacePass([entry("blind", undefined), entry("measured", 0), entry("also-blind", undefined)])).toEqual([
+			"blind",
+			"measured",
+			"also-blind",
+		]);
 	});
 
-	it("tries a paid route last even when it is listed first or has the larger runway", () => {
-		expect(orderBySpareRunway([entry("paid", 900, true), entry("sub", 1), entry("blind", undefined)])).toEqual([
+	it("tries an entry one paced day ahead only after every entry within pace", () => {
+		expect(orderByPacePass([entry("first", 1), entry("second", 0), entry("third", 0)])).toEqual([
+			"second",
+			"third",
+			"first",
+		]);
+	});
+
+	it("relaxes the ceiling a day at a time, re-walking the chain in written order each pass", () => {
+		expect(
+			orderByPacePass([entry("a", 2), entry("b", 1), entry("c", 2), entry("d", 1), entry("e", 0)]),
+		).toEqual(["e", "b", "d", "a", "c"]);
+	});
+
+	it("tries every paid route after every subscription, however far ahead of pace", () => {
+		expect(orderByPacePass([entry("paid", 0, true), entry("far-ahead", 6), entry("sub", 0)])).toEqual([
 			"sub",
-			"blind",
+			"far-ahead",
 			"paid",
+		]);
+	});
+
+	it("keeps chain order among paid routes", () => {
+		expect(orderByPacePass([entry("paid-a", 0, true), entry("paid-b", undefined, true)])).toEqual([
+			"paid-a",
+			"paid-b",
 		]);
 	});
 });

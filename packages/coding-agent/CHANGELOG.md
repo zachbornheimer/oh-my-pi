@@ -20,7 +20,7 @@
 
 ### Changed
 
-- `/usage` shows quota pace, runway, and session paid-route spend. Usage-aware fallback prefers subscription accounts with spare runway before pay-per-token routes.
+- `/usage` shows quota pace, runway, and session paid-route spend. Usage-aware fallback walks the chain in written order: subscriptions within their paced ceiling first, then each later pass raises the ceiling one day and re-walks the chain, and pay-per-token routes come after every subscription pass.
 
 - The agent no longer declines work beyond the literal ask as speculative or out of scope, and removes old aliases and shims only when replacing or renaming existing code; it still avoids defensive code for states that cannot occur.
 - `/resume` shows compact results with size, age, and highlighted matching passages. Tab keeps your search and groups sessions under their folders from the first results.

@@ -88,7 +88,7 @@ import {
 	type RetryFallbackCause,
 } from "./retry-fallback-reason";
 import { getLatestCompactionEntry } from "./session-context";
-import { orderBySpareRunway } from "./fallback-usage-rank";
+import { orderByPacePass } from "./fallback-usage-rank";
 import { isPaidRouteModel } from "./paid-route-spend";
 import { type CustomMessageEntry, EPHEMERAL_MODEL_CHANGE_ROLE, type SessionEntry } from "./session-entries";
 import type { SessionManager } from "./session-manager";
@@ -296,8 +296,8 @@ export interface RecoveryCompactionResult {
 	historyRewritten?: boolean;
 }
 
-/** One read of a fallback candidate's usage: whether it has room and, when measured, its best spare runway in hours. */
-type UsageRoomProbe = { hasRoom: boolean; health?: ModelUsageHealth; spareRunwayHours?: number };
+/** One read of a fallback candidate's usage: whether it has room and, when measured, how many paced days ahead of its ceiling it is. */
+type UsageRoomProbe = { hasRoom: boolean; health?: ModelUsageHealth; daysAheadOfPace?: number };
 type RequestBodyReadTimeoutRecovery = "not-applicable" | "handled-retry" | "handled-terminal";
 
 /** Capabilities borrowed from the owning AgentSession. */
@@ -2309,7 +2309,7 @@ export class TurnRecovery {
 		return probe.hasRoom;
 	}
 
-	/** One read of a candidate's usage health: whether it has room and, when measured, its best spare runway. Unknown fails open. */
+	/** One read of a candidate's usage health: whether it has room and, when measured, its pace. Unknown fails open. */
 	async #probeUsageRoom(candidate: Model, signal?: AbortSignal): Promise<UsageRoomProbe> {
 		try {
 			const health = await this.#host.modelRegistry.authStorage.health.model(candidate.provider, {
@@ -2320,14 +2320,14 @@ export class TurnRecovery {
 				signal,
 			});
 			if (health.state === "depleted" || health.state === "reserve") return { hasRoom: false, health };
-			// The pool serves a healthy account, so the best healthy account's runway is the candidate's.
-			const runways = health.accounts
-				.filter(account => account.state === "healthy" && account.spareRunwayHours !== undefined)
-				.map(account => account.spareRunwayHours as number);
+			// The pool serves a healthy account, so the healthiest account's pace is the candidate's.
+			const daysAhead = health.accounts
+				.filter(account => account.state === "healthy" && account.daysAheadOfPace !== undefined)
+				.map(account => account.daysAheadOfPace as number);
 			return {
 				hasRoom: true,
 				health,
-				...(runways.length > 0 ? { spareRunwayHours: Math.max(...runways) } : {}),
+				...(daysAhead.length > 0 ? { daysAheadOfPace: Math.min(...daysAhead) } : {}),
 			};
 		} catch {
 			return { hasRoom: true };
@@ -2335,10 +2335,11 @@ export class TurnRecovery {
 	}
 
 	/**
-	 * One chain role's candidates in the order a fallback walk should try them: the subscription with the
-	 * most spare runway above its reserve first, subscriptions with no measurable runway next, paid routes
-	 * last. The walk still rejects a candidate without room, so a paid route is reached only after every
-	 * subscription is out of room or unusable. Chain order stands when usage-aware fallback is off.
+	 * One chain role's candidates in the order a fallback walk should try them: written chain order, in passes.
+	 * Pass 0 takes subscriptions within their paced ceiling; each later pass raises the ceiling one day and
+	 * re-walks the chain from the top; paid routes come after every subscription pass. The walk still rejects a
+	 * candidate without room, so a paid route is reached only after every subscription is out of room or unusable.
+	 * Chain order stands when usage-aware fallback is off.
 	 */
 	async #rankByUsage(
 		selectors: RetryFallbackSelector[],
@@ -2355,19 +2356,19 @@ export class TurnRecovery {
 					this.#host.modelRegistry.find(selector.provider, selector.id);
 				// The walk skips an ineligible candidate whatever its usage, so it is not worth a probe.
 				if (!model || !eligible(model)) {
-					return { candidate: selector, paidRoute: false, spareRunwayHours: undefined, probe: undefined };
+					return { candidate: selector, paidRoute: false, daysAheadOfPace: undefined, probe: undefined };
 				}
 				const probe = await this.#probeUsageRoom(model, signal);
 				return {
 					candidate: selector,
 					paidRoute: isPaidRouteModel(model),
-					spareRunwayHours: probe.spareRunwayHours,
+					daysAheadOfPace: probe.daysAheadOfPace,
 					probe,
 				};
 			}),
 		);
 		const probes = new Map(entries.flatMap(entry => (entry.probe ? [[entry.candidate, entry.probe] as const] : [])));
-		return { ordered: orderBySpareRunway(entries), probes };
+		return { ordered: orderByPacePass(entries), probes };
 	}
 	async #confirmUsageFallback(
 		confirmer: UsageFallbackConfirmer,
