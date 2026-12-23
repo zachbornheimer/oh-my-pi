@@ -577,14 +577,18 @@ export async function recallSessions(request: SessionRecallRequest, deps: Sessio
 	scored.sort((l, r) => r.score - l.score || instantOf(r.row.occurred_at).localeCompare(instantOf(l.row.occurred_at)));
 	// With no cosine arm one OR'd arm cannot tell a full match from incidental hits; keep the intersection.
 	let selected = scored;
+	let allTermsMatch = false;
 	if (cleanVector.length === 0 && words.length > 1 && scored.length > 1) {
 		const full = scored.filter(hit => {
 			const tokens = new Set(hit.text.toLowerCase().match(/[a-z0-9_]+/g));
 			return words.every(word => tokens.has(word));
 		});
+		if (full.length > 0) allTermsMatch = true;
 		if (full.length > 0 && full.length < scored.length) selected = full;
 	}
-	if (!hasRankingSignal(selected, limit)) {
+	// One arm's reciprocal-rank scores are positional, so their tail/top ratio cannot separate hits from noise;
+	// rows that contain every query word are the signal there.
+	if (!allTermsMatch && !hasRankingSignal(selected, limit)) {
 		return { query, sessions: [], memories: [], arms, lexicalSince, scope, reason: NO_SIGNAL_REASON };
 	}
 	const bySession = new Map<string, Scored[]>();

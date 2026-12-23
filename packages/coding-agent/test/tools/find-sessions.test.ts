@@ -244,6 +244,21 @@ describe("recallSessions", () => {
 		expect(result.reason).toContain("no ranking signal");
 	});
 
+	it("returns lexical-only hits that contain every query word even when their ranks are flat", async () => {
+		const flat = Array.from({ length: 6 }, (_, i) =>
+			row({
+				id: `m${i}`,
+				session_path: OMP_PATH(`01a2a3${i}0-0000-7000-8000-00000000000${i}`, "2026-12-23T14-40-00-000Z"),
+				occurred_at: `2026-12-23T14:4${i}:00Z`,
+				body: "[role: user] mise dot is slow",
+			}),
+		);
+		const { client } = fakeClient({ lexical: flat });
+		const result = await recallSessions({ query: "mise dot slow", limit: 5 }, deps(client));
+		expect(result.reason).toBeUndefined();
+		expect(result.sessions.length).toBe(5);
+	});
+
 	it("reports an unreachable store as unavailable, not as absence", async () => {
 		const client: ArchiveClient = {
 			url: "fake",
