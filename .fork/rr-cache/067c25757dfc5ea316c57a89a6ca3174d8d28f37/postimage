@@ -65,8 +65,8 @@ import type {
 	TranscriptPresenter,
 } from "./types";
 import type { SessionGoalsProvider } from "../../session/host-events";
-import { registerCompletionHook, type CompletionHookRegistration } from "./completion-hooks";
 import type { AssistantMessageHandlerOptions } from "./types";
+import { registerCompletionHook, type CompletionHookRegistration } from "./completion-hooks";
 
 installLegacyPiSpecifierShim();
 
