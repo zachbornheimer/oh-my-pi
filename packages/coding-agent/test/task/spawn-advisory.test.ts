@@ -1,4 +1,13 @@
-import { describe, expect, it, vi } from "bun:test";
+import * as ataskModule from "@oh-my-pi/pi-coding-agent/task/atask";
+import * as ataskRestoreModule from "@oh-my-pi/pi-coding-agent/task/atask-restore";
+const ROUTING_TASK_ID = "at-carry-routing-fixture";
+beforeEach(() => {
+	vi.spyOn(ataskRestoreModule, "recordAtaskTaskRestore").mockResolvedValue(undefined);
+	vi.spyOn(ataskModule, "runAtaskTask").mockImplementation(async (options, body) =>
+		body(options.task, options.cwd, options.taskId ?? ROUTING_TASK_ID, options.signal ?? new AbortController().signal),
+	);
+});
+import { beforeEach, describe, expect, it, vi } from "bun:test";
 import { buildSpecializationAdvisory, TaskTool } from "@oh-my-pi/pi-coding-agent/task";
 import * as executorModule from "@oh-my-pi/pi-coding-agent/task/executor";
 import { mockDiscovery, taskResult, taskSession, taskText, testAgent, useJobManagers } from "../helpers/Ucodingagen10";
@@ -41,8 +50,8 @@ describe("task tool spawn advisory", () => {
 		const result = await tool.execute("tc", {
 			context: "shared background",
 			tasks: [
-				{ name: "First", task: "Do one thing" },
-				{ name: "Second", task: "Do another thing" },
+				{ ataskId: ROUTING_TASK_ID, name: "First", task: "Do one thing" },
+				{ ataskId: ROUTING_TASK_ID, name: "Second", task: "Do another thing" },
 			],
 		});
 		const text = taskText(result);
