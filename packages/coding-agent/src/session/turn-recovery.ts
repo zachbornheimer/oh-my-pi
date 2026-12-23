@@ -123,11 +123,7 @@ import {
 } from "./turn-transcript-tail";
 import { UsageResetWait } from "./usage-reset-wait";
 
-import {
-	cfgFeaturesUnexpectedStopDetection,
-	cfgRetry,
-	cfgRetryEnabled,
-} from "./settings";
+import { cfgFeaturesUnexpectedStopDetection, cfgRetry, cfgRetryEnabled } from "./settings";
 
 const UNEXPECTED_STOP_MAX_RETRIES = 3;
 // Gateway-routed judges can take ~12s (observed: bifrost judge YES at 12.2s
@@ -2253,7 +2249,7 @@ export class TurnRecovery {
 	#getRetryFallbackResolutionContext(): RetryFallbackResolutionContext {
 		return {
 			chains: this.#getRetryFallbackChains(),
-			getModelRole: role => this.#requestRoles ? this.#requestRoles[role] : this.#host.settings.getModelRole(role),
+			getModelRole: role => (this.#requestRoles ? this.#requestRoles[role] : this.#host.settings.getModelRole(role)),
 			modelLookup: this.#host.modelRegistry,
 		};
 	}
@@ -3133,8 +3129,7 @@ export class TurnRecovery {
 				}
 				if (!apiKey) continue;
 				// Last read before the swap: the key is prepared, so nothing awaits between this and setModel.
-				if (this.#getRequestRetry().usageAwareFallback && !(await this.#candidateHasUsageRoom(candidate)))
-					continue;
+				if (this.#getRequestRetry().usageAwareFallback && !(await this.#candidateHasUsageRoom(candidate))) continue;
 				const previousEditMode = this.#host.resolveActiveEditMode();
 				const previousSystemPrompt = [...this.#host.agent.state.systemPrompt];
 				const previousTools = [...this.#host.agent.state.tools];
