@@ -750,30 +750,6 @@ describe("AgentSession retry fallback", () => {
 		]);
 	});
 
-	it("names the chain and the last entry's error when every entry fails", async () => {
-		const unroutable =
-			"404 Unknown model: vercel-token-pass/deepseek/deepseek-v4.1-flash (type=invalid_request_error)";
-		const unfunded = "403 Token Pass credits are used up until your next billing cycle";
-		const lastEntryError =
-			"404 Unknown model: vercel-token-pass/zai/glm-5.3 (type=invalid_request_error)";
-		const { session, requested } = h.fallback({
-			chains: [MINI, GPT4O],
-			settings: { "retry.maxRetries": 3 },
-			respond: {
-				[SONNET]: { throw: unroutable },
-				[MINI]: { throw: unfunded },
-				[GPT4O]: { throw: lastEntryError },
-			},
-		});
-
-		await turn(session, "Exhaust every chain entry");
-
-		expect(requested).toEqual([SONNET, MINI, GPT4O]);
-		const last = lastAssistant(session);
-		expect(last.stopReason).toBe("error");
-		expect(last.errorMessage).toContain(lastEntryError);
-		expect(last.errorMessage).toContain(`Fallback chain 'default' exhausted: ${MINI} -> ${GPT4O}`);
-	});
 
 	it("retries a Codex quota failure on a background result without waiting for speculative handoff", async () => {
 		const codex = bundled("openai-codex/gpt-6.2-sol");
