@@ -40,6 +40,7 @@ function usageSession(
 	return {
 		model: undefined,
 		getUsageReportingModelSelectors: () => [],
+		getSessionStats: () => ({ paidRoutes: [] }),
 		fetchUsageReports,
 		settings: Settings.isolated(),
 		modelRegistry: {
