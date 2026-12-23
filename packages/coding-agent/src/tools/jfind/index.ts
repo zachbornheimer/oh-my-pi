@@ -19,7 +19,18 @@ import {
 	scopeWithGlob,
 } from "./modes";
 import type { AgentTool, AgentToolContext, AgentToolResult, AgentToolUpdateCallback } from "@oh-my-pi/pi-agent-core";
-import type { FindToolDetails } from "../details/find";
+import type { FindSessionsDetails, FindToolDetails } from "../details/find";
+import { archiveRepositoryOf } from "../../memory-backend/archive/backend";
+import { type ArchiveClient, openArchiveClient } from "../../memory-backend/archive/client";
+import { openArchiveEmbedder } from "../../memory-backend/archive/openrouter";
+import {
+	formatSessionLookup,
+	formatSessionRecall,
+	lookupSession,
+	parseSince,
+	recallSessions,
+	SESSION_MAX_LIMIT,
+} from "../../memory-backend/archive/sessions";
 import { earlierCalls, OBSERVED_BY } from "../earlier-calls";
 import { ToolError } from "../tool-errors";
 import { formatBytes, formatDuration, formatNumber } from "@oh-my-pi/pi-utils";
@@ -58,7 +69,14 @@ export { findSchema, type FindToolInput };
 export type FindAnyDetails =
 	| FindToolDetails
 	| (GrepToolDetails & { mode: "content" })
-	| (GlobToolDetails & { mode: "names" });
+	| (GlobToolDetails & { mode: "names" })
+	| FindSessionsDetails;
+
+/** Archive access for session search; tests pass fakes, production opens the shared archive per call. */
+export interface FindSessionsOptions {
+	client?: ArchiveClient;
+	embed?: (query: string, signal?: AbortSignal) => Promise<readonly number[] | undefined>;
+}
 
 /** Line ranges shown per hit in the model-facing text, strongest first. */
 const RANGES_SHOWN = 3;
@@ -94,6 +112,7 @@ export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 		const mode = inferFindMode(params);
 		if (mode === "content") return this.#content.approvalCacheTargets(contentParams(params));
 		if (mode === "names") return this.#names.approvalCacheTargets(nameParams(params));
+		if (mode === "sessions") return undefined;
 		return searchApprovalCacheTargets(params.path ? [params.path] : [], this.session.cwd, entry => entry);
 	};
 	readonly loadMode = "essential";
@@ -107,11 +126,13 @@ export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 	readonly #names: GlobTool;
 
 	readonly literalGrep: typeof grep;
+	readonly #sessions: FindSessionsOptions | undefined;
 
 	constructor(
 		private readonly session: ToolSession,
-		options?: { content?: GrepToolOptions; literalGrep?: typeof grep },
+		options?: { content?: GrepToolOptions; literalGrep?: typeof grep; sessions?: FindSessionsOptions },
 	) {
+		this.#sessions = options?.sessions;
 		this.#content = new GrepTool(session, options?.content);
 		this.#names = new GlobTool(session, { rootPathAlias: true });
 		this.literalGrep = options?.literalGrep ?? grep;
@@ -168,10 +189,71 @@ export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 		} else if (mode === "names") {
 			const run = await this.#names.execute(toolCallId, nameParams(params), signal);
 			result = { ...run, details: run.details && { ...run.details, mode } };
-		} else result = await this.#executeSemantic(toolCallId, params, signal, onUpdate);
+		} else if (mode === "sessions") result = await this.#executeSessions(params, signal);
+		else result = await this.#executeSemantic(toolCallId, params, signal, onUpdate);
 		return notes.length
 			? { ...result, content: [...result.content, { type: "text", text: notes.join("\n") }] }
 			: result;
+	}
+
+	/** Past agent sessions by concept, or one session by id; reads the shared archive, never the workspace. */
+	async #executeSessions(params: FindToolInput, signal?: AbortSignal): Promise<AgentToolResult<FindSessionsDetails>> {
+		const started = performance.now();
+		const injected = this.#sessions?.client;
+		const client = injected ?? openArchiveClient();
+		if (!injected && !client.url) {
+			throw new ToolError(
+				"find cannot search past sessions: no session archive is configured (SESSIONS_DB_URL is unset and the archive DSN file is empty).",
+			);
+		}
+		try {
+			const session = params.session?.trim();
+			if (session) {
+				const lookup = await lookupSession(client, session);
+				const details: FindSessionsDetails = {
+					mode: "sessions",
+					query: session,
+					lookup,
+					elapsedMs: performance.now() - started,
+				};
+				const builder = toolResult(details).text(formatSessionLookup(session, lookup));
+				return (lookup.session ? builder : builder.useless()).done();
+			}
+			let since: string | undefined;
+			try {
+				since = params.since?.trim() ? parseSince(params.since) : undefined;
+			} catch (error) {
+				throw new ToolError(error instanceof Error ? error.message : String(error));
+			}
+			const asOf = params.as_of?.trim();
+			if (asOf && Number.isNaN(Date.parse(asOf)))
+				throw new ToolError(`\`as_of\` must be an ISO instant, not "${asOf}"`);
+			const cwd = this.session.cwd;
+			const recall = await recallSessions(
+				{
+					query: (params.query ?? "").trim(),
+					...(params.grep_keywords?.length ? { keywords: params.grep_keywords } : {}),
+					...(params.limit === undefined ? {} : { limit: Math.min(params.limit, SESSION_MAX_LIMIT) }),
+					...(params.repository?.trim() ? { repository: params.repository.trim() } : {}),
+					...(asOf ? { asOf: new Date(asOf).toISOString() } : {}),
+					...(since ? { since } : {}),
+					context: { cwd, repository: archiveRepositoryOf(cwd) },
+				},
+				{ client, embed: this.#sessions?.embed ?? openArchiveEmbedder(), ...(signal ? { signal } : {}) },
+			);
+			const details: FindSessionsDetails = {
+				mode: "sessions",
+				query: recall.query,
+				recall,
+				elapsedMs: performance.now() - started,
+			};
+			const builder = toolResult(details).text(formatSessionRecall(recall));
+			if (recall.degraded) builder.error();
+			else if (recall.sessions.length === 0 && recall.memories.length === 0) builder.useless();
+			return builder.done();
+		} finally {
+			if (!injected) await client.end();
+		}
 	}
 
 	async #executeSemantic(
