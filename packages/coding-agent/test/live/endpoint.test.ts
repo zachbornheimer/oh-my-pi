@@ -313,7 +313,7 @@ describe("live session offline mode", () => {
 				},
 			},
 			subscribe: () => () => {},
-			sendCustomMessage: async () => {},
+			inject: async () => {},
 		} as unknown as LiveSessionControllerOptions["session"];
 		const controller = new LiveSessionController({
 			session,

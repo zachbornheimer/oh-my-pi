@@ -14,6 +14,7 @@
  * Terminal look: `omp.custom*` / `omp.hook` (`src/ui/styles/messages/frame.ts`).
  */
 import { computed, type JSXNode, type Reactive, untrack } from "@oh-my-pi/pi-tui";
+import { stripEscapes } from "@oh-my-pi/pi-tui/text/ansi";
 import { replaceTabs } from "@oh-my-pi/pi-tui/text/width";
 import type { TspTone } from "@oh-my-pi/pi-wire";
 import { LIVE_DELEGATION_MESSAGE_TYPE } from "../../../session/transcript/messages";
@@ -68,6 +69,37 @@ export function messageText(content: FramedMessage["content"]): string {
 		.join("\n");
 }
 
+/** The same bare, expandable transcript row for custom guidance and stream rules. */
+export function InjectionCard(props: {
+	label: string;
+	text: string;
+	expanded: Reactive<boolean>;
+	onToggle?: (expanded: boolean) => void;
+	hidden?: () => true | undefined;
+}): JSXNode {
+	const { expanded, toggle } = cardExpansion(props.expanded, props.onToggle);
+	const text = stripEscapes(props.text);
+	const preview = text.trimStart().slice(0, 141).replace(/\s+/g, " ");
+	return (
+		<card
+			role="omp.injection"
+			tone="neutral"
+			variant="bare"
+			head={[
+				{ t: `${stripEscapes(props.label).replace(/\s+/g, " ").toUpperCase()}  `, s: "muted strong" },
+				{ t: text.length > 140 ? `${preview.slice(0, 139).trimEnd()}…` : preview },
+			]}
+			collapsible
+			collapsed={() => !expanded()}
+			preview={{ lines: 0 }}
+			hidden={props.hidden}
+			onToggle={toggle}
+		>
+			<md text={text} />
+		</card>
+	);
+}
+
 /** A framed message. */
 export function MessageFrame(props: MessageFrameProps): JSXNode {
 	const { expanded, toggle } = cardExpansion(props.expanded, props.onToggle);
@@ -93,6 +125,11 @@ export function MessageFrame(props: MessageFrameProps): JSXNode {
 				<col role={props.role} onToggle={toggle}>
 					{custom}
 				</col>
+			));
+		}
+		if (props.role === "omp.custom") {
+			return untrack(() => (
+				<InjectionCard label={tag} text={text} expanded={props.expanded} onToggle={props.onToggle} />
 			));
 		}
 		return untrack(() => (
