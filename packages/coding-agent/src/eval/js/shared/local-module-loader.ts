@@ -392,6 +392,17 @@ function resolveBareSpecifierWithinProject(source: string, baseDir: string): str
 	} catch (error) {
 		const installed = findInstalledPackageDir(source, baseDir);
 		if (!installed || !String(error).includes("Cannot find package")) throw error;
+		// Some compiled Bun builds fail to resolve installed packages whose entry lives in a
+		// subdirectory (`main: src/index.js`, `exports`) even though the absolute file resolves.
+		// Read the manifest ourselves and hand Bun the concrete entry file.
+		const manifestEntry = resolveInstalledPackageEntry(source, installed);
+		if (manifestEntry) {
+			try {
+				return checkResolvedWithinProject(source, baseDir, Bun.resolveSync(manifestEntry, baseDir));
+			} catch (entryError) {
+				if (String(entryError).includes("Refusing")) throw entryError;
+			}
+		}
 		// Bun caches node_modules listings per process: a package installed after this worker
 		// first looked there stays invisible to it until the worker restarts.
 		throw new Error(
@@ -399,6 +410,10 @@ function resolveBareSpecifierWithinProject(source: string, baseDir: string): str
 			{ cause: error },
 		);
 	}
+	return checkResolvedWithinProject(source, baseDir, resolved);
+}
+
+function checkResolvedWithinProject(source: string, baseDir: string, resolved: string): string {
 	if (!path.isAbsolute(resolved)) {
 		throw new Error(
 			`Refusing non-file resolution ${JSON.stringify(resolved)} for bare package ${JSON.stringify(source)} from ${baseDir}`,
@@ -420,6 +435,92 @@ function resolveBareSpecifierWithinProject(source: string, baseDir: string): str
 	throw new Error(
 		`Refusing package ${JSON.stringify(source)} resolved outside the importing project's ancestry: ${resolved}`,
 	);
+}
+
+const ENTRY_CONDITIONS = new Set(["bun", "import", "node", "module-sync", "default"]);
+const ENTRY_EXTENSIONS = ["", ".js", ".mjs", ".cjs", ".ts", ".mts", ".tsx", ".jsx", ".json"];
+
+/**
+ * Resolve a bare specifier to a concrete file from the installed package's manifest
+ * (`exports`, else `main`, else `index`). Returns undefined when nothing on disk matches.
+ */
+export function resolveInstalledPackageEntry(source: string, packageDir: string): string | undefined {
+	let manifest: { main?: unknown; exports?: unknown };
+	try {
+		manifest = JSON.parse(fs.readFileSync(path.join(packageDir, "package.json"), "utf8"));
+	} catch {
+		return undefined;
+	}
+	const segments = source.split("/");
+	const nameLength = source.startsWith("@") ? 2 : 1;
+	const subpath = segments.length > nameLength ? `./${segments.slice(nameLength).join("/")}` : ".";
+	let target: string | undefined;
+	if (manifest.exports !== undefined && manifest.exports !== null) {
+		target = resolveExportsTarget(manifest.exports, subpath);
+		if (target === undefined) return undefined;
+	} else if (subpath !== ".") {
+		target = subpath;
+	} else {
+		target = typeof manifest.main === "string" && manifest.main ? manifest.main : "index";
+	}
+	const base = path.resolve(packageDir, target);
+	if (!pathIsWithin(path.resolve(packageDir), base)) return undefined;
+	const candidates = [
+		...ENTRY_EXTENSIONS.map(ext => base + ext),
+		...ENTRY_EXTENSIONS.slice(1).map(ext => path.join(base, `index${ext}`)),
+	];
+	for (const candidate of candidates) {
+		try {
+			if (fs.statSync(candidate).isFile()) return candidate;
+		} catch {
+			// Try the next candidate.
+		}
+	}
+	return undefined;
+}
+
+function isConditionMap(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function resolveExportsTarget(exportsField: unknown, subpath: string): string | undefined {
+	const sugar =
+		typeof exportsField === "string" ||
+		Array.isArray(exportsField) ||
+		(isConditionMap(exportsField) && !Object.keys(exportsField).some(key => key.startsWith(".")));
+	if (sugar) return subpath === "." ? pickExportsCondition(exportsField) : undefined;
+	if (!isConditionMap(exportsField)) return undefined;
+	if (subpath in exportsField) return pickExportsCondition(exportsField[subpath]);
+	for (const [key, value] of Object.entries(exportsField)) {
+		const star = key.indexOf("*");
+		if (star < 0) continue;
+		const prefix = key.slice(0, star);
+		const suffix = key.slice(star + 1);
+		if (subpath.length < key.length - 1 || !subpath.startsWith(prefix) || !subpath.endsWith(suffix)) continue;
+		const picked = pickExportsCondition(value);
+		if (picked !== undefined) {
+			return picked.replaceAll("*", subpath.slice(prefix.length, subpath.length - suffix.length));
+		}
+	}
+	return undefined;
+}
+
+function pickExportsCondition(value: unknown): string | undefined {
+	if (typeof value === "string") return value;
+	if (Array.isArray(value)) {
+		for (const item of value) {
+			const picked = pickExportsCondition(item);
+			if (picked !== undefined) return picked;
+		}
+		return undefined;
+	}
+	if (!isConditionMap(value)) return undefined;
+	for (const [condition, nested] of Object.entries(value)) {
+		if (!ENTRY_CONDITIONS.has(condition)) continue;
+		const picked = pickExportsCondition(nested);
+		if (picked !== undefined) return picked;
+	}
+	return undefined;
 }
 
 /** The nearest `node_modules/<package>` directory with a manifest above `baseDir`, if any. */
