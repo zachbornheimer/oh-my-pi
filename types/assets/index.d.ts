@@ -38,6 +38,23 @@ declare module "*.applescript" {
 	export default content;
 }
 
+// Touch-hook runner scripts imported as text by coding-agent src/eval/touch-hook/stage.ts.
+// No `*.cjs` declaration: .cjs is a code extension, so name the three assets explicitly.
+declare module "*/_omp_preload.cjs" {
+	const content: string;
+	export default content;
+}
+
+declare module "*/_omp_touch.cjs" {
+	const content: string;
+	export default content;
+}
+
+declare module "*/_omp_touch_worker.cjs" {
+	const content: string;
+	export default content;
+}
+
 // Package license files imported as text by `omp --license` (coding-agent src/cli/license.ts).
 declare module "*/LICENSE" {
 	const content: string;
