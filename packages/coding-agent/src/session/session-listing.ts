@@ -1465,6 +1465,7 @@ export async function resolveResumeTarget(
 	sessionDir?: string,
 	options: ResolveResumableSessionOptions = {},
 ): Promise<ResumeTarget | undefined> {
+	if (!sessionArg.trim()) return undefined;
 	const match = await resolveResumableSession(sessionArg, cwd, sessionDir, new FileSessionStorage(), options);
 	const continuation = match
 		? await findSessionContinuation(match.session.path, undefined, {
@@ -2097,6 +2098,7 @@ export async function getRecentSessions(
 
 function sessionMatchesResumeArg(session: SessionInfo, sessionArg: string): boolean {
 	const normalizedArg = sessionArg.toLowerCase();
+	if (!normalizedArg) return false;
 	const normalizedId = session.id.toLowerCase();
 	if (normalizedId.startsWith(normalizedArg)) {
 		return true;
@@ -2138,6 +2140,7 @@ export async function resolveResumableSession(
 	storageOrOptions: SessionStorage | ResolveResumableSessionOptions = new FileSessionStorage(),
 	options: ResolveResumableSessionOptions = {},
 ): Promise<ResolvedSessionMatch | undefined> {
+	if (!sessionArg.trim()) return undefined;
 	const storage = isSessionStorage(storageOrOptions) ? storageOrOptions : new FileSessionStorage();
 	const resolvedOptions = isSessionStorage(storageOrOptions) ? options : storageOrOptions;
 	const localSessionDir = sessionDir ?? (await computeDefaultSessionDirAsync(cwd, storage));

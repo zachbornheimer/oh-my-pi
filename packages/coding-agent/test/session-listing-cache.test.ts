@@ -1,5 +1,9 @@
 import { describe, expect, it, spyOn } from "bun:test";
-import { listSessions, listSessionsForPicker } from "@oh-my-pi/pi-coding-agent/session/session-listing";
+import {
+	listSessions,
+	listSessionsForPicker,
+	resolveResumableSession,
+} from "@oh-my-pi/pi-coding-agent/session/session-listing";
 import { MemorySessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-storage";
 
 const SESSION_DIR = "/sessions/project";
@@ -70,6 +74,11 @@ describe("session listing scan cache", () => {
 		expect(revised.find(s => s.path === revisedPath)?.firstMessage).toBe("update this session");
 		expect(revised).toHaveLength(count);
 		expect(readSpy).toHaveBeenCalledTimes(count + 1);
+	});
+
+	it("does not resume the newest session for an empty key", async () => {
+		const { storage } = setup("first prompt");
+		expect(await resolveResumableSession("", "/repo", SESSION_DIR, storage)).toBeUndefined();
 	});
 
 	it("does not report an empty scope when recent files are all hidden", async () => {
