@@ -275,6 +275,7 @@ describe("task spawn routing", () => {
 		const board = vi.spyOn(ataskModule, "readAtaskTaskStatus").mockResolvedValue(undefined);
 		vi.spyOn(ataskModule, "readAtaskTaskState").mockResolvedValue({
 			phase: "failed",
+			executionCwd: "/tmp",
 			taskId: "at-510p5x",
 			nativeId: "native-510p5x",
 			backend: "atask",
