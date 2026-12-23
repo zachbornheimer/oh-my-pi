@@ -6,12 +6,8 @@
 import * as path from "node:path";
 import { formatMCPProgress, MCP_TOOL_NAME_PREFIX, type MCPToolDetails } from "../tools/details/mcp";
 import type { MCPProgress } from "../tools/mcp-progress";
-<<<<<<< origin/main
 import { nameParts, sanitizeMCPToolNamePart } from "./tool-names";
 import type { AgentToolUpdateCallback } from "@oh-my-pi/pi-agent-core";
-=======
-import type { AgentToolUpdateCallback, ToolLoadMode } from "@oh-my-pi/pi-agent-core";
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 import type { ImageContent, TextContent, TSchema } from "@oh-my-pi/pi-ai";
 import { isJsonSchemaValueValid, normalizeSchemaForMCP } from "@oh-my-pi/pi-ai/utils/schema";
 import { isRecord, logger, untilAborted } from "@oh-my-pi/pi-utils";

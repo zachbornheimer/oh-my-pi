@@ -678,7 +678,6 @@ class UsageLimitWrapUp:
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
-<<<<<<< origin/main
 class AdvisorModel:
     """The model an advisor runs on, by provider and id only; transport fields such as headers are never sent."""
     provider: str
@@ -692,7 +691,9 @@ class AdvisorInfo:
     status: AdvisorStatus
     model: AdvisorModel | None = None
     """The model that reviews the turns. Present exactly when a live runtime is attached, including while `status` is `error` or `quota_exhausted`, where the advisor cannot review; absent when no runtime is attached."""
-=======
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
 class StopObligation:
     issuer: str
     """Extension path of the stop hook that raised it."""
@@ -700,7 +701,6 @@ class StopObligation:
     status: Literal["pending", "paused"]
     """`paused`: no model turn can discharge it right now; still owed."""
     detail: str
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -2314,7 +2314,6 @@ def parse_usage_limit_wrap_up(value: object, path: str = "UsageLimitWrapUp") -> 
     )
 
 
-<<<<<<< origin/main
 def parse_advisor_model(value: object, path: str = "AdvisorModel") -> AdvisorModel:
     payload = expect_object(value, path)
     return AdvisorModel(
@@ -2329,7 +2328,9 @@ def parse_advisor_info(value: object, path: str = "AdvisorInfo") -> AdvisorInfo:
         name=required(payload, "name", decode_str, path),
         status=required(payload, "status", _decode_advisor_status, path),
         model=optional(payload, "model", parse_advisor_model, path),
-=======
+    )
+
+
 def parse_stop_obligation(value: object, path: str = "StopObligation") -> StopObligation:
     payload = expect_object(value, path)
     return StopObligation(
@@ -2337,7 +2338,6 @@ def parse_stop_obligation(value: object, path: str = "StopObligation") -> StopOb
         id=required(payload, "id", decode_str, path),
         status=required(payload, "status", cast('Decoder[Literal["pending", "paused"]]', literal(frozenset({"pending", "paused"}))), path),
         detail=required(payload, "detail", decode_str, path),
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
     )
 
 

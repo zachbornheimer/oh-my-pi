@@ -20,15 +20,12 @@ import {
 	type ShakeMode,
 } from "../session/compaction";
 import { isInterruptReason, USER_INTERRUPT_LABEL } from "../session/messages";
-<<<<<<< origin/main
 import { compactionLabel } from "../session/compaction/labels";
 import { completedCompactionMethod } from "../session/compaction/presentation";
 import { saveLocalHandoff } from "../session/compaction/local-handoff";
 import type { SessionEntry } from "../session/session-entries";
 import type { SessionManager } from "../session/session-manager";
-=======
 import { formatStopObligationListing } from "../session/stop-obligations";
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 import { resolveResumableSession, resolveResumeTarget } from "../session/session-listing";
 import { announceSessionMove, isEmptySession } from "../session/session-move-notice";
 import { toggleSessionPin, unpinSession } from "../session/session-pins";

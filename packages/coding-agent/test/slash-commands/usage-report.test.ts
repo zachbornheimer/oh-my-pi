@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { UsageReport } from "@oh-my-pi/pi-ai";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-<<<<<<< origin/main
 import {
 	buildUsageReportText,
 	requestUsageReports,
@@ -16,14 +15,6 @@ const reportText = (reports: UsageReport[], extra: object = {}) =>
 			getSessionStats: () => ({}),
 			...extra,
 		},
-=======
-import { buildUsageReportText } from "@oh-my-pi/pi-coding-agent/slash-commands/helpers/usage-report";
-
-const reportText = (reports: UsageReport[], extra: object = {}) =>
-	buildUsageReportText({
-		session: { model: undefined, fetchUsageReports: async () => reports, getSessionStats: () => ({}), ...extra },
-		settings: Settings.isolated({}),
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 	} as never);
 
 describe("requestUsageReports", () => {

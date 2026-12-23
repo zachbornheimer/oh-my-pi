@@ -507,7 +507,6 @@ export interface UsageLimitWrapUp {
 /** Provider-neutral state of an account past its usage limit, discriminated by `stage`. */
 export type UsageLimitState = UsageLimitLowPriority | UsageLimitWrapUp;
 
-<<<<<<< origin/main
 /** `paused`: turned off in the advisor roster (`enabled: false`). The process-wide `/pause` gate is not an advisor status. */
 export type AdvisorStatus = "running" | "paused" | "quota_exhausted" | "error" | "no_model";
 
@@ -523,7 +522,8 @@ export interface AdvisorInfo {
 	status: AdvisorStatus;
 	/** The model that reviews the turns. Present exactly when a live runtime is attached, including while `status` is `error` or `quota_exhausted`, where the advisor cannot review; absent when no runtime is attached. */
 	model?: AdvisorModel;
-=======
+}
+
 export interface StopObligation {
 	/** Extension path of the stop hook that raised it. */
 	issuer: string;
@@ -531,7 +531,6 @@ export interface StopObligation {
 	/** `paused`: no model turn can discharge it right now; still owed. */
 	status: "pending" | "paused";
 	detail: string;
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 }
 
 export interface SessionState {

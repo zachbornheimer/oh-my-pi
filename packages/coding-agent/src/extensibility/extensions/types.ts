@@ -113,14 +113,9 @@ import type { AsyncJobManagerApi } from "../../async/job-manager";
 import type { AsyncJobSnapshot, SendUserMessageOptions } from "../../session/agent-session";
 import type { ExtensionAgentAccess } from "./agent-run";
 import type { EphemeralTurnOptions, EphemeralTurnResult } from "../../session/agent-session-types";
-<<<<<<< origin/main
 import type { CompactMode } from "../../session/compaction";
-=======
-import type { CompactMode } from "../../session/compact-modes";
 import type { SessionGoalsProvider } from "../../session/host-events";
-import type { ShakeMode, ShakeResult } from "../../session/shake-types";
-import type { ExtensionShakeOptions, ShakeOptions } from "../../session/extension-shake";
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
+import type { ExtensionShakeOptions } from "../../session/extension-shake";
 import type { CustomMessagePayload } from "../../session/messages";
 import type { ReadonlySessionManager, SessionManager } from "../../session/session-manager";
 import type { BashToolInput, GlobToolInput, GrepToolInput, ReadToolInput, WriteToolInput } from "../../tools";

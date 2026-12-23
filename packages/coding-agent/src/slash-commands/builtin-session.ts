@@ -23,14 +23,9 @@ import {
 	resolveScheduleWhen,
 } from "../session/scheduled-prompts";
 import { getOAuthProviders } from "@oh-my-pi/pi-ai/oauth";
-<<<<<<< origin/main
-import { journalJudgmentUsage, resolveJudge, sharedJudgmentCache } from "../judgment";
 import type { AgentSession } from "../session/agent-session";
 import { isLocalAgentSession } from "../session/agent-session-handle";
 import type { SessionOAuthAccountList } from "../session/agent-session-types";
-import type { ResetUsageAccount } from "../modes/view-model/overlays/reset-usage-selector";
-=======
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 import {
 	getChangelogPath,
 	parseChangelog,
@@ -41,31 +36,13 @@ import {
 import { buildContextReportText } from "./helpers/context-report";
 import { copyToClipboard } from "../utils/clipboard";
 import { errorMessage } from "@oh-my-pi/pi-utils";
-import type { AgentSession } from "../session/agent-session";
-import type { SessionOAuthAccountList } from "../session/agent-session-types";
 import { handleMcpAcp } from "./helpers/mcp";
 import { openLocalFileInEditor } from "../modes/local-file-editor";
 import { sessionModeRows } from "./helpers/session-modes";
 import { commandConsumed, parseSubcommand, usage } from "./helpers/parse";
-<<<<<<< origin/main
-import {
-	describeRedeemOutcome,
-	formatResetUsageAccountLine,
-	oneLine,
-	resolveResetUsageTarget,
-	toResetUsageAccounts,
-} from "./helpers/reset-usage";
-import { matchSessionPinAccounts, toSessionPinAccounts } from "./helpers/session-pin";
+import { toSessionPinAccounts } from "./helpers/session-pin";
 import { clearThen, inlineChoice, subcommands, thenClear } from "./helpers/spec-handlers";
-import { launchStatsDashboard, parseStatsDashboardArgs, type StatsDashboardArgs } from "./helpers/stats-dashboard";
-=======
-import { jobsKillReply, renderJobsText } from "./helpers/jobs-text";
-import { usageResetReply } from "./helpers/reset-usage";
-import { deleteCurrentSession } from "./helpers/session-delete";
-import { sessionPinReply, toSessionPinAccounts } from "./helpers/session-pin";
-import { clearThen, subcommands, thenClear } from "./helpers/spec-handlers";
-import { launchSessionStats, parseStatsDashboardArgs } from "./helpers/stats-dashboard";
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
+import { parseStatsDashboardArgs } from "./helpers/stats-dashboard";
 import { handleTodoAcp } from "./helpers/todo";
 import { buildUsageReportText } from "./helpers/usage-report";
 import type { ParsedSlashCommand, SlashCommandSpec, TuiSlashCommandRuntime } from "./types";
@@ -336,11 +313,8 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	},
 	{
 		name: "session",
-<<<<<<< origin/main
 		inline: true,
-=======
 		aliases: ["omp"],
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 		icon: "session",
 		description: "Session management commands",
 		acpDescription: "Show or configure the current session",
@@ -499,15 +473,11 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			const session = ctx.commandSession();
 			if (!session) return;
 			try {
-<<<<<<< origin/main
 				const result = await launchSessionStatsDashboard(parsed, {
 					session,
 					settings: session.settings,
 					sessionManager: session.sessionManager,
 				});
-=======
-				const result = await launchSessionStats(parsed, ctx);
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 				ctx.presentCommandOutput(() => StatsNotice({ message: result.message, url: result.url }));
 			} catch (error) {
 				ctx.showError(`Stats dashboard failed: ${errorMessage(error)}`);

@@ -45,15 +45,10 @@ import {
 	type ThinkingLevel,
 	type ToolCallContext,
 	type ToolChoiceDirective,
-<<<<<<< origin/main
 	type WireTools,
 	systemPromptHash,
 	wireModelKey,
 	wireToolsHash,
-=======
-	wireToolsFingerprint,
-	Tokenizer,
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 } from "@oh-my-pi/pi-agent-core";
 import {
 	type CompactionPreparation,
@@ -63,7 +58,6 @@ import {
 	generateBranchSummary,
 	getMessageFromEntry,
 	messageEstimateVersion,
-	promptBudgetTokens,
 } from "@oh-my-pi/pi-agent-core/compaction";
 import type {
 	AnthropicFallbackCreditHandle,
@@ -288,7 +282,7 @@ import { getMnemopiSessionState, type MnemopiSessionState, setMnemopiSessionStat
 import { MAGIC_KEYWORDS, type MagicKeywordContext, type MagicKeywordId } from "../modes/magic-keywords";
 import { containsMagicKeyword } from "./magic-keywords";
 import { parseTurnBudget } from "../modes/turn-budget";
-import { computeNonMessageTokens, type SystemPromptSources, estimateContextToolSchemaTokens } from "./context-usage";
+import { computeNonMessageTokens, type SystemPromptSources } from "./context-usage";
 import { type PlanApprovalDetails, resolveApprovedPlan } from "../plan-mode/approved-plan";
 import { listPlanFiles, readPlanFile, resolvePlanFilePath } from "../plan-mode/plan-files";
 import { loadOverallPlanReference } from "../plan-mode/plan-handoff";
@@ -706,10 +700,7 @@ import {
 	type SkillVisibilitySnapshot,
 } from "./session-tools";
 import { resolveWebsocketPreference } from "./settings-stream-fn";
-<<<<<<< origin/main
-=======
 import { normalizeExtensionShakeCall, type ShakeOptions } from "./extension-shake";
-import type { ShakeMode, ShakeResult } from "./shake-types";
 import {
 	describeCustomToolsRefresh,
 	type CustomToolsRefresher,
@@ -723,7 +714,6 @@ import {
 } from "./extensions-hot-reload";
 import type { CustomToolsRefreshOptions } from "../extensibility/custom-tools/types";
 import type { HotReloadCoordinator, HotReloadSubsystem } from "./hot-reload";
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 import { ToolChoiceQueue } from "./tool-choice-queue";
 import { planTurnPersistence, sameMessageContent, sessionMessagePersistenceKey } from "./turn-persistence";
 import { type TextOutputSink, TurnRecovery, type TurnRecoveryHost } from "./turn-recovery";
@@ -734,12 +724,9 @@ export * from "./agent-session-types";
 export type { AdvisorStats, AdvisorStatusOverviewEntry, PerAdvisorStat } from "./session-advisors";
 
 const SESSION_STOP_CONTINUATION_CAP = 8;
-<<<<<<< origin/main
 /** Hidden notice carrying image descriptions that settled after their images were sent. */
 const IMAGE_DESCRIPTION_NOTICE_MESSAGE_TYPE = "image-description-notice";
-=======
 const STOP_OBLIGATION_NOTICE_SOURCE = "stop-obligations";
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 /** Assistant thinking+reply words a deferred auto-title waits for before retitling from context. */
 const DEFERRED_TITLE_MIN_WORDS = 40;
 /** Cap on the forked title request itself (measured p90 2.3s). */
@@ -769,11 +756,8 @@ import {
 	cfgPrewalkInto,
 	cfgProvidersCacheWarming,
 	cfgProvidersCacheRetention,
-<<<<<<< origin/main
 	configuredCacheRetention,
-=======
 	cfgRetryFallbackChains,
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 	cfgRetryModelFallback,
 	cfgRetryUsageAwareFallback,
 	cfgSampling,
@@ -845,8 +829,6 @@ import {
 	cfgToolsApproval,
 } from "../tools/settings";
 import { cfgTtsrJudge } from "../export/ttsr-settings";
-import { openAIResponsesReplaysNativeHistory } from "@oh-my-pi/pi-ai/providers/openai-responses-state";
-import { resolveModelCompactionSettings } from "./model-compaction-threshold";
 
 /** Advisor settings whose edit toggles or rebuilds a running advisor. */
 const cfgAdvisorRuntimeInputs = combine({
@@ -1335,12 +1317,6 @@ export function cutsTurnOff(reason: postmortem.Reason | undefined): boolean {
 	}
 }
 
-<<<<<<< origin/main
-/** A staged UI teardown from {@link AgentSession.onBeforeSessionSwitchHooks}: settled once, by `commit` or `rollback`. */
-export interface SessionUiTeardown {
-	commit(): void;
-	rollback(): void;
-=======
 /**
  * Drops the `xd://` / `omp/` prefix a `/force` token may carry.
  */
@@ -1405,7 +1381,12 @@ function unknownForcedToolMessage(token: string, activeNames: readonly string[])
 		`No tool is registered under the name "${token}", so nothing was forced.${closest}` +
 		" Run /force <tool> with one of those names, or tool_search for a tool by need."
 	);
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
+}
+
+/** A staged UI teardown from {@link AgentSession.onBeforeSessionSwitchHooks}: settled once, by `commit` or `rollback`. */
+export interface SessionUiTeardown {
+	commit(): void;
+	rollback(): void;
 }
 
 export class AgentSession implements SettingsScope, AgentViewSession {
@@ -3454,7 +3435,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			return !manager || !job || job.generation !== entry.generation || this.#staleJobDelivery(manager, job);
 		};
 		this.yieldQueue.register<AsyncNotifyEntry>(ASYNC_NOTIFY_MESSAGE_TYPE, {
-<<<<<<< origin/main
 			isStale: staleNotify,
 			build: buildAsyncNotifyBatchMessage,
 		});
@@ -3462,13 +3442,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.yieldQueue.register<AsyncNotifyEntry>("passive-job-notify", {
 			skipIdleFlush: this.backgroundLifecycle === "externalHost",
 			isStale: staleNotify,
-=======
-			isStale: entry =>
-				this.#isDisposed ||
-				(entry.owner !== undefined && !isLaunchCompletionOwner(entry.owner, this.sessionManager.getSessionId())),
-			// Watched jobs wake wait through settlement; their output remains queued.
-			interruptsWait: entry => entry.type === "service" || !this.#asyncJobManager?.isJobWatched(entry.id),
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 			build: buildAsyncNotifyBatchMessage,
 		});
 		this.yieldQueue.register<LaunchCompletionEntry>(LAUNCH_COMPLETION_MESSAGE_TYPE, {
@@ -3490,15 +3463,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// cut a wait short.
 		this.agent.hasBackgroundCompletions = () =>
 			this.yieldQueue.hasDeliverable(LAUNCH_COMPLETION_MESSAGE_TYPE) ||
-<<<<<<< origin/main
 			this.yieldQueue.hasDeliverable(ASYNC_NOTIFY_MESSAGE_TYPE) ||
 			this.yieldQueue.hasDeliverable(ASYNC_RESULT_MESSAGE_TYPE) ||
 			this.yieldQueue.hasDeliverable("passive-job-result") ||
 			this.yieldQueue.hasDeliverable("passive-job-notify");
-=======
-			this.yieldQueue.hasInterrupting(ASYNC_NOTIFY_MESSAGE_TYPE) ||
-			this.yieldQueue.hasDeliverable(ASYNC_RESULT_MESSAGE_TYPE);
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 		// Passive asides (`deliverAs: "aside"`) also end an interruptible `wait`
 		// instead of sitting behind it. Deferred wakes are not peeked: no
 		// boundary injection would drain them. Foreground tools are unaffected.
@@ -3755,18 +3723,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// manager counts a delivery as pending until its attempt has ended, so only its own
 		// notice, never the sink's return, shows the run what is left.
 		if (this.#asyncJobManager) {
-<<<<<<< origin/main
 			const manager = this.#asyncJobManager;
 			this.#disposers.push(
-				manager.onJobSettled(() => this.#notifyWakeState()),
-				manager.onDeliverySettled(() => this.#notifyWakeState()),
-=======
-			this.#disposers.push(
-				this.#asyncJobManager.onJobSettled(() => {
+				manager.onJobSettled(() => {
 					void this.#refreshNativeTasks();
 					this.#notifyWakeState();
 				}),
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
+				manager.onDeliverySettled(() => this.#notifyWakeState()),
 			);
 		}
 		const registry = this.#agentRegistry;
@@ -4768,12 +4731,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// queued, so a prior session's background job cannot inject into the next
 		// transcript.
 		this.#asyncDeliveryEpoch += 1;
-<<<<<<< origin/main
 		this.#waveClaims.clear();
-=======
 		this.#nativeTasks.clear();
 		this.#nativeTaskStopPending = false;
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 		this.yieldQueue.clear("async-result");
 		this.yieldQueue.clear(ASYNC_NOTIFY_MESSAGE_TYPE);
 		this.yieldQueue.clear("passive-job-result");
@@ -4854,12 +4814,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * on its own), folds every delivery into context instead.
 	 */
 	#agentInitiatedTurnsSuppressed(): boolean {
-<<<<<<< origin/main
-		if (this.#projectMoveInput || this.#clientBridge?.deferAgentInitiatedTurns) return true;
-=======
 		if (this.agent.state.incomplete) return true;
-		if (this.#clientBridge?.deferAgentInitiatedTurns) return true;
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
+		if (this.#projectMoveInput || this.#clientBridge?.deferAgentInitiatedTurns) return true;
 		return this.#advisors.autoResumeSuppressed && !this.#turnSettledSinceUserInterrupt;
 	}
 
@@ -4894,15 +4850,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * before this agent acts. Without one, the agent stays idle once its turn ends until messaged.
 	 */
 	hasWakeAfterTurn(): boolean {
-<<<<<<< origin/main
 		const pending = this.#wakeAfterTurn();
 		return typeof pending === "boolean" ? pending : hasOwnerWake(this.#ownerWake(), pending);
 	}
 
 	#wakeAfterTurn(): PendingWake {
-=======
-		if (this.agent.state.incomplete) return false;
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 		if (this.agent.hasQueuedMessages() || this.#irc.hasPending()) return true;
 		if (this.#evalToolSession && hasLiveOwnedService(this.#evalToolSession)) return true;
 		if (this.#agentInitiatedTurnsSuppressed()) return false;
@@ -5230,21 +5182,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		job?: AsyncJob,
 	): Promise<void> {
 		if (this.#isDisposed) return;
-<<<<<<< origin/main
 		if (this.#staleJobDelivery(manager, job)) throw new Error(CLOSED_ASYNC_DELIVERY);
 		if (manager.isDeliverySuppressed(jobId)) throw new Error(yieldQueueStaleMessage("async-result"));
-=======
-		if (manager.isDeliverySuppressed(jobId)) return;
-		if (this.#nativeTaskDispatches > 0) {
-			this.#nativeTaskDispatchesSettled ??= Promise.withResolvers<void>();
-			await this.#nativeTaskDispatchesSettled.promise;
-		}
-		for (const { result } of this.#nativeTasks.values()) {
-			if (result.jobId !== jobId) continue;
-			await this.#refreshNativeTasks();
-			return;
-		}
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 		const tanRequest = job?.request;
 		if (job && tanRequest !== undefined) {
 			await this.#deliverTanResult(jobId, job, tanRequest);
@@ -10312,15 +10251,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return refresh;
 	}
 
-<<<<<<< origin/main
-	/**
-	 * Selects enabled tools, ignoring names absent from the registry. `modeSwitch` marks a mode change
-	 * (goal mode, the `/guided-goal` interview) whose tools the next request must declare: like entering
-	 * plan or vibe mode it is a forced event, so the head folds even while the prompt cache is warm.
-	 */
-	setActiveToolsByName(toolNames: string[], options?: { modeSwitch?: boolean }): Promise<void> {
-		if (options?.modeSwitch) this.#forceHeadEvent();
-=======
 	/** Installs the function {@link refreshCustomTools} runs; called once by the host that loaded this session's custom tools. */
 	setCustomToolsRefresher(refresher: CustomToolsRefresher): void {
 		this.#customToolsRefresher = refresher;
@@ -10421,9 +10351,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return results.length;
 	}
 
-	/** Selects enabled tools, ignoring names absent from the registry. */
-	setActiveToolsByName(toolNames: string[]): Promise<void> {
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
+	/**
+	 * Selects enabled tools, ignoring names absent from the registry. `modeSwitch` marks a mode change
+	 * (goal mode, the `/guided-goal` interview) whose tools the next request must declare: like entering
+	 * plan or vibe mode it is a forced event, so the head folds even while the prompt cache is warm.
+	 */
+	setActiveToolsByName(toolNames: string[], options?: { modeSwitch?: boolean }): Promise<void> {
+		if (options?.modeSwitch) this.#forceHeadEvent();
 		return this.#tools.setActiveToolsByName(toolNames);
 	}
 
@@ -10664,13 +10598,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return this.#maintenance.dropImages();
 	}
 
-<<<<<<< origin/main
 	/** Reduce the model context on the current branch while keeping the original messages visible. */
 	shake(mode: ShakeMode, opts: SessionShakeOptions = {}): Promise<ShakeResult> {
-=======
-	/** Reduce stored context with the selected shake strategy. */
-	shake(mode: ShakeMode, opts: ShakeOptions = {}): Promise<ShakeResult> {
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 		return this.#inLogContext(() => this.#maintenance.shake(mode, opts));
 	}
 
@@ -17969,7 +17898,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// Created with the snapshot so the entry sits on the leaf the turn read.
 		const usageReporter =
 			args.onUsage ?? (args.purpose ? journalCompletion(this.sessionManager, { purpose: args.purpose }) : undefined);
-<<<<<<< origin/main
 		if (args.readTools && args.tools === false)
 			throw new Error("readTools needs the tool catalog; omit tools: false.");
 		// Only names the factory can build: the reminder never offers a tool that would not run.
@@ -18026,113 +17954,24 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					Array.isArray(message.content) &&
 					message.content.some(block => block.type === "toolCall")),
 		);
-=======
-		const snapshot = this.#buildEphemeralSnapshot(args.promptText, history, promptImages, args.conversationKey);
-		const initialRequest = await this.#buildEphemeralRequest(snapshot, model, args);
-		assertEphemeralTurnReady();
-		const toolHistory = initialRequest.toolHistory;
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 		if (args.tools === false && requiresToolFreeHistoryForToolOptOut(model) && toolHistory) {
 			throw new Error(
 				`Model ${modelDescription} cannot support tools: false with historical tool calls. Omit tools: false or start from tool-free history.`,
 			);
 		}
-<<<<<<< origin/main
 		// Apply after context transforms, without mutating a potentially shared context.
 		let context = obfuscateProviderContext(
 			this.#obfuscator,
 			args.tools === false ? { ...sideContext, tools: [] } : sideContext,
 		);
-=======
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 		if (
 			args.maxContextBytes !== undefined &&
 			Buffer.byteLength(JSON.stringify(initialRequest.context), "utf8") > args.maxContextBytes
 		) {
 			throw new Error(`Ephemeral turn context exceeds the configured ${args.maxContextBytes}-byte limit.`);
 		}
-<<<<<<< origin/main
 
 		if (args.tools === false) options.toolChoice = "none";
-=======
-		// `AssistantMessageEventStream` has no iterator-return cancellation hook, so
-		// throwing out of the consumer loop below (a rejected `onTextDelta` delivery,
-		// an `error` event) would leave the transport streaming: still burning
-		// inference and queueing output nobody reads. Abort the request ourselves when
-		// we stop consuming it, without touching the caller's signal.
-		let streamAbort = new AbortController();
-		const sideSessionId = args.conversationKey
-			? `${cacheSessionId}:side:conversation:${args.conversationKey}`
-			: `${cacheSessionId}:side:${Snowflake.next()}`;
-		let route: { model: Model; thinkingLevel: ThinkingLevel | undefined; pinnedRole?: string } = {
-			model,
-			thinkingLevel: this.thinkingLevel,
-		};
-		const tried = new Set<string>();
-		let context = initialRequest.context;
-		/**
-		 * The exact request for one route, rebuilt from the captured snapshot and
-		 * that route's model, so a fallback never resends context converted for
-		 * the primary model (snapcompact reasoning and image views are per model).
-		 * Cached per route: selection builds it once to judge fit, and the attempt
-		 * that follows reuses those same bytes without mutating the parent model.
-		 */
-		const requestsByRoute = new Map<string, { context: Context; toolHistory: boolean }>([
-			[formatModelStringWithRouting(model), initialRequest],
-		]);
-		const requestFor = async (requestModel: Model) => {
-			const key = formatModelStringWithRouting(requestModel);
-			const cached = requestsByRoute.get(key);
-			if (cached) return cached;
-			assertEphemeralTurnReady();
-			const request = await this.#buildEphemeralRequest(snapshot, requestModel, args);
-			requestsByRoute.set(key, request);
-			return request;
-		};
-		// Eligibility judges the frozen side request, not the live parent context:
-		// the parent's messages and provider usage do not describe what this turn sends.
-		const fitsFrozenSideContext = async (candidate: Model): Promise<boolean> => {
-			const request = await requestFor(candidate);
-			if (
-				args.maxContextBytes !== undefined &&
-				Buffer.byteLength(JSON.stringify(request.context), "utf8") > args.maxContextBytes
-			) {
-				return false;
-			}
-			return this.#frozenSideContextFitsModel(candidate, request.context);
-		};
-		const makeOptions = (requestModel: Model) =>
-			this.prepareSimpleStreamOptions(
-				{
-					apiKey: this.#modelRegistry.resolver(requestModel, cacheSessionId),
-					// Side-channel turns must not share OpenAI/Codex append-only
-					// conversation state with the main agent turn: IRC and /btw can run
-					// while the main turn is mid-tool-call. Keep the prompt-cache key
-					// stable, but isolate provider routing from the main conversation.
-					// Serialized BTW follow-ups reuse a topic-specific lineage; standalone
-					// side requests retain their unique request lineage.
-					sessionId: sideSessionId,
-					// Request controls (OpenAI effort updates) still replay the main
-					// conversation's, so the side request keeps its cached prefix.
-					parentSessionId: cacheSessionId,
-					promptCacheKey: this.getPromptCacheKeyForModel(requestModel) ?? this.agent.sessionId,
-					preferWebsockets: resolveWebsocketPreference(this.settings, requestModel),
-					providerSessionState: this.#providerSessionState,
-					reasoning: toReasoningEffort(route.thinkingLevel),
-					minimizeEffort: args.minimizeEffort,
-					disableReasoning:
-						shouldDisableReasoning(route.thinkingLevel) ||
-						(args.maxTokens !== undefined &&
-							(requestModel.thinking?.mode === "budget" ||
-								requestModel.thinking?.mode === "anthropic-budget-effort")),
-					hideThinkingSummary: this.agent.hideThinkingSummary,
-					serviceTier: this.#models.effectiveServiceTier(requestModel),
-					maxTokens: args.maxTokens,
-					signal: args.signal ? AbortSignal.any([args.signal, streamAbort.signal]) : streamAbort.signal,
-				},
-				requestModel.provider,
-			);
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 
 		let providerReplyText = "";
 		let emittedReplyText = "";
@@ -18147,7 +17986,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				});
 			}
 		};
-		const acceptsSideModel = (candidate: Model): boolean =>
+		const _acceptsSideModel = (candidate: Model): boolean =>
 			!(args.maxTokens !== undefined && ephemeralMaxTokensRejection(candidate)) &&
 			!(
 				args.tools === false &&
@@ -18159,7 +17998,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		const sideTools = new Map(slate?.tools.map(tool => [tool.name, tool]));
 		const roundMessages: Message[] = [];
 		try {
-<<<<<<< origin/main
 			for (let round = 0; ; round++) {
 				// Rounds read as one reply: what the model wrote before its calls, then after them.
 				if (round > 0 && providerReplyText && !providerReplyText.endsWith("\n\n")) providerReplyText += "\n\n";
@@ -18178,58 +18016,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 								emittedReplyText = readyText;
 								await args.onTextDelta(delta);
 							}
-=======
-			while (!assistantMessage) {
-				assertEphemeralTurnReady();
-				tried.add(formatModelStringWithRouting(route.model));
-				const request = await requestFor(route.model);
-				context = request.context;
-				assertEphemeralTurnReady();
-				const options = makeOptions(route.model);
-				if (args.tools === false) options.toolChoice = "none";
-				let failure: AssistantMessage | undefined;
-				let consumerFailed = false;
-				try {
-					const source = await this.#sideStreamFn(route.model, context, options);
-					const stream = obfuscateProviderStream(this.#obfuscator, source);
-					for await (const event of stream) {
-						if (event.type === "text_delta") {
-							providerReplyText += event.delta;
-							if (args.onTextDelta) {
-								const readyText = this.#obfuscator?.hasSecrets()
-									? stripPendingSecretPlaceholderSuffix(providerReplyText)
-									: providerReplyText;
-								if (readyText.length > emittedReplyText.length) {
-									const delta = readyText.slice(emittedReplyText.length);
-									emittedReplyText = readyText;
-									try {
-										await args.onTextDelta(delta);
-									} catch (error) {
-										consumerFailed = true;
-										throw error;
-									}
-								}
-							}
-							continue;
-						}
-						if (event.type === "done") {
-							// A well-formed provider "done" event carries `content: AssistantContentBlock[]`,
-							// but a proxy/wrapper (custom extension providers, gateway-wrapped OAuth streams,
-							// see #4323) can hand back a message whose `content` was dropped or replaced with
-							// `undefined`. Downstream `.content.filter` at the sanitize step below would then
-							// crash the recap turn with `TypeError: undefined is not an object (evaluating
-							// 'H.content.filter')`. Normalize to `[]` so the recap surfaces an empty reply
-							// instead of turning a malformed side-channel response into a session-mute crash.
-							const rawContent = Array.isArray(event.message.content) ? event.message.content : [];
-							assistantMessage = { ...event.message, content: rawContent };
-							reportUsage(assistantMessage);
-							break;
-						}
-						if (event.type === "error") {
-							reportUsage(event.error);
-							failure = event.error;
-							break;
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 						}
 						continue;
 					}
@@ -18250,7 +18036,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 						reportUsage(event.error);
 						throw new Error(event.error.errorMessage || "Ephemeral turn failed");
 					}
-<<<<<<< origin/main
 				}
 				assistantMessage = roundMessage;
 				if (!roundMessage || !slate || round > toolRounds) break;
@@ -18280,57 +18065,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					...sideContext,
 					messages: [...sideContext.messages, ...roundMessages],
 				});
-=======
-				} catch (error) {
-					// A rejected consumer delivery is the caller's failure, not the provider's:
-					// surface it unchanged and never replay the turn.
-					if (consumerFailed) {
-						streamAbort.abort();
-						throw error;
-					}
-					// An abort or user interrupt stays a cancellation, never a fallback trigger.
-					const errorId = AIError.classify(error);
-					if (
-						args.signal?.aborted ||
-						AIError.is(errorId, AIError.Flag.Abort) ||
-						AIError.is(errorId, AIError.Flag.UserInterrupt)
-					) {
-						streamAbort.abort();
-						throw error;
-					}
-					// A terminal failure need not close a custom provider's iterator; release
-					// the transport before judging fallback eligibility.
-					streamAbort.abort();
-					// A transport can reject instead of resolving an `error` event
-					// (`EventStream.fail` on credential/upstream failures). Normalize it to
-					// the same failure shape so fallback eligibility covers both paths.
-					// No usage reporter runs for a thrown attempt (there is no settled reply
-					// to account) and the normalization carries zero usage, so a fallback
-					// attempt cannot double-count quota.
-					failure = this.#providerFailureMessage(route.model, error);
-				}
-				if (!failure) break;
-				// A terminal error event need not close a custom provider's iterator.
-				streamAbort.abort();
-				streamAbort = new AbortController();
-				// Never append a second answer after text has already reached the panel.
-				const next =
-					!providerReplyText &&
-					(await this.#recovery.nextSideRequestFallback(
-						failure,
-						route,
-						tried,
-						args.signal,
-						acceptsSideModel,
-						fitsFrozenSideContext,
-					));
-				assertEphemeralTurnReady();
-				if (!next)
-					throw new Error(
-						`${failure.errorMessage || "Ephemeral turn failed"}. No eligible fallback remains; retry /btw or check retry.fallbackChains and provider credentials.`,
-					);
-				route = next;
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 			}
 		} catch (error) {
 			streamAbort.abort();
@@ -18360,7 +18094,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	}
 
 	/**
-<<<<<<< origin/main
 	 * Runs one side-turn tool call from the turn's own slate; a tool outside it is refused. Errors come back as
 	 * the call's result, like the main loop's. Images reach only a model that reads them.
 	 */
@@ -18401,92 +18134,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		} catch (error) {
 			return sideToolResult(call, toError(error).message);
 		}
-=======
-	 * Build the exact provider request for one side-turn route from the captured
-	 * snapshot. The snapshot is the original AgentMessage list, so per-model
-	 * conversion (snapcompact reasoning/image views) and the shared context
-	 * transforms are applied to it, never to context converted for another model.
-	 */
-	async #buildEphemeralRequest(
-		snapshot: AgentMessage[],
-		requestModel: Model,
-		args: EphemeralTurnOptions,
-	): Promise<{ context: Context; toolHistory: boolean }> {
-		const llmMessages = await this.convertMessagesToLlm(snapshot, args.signal, requestModel);
-		const sideContext = await this.agent.buildSideRequestContext(llmMessages, undefined, args.signal);
-		const toolHistory = sideContext.messages.some(
-			message =>
-				message.role === "toolResult" ||
-				(message.role === "assistant" &&
-					Array.isArray(message.content) &&
-					message.content.some(block => block.type === "toolCall")),
-		);
-		// Apply after context transforms, without mutating a potentially shared context.
-		const context = obfuscateProviderContext(
-			this.#obfuscator,
-			args.tools === false ? { ...sideContext, tools: [] } : sideContext,
-		);
-		return { context, toolHistory };
-	}
-
-	/**
-	 * Whether the frozen side request fits `model`'s usable window. Counts the
-	 * exact system prompt, tool schemas and messages this route would send, read
-	 * through `model`'s tokenizer, against the same reserve policy compaction
-	 * uses (`promptBudgetTokens`). The live parent context and its provider
-	 * usage describe a different request and must not decide this.
-	 */
-	#frozenSideContextFitsModel(model: Model, context: Context): boolean {
-		const contextWindow = model.contextWindow ?? 0;
-		if (contextWindow <= 0) return true;
-		const budget = promptBudgetTokens(contextWindow, resolveModelCompactionSettings(this.settings, model));
-		const tokenizerOptions = {
-			nativeHistoryReplay: openAIResponsesReplaysNativeHistory(model, this.#providerSessionState),
-		};
-		const tokenizer = this.agent.tokenizer.countsAlike(model, tokenizerOptions)
-			? this.agent.tokenizer
-			: new Tokenizer(model, tokenizerOptions);
-		const nonMessageTokens =
-			tokenizer.countTokens(context.systemPrompt ?? []) +
-			estimateContextToolSchemaTokens(context.tools ?? [], tokenizer, model, {
-				sourceRevision: this.settings.revision,
-				pruneDescriptions: this.agent.prunesToolDescriptions?.(model) === true,
-			});
-		const messageTokens = tokenizer.countMessages(context.messages, { excludeEncryptedReasoning: true });
-		return nonMessageTokens + messageTokens <= budget;
-	}
-
-	/** A thrown provider failure in the shape `nextSideRequestFallback` classifies. */
-	#providerFailureMessage(model: Model, error: unknown): AssistantMessage {
-		const carriedMessage = (error as { errorMessage?: unknown } | null)?.errorMessage;
-		const errorMessage =
-			typeof carriedMessage === "string" && carriedMessage.length > 0
-				? carriedMessage
-				: error instanceof Error
-					? error.message
-					: String(error);
-		const errorStatus = AIError.status(error);
-		return {
-			role: "assistant",
-			content: [],
-			errorMessage,
-			...(errorStatus !== undefined ? { errorStatus } : {}),
-			errorId: AIError.classify(error),
-			api: model.api,
-			provider: model.provider,
-			model: model.id,
-			usage: {
-				input: 0,
-				output: 0,
-				cacheRead: 0,
-				cacheWrite: 0,
-				totalTokens: 0,
-				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-			},
-			stopReason: "error",
-			timestamp: Date.now(),
-		};
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 	}
 
 	#prepareSideHistory(history: readonly Message[]): Promise<AgentMessage[]> {

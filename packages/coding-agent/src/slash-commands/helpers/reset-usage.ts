@@ -4,12 +4,8 @@
  * `<provider>/<credential id>` target, and map a redeem outcome code to a
  * human message.
  */
-<<<<<<< origin/main
 import { providerDisplayName } from "@oh-my-pi/pi-catalog/compat/auth";
-import { sanitizeText } from "@oh-my-pi/pi-utils";
-=======
 import { errorMessage, sanitizeText } from "@oh-my-pi/pi-utils";
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 import type { ResetCreditAccountStatus, ResetCreditRedeemOutcome, ResetCreditTarget } from "../../session/auth-storage";
 import type { ResetUsageAccount } from "../../modes/view-model/overlays/reset-usage-selector";
 import { summarizeUsageResetCredits } from "../../session/usage-display";

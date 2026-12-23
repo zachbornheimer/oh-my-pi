@@ -2589,7 +2589,6 @@ func (v *UsageLimitState) decodeFrom(raw map[string]json.RawMessage) error {
 	return nil
 }
 
-<<<<<<< origin/main
 // `paused`: turned off in the advisor roster (`enabled: false`). The process-wide `/pause` gate is not an advisor status.
 type AdvisorStatus string
 
@@ -2659,7 +2658,8 @@ func (v *AdvisorInfo) decodeFrom(raw map[string]json.RawMessage) error {
 	}
 	*v = out
 	return nil
-=======
+}
+
 type StopObligation struct {
 	// Extension path of the stop hook that raised it.
 	Issuer string `json:"issuer"`
@@ -2705,7 +2705,6 @@ func (v *StopObligationStatus) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 	return unknownValue("StopObligationStatus", s)
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 }
 
 type SessionState struct {

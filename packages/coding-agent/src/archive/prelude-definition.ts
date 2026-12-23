@@ -153,7 +153,6 @@ function toolList(tool: string | string[] | undefined): string[] | undefined {
 	return typeof tool === "string" ? [tool] : tool;
 }
 
-<<<<<<< origin/main
 /** `recapJournal`: the history.db whose recap journal `recaps` reads; undefined, the process agent dir's. */
 async function archiveView(
 	params: ArchiveParams,
@@ -161,13 +160,7 @@ async function archiveView(
 	recapJournal: string | undefined,
 	visibility: { includeThinking: boolean },
 	signal?: AbortSignal,
-=======
-async function archiveView(
-	params: ArchiveParams,
-	cwd: string,
-	signal?: AbortSignal,
 	durable?: NeonArchive,
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 ): Promise<ArchiveView<unknown>> {
 	// A session id prefix as given, or a `.jsonl` transcript path resolved against the cwd.
 	const ref = (id: string) => (id.endsWith(".jsonl") ? resolveToCwd(id, cwd) : id);
@@ -282,20 +275,19 @@ export function createArchivePrelude(
 			const parsed = paramsSchema(parameters);
 			if (parsed instanceof type.errors)
 				throw new ToolError(`archive received invalid arguments: ${parsed.summary}`);
-<<<<<<< origin/main
 			// A session rooted in an agent dir of its own journals its recaps in that dir's history.db; the
 			// other views list sessions under the process agent dir and read its journal.
 			const recapJournal = session.sessionManager?.getRecapJournalPath?.();
 			const reader = session.getActiveModel?.();
-			const view = await archiveView(
-				parsed,
-				session.cwd,
-				recapJournal,
-				{ includeThinking: !!reader && readerIncludesThinking(reader) },
-				context.signal,
-			);
-=======
-			const read = (durable?: NeonArchive) => archiveView(parsed, session.cwd, context.signal, durable);
+			const read = (durable?: NeonArchive) =>
+				archiveView(
+					parsed,
+					session.cwd,
+					recapJournal,
+					{ includeThinking: !!reader && readerIncludesThinking(reader) },
+					context.signal,
+					durable,
+				);
 			const dsn = process.env.SESSIONS_DB_URL?.trim();
 			const view =
 				database === "local"
@@ -305,7 +297,6 @@ export function createArchivePrelude(
 						: dsn
 							? await withNeonArchive(dsn, read)
 							: await read();
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 			return { content: [{ type: "text", text: view.text }], details: view.records };
 		},
 		status: describeArchiveCall,

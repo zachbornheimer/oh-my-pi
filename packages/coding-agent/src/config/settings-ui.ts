@@ -40,12 +40,9 @@ const CONDITIONS: Record<string, () => boolean> = {
 	advisorEnabled: whenSettings(s => cfgAdvisorEnabled.get(s) === true),
 	vimModeEnabled: whenSettings(s => cfgTuiVimMode.get(s) === true),
 	composerPredictionsEnabled: whenSettings(s => cfgComposerPredictions.get(s) === true),
-<<<<<<< origin/main
 	usageLinesShown: whenSettings(s => cfgDisplayUsageEnabled.get(s) === true),
 	requestUsageShown: whenSettings(s => showsUsage(usageItems(s), "request")),
-=======
 	archiveActive: whenSettings(s => isMemoryBackend(s, "archive")),
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 	hindsightActive: whenSettings(s => cfgMemoryBackend.get(s) === "hindsight"),
 	mnemopiActive: whenSettings(s => cfgMemoryBackend.get(s) === "mnemopi"),
 	autolearnActive: whenSettings(s => cfgAutolearnEnabled.get(s) === true),

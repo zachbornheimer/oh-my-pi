@@ -2461,14 +2461,11 @@ export class ExtensionRunner {
 			ui: delegation?.extensionPath ? this.#uiForPath(delegation.extensionPath) : this.#uiContext,
 			mode: this.#mode,
 			getContextUsage: () => this.#getContextUsageFn(),
-<<<<<<< origin/main
 			getContextBreakdown: () => this.#getContextBreakdownFn(),
-=======
 			task: (spec, options) => {
 				if (!this.#hostTaskDispatcher) throw new Error(`Native task host unavailable for ${spec.name}`);
 				return this.#hostTaskDispatcher(spec, options);
 			},
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 			compact: instructionsOrOptions => this.#compactFn(instructionsOrOptions),
 			shake: ((
 				modeOrOptions?: Parameters<NonNullable<ExtensionContextActions["shake"]>>[0],

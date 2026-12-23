@@ -2726,7 +2726,6 @@
 			],
 			"description": "Provider-neutral state of an account past its usage limit, discriminated by `stage`."
 		},
-<<<<<<< origin/main
 		"AdvisorStatus": {
 			"enum": [
 				"running",
@@ -2773,7 +2772,7 @@
 				"status"
 			],
 			"description": "One configured advisor: its name, runtime status, and resolved model."
-=======
+		},
 		"StopObligation": {
 			"type": "object",
 			"properties": {
@@ -2802,7 +2801,6 @@
 				"status",
 				"detail"
 			]
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 		},
 		"SessionState": {
 			"type": "object",

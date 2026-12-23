@@ -382,11 +382,7 @@
           }
 
           // Apply filter mode
-<<<<<<< origin/main
-          const isSettingsEntry = ['label', 'custom', 'model_change', 'thinking_level_change', 'mode_change', 'ttsr_injection', 'session_init', 'credential_pin'].includes(entry.type) && !(entry.type === 'custom' && compactionEntryLabel(entry));
-=======
-          const isSettingsEntry = ['label', 'custom', 'model_change', 'thinking_level_change', 'mode_change', 'ttsr_injection', 'session_init', 'credential_pin', 'host_event'].includes(entry.type);
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
+          const isSettingsEntry = ['label', 'custom', 'model_change', 'thinking_level_change', 'mode_change', 'ttsr_injection', 'session_init', 'credential_pin', 'host_event'].includes(entry.type) && !(entry.type === 'custom' && compactionEntryLabel(entry));
           let passesFilter = true;
 
           switch (filterMode) {
@@ -1174,31 +1170,7 @@
           const msg = entry.message;
 
           if (msg.role === 'user') {
-<<<<<<< origin/main
             return `<div class="user-message" id="${entryId}">${copyBtnHtml}${tsHtml}${renderMessageContent(msg.content)}</div>`;
-=======
-            let html = `<div class="user-message" id="${entryId}">${copyBtnHtml}${tsHtml}`;
-            const content = msg.content;
-
-            if (Array.isArray(content)) {
-              const images = content.filter(c => c.type === 'image');
-              if (images.length > 0) {
-                html += '<div class="message-images">';
-                for (const img of images) {
-                  html += `<img src="data:${img.mimeType};base64,${img.data}" class="message-image" />`;
-                }
-                html += '</div>';
-              }
-            }
-
-            const text = typeof content === 'string' ? content :
-              content.filter(c => c.type === 'text').map(c => c.text).join('\n');
-            if (text.trim()) {
-              html += `<div class="markdown-content">${safeMarkedParse(text)}</div>`;
-            }
-            html += '</div>';
-            return html;
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
           }
 
           if (msg.role === 'developer') {

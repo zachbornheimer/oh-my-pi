@@ -3,7 +3,8 @@ import { DEFAULT_USAGE_RESERVE_PCT } from "@oh-my-pi/pi-ai/auth-storage";
 import { sanitizeText } from "@oh-my-pi/pi-utils";
 import type { OAuthAccountIdentity } from "../../session/auth-storage";
 import { type AiuTotals, formatAiuCredits } from "../../session/aiu-billing";
-<<<<<<< origin/main
+import { formatPaidRouteSpend } from "../../session/paid-route-spend";
+import { cfgRetryUsageReservePct } from "../../session/settings";
 import {
 	collapseSharedUsageReports,
 	formatAllowance,
@@ -13,11 +14,6 @@ import {
 	summarizeUsageResetCredits,
 	usageUnavailable,
 } from "../../session/usage-display";
-=======
-import { formatPaidRouteSpend } from "../../session/paid-route-spend";
-import { cfgRetryUsageReservePct } from "../../session/settings";
-import { collapseSharedUsageReports, summarizeUsageResetCredits } from "../../session/usage-display";
->>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 import type { SlashCommandRuntime } from "../types";
 import { formatCodexUsageReportLabel, reportMatchesActiveAccount } from "./active-oauth-account";
 import { providerDisplayName } from "@oh-my-pi/pi-catalog/compat/auth";
