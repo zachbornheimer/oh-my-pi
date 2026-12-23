@@ -235,6 +235,7 @@ export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 					...(params.grep_keywords?.length ? { keywords: params.grep_keywords } : {}),
 					...(params.limit === undefined ? {} : { limit: Math.min(params.limit, SESSION_MAX_LIMIT) }),
 					...(params.repository?.trim() ? { repository: params.repository.trim() } : {}),
+					...(params.scope ? { scope: params.scope } : {}),
 					...(asOf ? { asOf: new Date(asOf).toISOString() } : {}),
 					...(since ? { since } : {}),
 					context: { cwd, repository: archiveRepositoryOf(cwd) },
