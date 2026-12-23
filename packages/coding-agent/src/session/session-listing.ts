@@ -1577,6 +1577,7 @@ export async function resolveResumeTarget(
 	sessionDir?: string,
 	options: ResolveResumableSessionOptions = {},
 ): Promise<ResumeTarget | undefined> {
+	if (!sessionArg.trim()) return undefined;
 	const storage = await resolveSessionStorage();
 	const match = await resolveResumableSession(sessionArg, cwd, sessionDir, storage, options);
 	const continuation = match
@@ -2254,6 +2255,7 @@ export async function getRecentSessions(
 }
 
 function sessionFileMatchesResumeArg(file: string, normalizedArg: string): boolean {
+	if (!normalizedArg) return false;
 	const fileName = path.basename(file, ".jsonl").toLowerCase();
 	if (fileName.startsWith(normalizedArg)) return true;
 	const separator = fileName.lastIndexOf("_");
@@ -2351,6 +2353,7 @@ export async function resolveResumableSession(
 	storageOrOptions: SessionStorage | ResolveResumableSessionOptions = {},
 	options: ResolveResumableSessionOptions = {},
 ): Promise<ResolvedSessionMatch | undefined> {
+	if (!sessionArg.trim()) return undefined;
 	const storage = isSessionStorage(storageOrOptions) ? storageOrOptions : await resolveSessionStorage();
 	const resolvedOptions = isSessionStorage(storageOrOptions) ? options : storageOrOptions;
 	const localSessionDir = sessionDir ?? (await computeDefaultSessionDirAsync(cwd, storage));
