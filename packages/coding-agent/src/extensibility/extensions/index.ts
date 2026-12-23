@@ -1,6 +1,7 @@
 /**
  * Extension system for lifecycle events and custom tools.
  */
+export * from "./completion-hooks";
 
 export type { SlashCommandInfo, SlashCommandLocation, SlashCommandSource } from "../slash-commands";
 export {
