@@ -24,7 +24,7 @@ import {
 	windowsPathToWslMount,
 } from "@oh-my-pi/pi-utils";
 import { InternalUrlRouter } from "../internal-urls";
-import rootSearchRefusedTemplate from "../prompts/tools/root-search-refused.md" with { type: "text" };
+import rootSearchRefusedTemplate from "../prompts/tools/root-search-refused.md" with { type: "text" }; // portable-home-ok: relative prompt import, not a home path
 import { type InternalUrlFilesystem, joinUrlPath, UrlFsError } from "../internal-urls/url-filesystem";
 import { ToolAbortError } from "./tool-errors";
 import { ToolError } from "./tool-errors";
@@ -270,7 +270,16 @@ export async function splitPathAndSelPreferringLiteral(
 	cwd: string,
 ): Promise<{ path: string; sel?: string }> {
 	const strict = splitPathAndSel(rawPath);
-	if (strict.sel === undefined) return strict;
+	if (strict.sel === undefined) {
+		const pair = /^(.*:\d+):(\d+)$/.exec(rawPath);
+		if (
+			pair &&
+			(await probeLiteralPathExists(pair[1], cwd)) === "exists" &&
+			(await probeLiteralPathExists(rawPath, cwd)) === "missing"
+		)
+			return { path: pair[1], sel: pair[2] };
+		return strict;
+	}
 	const probe = await probeLiteralPathExists(rawPath, cwd);
 	if (probe === "exists" || (probe === "unknown" && process.platform !== "win32")) return { path: rawPath };
 	const unfolded = splitPathAndSel(rawPath, { foldListColons: false });
@@ -304,7 +313,16 @@ export function probeLiteralPathExistsSync(filePath: string, cwd: string): "exis
  */
 export function splitPathAndSelPreferringLiteralSync(rawPath: string, cwd: string): { path: string; sel?: string } {
 	const strict = splitPathAndSel(rawPath);
-	if (strict.sel === undefined) return strict;
+	if (strict.sel === undefined) {
+		const pair = /^(.*:\d+):(\d+)$/.exec(rawPath);
+		if (
+			pair &&
+			probeLiteralPathExistsSync(pair[1], cwd) === "exists" &&
+			probeLiteralPathExistsSync(rawPath, cwd) === "missing"
+		)
+			return { path: pair[1], sel: pair[2] };
+		return strict;
+	}
 	const probe = probeLiteralPathExistsSync(rawPath, cwd);
 	if (probe === "exists" || (probe === "unknown" && process.platform !== "win32")) return { path: rawPath };
 	const unfolded = splitPathAndSel(rawPath, { foldListColons: false });
@@ -1422,6 +1440,46 @@ export interface ResolvedExternalSearchUrl {
 	immutable?: boolean;
 }
 
+/** Suggest a unique suffix, case correction, or the nearest existing directory. */
+export async function missingPathRecovery(
+	missing: string,
+	cwd: string,
+	signal?: AbortSignal,
+): Promise<string | undefined> {
+	if (missing.includes("://")) return undefined;
+	const suffix = await findUniqueWorkspaceSuffix(missing, cwd, signal);
+	if (suffix) return `Did you mean \`${suffix.displayPath}\`?`;
+	let existing = path.resolve(cwd, missing);
+	const walked: string[] = [];
+	while (existing !== path.dirname(existing)) {
+		try {
+			if ((await fs.promises.stat(existing)).isDirectory()) break;
+		} catch {}
+		walked.unshift(path.basename(existing));
+		existing = path.dirname(existing);
+	}
+	let entries: fs.Dirent[];
+	try {
+		entries = await fs.promises.readdir(existing, { withFileTypes: true });
+	} catch {
+		return undefined;
+	}
+	const where = formatPathRelativeToCwd(existing, cwd) || ".";
+	const twin = entries.find(entry => entry.name.toLowerCase() === walked[0]?.toLowerCase());
+	if (twin) return `Did you mean \`${path.join(where, twin.name)}\`? Names are case-sensitive.`;
+	const names = entries
+		.map(entry => (entry.isDirectory() ? `${entry.name}/` : entry.name))
+		.sort()
+		.slice(0, 12);
+	const more = entries.length - names.length;
+	return `\`${where}\` exists and holds: ${names.join(", ")}${more > 0 ? ` (+${more} more)` : ""}`;
+}
+
+export async function missingPathMessage(missing: string, cwd: string, signal?: AbortSignal): Promise<string> {
+	const recovery = await missingPathRecovery(missing, cwd, signal);
+	return recovery ? `Path not found: ${missing}. ${recovery}` : `Path not found: ${missing}`;
+}
+
 export interface ToolScopeOptions {
 	rawPaths: string[];
 	cwd: string;
@@ -1479,6 +1537,22 @@ export function searchPathTier(args: unknown): ToolTier {
  *  4. derive a single search base path / glob, or a multi-target list,
  *  5. stat the resolved base path through `filesystem` so callers can branch on directory vs file scope.
  */
+const EMBEDDED_SHELL_FLAG_RE = /^(.*?)\s+(--[A-Za-z][\w-]*(?:=\S*)?)(?:\s.*)?$/s;
+
+/**
+ * A `path` like `/repo --include=x.ts` is a shell command line pasted into one
+ * argument, never a directory. Refuse it before any stat and name both halves.
+ */
+function rejectEmbeddedShellFlag(rawPath: string): void {
+	const match = EMBEDDED_SHELL_FLAG_RE.exec(rawPath);
+	if (!match) return;
+	const directory = match[1]!.trim();
+	const flag = match[2]!;
+	throw new ToolError(
+		`Path contains a shell flag: directory ${JSON.stringify(directory)} and flag ${JSON.stringify(flag)} were passed as one \`path\`. Pass only the directory as \`path\` and move the flag into the tool's own filter parameter (glob, pattern, or type).`,
+	);
+}
+
 export async function resolveToolSearchScope(opts: ToolScopeOptions): Promise<ToolScopeResolution> {
 	const { rawPaths: inputs, cwd, internalUrlAction } = opts;
 	const normalizedRawPaths = inputs.map(normalizePathLikeInput);
@@ -1489,6 +1563,7 @@ export async function resolveToolSearchScope(opts: ToolScopeOptions): Promise<To
 	if (rawPaths.some(rawPath => rawPath.length === 0)) {
 		throw new ToolError("Search scope entries must be non-empty paths or globs");
 	}
+	for (const rawPath of rawPaths) rejectEmbeddedShellFlag(rawPath);
 	// Strict external-URL schemes. `file://` is intentionally absent: it has
 	// local-path semantics (expandPath strips it downstream), so it flows through
 	// the ordinary filesystem pipeline instead of the external-URL resolver.
@@ -1545,7 +1620,7 @@ export async function resolveToolSearchScope(opts: ToolScopeOptions): Promise<To
 	if (resolvedPathInputs.length > 1) {
 		const partition = await partitionExistingPaths(resolvedPathInputs, cwd, parseSearchPath, opts.filesystem);
 		if (partition.valid.length === 0) {
-			throw new ToolError(`Path not found: ${partition.missing.join(", ")}`);
+			throw new ToolError(await missingPathMessage(partition.missing.join(", "), cwd));
 		}
 		effectivePaths = partition.valid;
 		missingPaths = partition.missing;
@@ -1599,7 +1674,7 @@ export async function resolveToolSearchScope(opts: ToolScopeOptions): Promise<To
 			);
 		}
 		const hint = opts.multipathStatHint && rawPaths.length > 1 ? opts.multipathStatHint : "";
-		throw new ToolError(`Path not found: ${scopePath}${hint}`);
+		throw new ToolError(`${await missingPathMessage(scopePath, cwd)}${hint}`);
 	}
 
 	return {

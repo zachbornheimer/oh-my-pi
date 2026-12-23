@@ -12,9 +12,11 @@
  * more monitored turn as a background job of its parent: the lifecycle reviver
  * rebuilds it from its transcript, {@link runSubagentFollowUpTurn} goes on with the
  * cut-off turn and drives it to `yield` (then through the steps a stepped run had not
- * sent yet), and the parent receives the result as the
- * ordinary `async-result` of a job with the subagent's id, the id its first run's
- * job had, so a parent waiting on that job finds it again. A parent whose own
+ * sent yet). The native task's durable proof and regression contract authorizes
+ * completion; a successful worker exit alone never does. Live parent checks are
+ * re-registered by the stop hooks before the interrupted parent turn continues.
+ * The parent receives the verified result as the ordinary `async-result` of the
+ * original job, so a parent waiting on that job finds it again. A parent whose own
  * restored turn was cut off in the `task` call that spawned such subagents does not
  * replay that call ({@link ContinuingSubagents}): it would spawn them a second time.
  *
@@ -24,6 +26,7 @@
 import * as path from "node:path";
 import { logger } from "@oh-my-pi/pi-utils";
 import { AsyncJobError, type AsyncJobManagerApi } from "../async";
+import { settledParkedOutcomes } from "../launch/parked-outcomes";
 import { MAIN_AGENT_ID } from "../registry/agent-hub-types";
 import { type AgentRef, AgentRegistry, agentTranscriptStorage } from "../registry/agent-registry";
 import { ensurePersistedRoster } from "../registry/persisted-agents";
@@ -38,6 +41,7 @@ import { extractSessionInit } from "../session/session-manager";
 import { customSessionStorage } from "../session/session-storage";
 import { collectSubSessions } from "../session/sub-sessions";
 import type { EventBus } from "../utils/event-bus";
+import { runRestoredAtaskTask } from "./atask-restore";
 import { runSubagentFollowUpTurn, softRequestBudgetFor } from "./executor";
 import { persistedAgentDefinition, persistedAgentName } from "./persisted-revive";
 import { readStepProgress } from "./steps";
@@ -105,6 +109,8 @@ export async function restoreSession(session: AgentSession, options: RestoreOpti
 		for (const revival of revivals) await startRevival(session, manager, revival, revivals, options);
 	}
 	if (revivals.length > 0) logger.info("Restored interrupted subagents", { ids: revivals.map(r => r.id) });
+	await fillParkedToolCalls(session);
+	await session.recheckNativeTaskHooks?.();
 	const turn = await session.restoreInterruptedTurn(continuingOf(MAIN_AGENT_ID, revivals));
 	return { turn, subagents: revivals.map(revival => revival.id) };
 }
@@ -126,6 +132,21 @@ function continuingOf(ownerId: string, revivals: readonly Revival[]): Continuing
 		(calls[init.parentToolCallId] ??= []).push(id);
 	}
 	return calls;
+}
+
+/**
+ * Answers the session's parked tool calls whose detached job has settled, so the turn they cut
+ * short can go on. A broker that cannot be reached leaves every call parked rather than failing
+ * the restore: the calls stay answerable on the next start.
+ */
+async function fillParkedToolCalls(session: AgentSession): Promise<void> {
+	const parked = session.parkedToolCalls();
+	if (parked.length === 0) return;
+	try {
+		session.fillParkedToolCalls(await settledParkedOutcomes(session.sessionManager.getCwd(), parked));
+	} catch (error) {
+		logger.warn("Parked tool calls left parked: daemon broker unavailable", { error: String(error) });
+	}
 }
 
 /**
@@ -158,6 +179,7 @@ async function findRevivals(session: AgentSession): Promise<Revival[]> {
 			continue;
 		}
 		const id = sub.agentId;
+		if (session.asyncJobManager?.getJob(id)) continue;
 		const ref = registry.get(id);
 		const init = extractSessionInit(sub.entries);
 		const expectedFile = path.resolve(sessionFile.slice(0, -6), `${key}.jsonl`);
@@ -188,6 +210,7 @@ async function startRevival(
 	revivals: readonly Revival[],
 	options: RestoreOptions,
 ): Promise<void> {
+	if (manager.getJob(revival.id)) return;
 	const { id, ref, sessionFile, init } = revival;
 	const agentName = persistedAgentName(ref.displayName, init);
 	const steps = readStepProgress(revival.entries);
@@ -222,11 +245,7 @@ async function startRevival(
 				...softRequestBudgetFor(agentName, session.settings),
 			});
 			const text = formatTaskResultSummary(result, { totalDurationMs: result.durationMs });
-			const structuredOutput = result.structuredOutput;
-			if (result.aborted || result.exitCode !== 0 || result.error !== undefined) {
-				throw new AsyncJobError(text, structuredOutput);
-			}
-			return structuredOutput ? { text, structured: structuredOutput } : text;
+			return result.structuredOutput ? { text, structured: result.structuredOutput } : text;
 		},
 		{ id, agentId: id, ownerId: ref.parentId },
 	);

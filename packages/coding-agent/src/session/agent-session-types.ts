@@ -470,6 +470,11 @@ export interface AgentSessionConfig {
 	 */
 	advisorGetToolContext?: (toolCall?: ToolCallContext) => AgentToolContext | undefined;
 	/**
+	 * The execute-time context for a stop obligation's structured action, the same one the session's own
+	 * tool calls get. Without it an action is rejected and its obligation pauses.
+	 */
+	stopActionToolContext?: (toolCall?: ToolCallContext) => AgentToolContext | undefined;
+	/**
 	 * The live MCP connections the advisor's Cursor resource frames answer from.
 	 *
 	 * Advisors share the session's connections and may be granted tools from
@@ -665,6 +670,7 @@ export interface RoleModelCycleResult {
 import type { ResolvedRoleModel } from "../modes/view-model/overlays/model-picker";
 export type { ResolvedRoleModel } from "../modes/view-model/overlays/model-picker";
 import type { AiuTotals } from "./aiu-billing";
+import type { PaidRouteSpend } from "./paid-route-spend";
 
 /** Resolvable role models and the currently active index. */
 export interface RoleModelCycle {
@@ -715,6 +721,8 @@ export interface SessionStats {
 	aiu?: AiuTotals;
 	/** Concrete provider-routed model ids with finalized turn counts. */
 	routedModels?: Record<string, number>;
+	/** Calls and dollars this session spent on pay-per-token routes; absent when it made none. */
+	paidRoutes?: PaidRouteSpend;
 	/** Failed edits by the engine's `errorKind`. */
 	editRejections?: Record<string, number>;
 	contextUsage?: ContextUsage;

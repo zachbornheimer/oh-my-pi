@@ -1,3 +1,4 @@
+import { NeonArchive, withNeonArchive, type ArchiveDatabase } from "./neon-archive";
 import { type } from "@oh-my-pi/omptype";
 import { readerIncludesThinking } from "@oh-my-pi/snapcompact";
 import { PUBLIC_TRANSCRIPT_KINDS, withoutThinkingDetail } from "../session/transcript-view";
@@ -21,7 +22,6 @@ import {
 	archiveSessions,
 } from "./archive";
 import { archiveTranscript } from "./transcript";
-// @ts-expect-error Bun imports this JavaScript source as text instead of evaluating its module shape.
 import archiveJavascript from "./prelude.js" with { type: "text" };
 import archivePython from "./prelude.py" with { type: "text" };
 
@@ -153,6 +153,7 @@ function toolList(tool: string | string[] | undefined): string[] | undefined {
 	return typeof tool === "string" ? [tool] : tool;
 }
 
+<<<<<<< origin/main
 /** `recapJournal`: the history.db whose recap journal `recaps` reads; undefined, the process agent dir's. */
 async function archiveView(
 	params: ArchiveParams,
@@ -160,12 +161,27 @@ async function archiveView(
 	recapJournal: string | undefined,
 	visibility: { includeThinking: boolean },
 	signal?: AbortSignal,
+=======
+async function archiveView(
+	params: ArchiveParams,
+	cwd: string,
+	signal?: AbortSignal,
+	durable?: NeonArchive,
+>>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 ): Promise<ArchiveView<unknown>> {
 	// A session id prefix as given, or a `.jsonl` transcript path resolved against the cwd.
 	const ref = (id: string) => (id.endsWith(".jsonl") ? resolveToCwd(id, cwd) : id);
 	// A transcript is bounded by its character budget, not a record limit.
 	if (params.action === "transcript") {
 		const budget = params.budget ?? DEFAULT_TRANSCRIPT_BUDGET;
+		if (durable)
+			return durable.transcript(ref(params.id), {
+				budget,
+				detail: params.detail ?? "auto",
+				turns: params.turns,
+				window: resolveWindow(params),
+				signal,
+			});
 		return archiveTranscript(ref(params.id), {
 			budget,
 			detail: visibility.includeThinking
@@ -178,8 +194,20 @@ async function archiveView(
 		});
 	}
 	const count = params.limit ?? DEFAULT_LIMIT;
-	if (params.action === "projects") return archiveProjects(count, resolveWindow(params));
-	if (params.action === "session") return archiveSession(ref(params.id), count);
+	if (params.action === "projects")
+		return durable
+			? durable.projects({ cwd: undefined, window: resolveWindow(params), limit: count })
+			: archiveProjects(count, resolveWindow(params));
+	if (params.action === "session")
+		return durable ? durable.session(ref(params.id), count) : archiveSession(ref(params.id), count);
+	if (params.action === "messages")
+		if (durable)
+			return durable.messages(ref(params.id), {
+				kinds: params.kinds,
+				window: resolveWindow(params),
+				limit: count,
+				signal,
+			});
 	if (params.action === "messages")
 		return archiveMessages(ref(params.id), {
 			kinds: visibility.includeThinking
@@ -199,11 +227,11 @@ async function archiveView(
 	});
 	switch (params.action) {
 		case "sessions":
-			return archiveSessions(scope());
+			return durable ? durable.sessions(scope()) : archiveSessions(scope());
 		case "prompts":
-			return archivePrompts(params.query, scope());
+			return durable ? durable.prompts(params.query, scope()) : archivePrompts(params.query, scope());
 		case "search":
-			return archiveSearch(params.query, scope());
+			return durable ? durable.search(params.query, scope()) : archiveSearch(params.query, scope());
 		case "recaps":
 			return archiveRecaps(scope(), recapJournal);
 		case "grep": {
@@ -238,7 +266,10 @@ function describeArchiveCall(parameters: unknown): string | undefined {
  * Create the read-only archive prelude: prompt history, recent projects, past
  * sessions, recaps, session search, and tool-call activity.
  */
-export function createArchivePrelude(session: ToolSession): HostEvalPreludeDefinition {
+export function createArchivePrelude(
+	session: ToolSession,
+	database?: ArchiveDatabase | "local",
+): HostEvalPreludeDefinition {
 	return {
 		name: "archive",
 		documentation: archiveDocumentation,
@@ -251,6 +282,7 @@ export function createArchivePrelude(session: ToolSession): HostEvalPreludeDefin
 			const parsed = paramsSchema(parameters);
 			if (parsed instanceof type.errors)
 				throw new ToolError(`archive received invalid arguments: ${parsed.summary}`);
+<<<<<<< origin/main
 			// A session rooted in an agent dir of its own journals its recaps in that dir's history.db; the
 			// other views list sessions under the process agent dir and read its journal.
 			const recapJournal = session.sessionManager?.getRecapJournalPath?.();
@@ -262,6 +294,18 @@ export function createArchivePrelude(session: ToolSession): HostEvalPreludeDefin
 				{ includeThinking: !!reader && readerIncludesThinking(reader) },
 				context.signal,
 			);
+=======
+			const read = (durable?: NeonArchive) => archiveView(parsed, session.cwd, context.signal, durable);
+			const dsn = process.env.SESSIONS_DB_URL?.trim();
+			const view =
+				database === "local"
+					? await read()
+					: database
+						? await read(new NeonArchive(database))
+						: dsn
+							? await withNeonArchive(dsn, read)
+							: await read();
+>>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 			return { content: [{ type: "text", text: view.text }], details: view.records };
 		},
 		status: describeArchiveCall,

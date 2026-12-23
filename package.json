@@ -3,7 +3,10 @@
 	"private": true,
 	"homepage": "https://omp.sh",
 	"license": "MIT",
-	"author": { "name": "Stencil Labs, Inc.", "url": "https://stencil.so" },
+	"author": {
+		"name": "Stencil Labs, Inc.",
+		"url": "https://stencil.so"
+	},
 	"workspaces": {
 		"packages": [
 			"packages/*",
@@ -165,6 +168,7 @@
 		"check-spoofed-versions": "bun scripts/check-spoofed-versions.ts"
 	},
 	"devDependencies": {
+		"@electric-sql/pglite": "0.5.17",
 		"@types/bun": "catalog:",
 		"lint-staged": "catalog:",
 		"oxfmt": "catalog:",

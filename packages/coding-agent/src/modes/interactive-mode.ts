@@ -219,6 +219,10 @@ import {
 	initProgramResume,
 	reportProgramResume,
 } from "../utils/program-resume";
+import { createBinaryHotReloadSubsystem, observeBinaryReload, restartTarget } from "../session/binary-hot-reload";
+import { remoteRestartArgv, resolveOmpRemoteTarget } from "../session/omp-remote-target";
+import { hotReloadSettings } from "../session/settings";
+import { resolveRestartEntryCmd } from "../subprocess/worker-client";
 import { getProgramResumeToken, OSC_7577_TOKEN_ENV } from "../utils/program-resume-token";
 import {
 	disposeTerminalTitleState,
@@ -267,6 +271,8 @@ import { SSHCommandController } from "./controllers/ssh-command-controller";
 import { TanCommandController } from "./controllers/tan-command-controller";
 import { TodoCommandController } from "./controllers/todo-command-controller";
 import { evaluateLoopCondition, type LoopConditionVerdict } from "./loop-condition";
+import { describeLoopCondition, evaluateLoopCondition, type LoopConditionVerdict } from "./loop-condition";
+import { defaultModelFollowAction } from "./model-default-follow";
 import {
 	consumeLoopLimitIteration,
 	createLoopLimitRuntime,
@@ -321,6 +327,7 @@ import { imageLinksForMessage, UiHelpers } from "./utils/ui-helpers";
 
 import {
 	askTimeoutMs,
+	cfgAutostopAfter,
 	cfgAutocompleteMaxVisible,
 	cfgComposerPredictionAlternatives,
 	cfgComposerPredictions,
@@ -1393,6 +1400,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	mcpTestEscapeHandlers = new Set<() => void>();
 	lastLeftTapTime = 0;
 	shutdownRequested = false;
+	#restartRequested = false;
 	#isShuttingDown = false;
 	/** Cancellation scope of the current close attempt's pre-teardown prompts. */
 	#closeAttempt: AbortController | undefined;
@@ -1474,6 +1482,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	#goalSuppressNextContinuation = false;
 	#planModePreviousModelState: PlanPreModelState | undefined;
 	#pendingModelSwitch: { model: Model; thinkingLevel?: ConfiguredThinkingLevel } | undefined;
+	#followedDefaultModel: string | undefined;
 	#pendingPlanModelSwitch = false;
 	#planModeHasEntered = false;
 	#planReview: PlanReviewModel | undefined;
@@ -1771,6 +1780,12 @@ export class InteractiveMode implements InteractiveModeContext {
 				hardwareCursor: cfgShowHardwareCursor.get(settings),
 				imeSafeCursor: cfgTuiImeSafeCursor.get(settings),
 			});
+		this.#frame.keepAliveOnDisconnect = cfgAutostopAfter.get(this.settings) === "never";
+		this.#eventBusUnsubscribers.push(
+			cfgAutostopAfter.listen(this.settings, value => {
+				this.#frame.keepAliveOnDisconnect = value === "never";
+			}),
+		);
 		this.keybindings = KeybindingsManager.inMemory();
 		this.agent = session.agent;
 		this.#version = version;
@@ -2497,6 +2512,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				this.#pendingLoopIterations > 0);
 		this.#idleMaintenanceActivity.presentRecap = recap => this.#eventController.presentIdleRecap(recap);
 		this.syncIdleMaintenanceView();
+		this.#startBinaryHotReload();
 
 		// A previous stop left the old lifetime aborted; queued approvals must prompt on a live signal.
 		this.#dialogLifetime.abort();
@@ -2717,9 +2733,15 @@ export class InteractiveMode implements InteractiveModeContext {
 		} catch (err) {
 			logger.warn("Failed to restore session draft", { error: String(err) });
 		}
+		try {
+			await this.#inputController.recoverStashedDrafts();
+		} catch (error) {
+			logger.warn("Failed to recover stashed drafts", { error: String(error) });
+		}
 		this.#eventController.composerPrediction.restore();
-
 		this.#eventController.subscribeToAgent();
+		// Pin the default role's model now so a later config edit can tell a followed model from a pick.
+		this.#followedDefaultModel = this.#defaultModelKey();
 
 		this.#syncJobWidgetsListener();
 		this.#eventBusUnsubscribers.push(() => {
@@ -2764,7 +2786,10 @@ export class InteractiveMode implements InteractiveModeContext {
 				void this.#handleGoalSessionEvent(event);
 			}),
 			cfgLiveUiSettings.listen(this.settings, (next, previous) => this.#applyUiSettingChanges(next, previous)),
-			cfgModelRoles.listen(this.settings, () => this.#reapplyPlanModeModelOnRoleChange()),
+			cfgModelRoles.listen(this.settings, () => {
+				void this.#reapplyPlanModeModelOnRoleChange();
+				void this.#reapplyDefaultModelOnRoleChange();
+			}),
 			this.session.subscribeCommandMetadataChanged(() => {
 				this.#pendingSlashCommands = this.#buildPendingSlashCommands();
 				this.#rebuildSlashCommandAutocomplete(this.sessionManager.getCwd());
@@ -3470,14 +3495,17 @@ export class InteractiveMode implements InteractiveModeContext {
 					case "pause":
 						if (this.goalModeEnabled) return () => this.#pauseGoalAction();
 						return this.goalModePaused ? undefined : invalid("There is no active goal to pause.");
-					case "resume":
+					case "resume": {
 						if (this.goalModeEnabled) return undefined;
 						if (!this.#getPausedGoalState()) return invalid("There is no paused goal to resume.");
 						if (!cfgGoalEnabled.get(this.session.settings)) return goalDisabled;
 						if (this.planModeEnabled) return conflict("plan");
 						if (this.vibeModeEnabled) return conflict("vibe");
 						if (this.preciseModeEnabled) return conflict("precise");
+						const spent = this.#spentGoalBudgetMessage();
+						if (spent) return invalid(spent);
 						return () => this.#enterGoalMode({ resume: true });
+					}
 					case "drop":
 						if (!goalBlocks) return undefined;
 						return async () => {
@@ -4591,6 +4619,13 @@ export class InteractiveMode implements InteractiveModeContext {
 		return !state?.goal || state.enabled || state.goal.status !== "paused" ? undefined : state;
 	}
 
+	/** A paused goal whose recorded usage already meets its budget cannot resume until the budget is raised. */
+	#spentGoalBudgetMessage(): string | undefined {
+		const goal = this.#getPausedGoalState()?.goal;
+		if (!goal || goal.tokenBudget === undefined || goal.tokensUsed < goal.tokenBudget) return undefined;
+		return `Goal is out of token budget (used ${goal.tokensUsed} of ${goal.tokenBudget}); raise the budget first.`;
+	}
+
 	async #handleGoalSessionEvent(event: AgentSessionEvent): Promise<void> {
 		if (event.type === "agent_start") {
 			this.cancelGoalContinuation();
@@ -4656,6 +4691,45 @@ export class InteractiveMode implements InteractiveModeContext {
 			return;
 		}
 		await this.#applyPlanModelTransition(this.session.model, resolved);
+	}
+
+	/** Identity of the default role's model while this session follows that role. */
+	#defaultModelKey(): string | undefined {
+		const resolved = this.session.resolveRoleModelWithThinking("default");
+		return resolved.model ? formatModelStringWithRouting(resolved.model) : undefined;
+	}
+
+	/**
+	 * Applies a `modelRoles.default` edit to the live session while its active model still
+	 * follows the previous default; a model the user picked stays. A switch mid-turn is
+	 * deferred to {@link flushPendingModelSwitch}, like the plan-role switch.
+	 */
+	async #reapplyDefaultModelOnRoleChange(): Promise<void> {
+		const current = this.session.model ? formatModelStringWithRouting(this.session.model) : undefined;
+		const resolved = this.session.resolveRoleModelWithThinking("default");
+		const next = resolved.model ? formatModelStringWithRouting(resolved.model) : undefined;
+		const previous = this.#followedDefaultModel;
+		this.#followedDefaultModel = next;
+		if (!resolved.model || next === undefined) return;
+		if (
+			defaultModelFollowAction({
+				previousDefault: previous,
+				current,
+				nextDefault: next,
+				fallbackFrom: this.session.activeRetryFallbackOriginalSelector,
+			}) !== "switch"
+		)
+			return;
+		const thinkingLevel = resolved.explicitThinkingLevel ? resolved.thinkingLevel : undefined;
+		if (this.session.isStreaming) {
+			this.#pendingModelSwitch = { model: resolved.model, thinkingLevel };
+			return;
+		}
+		try {
+			await this.session.setModelTemporary(resolved.model, thinkingLevel);
+		} catch (error) {
+			this.showWarning(`Failed to switch to the new default model: ${errorMessage(error)}`);
+		}
 	}
 
 	/** Drop a stale deferred switch queued for a previous plan-role assignment (others stay). */
@@ -6149,6 +6223,11 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.showWarning("No paused goal to resume.");
 			return;
 		}
+		const spent = this.#spentGoalBudgetMessage();
+		if (spent) {
+			this.showWarning(spent);
+			return;
+		}
 		await this.#enterGoalMode({ resume: true, silent: true });
 		this.showStatus("Goal mode resumed.", feedback.state);
 		this.#scheduleGoalContinuation();
@@ -6875,7 +6954,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	 * with them through `--restore` exactly as after a crash.
 	 * POSIX replaces the process image; the Windows launcher waits for this runtime to exit before relaunching.
 	 */
-	async restart(): Promise<void> {
+	async restart(options: { liveExecutable?: string } = {}): Promise<void> {
 		if (this.#isShuttingDown) return;
 		try {
 			// Bun can return a cached process.cwd() after the directory is unlinked. Linux fails
@@ -6891,14 +6970,20 @@ export class InteractiveMode implements InteractiveModeContext {
 		if (this.#isShuttingDown) return;
 		this.#beginClose();
 		try {
-			await this.#teardown({ reason: postmortem.Reason.EXIT });
+			await this.#teardown({ reason: postmortem.Reason.EXIT, keepTerminalTitle: true });
 		} catch (error) {
 			this.#handleTeardownError("restart", error);
 			return;
 		}
 
 		const sessionFile = this.sessionManager.isSessionOnDisk() ? this.sessionManager.getSessionFile() : undefined;
-		const cmd = buildResumeArgv(sessionFile, this.sessionManager.getCwd());
+		// On a remote target the relaunch replaces this process with ssh, which execs the far side's latest omp.
+		const cwd = this.sessionManager.getCwd();
+		const remoteTarget = resolveOmpRemoteTarget(Bun.env);
+		const localEntry = resolveRestartEntryCmd(options.liveExecutable);
+		const cmd = remoteTarget
+			? remoteRestartArgv(remoteTarget.host, buildResumeArgv(sessionFile, cwd))
+			: buildResumeArgv(sessionFile, cwd, { baseCmd: localEntry });
 		const resumeToken = getProgramResumeToken();
 		await postmortem.cleanup();
 		await postmortem.drainStdout();
@@ -6942,6 +7027,26 @@ export class InteractiveMode implements InteractiveModeContext {
 		}
 	}
 
+	/** Unregisters the live binary hot-reload subsystem; set while one is running. */
+	#stopBinaryHotReload?: () => void;
+
+	/**
+	 * Watch the omp executable this session would launch next (PATH, or mise `build-latest` inside
+	 * herdr/tmux, or the remote host's build-latest) and re-exec when it differs from the running
+	 * binary. A change during a turn is deferred by the coordinator until the turn ends.
+	 */
+	#startBinaryHotReload(): void {
+		this.#stopBinaryHotReload?.();
+		const unregister = this.session.registerHotReloadSubsystem(
+			createBinaryHotReloadSubsystem({
+				enabled: () => hotReloadSettings(this.session.settings).binary,
+				observe: () => observeBinaryReload(Bun.env),
+				restart: () => this.restart({ liveExecutable: restartTarget() }),
+			}),
+		);
+		this.#stopBinaryHotReload = unregister;
+	}
+
 	/** Session id only when its file was written (persistence is lazy; `--resume` needs the file, #8860). */
 	#resumableSessionId(): string | undefined {
 		const sessionId = this.sessionManager.getSessionId();
@@ -6967,8 +7072,14 @@ export class InteractiveMode implements InteractiveModeContext {
 	/**
 	 * Shared `shutdown()`/`restart()` teardown: dispose the session and hand the terminal back.
 	 * `reason` is the dispose reason; absent, running turns are stopped as by a quit.
+	 * A quit clears the program-resume token; a restart keeps the terminal title so tab labels do not flicker.
 	 */
 	async #teardown(options?: { clearResume?: boolean; reason?: postmortem.Reason }): Promise<void> {
+	async #teardown(options?: {
+		clearResume?: boolean;
+		reason?: postmortem.Reason;
+		keepTerminalTitle?: boolean;
+	}): Promise<void> {
 		// A loop condition, auto-submit or goal continuation must not fire into a disposing session.
 		this.#abortLoopCondition();
 		this.#cancelLoopAutoSubmit();
@@ -7006,6 +7117,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			reportProgramResume();
 			disposeProgramResume();
 		}
+		if (!options?.keepTerminalTitle) popTerminalTitle();
 		this.stop();
 		// Also waits out a hand-back an earlier stop() left in flight.
 		try {
@@ -7026,6 +7138,12 @@ export class InteractiveMode implements InteractiveModeContext {
 		return this.#pendingSubmittedInput !== undefined;
 	}
 
+	/** Like {@link requestShutdown}, but at the settled boundary relaunch in place (`/restart`) instead of quitting. */
+	requestRestart(): void {
+		this.#restartRequested = true;
+		this.requestShutdown();
+	}
+
 	async checkShutdownRequested(): Promise<void> {
 		if (!this.shutdownRequested || this.isShuttingDown) return;
 		// A settling admitted submission may start a turn whose work waitForIdle() must observe again.
@@ -7043,6 +7161,13 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.session.queuedMessageCount > 0 ||
 			this.session.isRunActive
 		) {
+			return;
+		}
+		if (this.#restartRequested) {
+			// A failed restart must leave the session running, not fall back to the pending quit.
+			this.#restartRequested = false;
+			this.shutdownRequested = false;
+			await this.restart();
 			return;
 		}
 		await this.shutdown({ cancellable: false });
@@ -8043,12 +8168,17 @@ export class InteractiveMode implements InteractiveModeContext {
 		void this.#selectorController.showGitTui(revision);
 	}
 
-	showModelSelector(options?: { temporaryOnly?: boolean }): void {
+	showModelSelector(options?: { temporaryOnly?: boolean; selectOnly?: SelectOnlyModelSelectorOptions }): void {
 		this.#selectorController.showModelSelector(options);
 	}
 
-	switchSessionModel(model: Model, thinkingLevel?: ConfiguredThinkingLevel, speed?: ModelSpeed): Promise<void> {
-		return this.#selectorController.switchSessionModel(model, thinkingLevel, speed);
+	switchSessionModel(
+		model: Model,
+		thinkingLevel?: ConfiguredThinkingLevel,
+		speed?: ModelSpeed,
+		role?: string,
+	): Promise<void> {
+		return this.#selectorController.switchSessionModel(model, thinkingLevel, speed, role);
 	}
 
 	showPluginSelector(mode?: "install" | "uninstall"): Promise<void> {
@@ -8071,8 +8201,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#selectorController.showThinkingSelector();
 	}
 
-	showSessionSelector(source?: ForeignSessionSource): void {
-		void this.#selectorController.showSessionSelector(source);
+	showSessionSelector(source?: ForeignSessionSource, onSelect?: SessionPickHandler): void {
+		void this.#selectorController.showSessionSelector(source, onSelect);
 	}
 
 	async handleResumeSession(sessionPath: string, options?: ResumeSessionOptions): Promise<void> {

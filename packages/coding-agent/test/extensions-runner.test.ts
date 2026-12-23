@@ -65,6 +65,7 @@ import type { ToolCommandState } from "@oh-my-pi/pi-coding-agent/tools/tool-comm
 import { EvalTool } from "@oh-my-pi/pi-coding-agent/tools/eval";
 import { getProjectAgentDir, logger, TempDir } from "@oh-my-pi/pi-utils";
 import { createAssistantMessage } from "./helpers/agent-session-setup";
+import { cfgExtensionHandlersToolCallTimeoutMs } from "@oh-my-pi/pi-coding-agent/extensibility/settings";
 
 /** Extension source: `body` runs inside the default export with `pi` in scope. */
 const ext = (body: string) => `export default function(pi) {\n${body}\n}\n`;
@@ -557,6 +558,79 @@ describe("ExtensionRunner", () => {
 	});
 
 	describe("assistant_message", () => {
+		it("required assistant rewrite advertises native support before registration", async () => {
+			const { runner } = await setup({
+				"required.ts": ext(`globalThis.__rec.push(pi.supportsRequiredAssistantMessage === true);
+				pi.on("assistant_message", () => {}, { required: true });`),
+			});
+			expect(rec).toEqual([true]);
+			expect(await runner.emitAssistantMessage(createAssistantMessage("original"))).toBeUndefined();
+		});
+
+		it("required assistant rewrite treats throwing result access as rejection", async () => {
+			const { runner } = await setup({
+				"required.ts": ext(
+					`pi.on("assistant_message", () => ({ get content() { throw new Error("bad getter"); } }), { required: true });`,
+				),
+			});
+			await expect(runner.emitAssistantMessage(createAssistantMessage("original"))).rejects.toMatchObject({
+				name: "AssistantMessageRejectedError",
+				messageSnapshot: { content: [{ type: "text", text: "original" }] },
+			});
+		});
+		it("required assistant rewrite retains separate options when the same handler is registered twice", async () => {
+			const { runner } = await setup({
+				"required.ts": ext(`const handler = () => { throw new Error("unavailable"); };
+				pi.on("assistant_message", handler, { required: true });
+				pi.on("assistant_message", handler, { required: false });`),
+			});
+			await expect(runner.emitAssistantMessage(createAssistantMessage("original"))).rejects.toThrow("unavailable");
+		});
+
+		it("required assistant rewrite rejects a sparse replacement instead of approving missing text", async () => {
+			const { runner } = await setup({
+				"required.ts": ext(`pi.on("assistant_message", () => ({ content: new Array(1) }), { required: true });`),
+			});
+			await expect(runner.emitAssistantMessage(createAssistantMessage("original"))).rejects.toThrow(
+				"invalid text replacement",
+			);
+		});
+		it.each([
+			["throw", `throw new Error("review unavailable");`],
+			["invalid", `return { content: [] };`],
+			["malformed", `return null;`],
+		] as const)("required assistant rewrite fails closed on %s", async (_kind, body) => {
+			const { runner } = await setup({
+				"required.ts": ext(`pi.on("assistant_message", () => { ${body} }, { required: true });
+					pi.on("assistant_message", () => { globalThis.__rec.push("bypassed"); });`),
+			});
+			await expect(runner.emitAssistantMessage(createAssistantMessage("original"))).rejects.toThrow();
+			expect(rec).toEqual([]);
+		});
+
+		it("required assistant rewrite times out with its bounded handler signal aborted", async () => {
+			const { runner } = await setup({
+				"required.ts": ext(`pi.on("assistant_message", async (_event, ctx) => {
+					globalThis.__rec.push(ctx.signal);
+					await new Promise(() => {});
+				}, { required: true, timeoutMs: 15 });`),
+			});
+			const emission = runner.emitAssistantMessage(createAssistantMessage("original"));
+			const rejected = expect(emission).rejects.toThrow("timed out");
+			await rejected;
+			expect((rec[0] as unknown as AbortSignal).aborted).toBe(true);
+		});
+
+		it("required assistant rewrite accepts clear and chains a valid text replacement", async () => {
+			const { runner } = await setup({
+				"required.ts": ext(`pi.on("assistant_message", () => {}, { required: true });
+					pi.on("assistant_message", event => ({ content: event.message.content.map(block =>
+						block.type === "text" ? { ...block, text: "accepted" } : block) }), { required: true });`),
+			});
+			expect(await runner.emitAssistantMessage(createAssistantMessage("original"))).toEqual([
+				{ type: "text", text: "accepted" },
+			]);
+		});
 		const message = (...content: AssistantMessage["content"]) => ({ ...createAssistantMessage("original"), content });
 		const toolCall = { type: "toolCall" as const, id: "call-1", name: "read", arguments: { path: "x" } };
 
@@ -839,15 +913,31 @@ describe("ExtensionRunner", () => {
 			});
 		});
 
+		it("attributes blocks to the issuing extension and reports handler errors", async () => {
+			const { runner } = await setup({
+				"stop-a-thrower.ts": ext(`pi.on("session_stop", () => { throw new Error("judge unavailable"); });`),
+				"stop-b-blocker.ts": ext(
+					`pi.on("session_stop", () => ({ decision: "block", reason: "owed", issuer: "/forged", obligation: { id: "o" } }));`,
+				),
+			});
+			const runs: Array<{ issuer: string; error?: string }> = [];
+			const result = await runner.emitSessionStop(stopEvent(), run => runs.push(run));
+			expect(result).toMatchObject({ decision: "block", issuer: extPath("stop-b-blocker.ts") });
+			expect(runs).toEqual([
+				{ issuer: extPath("stop-a-thrower.ts"), error: "judge unavailable" },
+				{ issuer: extPath("stop-b-blocker.ts") },
+			]);
+		});
 		it("gives a later hard block precedence over advisory continuation feedback", async () => {
 			const { runner } = await setup({
 				"precedence.ts": ext(`
 					pi.on("session_stop", async () => ({ continue: true, additionalContext: "Earlier advisory." }));
 					pi.on("session_stop", async () => ({ decision: "block", reason: "Continue from second handler." }));`),
 			});
-			expect(await runner.emitSessionStop(stopEvent())).toEqual({
+			expect(await runner.emitSessionStop(stopEvent())).toMatchObject({
 				decision: "block",
 				reason: "Continue from second handler.",
+				issuer: extPath("precedence.ts"),
 			});
 		});
 
@@ -1523,6 +1613,11 @@ describe("ExtensionRunner", () => {
 			expect(dialogSignal?.aborted).toBe(true);
 			expect(executed).toEqual([]);
 		});
+	});
+	it("shares the five-minute registered default for configured and fallback handlers", () => {
+		expect(cfgExtensionHandlersToolCallTimeoutMs.default).toBe(300_000);
+		expect(cfgExtensionHandlersToolCallTimeoutMs.get(Settings.isolated())).toBe(300_000);
+		expect(EXTENSION_HANDLER_TIMEOUT_MS).toBe(cfgExtensionHandlersToolCallTimeoutMs.default);
 	});
 
 	describe("runtime APIs", () => {
@@ -3364,5 +3459,50 @@ describe("ExtensionRunner", () => {
 			const result = await runner.emit({ type: "session.compacting", sessionId: "session-123", messages: [] });
 			expect(result).toEqual({ preserveData: { shared: "second", onlyA: true } });
 		});
+	});
+
+	it("restarts in place only when the host supplies a restart action", async () => {
+		const result = await loadTestExtensions();
+		const runner = new ExtensionRunner(
+			result.extensions,
+			result.runtime,
+			tempDir.path(),
+			sessionManager,
+			modelRegistry,
+		);
+		const actions = {
+			sendMessage: () => {},
+			sendUserMessage: async () => {},
+			appendEntry: () => {},
+			setLabel: () => {},
+			getActiveTools: () => [],
+			getAllTools: () => [],
+			setActiveTools: async () => {},
+			getCommands: () => [],
+			setModel: async () => false,
+			getThinkingLevel: () => undefined,
+			setThinkingLevel: () => {},
+			getSessionName: () => undefined,
+			setSessionName: async () => {},
+		};
+		const contextActions = {
+			getModel: () => undefined,
+			isIdle: () => true,
+			abort: () => {},
+			hasPendingMessages: () => false,
+			shutdown: () => {},
+			getContextUsage: () => undefined,
+			compact: async () => {},
+			shake: () => Promise.reject(new Error("Unexpected shake")),
+			getSystemPrompt: () => [],
+		};
+
+		runner.initialize(actions, contextActions);
+		expect(runner.createContext().restart()).toBe(false);
+
+		const restart = vi.fn();
+		runner.initialize(actions, { ...contextActions, restart });
+		expect(runner.createContext().restart()).toBe(true);
+		expect(restart).toHaveBeenCalledTimes(1);
 	});
 });

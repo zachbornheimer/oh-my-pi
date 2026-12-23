@@ -197,6 +197,29 @@ export function expandDefaultRetryFallbackChains(
 	return chains;
 }
 
+/**
+ * A manually selected role still owns the live model after the first hop, while that model remains in the role's
+ * own chain. Matching only the role primary lets a shared later entry (Sonnet heading both `slow` and `default`)
+ * abandon the selected family for `default`, whose paid entries were never part of the selection.
+ */
+export function pinnedRoleOwnsModel(
+	context: RetryFallbackResolutionContext,
+	role: string | undefined,
+	currentSelector: string,
+	currentModel?: Model | null,
+): boolean {
+	if (!role || role === "default" || isRetryFallbackModelKey(role) || !Array.isArray(context.chains[role]))
+		return false;
+	const current = parseRetryFallbackSelector(currentSelector, context.modelLookup);
+	if (!current) return false;
+	const primary = getRetryFallbackPrimarySelector(context, role);
+	if (primary && selectorMatchKind(primary, current, undefined, currentModel) !== "none") return true;
+	return context.chains[role].some(entry => {
+		const parsed = parseRetryFallbackSelector(entry, context.modelLookup);
+		return parsed?.provider === current.provider && parsed.id === current.id;
+	});
+}
+
 /** Resolves configured fallback chains, applying the default chain to named roles. */
 export function getRetryFallbackChains(settings: Settings): RetryFallbackChains {
 	const configuredChains = cfgRetryFallbackChains.get(settings);
@@ -399,8 +422,11 @@ function getRetryFallbackPrimarySelector(
 ): RetryFallbackSelector | undefined {
 	if (isRetryFallbackWildcardKey(chainKey)) return undefined;
 	if (isRetryFallbackModelKey(chainKey)) return parseRetryFallbackSelector(chainKey, context.modelLookup);
-	const configuredSelector = context.getModelRole(chainKey);
-	return configuredSelector ? parseRetryFallbackSelector(configuredSelector, context.modelLookup) : undefined;
+	for (const selector of resolveConfiguredModelPatterns(context.getModelRole(chainKey), context)) {
+		const parsed = parseRetryFallbackSelector(selector, context.modelLookup);
+		if (parsed) return parsed;
+	}
+	return undefined;
 }
 
 /** How a chain key's primary selector matches the current selector. */
@@ -640,7 +666,7 @@ function getRetryFallbackEffectiveChain(
 			return [];
 		}
 	}
-	for (const selector of context.chains[chainKey] ?? []) {
+	for (const selector of resolveConfiguredModelPatterns(context.chains[chainKey], context)) {
 		const parsed = parseRetryFallbackChainEntry(context, selector, parsedCurrent);
 		if (!parsed || seen.has(identity(parsed))) continue;
 		seen.add(identity(parsed));

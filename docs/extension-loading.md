@@ -97,7 +97,7 @@ extensions:
 
 ```json
 {
-	"extensions": ["./.omp/extensions/my-extra"]
+ "extensions": ["./.omp/extensions/my-extra"]
 }
 ```
 
@@ -331,6 +331,14 @@ Imports and file-backed factory calls run under `withHostGuard()`: load-time
 `process.exit` / `process.reallyExit` calls throw `ExtensionExitError`, and stdin
 listeners plus paused/raw input state are restored to their pre-load snapshot. This protects host startup, not arbitrary runtime extension code.
 
+A successful shutdown is not intercepted by an open guard window. A headless
+`-p` run that reaches its exit while an extension, hook or tool load is still in
+flight — a deferred import, a long-running factory — names every entry still
+holding a window on stderr once and exits through the native primitive with the
+host's real status, instead of turning a clean exit into `ExtensionExitError`
+and exit 1. A non-zero exit still routes through the throwing stub, so a module
+cannot terminate the host or hide a failure behind a load window.
+
 Common cases:
 
 - import failure / missing file
@@ -375,7 +383,7 @@ When events run through `ExtensionRunner`, handler exceptions are caught and
 emitted as extension errors instead of crashing the runner loop. Most dispatched
 handlers have a 30-second budget; `session_shutdown` handlers run concurrently
 with a 2-second budget. `tool_call` uses
-`extensionHandlers.toolCallTimeoutMs` (default 30,000 ms), pauses that budget while
+`extensionHandlers.toolCallTimeoutMs` (default 300,000 ms), pauses that budget while
 waiting for extension UI dialogs, and fails closed on an error or timeout.
 Raw detached callbacks remain outside this isolation; use the managed timers
 described in [Extensions](./extensions.md#background-work-ctxsetinterval--ctxsettimeout).
@@ -411,9 +419,9 @@ described in [Extensions](./extensions.md#background-work-ctxsetinterval--ctxset
 
 ```json
 {
-	"omp": {
-		"extensions": ["./src/check-a.ts", "./src/check-b.js"]
-	}
+ "omp": {
+  "extensions": ["./src/check-a.ts", "./src/check-b.js"]
+ }
 }
 ```
 
@@ -421,8 +429,8 @@ Legacy manifest key still accepted:
 
 ```json
 {
-	"pi": {
-		"extensions": ["./index.ts"]
-	}
+ "pi": {
+  "extensions": ["./index.ts"]
+ }
 }
 ```

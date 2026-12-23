@@ -40,6 +40,8 @@ describe("parseAgentFields", () => {
 		["mcp", { mcp: 42 }, []],
 		["mcp", { mcp: "jira, github" }, ["jira", "github"]],
 		["mcp", { mcp: [" jira ", 1, "github"] }, ["jira", "github"]],
+		["tools", { tools: [1, "Read", true, "Search"] }, ["read", "find"]],
+		["tools", { tools: ["Find", "Glob", "Search", "Grep"] }, ["find"]],
 		["autoloadSkills", { autoloadSkills: ["skill-a", "skill-b"] }, ["skill-a", "skill-b"]],
 		["autoloadSkills", { autoloadSkills: "skill-a, skill-b" }, ["skill-a", "skill-b"]],
 		["autoloadSkills", { autoloadSkills: [] }, undefined],

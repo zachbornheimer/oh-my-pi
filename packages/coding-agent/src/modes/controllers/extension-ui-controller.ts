@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
+import { normalizeExtensionShakeCall } from "../../session/extension-shake";
 import {
 	computed,
 	createRoot,
@@ -298,7 +299,8 @@ export class ExtensionUiController {
 				),
 			addAutocompleteProvider: factory => this.ctx.addAutocompleteProvider(factory),
 			composer: {
-				addKeyHandler: handler => this.ctx.composer.addKeyHandler(key => handler(key)),
+				addKeyHandler: handler =>
+					this.ctx.composer.addKeyHandler((key, composer) => handler(key, composer), { onDraft: true }),
 				addDecorator: decorator => this.ctx.composer.addDecorator(decorator),
 				setSubmitTransform: transform => this.ctx.composer.setSubmitTransform(transform),
 				setShape: (id, paddingX) => {
@@ -401,7 +403,8 @@ export class ExtensionUiController {
 			setModel: async model => {
 				const key = await session.modelRegistry.getApiKey(model);
 				if (!key) return false;
-				await session.setModel(model);
+				const role = session.sessionManager.getLastModelChangeRole({ skipEphemeral: true });
+				await session.setModel(model, role && role !== "default" ? role : "default");
 				return true;
 			},
 			getThinkingLevel: () => session.thinkingLevel,
@@ -419,7 +422,13 @@ export class ExtensionUiController {
 			isIdle: () => !session.isStreaming,
 			abort: () => session.abort({ reason: USER_INTERRUPT_LABEL }),
 			hasPendingMessages: () => session.queuedMessageCount > 0,
+			hasBackgroundWork: () => session.wakeSources !== undefined,
+			shake: (modeOrOptions, options) => {
+				const normalized = normalizeExtensionShakeCall(modeOrOptions, options);
+				return session.shake(normalized.mode, normalized.options);
+			},
 			shutdown: () => this.ctx.requestShutdown(),
+			restart: () => this.ctx.requestRestart(),
 			resolvePlanReview: (reviewId, choice, input) => this.ctx.resolvePlanReview(reviewId, choice, input),
 			getPendingPlanReview: () => this.ctx.getPendingPlanReview(),
 			openPlanReview: () => this.ctx.openPlanReview({ fromExtension: true }),

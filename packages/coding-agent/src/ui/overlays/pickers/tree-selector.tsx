@@ -56,6 +56,7 @@ export type SessionTreeEntry = { id: string; parentId: string | null } & (
 	| { type: "label"; label?: string }
 	| { type: "title_change"; title: string }
 	| { type: "mode_change"; mode: string }
+	| { type: "host_event"; kind: string; trigger: string }
 	| { type: string }
 );
 
@@ -116,6 +117,7 @@ const SETTINGS_ENTRIES: Readonly<Record<string, true>> = {
 	sampling_change: true,
 	title_change: true,
 	credential_pin: true,
+	host_event: true,
 	session_init: true,
 	ttsr_injection: true,
 	mode_change: true,

@@ -507,6 +507,7 @@ export interface UsageLimitWrapUp {
 /** Provider-neutral state of an account past its usage limit, discriminated by `stage`. */
 export type UsageLimitState = UsageLimitLowPriority | UsageLimitWrapUp;
 
+<<<<<<< origin/main
 /** `paused`: turned off in the advisor roster (`enabled: false`). The process-wide `/pause` gate is not an advisor status. */
 export type AdvisorStatus = "running" | "paused" | "quota_exhausted" | "error" | "no_model";
 
@@ -522,10 +523,21 @@ export interface AdvisorInfo {
 	status: AdvisorStatus;
 	/** The model that reviews the turns. Present exactly when a live runtime is attached, including while `status` is `error` or `quota_exhausted`, where the advisor cannot review; absent when no runtime is attached. */
 	model?: AdvisorModel;
+=======
+export interface StopObligation {
+	/** Extension path of the stop hook that raised it. */
+	issuer: string;
+	id: string;
+	/** `paused`: no model turn can discharge it right now; still owed. */
+	status: "pending" | "paused";
+	detail: string;
+>>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 }
 
 export interface SessionState {
 	sessionId: string;
+	/** Required work stop hooks still hold. Non-empty means the run is NOT complete even when idle; only the issuing hook or an explicit user cancel clears it. */
+	stopObligations?: StopObligation[];
 	model?: ModelInfo;
 	thinkingLevel?: ThinkingLevel;
 	/** The user's thinking selector: `auto` while auto mode picks the effort, else `thinkingLevel`. */
@@ -792,6 +804,18 @@ export interface SessionAiu {
 	unknownCalls: number;
 }
 
+export interface PaidRouteSpend {
+	calls: number;
+	cost: number;
+	/** Calls and dollars per pay-per-token provider. */
+	byProvider: Record<string, PaidRouteProviderSpend>;
+}
+
+export interface PaidRouteProviderSpend {
+	calls: number;
+	cost: number;
+}
+
 export interface SessionStats {
 	sessionId: string;
 	userMessages: number;
@@ -809,6 +833,8 @@ export interface SessionStats {
 	/** Server-reported AI credits of the session and its subagent tree. */
 	aiu?: SessionAiu;
 	routedModels?: Record<string, number>;
+	/** Calls and dollars the session spent on pay-per-token routes; absent when it made none. */
+	paidRoutes?: PaidRouteSpend;
 	/** Failed edits by the engine's `errorKind`. */
 	editRejections?: Record<string, number>;
 	contextUsage?: ContextUsage;
@@ -968,6 +994,12 @@ export interface AgentStartEvent {
 	resumedToolCallIds?: string[];
 }
 
+export interface IncompleteAssistantMessage {
+	kind: "assistant_message_rejected";
+	reason: string;
+	message: AssistantMessage;
+}
+
 export interface AgentEndEvent {
 	type: "agent_end";
 	/** Messages of the run; an oversized frame drops a prefix already delivered by `message_end` (see `messageCount`). */
@@ -980,6 +1012,8 @@ export interface AgentEndEvent {
 	yielded?: boolean;
 	/** Non-terminal end whose only possible resume is a background-job result. */
 	awaitingAsyncWork?: boolean;
+	/** Required finalized-answer review failed; the answer was not published. */
+	incomplete?: IncompleteAssistantMessage;
 	telemetry?: Record<string, unknown>;
 	coverage?: Record<string, unknown>;
 }
@@ -1193,6 +1227,8 @@ export interface NoticeEvent {
 	level: NotifyType;
 	message: string;
 	source?: string;
+	/** Retained UI notice identity; an empty message clears only this key. Replayed when a mode subscribes. */
+	persistentKey?: string;
 }
 
 /** The effective thinking level changed. */

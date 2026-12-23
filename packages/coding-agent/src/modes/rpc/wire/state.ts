@@ -120,7 +120,17 @@ export const stateDefs = {
 		},
 		"One configured advisor: its name, runtime status, and resolved model.",
 	),
+	StopObligation: {
+		issuer: doc("string", "Extension path of the stop hook that raised it."),
+		id: "string",
+		status: doc('"pending" | "paused"', "`paused`: no model turn can discharge it right now; still owed."),
+		detail: "string",
+	},
 	SessionState: {
+		"stopObligations?": doc(
+			"StopObligation[]",
+			"Required work stop hooks still hold. Non-empty means the run is NOT complete even when idle; only the issuing hook or an explicit user cancel clears it.",
+		),
 		"model?": "ModelInfo",
 		"thinkingLevel?": "ThinkingLevel",
 		"configuredThinkingLevel?": doc(
@@ -387,6 +397,12 @@ export const stateDefs = {
 			"Calls whose billing frame never arrived; positive makes `nano` a lower bound.",
 		),
 	},
+	PaidRouteSpend: {
+		calls: "number.integer",
+		cost: "number",
+		byProvider: doc("Record<string, PaidRouteProviderSpend>", "Calls and dollars per pay-per-token provider."),
+	},
+	PaidRouteProviderSpend: { calls: "number.integer", cost: "number" },
 	SessionStats: {
 		"sessionFile?": "string",
 		sessionId: "string",
@@ -405,6 +421,10 @@ export const stateDefs = {
 		),
 		"aiu?": doc("SessionAiu", "Server-reported AI credits of the session and its subagent tree."),
 		"routedModels?": "Record<string, number>",
+		"paidRoutes?": doc(
+			"PaidRouteSpend",
+			"Calls and dollars the session spent on pay-per-token routes; absent when it made none.",
+		),
 		"editRejections?": doc("Record<string, number>", "Failed edits by the engine's `errorKind`."),
 		"contextUsage?": "ContextUsage",
 	},

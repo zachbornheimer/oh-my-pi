@@ -265,6 +265,16 @@ export type ComposerDecorator = (text: string) => readonly ComposerDecoration[];
 
 /** A key handler consulted before the composer's bindings; true takes the key. */
 export type ComposerKeyHandler = (key: KeyEvent, composer: Composer) => boolean;
+/** Which key surfaces a handler serves; `onDraft` adds the overlay-owned draft (see {@link Composer.addKeyHandler}). */
+export interface ComposerKeyHandlerOptions {
+	readonly onDraft?: boolean;
+}
+
+/** A registered key handler with the surfaces it serves. */
+interface ComposerKeyHandlerEntry {
+	readonly handler: ComposerKeyHandler;
+	readonly onDraft: boolean;
+}
 
 /** A paste handler consulted before the composer types or collapses the paste; true takes it. */
 export type ComposerPasteHandler = (paste: PasteEvent, composer: Composer) => boolean;
@@ -461,6 +471,11 @@ interface LoadingDraftImage extends DraftImage {
 }
 
 /** Resolves links (file paths, URLs) for attached images that have none; `undefined` where there is none. */
+export interface ShelvedDraft extends StashedDraft {
+	readonly id: string;
+	readonly expandedText: string;
+	readonly attachments: { readonly images: number; readonly texts: number };
+}
 export type ImageLinkResolver = (images: readonly DraftImage[]) => Promise<readonly (string | undefined)[]>;
 
 /** See the module docs. */
@@ -589,7 +604,8 @@ export class Composer {
 	readonly #slots = signal<ComposerSlots>({});
 	readonly #imeSafeCursor: Signal<boolean>;
 
-	readonly #keyHandlers: ComposerKeyHandler[] = [];
+	/** Registered handlers, each with the key surfaces it serves; the draft surface skips the app's own. */
+	readonly #keyHandlers: ComposerKeyHandlerEntry[] = [];
 	readonly #pasteHandlers: ComposerPasteHandler[] = [];
 	readonly #editListeners: ComposerEditListener[] = [];
 	/** The open popup lists replacements for a range of the draft. */
@@ -1282,17 +1298,31 @@ export class Composer {
 
 	/** Read a legacy text-only draft from a dialog or older session. */
 	setDraft(text: string, images: readonly DraftImage[] = []): void {
-		this.setRichText(
-			legacyTextToRichText(text, {
-				imageCount: images.length,
-				mentionHost: this.#typedRichText?.mentionHost,
-				skillPath: this.#typedRichText?.resolveSkill,
-			}),
-			images,
+		// Legacy dialogs return labels; recover known paste payloads before resetting the draft.
+		let parts: RichTextPart[] = [text];
+		for (const paste of this.#document.peek().atoms) {
+			if (paste.data.type !== "paste") continue;
+			parts = parts.flatMap((part): RichTextPart[] => {
+				if (typeof part !== "string") return [part];
+				return part
+					.split(paste.label)
+					.flatMap((chunk, i): RichTextPart[] => (i === 0 ? [chunk] : [paste.data, chunk]));
+			});
+		}
+		const rich = parts.flatMap((part): readonly RichTextPart[] =>
+			typeof part === "string"
+				? flattenRichText(
+						legacyTextToRichText(part, {
+							imageCount: images.length,
+							mentionHost: this.#typedRichText?.mentionHost,
+							skillPath: this.#typedRichText?.resolveSkill,
+						}),
+					)
+				: [part],
 		);
+		this.setRichText(rich, images);
 		this.#atomizeTyped(true);
 	}
-
 	/** Collapse complete typed references without reinterpreting the displayed labels of existing atoms. */
 	#atomizeTyped(complete = false): void {
 		const options = this.#typedRichText;
@@ -1859,6 +1889,60 @@ export class Composer {
 		if (this.#entries.length > HISTORY_LIMIT) this.#entries.pop();
 	}
 
+	readonly #shelvedDrafts: ShelvedDraft[] = [];
+
+	get shelvedDraftCount(): number {
+		return this.#shelvedDrafts.length;
+	}
+
+	/** Shelve chips, images, caret and undo history, without adding a recall entry. */
+	stashDraft(): ShelvedDraft | undefined {
+		const text = this.#text();
+		if (!text.trim()) return undefined;
+		const state = this.#draftState();
+		const draft: ShelvedDraft = {
+			id: crypto.randomUUID(),
+			cursor: this.#cursor(),
+			state,
+			undo: this.#history.save(),
+			expandedText: this.expandedText(),
+			attachments: {
+				images: state.images.length,
+				texts: state.document.atoms.filter(atom => atom.data.type === "paste").length,
+			},
+		};
+		this.#shelvedDrafts.push(draft);
+		if (this.#shelvedDrafts.length > 20) this.#shelvedDrafts.shift();
+		this.#resetDraft();
+		return draft;
+	}
+
+	/** Restore only into an untouched composer, newest draft first. */
+	unstashDraft(): ShelvedDraft | undefined {
+		if (this.#text().trim() || this.pendingImages.length) return undefined;
+		const draft = this.#shelvedDrafts.pop();
+		if (!draft) return undefined;
+		batch(() => {
+			this.#restoreState(draft.state, draft.cursor);
+		});
+		this.#history.restore(draft.undo);
+		return draft;
+	}
+
+	/** Recover expanded text from disk; attachment binaries are session-local. */
+	shelveRecovered(id: string, text: string): void {
+		if (this.#shelvedDrafts.some(draft => draft.id === id)) return;
+		this.#shelvedDrafts.push({
+			id,
+			cursor: text.length,
+			state: { document: new AtomDocument(text), images: [], links: [] },
+			undo: { undo: [], redo: [] },
+			expandedText: text,
+			attachments: { images: 0, texts: 0 },
+		});
+		if (this.#shelvedDrafts.length > 20) this.#shelvedDrafts.shift();
+	}
+
 	#draftState(): DraftState {
 		return {
 			document: this.#document.peek(),
@@ -2027,6 +2111,7 @@ export class Composer {
 		this.#history.clear();
 		this.#typingAt = -1;
 		batch(() => {
+			// Structured snapshots retain paste payloads and their chip numbers on recall.
 			if (state) this.#restoreState(state, cursor);
 			else {
 				if (this.#recalledState) {
@@ -2619,13 +2704,27 @@ export class Composer {
 			this.#closeCompletion();
 		// An open chip preview takes Escape before the app does (Tern overlays never take the keyboard).
 		if (getKeybindings().matches(key, "tui.select.cancel") && this.closeChipPreview()) return true;
-		for (const handler of this.#keyHandlers) if (handler(key, this)) return true;
-		return this.handleDraftKey(key);
+		return this.#dispatchKey(key, "composer");
+	}
+
+	/**
+	 * The draft surface: an overlay owns the keys (an ask open over the composer), so the app's own
+	 * handlers stay off and only handlers registered for this surface (`onDraft`) see the key first.
+	 */
+	handleDraftKey(key: KeyEvent): boolean {
+		return this.#dispatchKey(key, "draft");
+	}
+
+	/** One key funnel for both surfaces: the surface's handlers first, then the editor-local bindings. */
+	#dispatchKey(key: KeyEvent, surface: "composer" | "draft"): boolean {
+		if (key.kind === "release") return false;
+		for (const { handler, onDraft } of this.#keyHandlers)
+			if ((surface === "composer" || onDraft) && handler(key, this)) return true;
+		return this.#editorKey(key);
 	}
 
 	/** Editor-local keys, without the app shortcuts that can replace a dialog owning the draft. */
-	handleDraftKey(key: KeyEvent): boolean {
-		if (key.kind === "release") return false;
+	#editorKey(key: KeyEvent): boolean {
 		if (this.#finishJump(key)) return true;
 		const bindings = getKeybindings();
 		const open = this.#completion();
@@ -2990,11 +3089,16 @@ export class Composer {
 
 	// ─── Extension hooks ────────────────────────────────────────────────────
 
-	/** Consult `handler` for every key before the composer's bindings; returns its removal. */
-	addKeyHandler(handler: ComposerKeyHandler): () => void {
-		this.#keyHandlers.push(handler);
+	/**
+	 * Consult `handler` for every key before the composer's bindings; returns its removal.
+	 * `onDraft` also consults it while an overlay owns the draft (an ask over the composer), where the
+	 * app's own shortcuts stay off; extension hooks register with it so a chord keeps working there.
+	 */
+	addKeyHandler(handler: ComposerKeyHandler, options: ComposerKeyHandlerOptions = {}): () => void {
+		const entry: ComposerKeyHandlerEntry = { handler, onDraft: options.onDraft === true };
+		this.#keyHandlers.push(entry);
 		return () => {
-			const at = this.#keyHandlers.indexOf(handler);
+			const at = this.#keyHandlers.indexOf(entry);
 			if (at !== -1) this.#keyHandlers.splice(at, 1);
 		};
 	}

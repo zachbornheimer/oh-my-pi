@@ -21,12 +21,14 @@ import type * as Postmortem from "@oh-my-pi/pi-utils/postmortem";
 import {
 	APP_NAME,
 	getActiveProfile,
+	BUILD_IDENTITY,
 	MIN_BUN_VERSION,
 	normalizeProfileName,
 	profileOwningPath,
 	resolveProfileEnv,
 	setProfile,
 	VERSION,
+	VERSION_LABEL,
 } from "@oh-my-pi/pi-utils/dirs";
 
 import { materializeDatalessFiles } from "@oh-my-pi/pi-utils/dataless-files";
@@ -120,7 +122,7 @@ async function beginPrepaint(argv: readonly string[]): Promise<boolean> {
 	// Loading it statically would erase the measured cold-start improvement.
 	const composer = await import("./modes/startup-composer");
 	if (mode === "on" && !(await composer.overlaysKeepPrepaint(overlays))) return false;
-	composer.beginStartupComposer({ version: VERSION });
+	composer.beginStartupComposer({ version: VERSION_LABEL });
 	return true;
 }
 
@@ -529,6 +531,12 @@ function canRestartFromTerminal(argv: string[]): boolean {
 
 /** Run the CLI with the given argv (no `process.argv` prefix). */
 export async function runCli(argv: string[]): Promise<void> {
+	if (argv[0] === "__omp_worker_atask_check") {
+		// This private selector runs before profiles, extensions, or interactive startup.
+		const { runAtaskCheckRunner } = await import("./task/atask-check");
+		process.exitCode = await runAtaskCheckRunner(argv.slice(1));
+		return;
+	}
 	// `omp zsh|bash|sh [args...]`: the whole argv belongs to the shell (`--help`,
 	// `--profile`, `-c` included), so it dispatches before profile bootstrap,
 	// prepaint, network setup and the command table.
@@ -703,7 +711,14 @@ export async function runCli(argv: string[]): Promise<void> {
 			return;
 		}
 		runningCommand = resolved.argv[0];
-		await run({ bin: APP_NAME, version: VERSION, argv: resolved.argv, commands, metadataHelp: showHelp });
+		await run({
+			bin: APP_NAME,
+			version: VERSION,
+			identity: BUILD_IDENTITY,
+			argv: resolved.argv,
+			commands,
+			metadataHelp: showHelp,
+		});
 	} finally {
 		stopStartupComposer?.();
 	}

@@ -56,10 +56,10 @@ function isClaimedSkillName(name: string): boolean {
 
 /**
  * Persists a lesson to long-term memory and, given a `skill` payload, mints/enhances a managed skill.
- * Gated behind `autolearn.enabled` plus a `hindsight`, `mnemopi`, or `local` memory backend.
+ * Gated behind `autolearn.enabled` plus a `hindsight`, `mnemopi`, `local`, or `archive` memory backend.
  */
 export class LearnTool implements AgentTool<LearnSchema> {
-	readonly name = "learn";
+	readonly name = "autolearn_learn";
 	/** A global lesson reaches every project's recall, so it needs the same approval as a file write. */
 	readonly approval = (args: unknown) => {
 		const params = args as Partial<LearnParams>;
@@ -82,7 +82,8 @@ export class LearnTool implements AgentTool<LearnSchema> {
 
 	static createIf(session: ToolSession): LearnTool | null {
 		if (!cfgAutolearnEnabled.get(session.settings)) return null;
-		const stores = cfgMemoryBackend.get(session.settings) === "local" || hasRecallBackend(session);
+		const backend = cfgMemoryBackend.get(session.settings);
+		const stores = backend === "local" || backend === "archive" || hasRecallBackend(session);
 		return stores ? new LearnTool(session) : null;
 	}
 
@@ -124,7 +125,7 @@ export class LearnTool implements AgentTool<LearnSchema> {
 	/** Stores (or queues) the lesson and returns how; throws when nothing was stored, so no skill is written. */
 	async #storeLesson(toolCallId: string, params: LearnParams): Promise<string> {
 		const backend = cfgMemoryBackend.get(this.session.settings);
-		if (params.scope === "global" && backend !== "mnemopi" && backend !== "hindsight") {
+		if (params.scope === "global" && backend !== "mnemopi" && backend !== "hindsight" && backend !== "archive") {
 			throw new Error(`Global memory scope is not available with the ${backend} memory backend.`);
 		}
 		if (backend === "mnemopi") {
@@ -136,6 +137,7 @@ export class LearnTool implements AgentTool<LearnSchema> {
 					state,
 					params.memory,
 					{ tool: "learn", importance: 0.8, context: params.context },
+					{ tool: "autolearn_learn", importance: 0.8, context: params.context },
 					target,
 				);
 			} catch (error) {

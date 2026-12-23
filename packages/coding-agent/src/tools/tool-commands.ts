@@ -128,6 +128,8 @@ export interface ToolCommandState {
 	readonly tools: Map<string, Tool>;
 	/** Ordered names currently presented as mounted commands. */
 	readonly mountedNames: Set<string>;
+	/** Live namespace supplied by the effective executor, when owned by a session. */
+	readonly commandNames?: () => readonly string[];
 	/** Names originating from built-in factories, used only for prompt presentation. */
 	readonly builtInNames: Set<string>;
 	/** Whether a name is active at the top level. */
@@ -312,6 +314,20 @@ export function mcpCommandMemberSummary(tool: Tool): string {
 	return promptCatalogSummary(tool, TOOL_COMMAND_EXTERNAL_DESCRIPTION_CAP);
 }
 
+/** Prompt-only view of mounted tools, intersected with the effective executor namespace. */
+export function toolCommandPromptState(state: ToolCommandState): ToolCommandState {
+	if (!state.commandNames) return state;
+	const callable = new Set(state.commandNames());
+	return { ...state, mountedNames: new Set([...state.mountedNames].filter(name => callable.has(name))) };
+}
+
+/** Non-shell tools remain callable through the session eval bridge. */
+export function apiOnlyToolNames(state: ToolCommandState): string[] {
+	if (!state.commandNames) return [];
+	const callable = new Set(state.commandNames());
+	return [...state.mountedNames].filter(name => state.tools.has(name) && !callable.has(name));
+}
+
 /**
  * `{name, summary, dynamic}` triples of the presented commands for prompt
  * templates and `/tools` display: ungrouped mounted tools plus one entry per
@@ -419,6 +435,7 @@ export function toolCommandDocsFor(
 	mode: ToolCommandDocsMode,
 	inlinePatterns: readonly string[] = [],
 ): string {
+	state = toolCommandPromptState(state);
 	const sections: string[] = [];
 	const inlineGlobs = compileInlineGlobs(inlinePatterns);
 	const grouped = new Set(

@@ -83,7 +83,14 @@ export function fakePrintSession(overrides: Record<string, unknown> = {}, reply?
 			if (reply) messages.push(reply);
 			return true;
 		},
+<<<<<<< origin/main
 		setTextOutput: () => {},
+=======
+		setTextOutputCommitted: () => {},
+		get stopObligations() {
+			return [];
+		},
+>>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 		disableStopTimeTodoReminders: () => {},
 		waitForRunEnd: async () => {},
 		prepareForHeadlessAdvisorDrain: () => {},

@@ -94,7 +94,6 @@ import {
 	cfgAstGrepEnabled,
 	cfgCheckpointEnabled,
 	cfgDebugEnabled,
-	cfgFindEnabled,
 	cfgGithubEnabled,
 	cfgGitlabEnabled,
 	cfgGlobEnabled,
@@ -172,12 +171,45 @@ export interface FileChangeReport {
 	agent?: { agent: string; parent?: string };
 }
 
+/** Parent-memory checks are never part of the model-facing task schema. */
+export interface NativeTaskSpec {
+	/** Explicit local owning repository; defaults to the parent cwd. */
+	cwd?: string;
+	name: string;
+	task: string;
+	proof: () => Promise<boolean>;
+	regression: () => Promise<boolean>;
+	/**
+	 * Durable shell checks a host may file instead of the closures. The dispatcher stores them on atask as-is, so
+	 * authoritative verification still runs the same predicate after the dispatching process (and its check bridge) ends.
+	 */
+	proofCommand?: string;
+	regressionCommand?: string;
+}
+
+export interface NativeTaskOptions {
+	refresh?: boolean;
+}
+
+export interface NativeTaskResult {
+	/** Resolved local enrollment and check execution basis. */
+	executionCwd?: string;
+	backend?: "atask" | "local";
+	localTaskId?: string;
+	key: string;
+	status: "running" | "completed" | "blocked";
+	jobId?: string;
+	taskId?: string;
+	blocker?: string;
+}
 /** Session context for tool factories */
 export interface ToolSession {
 	/** Current working directory */
 	cwd: string;
 	/** Child checkout selected for this cwd at the last system-prompt build. Never starts discovery. */
 	getActiveRepoRoot?: () => string | undefined;
+	/** Dispatch directly through this session's native TaskTool instance. */
+	runHostTask?: (spec: NativeTaskSpec, options?: NativeTaskOptions) => Promise<NativeTaskResult>;
 	/** Agent-owned database references, released independently from other sessions. */
 	[DSM_REFERENCES]?: DsmReferenceOwner;
 	/** Cost gate of the session tree, forwarded to subagents. */
@@ -327,6 +359,8 @@ export interface ToolSession {
 	 * Constrain the active set to the caller's explicit built-in names (plus a
 	 * required yield tool). Suppresses automatic tool-set expansion.
 	 */
+	/** Read-only consulted source artifacts; never the live global roster. */
+	seanceSourceArtifactsDir?: string;
 	restrictToolNames?: boolean;
 	/** Restricted session that admits its bound extensions' tools; restricted task subagents inherit it. */
 	allowRestrictedExtensionTools?: boolean;
@@ -655,8 +689,6 @@ export const BUILTIN_TOOLS: Record<BuiltinToolName, ToolFactory> = {
 	eval: s => new EvalTool(s),
 	github: GithubTool.createIf,
 	gitlab: GitlabTool.createIf,
-	glob: s => new GlobTool(s, { rootPathAlias: true }),
-	grep: s => new GrepTool(s),
 	find: s => new FindTool(s),
 	lsp: LspTool.createIf,
 	checkpoint: CheckpointTool.createIf,
@@ -672,8 +704,8 @@ export const BUILTIN_TOOLS: Record<BuiltinToolName, ToolFactory> = {
 	retain: MemoryRetainTool.createIf,
 	recall: MemoryRecallTool.createIf,
 	reflect: MemoryReflectTool.createIf,
-	learn: LearnTool.createIf,
-	manage_skill: ManageSkillTool.createIf,
+	autolearn_learn: LearnTool.createIf,
+	autolearn_manage_skill: ManageSkillTool.createIf,
 };
 
 export const HIDDEN_TOOLS: Record<HiddenToolName, ToolFactory> = {
@@ -687,12 +719,12 @@ export type ToolName = BuiltinToolName;
 
 /**
  * Built-ins whose registration follows live settings through the session's built-in
- * reconcile. Memory-backend tools other than `learn` follow `memory.backend` through
+ * reconcile. Memory-backend tools other than `autolearn_learn` follow `memory.backend` through
  * the memory backend's own tool replacement instead.
  */
 export const SETTINGS_GATED_BUILTIN_TOOL_NAMES: readonly BuiltinToolName[] = (
 	Object.keys(BUILTIN_TOOLS) as BuiltinToolName[]
-).filter(name => name === "learn" || !(MEMORY_BACKEND_TOOL_NAMES as readonly string[]).includes(name));
+).filter(name => name === "autolearn_learn" || !(MEMORY_BACKEND_TOOL_NAMES as readonly string[]).includes(name));
 
 /** Built-in tool selection {@link createTools} constructs for a session under its current settings. */
 export interface BuiltinToolPlan {
@@ -733,7 +765,7 @@ export function resolveBuiltinToolPlan(session: ToolSession, toolNames?: string[
 async function buildBuiltinToolPlan(
 	session: ToolSession,
 	toolNames?: string[],
-	resolveAutoFind?: CreateToolsOptions["resolveAutoFind"],
+	_resolveAutoFind?: CreateToolsOptions["resolveAutoFind"],
 ): Promise<BuiltinToolPlan> {
 	const restrictToolNames = session.restrictToolNames === true;
 	const includeYield = session.requireYieldTool === true;
@@ -799,7 +831,7 @@ async function buildBuiltinToolPlan(
 		if (
 			cfgCompactionExperimentalContextManagement.get(session.settings) &&
 			requestedTools.includes("read") &&
-			requestedTools.includes("grep")
+			requestedTools.includes("find")
 		) {
 			if (!requestedTools.includes("context_notes")) requestedTools.push("context_notes");
 			if (!requestedTools.includes("new_context")) requestedTools.push("new_context");
@@ -808,7 +840,7 @@ async function buildBuiltinToolPlan(
 			requestedTools.push("goal");
 		}
 		if (
-			requestedTools.includes("grep") &&
+			requestedTools.includes("find") &&
 			!requestedTools.includes("ast_grep") &&
 			cfgAstGrepEnabled.get(session.settings)
 		) {
@@ -839,12 +871,12 @@ async function buildBuiltinToolPlan(
 		// (taskDepth 0): the controller only runs there, so a subagent's explicit
 		// tool whitelist must never be silently widened with write-capable tools.
 		if (cfgAutolearnEnabled.get(session.settings) && (session.taskDepth ?? 0) === 0) {
-			if (!requestedTools.includes("manage_skill")) requestedTools.push("manage_skill");
+			if (!requestedTools.includes("autolearn_manage_skill")) requestedTools.push("autolearn_manage_skill");
 			if (
 				["hindsight", "mnemopi", "local"].includes(cfgMemoryBackend.get(session.settings)) &&
-				!requestedTools.includes("learn")
+				!requestedTools.includes("autolearn_learn")
 			) {
-				requestedTools.push("learn");
+				requestedTools.push("autolearn_learn");
 			}
 		}
 	}
@@ -890,12 +922,12 @@ async function buildBuiltinToolPlan(
 			return ["hindsight", "mnemopi"].includes(cfgMemoryBackend.get(session.settings));
 		}
 		if (name === "memory_edit") return cfgMemoryBackend.get(session.settings) === "mnemopi";
-		if (name === "manage_skill")
+		if (name === "autolearn_manage_skill")
 			return (
 				cfgAutolearnEnabled.get(session.settings) &&
 				((session.taskDepth ?? 0) === 0 || requestedTools !== undefined)
 			);
-		if (name === "learn") {
+		if (name === "autolearn_learn") {
 			return (
 				cfgAutolearnEnabled.get(session.settings) &&
 				((session.taskDepth ?? 0) === 0 || requestedTools !== undefined) &&
@@ -909,17 +941,8 @@ async function buildBuiltinToolPlan(
 		requestedTools.push("yield");
 	}
 
-	const initialAutoFind =
-		resolveAutoFind &&
-		(requestedTools === undefined || requestedTools.includes("find")) &&
-		cfgFindEnabled.get(session.settings) === "auto"
-			? await resolveAutoFind()
-			: undefined;
-	// An initial probe never overrides the live predicate used by reconcile.
-	const isAllowedForCreation =
-		initialAutoFind === undefined || cfgFindEnabled.get(session.settings) !== "auto"
-			? isToolAllowed
-			: (name: string) => (name === "find" ? initialAutoFind : isToolAllowed(name));
+	// Exact modes remain available independently of semantic judge detection.
+	const isAllowedForCreation = isToolAllowed;
 	const names = requestedTools?.filter(
 		name => (name in BUILTIN_TOOLS || name in HIDDEN_TOOLS) && isAllowedForCreation(name),
 	) ?? [
@@ -946,6 +969,12 @@ export function createToolCommandState(
 		tools,
 		mountedNames,
 		builtInNames,
+		commandNames: () => {
+			const executor = tools.get("bash");
+			if (session.isToolActive?.("bash") !== true || !executor) return [];
+			if (!("getToolCommandNames" in executor) || typeof executor.getToolCommandNames !== "function") return [];
+			return executor.getToolCommandNames();
+		},
 		isActive: name => session.isToolActive?.(name) === true,
 		// Card rendering reads the same predicate as execution: mounted commands
 		// plus active top-level tools.

@@ -74,6 +74,8 @@ import type {
 	SchemeSpec,
 	UrlCompletion,
 } from "./types";
+import path from "node:path";
+import { resolveSessionStorage } from "../session/session-storage-env";
 
 /**
  * On-disk transcript ids for `complete()`, keyed by the scanned dir set.
@@ -626,7 +628,48 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 			notes: [note],
 		};
 	}
+	#seanceFiles(storage: SessionStorage, root: string): string[] {
+		const files: string[] = [];
+		const queue = [root];
+		const seen = new Set<string>();
+		for (let i = 0; i < queue.length; i++) {
+			const dir = queue[i]!;
+			if (seen.has(dir)) continue;
+			seen.add(dir);
+			for (const file of storage.listFilesSync(dir, "*.jsonl")) {
+				files.push(file);
+				queue.push(file.slice(0, -".jsonl".length));
+			}
+		}
+		return files;
+	}
+	async #seanceHistory(url: InternalUrl, dir: string): Promise<InternalResource> {
+		const storage = await resolveSessionStorage();
+		const files = this.#seanceFiles(storage, dir);
+		const id = url.rawHost || url.hostname;
+		if (!id) {
+			const content = "# Consulted agents\n\n" + files.map(file => `- ${path.basename(file, ".jsonl")}`).join("\n");
+			return { url: url.href, content, contentType: "text/markdown", size: Buffer.byteLength(content) };
+		}
+		const matches = files.filter(file => path.basename(file, ".jsonl").toLowerCase() === id.toLowerCase());
+		if (matches.length !== 1)
+			throw new Error(
+				`Historical agent "${id}" is ${matches.length ? "ambiguous" : "not in the consulted source"}.`,
+			);
+		const file = matches[0]!;
+		const messages = await loadSessionMessagesReadOnly(file);
+		const content = renderTranscriptMessages(messages, historyViewOptions(url, `# ${id}`)).text;
+		return {
+			url: url.href,
+			content,
+			contentType: "text/markdown",
+			size: Buffer.byteLength(content),
+			sourcePath: file,
+		};
+	}
 	async resolve(url: InternalUrl, context?: ResolveContext): Promise<InternalResource> {
+		const sourceDir = context?.session?.seanceSourceArtifactsDir ?? context?.seanceSourceArtifactsDir;
+		if (sourceDir) return this.#seanceHistory(url, sourceDir);
 		const current = currentRoute(url);
 		if (current === "full") return this.#resolveCurrentFull(url, context);
 		const agentId = url.rawHost || url.hostname;
@@ -782,6 +825,14 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 	}
 
 	async complete(_query?: string, context?: ResolveContext): Promise<UrlCompletion[]> {
+		const sourceDir = context?.session?.seanceSourceArtifactsDir ?? context?.seanceSourceArtifactsDir;
+		if (sourceDir) {
+			const storage = await resolveSessionStorage();
+			return this.#seanceFiles(storage, sourceDir).map(file => ({
+				value: path.basename(file, ".jsonl"),
+				description: "consulted source (SQL)",
+			}));
+		}
 		const completions: UrlCompletion[] = [];
 		const seen = new Set<string>();
 		const { visible, root, storage } = await this.#roster(context);

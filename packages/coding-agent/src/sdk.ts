@@ -127,7 +127,25 @@ import {
 	loadCustomCommands as loadCustomCommandsInternal,
 } from "./extensibility/custom-commands";
 import { createAnnotationsAPI } from "./extensibility/custom-commands/bundled/annotate/api";
-import { discoverCustomToolPaths, loadCustomTools, type ToolPathWithSource } from "./extensibility/custom-tools";
+import {
+	discoverCustomToolPaths,
+	loadCustomTools,
+	type CustomToolsRefresh,
+	type CustomToolsLoadResult,
+	type ToolPathWithSource,
+} from "./extensibility/custom-tools";
+import { getConfigDirPaths } from "./config";
+import { loadExtensionForReload } from "./extensibility/extensions/loader";
+import type { ExtensionAPI } from "./extensibility/extensions/types";
+import { createMcpConfigHotReloadSubsystem, createMcpServersHotReloadSubsystem } from "./mcp/config-hot-reload";
+import { createExtensionsHotReloadSubsystem, ExtensionsReloader } from "./session/extensions-hot-reload";
+import { HotReloadCoordinator } from "./session/hot-reload";
+import { hotReloadSettings } from "./session/settings";
+import {
+	createSkillsHotReloadSubsystem,
+	createToolsHotReloadSubsystem,
+	type CustomToolsRefreshSummary,
+} from "./session/tools-hot-reload";
 import type {
 	CustomTool,
 	CustomToolContext,
@@ -252,10 +270,7 @@ import {
 } from "./session/auth-broker-config";
 import type { AuthStorage } from "./session/auth-storage";
 import { CostCapError, type CostGateApi, guardStreamFn } from "./session/cost-gate";
-import {
-	CREDENTIAL_DISABLED_NOTICE_SOURCE,
-	formatCredentialDisabledNotice,
-} from "./session/credential-disabled-notice";
+import { CREDENTIAL_DISABLED_NOTICE_SOURCE, CredentialDisabledNotices } from "./session/credential-disabled-notice";
 import {
 	createSessionDateCwdReminderJournal,
 	type DateCwdReminderJournal,
@@ -396,6 +411,7 @@ import {
 	resolveMountedToolCommandExecutable,
 	toolCommandEntries,
 	toolCommandHostAvailable,
+	apiOnlyToolNames,
 } from "./tools/tool-commands";
 import { ToolConversationState } from "./tools/tool-state";
 import { WriteTool } from "./tools/write";
@@ -574,14 +590,6 @@ const cfgToolCallSwitches = combine({
 function intentTracingActive(settings: Settings): boolean {
 	return cfgToolsIntentTracing.isConfigured(settings) ? cfgToolsIntentTracing.get(settings) : isInteractiveHost();
 }
-
-/** Settings skill and file slash-command discovery reads (provider sources gated by `disabledProviders`). */
-const cfgSkillsAndCommandsDiscovery = combine({
-	skills: cfgSkills,
-	commandsClaudeProject: cfgCommandsEnableClaudeProject,
-	commandsOpencodeProject: cfgCommandsEnableOpencodeProject,
-	disabledProviders: cfgDisabledProviders,
-});
 
 /** Settings deciding which configured extension sources a session loads. */
 const cfgExtensionSources = combine({ extensions: cfgExtensions, disabledExtensions: cfgDisabledExtensions });
@@ -1564,7 +1572,12 @@ const TOOL_DEFINITION_MARKER = Symbol("__isToolDefinition");
 /** Matches the truncation applied to per-server instructions inside `rebuildSystemPrompt`. */
 const MAX_MCP_INSTRUCTIONS_LENGTH = 4000;
 /** Built-ins `createTools` force-includes into explicit tool lists; the active set mirrors them. */
-const SESSION_MANAGED_BUILTIN_TOOL_NAMES = ["manage_skill", "learn", "context_notes", "new_context"];
+const SESSION_MANAGED_BUILTIN_TOOL_NAMES = [
+	"autolearn_manage_skill",
+	"autolearn_learn",
+	"context_notes",
+	"new_context",
+];
 
 let sshCleanupRegistered = false;
 
@@ -1643,8 +1656,7 @@ function customToolsSourceId(scopeKey: string): string {
 }
 
 /** One cwd's discovered custom tools as an extension factory; `undefined` when it has none. */
-function createFileCustomToolsExtension(loaded: readonly LoadedCustomTool[]): ExtensionFactory | undefined {
-	if (loaded.length === 0) return undefined;
+function createFileCustomToolsExtension(loaded: readonly LoadedCustomTool[]): CustomToolsExtension {
 	const sourcePaths = new Map<string, string>();
 	for (const entry of loaded) {
 		if (isFilesystemSourcePath(entry.resolvedPath)) sourcePaths.set(entry.tool.name, entry.resolvedPath);
@@ -1655,22 +1667,56 @@ function createFileCustomToolsExtension(loaded: readonly LoadedCustomTool[]): Ex
 	);
 }
 
-function createCustomToolsExtension(tools: CustomTool[], sourcePaths?: ReadonlyMap<string, string>): ExtensionFactory {
-	const uniqueTools = deduplicateMCPToolsByName(tools);
-	return api => {
-		for (const tool of uniqueTools) {
+/** Delivers a session lifecycle event to one custom tool; a throwing hook is logged, never propagated. */
+async function runCustomToolSessionHook(
+	tool: CustomTool,
+	event: CustomToolSessionEvent,
+	ctx: ExtensionContext,
+): Promise<void> {
+	if (!tool.onSession) return;
+	try {
+		await tool.onSession(event, createCustomToolContext(ctx));
+	} catch (err) {
+		logger.warn("Custom tool onSession error", { tool: tool.name, error: String(err) });
+	}
+}
+
+/**
+ * The extension that carries a session's custom tools. It keeps its tool list live so a
+ * hot-reloaded tool receives session lifecycle events and a removed one stops receiving them.
+ */
+interface CustomToolsExtension {
+	factory: ExtensionFactory;
+	/** Binds the `Extension` the runner built from {@link factory}; required before {@link unregister}. */
+	attach(extension: Extension): void;
+	/** Registers `loaded`, replacing a same-named tool, and returns the runner's entry for it. */
+	register(loaded: LoadedCustomTool): RegisteredTool | undefined;
+	/** Drops the named tool from the runner's extension tool map. */
+	unregister(name: string): void;
+}
+
+/** A top-level session's loaded custom tools together with the extension that registers them. */
+interface HotReloadableCustomTools {
+	extension: CustomToolsExtension;
+	loaded: CustomToolsLoadResult;
+}
+
+function createCustomToolsExtension(
+	tools: CustomTool[],
+	sourcePaths?: ReadonlyMap<string, string>,
+): CustomToolsExtension {
+	const liveTools = deduplicateMCPToolsByName(tools);
+	let extensionApi: ExtensionAPI | undefined;
+	let extension: Extension | undefined;
+	const factory: ExtensionFactory = api => {
+		extensionApi = api;
+		for (const tool of liveTools) {
 			api.registerTool(customToolToDefinition(tool, sourcePaths?.get(tool.name)));
 		}
 
 		const runOnSession = async (event: CustomToolSessionEvent, ctx: ExtensionContext) => {
-			for (const tool of uniqueTools) {
-				if (!tool.onSession) continue;
-				try {
-					await tool.onSession(event, createCustomToolContext(ctx));
-				} catch (err) {
-					logger.warn("Custom tool onSession error", { tool: tool.name, error: String(err) });
-				}
-			}
+			// Snapshot: a hook may trigger a reload that rewrites the list.
+			for (const tool of liveTools.slice()) await runCustomToolSessionHook(tool, event, ctx);
 		};
 
 		api.on("session_start", async (_event, ctx) =>
@@ -1743,6 +1789,36 @@ function createCustomToolsExtension(tools: CustomTool[], sourcePaths?: ReadonlyM
 				ctx,
 			),
 		);
+	};
+	return {
+		factory,
+		attach: bound => {
+			extension = bound;
+		},
+		register: loaded => {
+			if (!extensionApi || !extension) throw new Error("Custom tools extension is not bound to a session runner");
+			const index = liveTools.findIndex(tool => tool.name === loaded.tool.name);
+			if (index >= 0) liveTools[index] = loaded.tool;
+			else liveTools.push(loaded.tool);
+			extensionApi.registerTool(
+				customToolToDefinition(
+					loaded.tool,
+					isFilesystemSourcePath(loaded.resolvedPath) ? loaded.resolvedPath : undefined,
+				),
+			);
+			for (const [registeredName, registered] of extension.tools) {
+				if (registeredName === loaded.tool.name) return registered;
+			}
+			return undefined;
+		},
+		unregister: name => {
+			const index = liveTools.findIndex(tool => tool.name === name);
+			if (index >= 0) liveTools.splice(index, 1);
+			if (!extension) return;
+			for (const registeredName of extension.tools.keys()) {
+				if (registeredName === name) extension.tools.delete(registeredName);
+			}
+		},
 	};
 }
 
@@ -1899,7 +1975,7 @@ export interface AutoLearnCaptureRunnerOptions {
 	/**
 	 * Reports a successful skill mutation performed by the capture turn. The capture runs on a
 	 * detached agent with no UI event bridge, so its tool cards are invisible; a host uses this to
-	 * surface the mutation the same way a foreground `learn` / `manage_skill` call would.
+	 * surface the mutation the same way a foreground `autolearn_learn` / `autolearn_manage_skill` call would.
 	 */
 	onSkillMutated?: (mutation: { name: string; action: "create" | "update" | "delete" }) => void;
 }
@@ -1916,8 +1992,8 @@ function toolResultDetails(result: unknown): Record<string, unknown> | undefined
 }
 
 /**
- * The skill mutation a `learn` / `manage_skill` result reports, when it completed one. `manage_skill`
- * names the skill as `name`, `learn` as `skill`; a refused shadowed create carries no action.
+ * The skill mutation a `autolearn_learn` / `autolearn_manage_skill` result reports, when it completed one. `autolearn_manage_skill`
+ * names the skill as `name`, `autolearn_learn` as `skill`; a refused shadowed create carries no action.
  */
 function skillMutationFromDetails(
 	details: Record<string, unknown>,
@@ -2044,7 +2120,7 @@ export function createAutoLearnCaptureRunner(
 				if (event.type !== "tool_execution_end" || event.isError) return;
 				const details = toolResultDetails(event.result);
 				if (!details) return;
-				if (event.toolName !== "learn" && event.toolName !== "manage_skill") return;
+				if (event.toolName !== "autolearn_learn" && event.toolName !== "autolearn_manage_skill") return;
 				const mutation = skillMutationFromDetails(details);
 				if (mutation) report(mutation);
 			});
@@ -2240,11 +2316,17 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 	let credentialDisabledTarget: ExtensionRunner | undefined;
 	// Set once the session exists; the built-in warning covers disables from then on.
 	let credentialNoticeSession: AgentSession | undefined;
+	const startupCredentialNotices = new Map<string, string>();
+	const credentialNotices = new CredentialDisabledNotices(authStorage.credentials, (key, message) => {
+		if (credentialNoticeSession)
+			credentialNoticeSession.setPersistentNotice(key, message, CREDENTIAL_DISABLED_NOTICE_SOURCE);
+		else if (message) startupCredentialNotices.set(key, message);
+		else startupCredentialNotices.delete(key);
+	});
+	startupCleanup.defer(() => credentialNotices.close());
+	void credentialNotices.reconcile();
 	const unsubscribeCredentialDisabled = authStorage.credentials.onDisabled(event => {
-		if (credentialNoticeSession) {
-			const notice = formatCredentialDisabledNotice(event);
-			if (notice) credentialNoticeSession.emitNotice("warning", notice, CREDENTIAL_DISABLED_NOTICE_SOURCE);
-		}
+		credentialNotices?.disabled(event);
 		if (credentialDisabledTarget) {
 			// Discard return: any handler error is routed through runner.onError listeners.
 			void credentialDisabledTarget.emitCredentialDisabled(event);
@@ -2458,10 +2540,11 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				? Promise.resolve(options.preloadedCustomToolPaths)
 				: logger.time("discoverCustomToolPaths", () =>
 						discoverCustomToolPaths([], cwd, agentDir, {
-							// Explicit-only sessions keep tools of explicit extension roots only, like custom commands.
-							ambient: !(options.extensionRoots
-								? options.extensionRoots().mode === "explicit-only"
-								: options.disableExtensionDiscovery),
+							// Explicit-only sessions keep tools of explicit extension roots only, like
+							// custom commands. A session that only turned extension discovery off still
+							// loads project `.omp/tools`: those files are the session's own tools, not
+							// discovered extensions.
+							ambient: options.extensionRoots?.().mode !== "explicit-only",
 						}),
 					);
 	customToolPathsPromise?.catch(() => {});
@@ -2487,6 +2570,14 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		(await logger.time("sessionManager", async () =>
 			SessionManager.create(cwd, await SessionManager.getDefaultSessionDirAsync(cwd, agentDir)),
 		));
+		(await logger.time("sessionManager", async () => {
+			const storage = await resolveSessionStorage();
+			return SessionManager.create(
+				cwd,
+				await SessionManager.getDefaultSessionDirAsync(cwd, agentDir, storage),
+				storage,
+			);
+		}));
 	// The process agent dir's journal is resolved on every write. A session
 	// rooted in another agent dir journals its idle recaps in that dir's
 	// history.db, so they never reach the default journal or its archive.
@@ -2591,6 +2682,11 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		sessionModelPreset = startupSessionModelPreset(settings, recordedModelPreset, options.modelPreset);
 		settings.setSessionModelPreset(sessionModelPreset);
 	}
+	if (hasExistingSession) {
+		// A binary hot reload restores the session in the new process; that is a reload, not a resume.
+		if (takeStartTrigger() === "hot-reload") sessionManager.appendHostEvent("omp", "hot-reload");
+		else sessionManager.appendHostEvent("resume", "cli");
+	}
 	const hasThinkingEntry = existingSession.hasSavedThinkingEntry;
 	const hasServiceTierEntry = existingBranch.some(entry => entry.type === "service_tier_change");
 
@@ -2598,7 +2694,12 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 	// patterns, which can also be raw aggregator IDs or resolve through aliases.
 	const sessionModelStrings =
 		!hasExplicitModel && hasExistingSession
-			? getRestorableSessionModels(existingSession.models, sessionManager.getLastModelChangeRole())
+			? getRestorableSessionModels(
+					existingSession.models,
+					sessionManager.getLastModelChangeRole(),
+					cfgRetryFallbackChains.get(settings),
+					sessionManager.getLastModelChangeRole({ skipEphemeral: true }),
+				)
 			: [];
 	const modelMatchPreferences = getModelMatchPreferences(settings);
 	const defaultRoleValue = settings.getModelRole("default");
@@ -3050,6 +3151,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			/** `find` hints frozen with the primary prompt; see `SessionTools.findHintVisible`. */
 			get findHintVisible() {
 				return session?.getFindHintVisible();
+			},
+			get seanceSourceArtifactsDir() {
+				return sessionManager.getSeanceSourceArtifactsDir() ?? undefined;
 			},
 			restrictToolNames,
 			allowRestrictedExtensionTools,
@@ -3515,6 +3619,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		const inlineExtensions: ExtensionFactory[] = [];
 		/** The startup cwd's file custom tools; loaded below as that cwd's custom-tool generation. */
 		let customToolsFactory: ExtensionFactory | undefined;
+		/** The live file-custom-tools registry this session's generation binds; absent without file tools. */
+		let startupCustomTools: HotReloadableCustomTools | undefined;
 		if (!restrictToolNames) {
 			// Discover custom tools from `.omp/tools/`, `.claude/tools/`, plugins, etc.
 			// Subagents reuse the parent's scan via `preloadedCustomToolPaths` to skip
@@ -3531,7 +3637,11 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			for (const { path, error } of customToolsLoadResult.errors) {
 				logger.error("Custom tool load failed", { path, error });
 			}
-			customToolsFactory = createFileCustomToolsExtension(customToolsLoadResult.tools);
+			// Mounted even with zero tools: a refresh must be able to grow the session's
+			// registry from empty without restarting.
+			const controller = createFileCustomToolsExtension(customToolsLoadResult.tools);
+			startupCustomTools = { extension: controller, loaded: customToolsLoadResult };
+			customToolsFactory = controller.factory;
 
 			inlineExtensions.push(...(options.extensions ?? []));
 			inlineExtensions.push(...(options.topLevelExtensions ?? []));
@@ -3539,7 +3649,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			// Discovered MCP tools register through their own extension; the file custom
 			// tools stay a separate per-cwd extension so a cwd change can swap them alone.
 			if (initialMcpManagerTools.length > 0) {
-				inlineExtensions.push(createCustomToolsExtension([...initialMcpManagerTools]));
+				inlineExtensions.push(createCustomToolsExtension([...initialMcpManagerTools]).factory);
 			}
 		}
 		// Forward the path list (NOT the loaded tools) to subagents so they
@@ -3648,7 +3758,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// active (see the project-scope reconcile below).
 		const customToolGenerations = new Map<
 			string,
-			{ extension: Extension | undefined; paths: ToolPathWithSource[] }
+			{ extension: Extension | undefined; paths: ToolPathWithSource[]; customTools?: HotReloadableCustomTools }
 		>();
 		if (!restrictToolNames) {
 			const scopeKey = path.resolve(cwd);
@@ -3661,8 +3771,11 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 						customToolsSourceId(scopeKey),
 					)
 				: undefined;
-			if (extension) extensionsResult.extensions.push(extension);
-			customToolGenerations.set(scopeKey, { extension, paths: customToolPaths });
+			if (extension) {
+				startupCustomTools?.extension.attach(extension);
+				extensionsResult.extensions.push(extension);
+			}
+			customToolGenerations.set(scopeKey, { extension, paths: customToolPaths, customTools: startupCustomTools });
 		}
 		const deferredExtensionPaths = restrictToolNames ? [] : (options.deferredExtensionPaths ?? []);
 		// Deferred extensions append to the forwarded lists after the session
@@ -4472,6 +4585,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 
 		const registeredTools = admitsExtensionTools ? extensionRunner.getAllRegisteredTools() : [];
 		const initialRegisteredTools = new WeakSet(registeredTools);
+
 		// Manager-owned proxies register like SDK custom tools but are classified
 		// as manager tools via their origins. An explicitly supplied custom tool
 		// keeps its name: the proxy is dropped rather than registered as a loser
@@ -4536,6 +4650,15 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// Expose the native built-ins to same-tool `ctx.invokeTool` on re-registered tools. Set after
 		// the override loop so the map holds the natives, not the extension replacements. The context
 		// factory is the loop's own tool context, so a delegated native call sees ordinary session state.
+		toolSession.runHostTask = (spec, options) => {
+			const nativeTask = nativeToolsByName.get("task");
+			if (!(nativeTask instanceof TaskTool)) throw new Error(`Native task tool unavailable for ${spec.name}`);
+			return nativeTask.runHostTask(spec, options);
+		};
+		extensionRunner.setHostTaskDispatcher((spec, options) => {
+			if (!hasSession) throw new Error(`Native task session unavailable for ${spec.name}`);
+			return session.task(spec, options);
+		});
 		extensionRunner.setNativeToolResolver(name => {
 			const tool = nativeToolsByName.get(name);
 			return tool ? { tool, makeContext: () => toolContextStore.getContext() } : undefined;
@@ -4611,7 +4734,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// a session that starts on another provider can switch to Cursor later,
 		// and the roster is built once, at session creation.
 		const editWasGranted = toolRegistry.has("edit");
-		const grepWasGranted = toolRegistry.has("grep");
+		const grepWasGranted = toolRegistry.has("find");
 
 		// Goal mode can be enabled after the session was created (settings UI,
 		// `/set goal.enabled true`). The eager registration above only runs at
@@ -5010,9 +5133,11 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				? undefined
 				: buildAutoLearnInstructions({
 						manageSkill: hasSession
-							? session.hasBuiltInTool("manage_skill")
-							: builtInRegistryToolNames.has("manage_skill"),
-						learn: hasSession ? session.hasBuiltInTool("learn") : builtInRegistryToolNames.has("learn"),
+							? session.hasBuiltInTool("autolearn_manage_skill")
+							: builtInRegistryToolNames.has("autolearn_manage_skill"),
+						learn: hasSession
+							? session.hasBuiltInTool("autolearn_learn")
+							: builtInRegistryToolNames.has("autolearn_learn"),
 					});
 			const appendParts: string[] = [];
 			if (memoryInstructions) appendParts.push(memoryInstructions);
@@ -5119,7 +5244,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			// Mounted reader commands stay out of the direct inventory, but their skill
 			// capability still drives catalog/URI guidance: project them into the
 			// compact metadata map (inventory rendering stays driven by `toolNames`).
-			const mountedPromptToolNames = toolCommands ? toolCommandEntries(toolCommands).map(entry => entry.name) : [];
+			const mountedPromptCommands = toolCommands ? toolCommandEntries(toolCommands) : [];
+			const mountedPromptToolNames = mountedPromptCommands.map(entry => entry.name);
 			const promptTools = projectSystemPromptToolMetadata(
 				tools,
 				nativeTools && !inlineToolDescriptors
@@ -5131,7 +5257,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				additionalWorkspaceRoots: sessionManager.getAdditionalDirectories(),
 				noContextFiles: options.noContextFiles,
 				excludeAgentsMd,
-				mountedCommands: toolCommands ? toolCommandEntries(toolCommands) : [],
+				mountedCommands: mountedPromptCommands,
+				apiOnlyTools: toolCommands ? apiOnlyToolNames(toolCommands) : [],
 				toolCommandDocs: toolCommandPromptDocs
 					? renderToolCommandPromptDocs(toolCommandPromptDocs, routedCatalogNames)
 					: "",
@@ -6347,6 +6474,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			// reads the mode and per-tool policies only from the execute-time
 			// context — the primary bridge passes the same store.
 			advisorGetToolContext: toolCall => toolContextStore.getContext(toolCall),
+			stopActionToolContext: toolCall => toolContextStore.getContext(toolCall),
 			// Same live connections the primary bridge reads; an advisor's
 			// resource frame would otherwise report every server as empty.
 			advisorMcpResources: cursorMcpResources,
@@ -6359,6 +6487,10 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// The session now owns its cost gate; the interactive TUI starts compression after its first frame.
 		if (options.deferHintCompression !== true) session.startHintCompression();
 		credentialNoticeSession = session;
+		for (const [key, message] of startupCredentialNotices) {
+			session.setPersistentNotice(key, message, CREDENTIAL_DISABLED_NOTICE_SOURCE);
+		}
+		startupCredentialNotices.clear();
 		// Tool state belongs to one conversation: /new and switchSession fire the
 		// change callbacks, so start a fresh one there. Stale hashline tags would
 		// otherwise surface as "issued in this session" in mismatch diagnostics
@@ -6483,6 +6615,194 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// but Pi-compatible extensions may discover them asynchronously from a
 		// session_start handler. Install those late registrations into the live
 		// registry and serialize activation so no update can overwrite a sibling.
+		const hotReloadCoordinator = new HotReloadCoordinator({
+			isBusy: () => session.agent.state.isStreaming,
+			notify: (level, message, source) => session.emitNotice(level, message, source),
+			onIdle: () => () => {},
+		});
+		session.setHotReloadCoordinator(hotReloadCoordinator);
+		disposeCallbacks.add(() => hotReloadCoordinator.stop());
+		void hotReloadCoordinator.start();
+		/**
+		 * Applies one refresh to the live registry: a removed or replaced tool gets its
+		 * `shutdown` hook, a new or replacement tool its `start` hook, and a tool that
+		 * fails to install is reported in this refresh instead of aborting the rest.
+		 */
+		const applyCustomToolsRefresh = async (
+			customToolsExtension: CustomToolsExtension,
+			delta: CustomToolsRefresh,
+			summary: CustomToolsRefreshSummary,
+		): Promise<void> => {
+			const applied = async (loaded: LoadedCustomTool, apply: () => Promise<void>): Promise<boolean> => {
+				try {
+					await apply();
+					return true;
+				} catch (error) {
+					const message = error instanceof Error ? error.message : String(error);
+					summary.errors.push({
+						path: loaded.path,
+						error: `Failed to apply tool "${loaded.tool.name}": ${message}`,
+					});
+					// It imported, but did not start: still broken, so not recovered.
+					summary.recovered = summary.recovered.filter(modulePath => modulePath !== loaded.resolvedPath);
+					return false;
+				}
+			};
+			const shutDown = (loaded: LoadedCustomTool): Promise<void> =>
+				runCustomToolSessionHook(
+					loaded.tool,
+					{ reason: "shutdown", previousSessionFile: undefined },
+					extensionRunner.createContext(),
+				);
+			const install = async (loaded: LoadedCustomTool): Promise<void> => {
+				await runCustomToolSessionHook(
+					loaded.tool,
+					{ reason: "start", previousSessionFile: undefined },
+					extensionRunner.createContext(),
+				);
+				const registered = customToolsExtension.register(loaded);
+				if (registered) await scheduleToolRegistration(registered);
+			};
+			for (const loaded of delta.removed) {
+				const removed = await applied(loaded, async () => {
+					await shutDown(loaded);
+					customToolsExtension.unregister(loaded.tool.name);
+					await reconcileExtensionToolName(loaded.tool.name, true);
+				});
+				if (removed) summary.removed.push(loaded.tool.name);
+			}
+			for (const { previous, next } of delta.replaced) {
+				const replaced = await applied(next, async () => {
+					await shutDown(previous);
+					await install(next);
+				});
+				if (replaced) summary.replaced.push(next.tool.name);
+			}
+			for (const loaded of delta.added) {
+				if (await applied(loaded, () => install(loaded))) summary.added.push(loaded.tool.name);
+			}
+		};
+		session.setCustomToolsRefresher(async options => {
+			resetCapabilities();
+			const scopeCwd = sessionManager.getCwd();
+			const generation = customToolGenerations.get(path.resolve(scopeCwd));
+			// A refresh can arrive before this cwd's generation exists (session start, or a cwd change
+			// mid-flight); there is nothing loaded to diff, so report "no change".
+			if (!generation?.customTools) {
+				return { added: [], replaced: [], removed: [], errors: [], recovered: [], stillFailing: [] };
+			}
+			const paths = await discoverCustomToolPaths([], scopeCwd, agentDir);
+			generation.paths = paths;
+			toolSession.customToolPaths = paths;
+			const controller = generation.customTools.extension;
+			const delta = await generation.customTools.loaded.refresh(paths, options);
+			// Names are recorded as each tool is applied, so a failed install is not reported added.
+			const summary: CustomToolsRefreshSummary = {
+				added: [],
+				replaced: [],
+				removed: [],
+				errors: delta.errors.map(({ path: modulePath, error }) => ({ path: modulePath, error })),
+				recovered: [...delta.recovered],
+				stillFailing: delta.stillFailing.map(({ path: modulePath, error }) => ({ path: modulePath, error })),
+			};
+			await applyCustomToolsRefresh(controller, delta, summary);
+			return summary;
+		});
+		hotReloadCoordinator.register(
+			createToolsHotReloadSubsystem({
+				roots: () => [
+					...getConfigDirPaths("tools", { user: false, cwd: sessionManager.getCwd() }),
+					path.join(agentDir, "tools"),
+					...(
+						customToolGenerations.get(path.resolve(sessionManager.getCwd()))?.customTools?.loaded.tools ?? []
+					).map(loaded => loaded.resolvedPath),
+				],
+				enabled: () => hotReloadSettings(settings).tools,
+				reload: async () => {
+					await session.refreshCustomTools();
+				},
+			}),
+		);
+		hotReloadCoordinator.register(
+			createSkillsHotReloadSubsystem({
+				roots: () => [
+					...getConfigDirPaths("skills", { user: false, cwd: sessionManager.getCwd() }),
+					path.join(agentDir, "skills"),
+				],
+				enabled: () => hotReloadSettings(settings).skills,
+				reload: () => session.refreshSkills(),
+			}),
+		);
+		const deferredSources = new Set(deferredExtensionPaths.map(source => resolvePath(source, cwd)));
+		const extensionsReloader = new ExtensionsReloader({
+			discoverPaths: async () => {
+				resetCapabilities();
+				const found = await discoverSessionExtensionPaths(
+					{ extensionRoots: buildSessionExtensionRoots },
+					sessionManager.getCwd(),
+					settings,
+				);
+				const loadedSources = new Set(
+					extensionRunner.getLoadedExtensions().map(extension => extension.resolvedPath),
+				);
+				return found
+					.map(source => resolvePath(source, sessionManager.getCwd()))
+					.filter(source => !deferredSources.has(source) || loadedSources.has(source));
+			},
+			loadedExtensions: () => extensionRunner.getLoadedExtensions(),
+			load: source => loadExtensionForReload(source, cwd, eventBus, extensionsResult.runtime),
+			replace: (previous, next, commit) => extensionRunner.replaceExtension(previous, next, commit),
+			add: (next, commit) => extensionRunner.addReloadedExtension(next, commit),
+			remove: extension => extensionRunner.removeExtension(extension),
+			reconcileTools: async names => {
+				for (const name of names) await reconcileExtensionToolName(name, true);
+			},
+		});
+		void extensionsReloader.captureBaseline().catch(() => {});
+		session.setExtensionsRefresher(async options => extensionsReloader.refresh(options));
+		hotReloadCoordinator.register(
+			createExtensionsHotReloadSubsystem({
+				roots: () => [
+					...getConfigDirPaths("extensions", { user: false, cwd }),
+					path.join(agentDir, "extensions"),
+					...extensionsReloader.entryPaths(),
+				],
+				enabled: () => hotReloadSettings(settings).extensions,
+				reload: async () => {
+					await session.refreshExtensions({ changedOnly: true });
+				},
+			}),
+		);
+		if (ownedMcpManager) {
+			const mcpManager = ownedMcpManager;
+			const changedServers = new Set<string>();
+			mcpManager.setBinaryHotReload(hotReloadSettings(settings).mcpServers);
+			mcpManager.attachBinaryHotReloadCoordinator(name => changedServers.add(name));
+			hotReloadCoordinator.register(
+				createMcpConfigHotReloadSubsystem({
+					paths: () => [...getConfigDirPaths("mcp.json", { user: false, cwd }), path.join(agentDir, "mcp.json")],
+					enabled: () => hotReloadSettings(settings).mcpConfig,
+					reload: async () => {
+						await mcpManager.reconcileConfigs();
+						await session.reloadMCPServers();
+					},
+				}),
+			);
+			hotReloadCoordinator.register(
+				createMcpServersHotReloadSubsystem({
+					enabled: () => hotReloadSettings(settings).mcpServers,
+					poll: () => mcpManager.pollBinaryChanges(),
+					takeChangedServers: () => [...changedServers],
+					reconnectServers: async names => {
+						for (const name of names) {
+							changedServers.delete(name);
+							await mcpManager.reconnectServer(name, { manual: true });
+						}
+						await session.reloadMCPServers();
+					},
+				}),
+			);
+		}
 		const scheduledToolRegistrations = new WeakMap<RegisteredTool, Promise<void>>();
 		const scheduleToolRegistration = (registered: RegisteredTool, signal?: AbortSignal): Promise<void> => {
 			const scheduled = scheduledToolRegistrations.get(registered);
@@ -6577,16 +6897,43 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			scheduledToolRegistrations.set(registered, activation);
 			return activation;
 		};
+		const reconcileExtensionToolName = async (name: string, removeIfUnregistered: boolean): Promise<void> => {
+			// RPC host, SDK custom, and MCP manager tools keep precedence over extension tools.
+			if (session.hasRpcHostTool(name) || sdkCustomToolNames.has(name) || session.hasMCPManagerTool(name)) return;
+			const effective = extensionRunner.getRegisteredTool(name);
+			if (effective) {
+				// Re-run activation for the surviving registrant, bypassing the once-per-tool cache.
+				scheduledToolRegistrations.delete(effective);
+				await scheduleToolRegistration(effective);
+				return;
+			}
+			if (!removeIfUnregistered) return;
+			await session.runToolRegistryMutation(async () => {
+				const enabledTools = session.getEnabledToolNames();
+				const mounted = session.getMountedToolCommandNames();
+				const native = nativeToolsByName.get(name);
+				session.setExtensionMCPTool(name, undefined);
+				if (native) {
+					// The removed extension overrode a built-in: restore the native tool.
+					toolRegistry.set(name, new ExtensionToolWrapper(native, extensionRunner));
+					builtInRegistryToolNames.add(name);
+					session.setToolBuiltIn(name, true);
+					await session.setActiveToolPresentation(enabledTools, mounted);
+					return;
+				}
+				toolRegistry.delete(name);
+				await session.setActiveToolPresentation(
+					enabledTools.filter(enabledName => enabledName !== name),
+					mounted.filter(mountedName => mountedName !== name),
+				);
+			});
+		};
 		if (admitsExtensionTools) {
 			const unsubscribeToolRegistrations = extensionRunner.onToolRegistered(scheduleToolRegistration);
 			disposeCallbacks.add(unsubscribeToolRegistrations);
-
-			// Close the construction race: a background registration can land after
-			// the initial snapshot but before the live listener above is attached.
+			// Close registrations arriving between the construction snapshot and listener attachment.
 			for (const registered of extensionRunner.getAllRegisteredTools()) {
-				if (!initialRegisteredTools.has(registered)) {
-					await scheduleToolRegistration(registered);
-				}
+				if (!initialRegisteredTools.has(registered)) await scheduleToolRegistration(registered);
 			}
 		}
 		if (agentKind === "main") {
@@ -6641,17 +6988,22 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				for (const { path: toolPath, error } of loaded.errors) {
 					logger.error("Custom tool load failed", { path: toolPath, error });
 				}
-				const factory = createFileCustomToolsExtension(loaded.tools);
-				const extension = factory
+				const controller = loaded.tools.length > 0 ? createFileCustomToolsExtension(loaded.tools) : undefined;
+				const extension = controller
 					? await loadExtensionFromFactory(
-							factory,
+							controller.factory,
 							scopeCwd,
 							eventBus,
 							extensionsResult.runtime,
 							customToolsSourceId(scopeKey),
 						)
 					: undefined;
-				customToolGenerations.set(scopeKey, { extension, paths });
+				if (controller && extension) controller.attach(extension);
+				customToolGenerations.set(scopeKey, {
+					extension,
+					paths,
+					customTools: controller ? { extension: controller, loaded } : undefined,
+				});
 				return extension;
 			};
 			/** Republish the active extension and custom-tool sources children inherit. */
@@ -6806,6 +7158,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 							mounted.filter(mountedName => mountedName !== name),
 						);
 					});
+					await reconcileExtensionToolName(name, suspendedToolNames.has(name));
 				}
 			};
 			const queueProjectScopeReconcile = (): Promise<void> => {
@@ -6857,6 +7210,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			throw new Error(`Agent "${resolvedAgentId}" was replaced during session initialization.`);
 		}
 		hasRegistered = true;
+
 		// MCP notification bridge cleanup — assigned when the bridge is wired below,
 		// invoked from the dispose wrapper AND registered as a postmortem so both
 		// explicit-dispose (SDK embedders that reuse the process across sessions) and
@@ -6909,6 +7263,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 					}
 					unregisterUnlessParked();
 					unsubscribeCredentialDisabled();
+					credentialNotices?.close();
 					unbindSessionEffects?.();
 					restoreProviderToggles?.();
 					unsubscribeMcpNotifications?.();
@@ -7086,7 +7441,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			settings,
 			primaryPromptCacheKey: model => session.sidePromptCacheKey(model),
 			captureTools: () =>
-				(["manage_skill", "learn"] as const)
+				(["autolearn_manage_skill", "autolearn_learn"] as const)
 					.map(name => session.getToolByName(name))
 					.filter((tool): tool is AgentTool => tool !== undefined),
 			onPayload,
@@ -7151,7 +7506,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 					prepareToolExecutionArguments,
 					transformToolResult,
 					sanitizeToolText,
-					// No fallback resolver: only `learn`/`manage_skill` execute here (the rest are refused
+					// No fallback resolver: only `autolearn_learn`/`autolearn_manage_skill` execute here (the rest are refused
 					// copies), and the primary's resolver could reach main-session MCP tools.
 					intentTracing: agent.intentTracing,
 					intentDescription: agent.intentDescription,
@@ -7166,7 +7521,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// Auto-learn can immediately trigger a private capture after the first real
 		// stop. When it is enabled at startup and a memory backend is selected,
 		// install that backend's per-session state first so the capture turn's
-		// `learn` tool observes the same initialized state as normal memory tools.
+		// `autolearn_learn` tool observes the same initialized state as normal memory tools.
 		// Other sessions keep memory startup in the background to preserve the
 		// existing startup profile; it runs in the session's memory transition
 		// queue, so a prompt sent before it finishes (`omp -p`, RPC) waits for the
@@ -7175,7 +7530,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// The controller is installed for every top-level session and gates each
 		// stop on the live `autolearn.enabled`, so enabling or disabling it
 		// mid-session takes effect at the next stop; the tool registry reconciles
-		// `learn`/`manage_skill` on the same setting, and captures resolve those
+		// `autolearn_learn`/`autolearn_manage_skill` on the same setting, and captures resolve those
 		// tools per run. The subscription lives for the session's lifetime; the
 		// reference is intentionally discarded (the listener retains it).
 		if (!restrictToolNames) {

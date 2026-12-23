@@ -100,6 +100,7 @@ export type {
 	ComposerShape,
 } from "../../ui/styles/composer/shapes";
 import type { ModelRegistry, ProviderConfigInput } from "../../config/model-registry";
+import type { NativeTaskOptions, NativeTaskResult, NativeTaskSpec } from "../../tools";
 import type { PythonResult } from "../../eval/py/executor";
 import type { BashResult } from "../../exec/bash-executor";
 import type { LiveTranscript } from "../../live/controller";
@@ -112,7 +113,14 @@ import type { AsyncJobManagerApi } from "../../async/job-manager";
 import type { AsyncJobSnapshot, SendUserMessageOptions } from "../../session/agent-session";
 import type { ExtensionAgentAccess } from "./agent-run";
 import type { EphemeralTurnOptions, EphemeralTurnResult } from "../../session/agent-session-types";
+<<<<<<< origin/main
 import type { CompactMode } from "../../session/compaction";
+=======
+import type { CompactMode } from "../../session/compact-modes";
+import type { SessionGoalsProvider } from "../../session/host-events";
+import type { ShakeMode, ShakeResult } from "../../session/shake-types";
+import type { ExtensionShakeOptions, ShakeOptions } from "../../session/extension-shake";
+>>>>>>> origin/local/relay-zys-14616-fixtures-c506f80b94
 import type { CustomMessagePayload } from "../../session/messages";
 import type { ReadonlySessionManager, SessionManager } from "../../session/session-manager";
 import type { BashToolInput, GlobToolInput, GrepToolInput, ReadToolInput, WriteToolInput } from "../../tools";
@@ -173,6 +181,7 @@ export type { Theme };
 export type { KeybindingsManager } from "../../config/keybindings/keybindings";
 export type { AppKeybinding, Keybinding } from "../../config/keybindings/app-keybindings";
 export type { ExecOptions, ExecResult } from "../../exec/exec";
+export type { ExtensionShakeOptions, ShakeMode, ShakeOptions, ShakeResult };
 export type { AgentToolResult, AgentToolUpdateCallback };
 
 // ============================================================================
@@ -351,7 +360,23 @@ export type ExtensionCustomFactory<T> = (
 ) => ExtensionRender | Promise<ExtensionRender>;
 
 /** A key handler on the built-in composer: true takes the key before the composer's own bindings. */
-export type ExtensionComposerKeyHandler = (key: KeyEvent) => boolean;
+/**
+ * The composer draft an extension key handler may edit: its text, its caret, and one
+ * undo-stepped edit. Structural on purpose, so the extension API names no composer implementation.
+ */
+export interface ComposerDraft {
+	/** The draft's text. */
+	text(): string;
+	/** The caret's UTF-16 offset in the draft's text. */
+	cursor(): number;
+	/** Replace `[from, to)` with `insert` as one undo step. */
+	replaceRange(from: number, to: number, insert: string): void;
+	/** Move the caret to UTF-16 offset `offset` (clamped). */
+	setCursor(offset: number): void;
+}
+
+/** Consulted for every key before the composer's bindings; true takes the key. `draft` is the composer it edits. */
+export type ExtensionComposerKeyHandler = (key: KeyEvent, draft: ComposerDraft) => boolean;
 
 /** The composer's Vim state, the inputs of the built-in `vim` status-line segment. */
 export interface ExtensionComposerVimState {
@@ -1011,6 +1036,12 @@ export interface ExtensionLiveSession {
 }
 
 export interface ExtensionContext {
+	/**
+	 * Register checks and start or attach to a native background task; never waits for the worker.
+	 * `{ refresh: false }` only reads the task already recorded under `spec.name`, settling its state from the
+	 * job (a failed worker surfaces as `status: "blocked"` with its `blocker`) and never starts a new one.
+	 */
+	task(spec: NativeTaskSpec, options?: NativeTaskOptions): Promise<NativeTaskResult>;
 	/** UI methods for user interaction */
 	ui: ExtensionUIContext;
 	/** Current run mode. Use `"tui"` to guard terminal-only UI such as custom components. */
@@ -1028,8 +1059,13 @@ export interface ExtensionContext {
 	cancelAsyncJob(id: string): boolean;
 	/** Compact the session context (interactive mode shows UI). */
 	compact(instructionsOrOptions?: string | CompactOptions): Promise<void>;
+	/** Await artifact-backed elision. Safe in retry_fallback_applied, before the next request. */
+	shake(options?: ExtensionShakeOptions): Promise<ShakeResult>;
+	shake(mode: ShakeMode, options?: ExtensionShakeOptions): Promise<ShakeResult>;
 	/** Whether UI is available (false in print/RPC mode) */
 	hasUI: boolean;
+	/** This handler's cancellation and timeout signal; pass it to external work. */
+	signal?: AbortSignal;
 	/** Current working directory */
 	cwd: string;
 	/** Session manager (read-only) */
@@ -1048,8 +1084,20 @@ export interface ExtensionContext {
 	abort(): void;
 	/** Whether there are queued messages waiting */
 	hasPendingMessages(): boolean;
+	/**
+	 * Whether a background job this session owns is still running, or a finished job's result has not been
+	 * delivered yet. Exiting the process cancels those jobs, so an extension that exits on idle must keep
+	 * the process while this is true. A host that cannot say reports true.
+	 */
+	hasBackgroundWork(): boolean;
 	/** Gracefully shutdown and exit. */
 	shutdown(): void;
+	/**
+	 * Relaunch omp in place, like `/restart`: once the session is fully settled it is torn down and the CLI is
+	 * exec'd again on the binary now on disk (same pid, tab and terminal title), restoring this session. Returns
+	 * false, with nothing scheduled, when the host cannot restart in place (every mode but the TUI).
+	 */
+	restart(): boolean;
 	/**
 	 * Answer the open interactive plan review as if the operator picked `choice` in it.
 	 * `refine` needs non-empty `input.feedback`, which is sent as the next planning prompt.
@@ -1524,6 +1572,11 @@ export type {
 	AgentStartEvent,
 	SessionStopEvent,
 	SessionStopEventResult,
+	StopHandlerRun,
+	StopObligationAction,
+	StopObligationCancellationView,
+	StopObligationClaim,
+	StopObligationView,
 	TurnEndEvent,
 	TurnStartEvent,
 } from "../shared-events";
@@ -1565,7 +1618,9 @@ export interface MessageEndEvent {
  *
  * `message` is a detached copy — in-place mutation has no effect; return
  * `content` instead. If cancellation arrives while handlers are pending,
- * rewrites accepted so far are returned and remaining handlers are skipped.
+ * rewrites accepted so far are returned and remaining optional handlers are skipped.
+ * With any required handler registered, cancellation withholds the whole message.
+ * `ctx.signal` cancels pending external work on abort or timeout.
  * This event is not fired if the provider stream is cut off before finalizing.
  */
 export interface AssistantMessageRewriteEvent {
@@ -1705,12 +1760,12 @@ export interface UserPythonEvent {
 // Input Events
 // ============================================================================
 
-/** Fired when the user submits input (interactive mode only). */
+/** Fired when the user submits input (interactive mode, RPC, and CLI-authored print-mode messages). */
 export interface InputEvent {
 	type: "input";
 	text: string;
 	images?: ImageContent[];
-	source: "interactive" | "rpc" | "extension";
+	source: "interactive" | "rpc" | "extension" | "cli";
 }
 
 // ============================================================================
@@ -1977,6 +2032,28 @@ export function isToolCallEventType(toolName: string, event: ToolCallEvent): boo
 }
 
 /** Union of all event types */
+/**
+ * Fired after any extension handler settles, with how long it ran and how it ended. Observers use it to log
+ * hook latency and to react when a handler hits the runner's time limit (`outcome: "timeout"`). Delivered
+ * fire-and-forget after the handled event, so a slow observer never delays the agent. Not fired for this
+ * event's own handlers (no recursion) or for the per-delta streaming events (`message_update`,
+ * `tool_execution_update`), and not for handlers that were aborted.
+ */
+export interface ExtensionHandlerSettledEvent {
+	type: "extension_handler_settled";
+	/** Path of the extension that owns the handler. */
+	extensionPath: string;
+	/** Type of the event the handler was running for (e.g. `session_stop`, `input`). */
+	handledEvent: string;
+	/** Wall-clock milliseconds from handler start until it returned, threw, or the limit expired. */
+	durationMs: number;
+	outcome: "ok" | "error" | "timeout";
+	/** The limit applied to this handler. */
+	timeoutMs: number;
+	/** Error text for `error` and `timeout`, identical to what the extension-error surface shows. */
+	error?: string;
+}
+
 export type ExtensionEvent =
 	| ResourcesDiscoverEvent
 	| SessionEvent
@@ -2008,6 +2085,7 @@ export type ExtensionEvent =
 	| TodoReminderEvent
 	| GoalUpdatedEvent
 	| CredentialDisabledEvent
+	| ExtensionHandlerSettledEvent
 	| McpNotificationEvent
 	| LinkActivateEvent
 	| UserBashEvent
@@ -2030,6 +2108,12 @@ export interface ContextEventResult {
 	messages?: AgentMessage[];
 }
 
+/** Required handlers gate publication; undefined approves unchanged content. */
+export interface AssistantMessageHandlerOptions {
+	required?: boolean;
+	/** Positive finite milliseconds, at most 120000; defaults to the host handler budget. */
+	timeoutMs?: number;
+}
 /**
  * Result from an `assistant_message` handler. Return `undefined` to leave the
  * message unchanged.
@@ -2039,7 +2123,8 @@ export interface ContextEventResult {
  * A text block with unchanged text keeps its original `textSignature` even if
  * a handler replaces it; editing text removes its signature because that
  * provider replay state cannot be reused for different text. Invalid
- * replacements are reported as extension errors and skipped.
+ * replacements are reported as extension errors and skipped unless required;
+ * required failures withhold the answer in a recoverable incomplete host state.
  */
 export interface AssistantMessageRewriteResult {
 	content?: AssistantMessage["content"];
@@ -2057,6 +2142,11 @@ export interface InputEventResult {
 	text?: string;
 	/** Replace any pending images */
 	images?: ImageContent[];
+	/**
+	 * Set when `text` stands in for a `/force <tool>` the model cannot hard-force. Print mode fails
+	 * the run unless the model called this tool during the turn.
+	 */
+	forcedTool?: string;
 }
 
 /** Result from user_bash event handler */
@@ -2206,12 +2296,45 @@ export type ShortcutConflict =
  *
  * Methods retain their extension binding when destructured or passed as callbacks.
  */
+// ============================================================================
+// Loaded Source Provenance
+// ============================================================================
+
+/** One module in a provenance answer: its digest when the import evaluated it, else `unknown`. */
+export type LoadedSourceModuleProvenance =
+	| { readonly id: string; readonly status: "loaded"; readonly sha256: string }
+	| { readonly id: string; readonly status: "unknown" };
+
+/**
+ * Fingerprints of extension module sources, without paths or source text.
+ * `generation` is opaque and changes only when a real re-import evaluated the
+ * graph again; ids are forward-slash paths relative to the entry directory.
+ */
+export interface LoadedSourceProvenance {
+	readonly schemaVersion: 1;
+	readonly generation: string;
+	readonly algorithm: "sha256";
+	readonly coverage: "requested-modules";
+	readonly modules: readonly LoadedSourceModuleProvenance[];
+}
+
+/**
+ * Immutable capture of the module sources one import actually delivered, keyed
+ * by entry-relative id. A prepared extension keeps its own snapshot so binding
+ * after another reload still reports the generation that produced its factory.
+ */
+export interface LoadedSourceProvenanceSnapshot {
+	readonly generation: string;
+	readonly modules: ReadonlyMap<string, string>;
+}
 export interface ExtensionAPI {
 	// =========================================================================
 	// Module Access
 	// =========================================================================
 
 	/** File logger for error/warning/debug messages */
+	/** True only on hosts enforcing required assistant_message hooks before publication. */
+	readonly supportsRequiredAssistantMessage: true;
 	logger: typeof PiLogger;
 
 	/** Injected TypeBox shim for legacy `Type.Object(...)` parameter authoring. */
@@ -2225,6 +2348,16 @@ export interface ExtensionAPI {
 
 	/** Injected pi-coding-agent exports for accessing SDK utilities */
 	pi: typeof PiCodingAgent;
+
+	/**
+	 * Fingerprint the sources this extension's import actually evaluated.
+	 *
+	 * Ids are forward-slash paths relative to the entry module's directory; the
+	 * answer carries only SHA-256 digests, never paths or source text. A module
+	 * the load graph discovered but never evaluated (a lazy dynamic import) is
+	 * `unknown`. At most 16 ids per call; absolute ids and `..` segments throw.
+	 */
+	getLoadedSourceProvenance(moduleIds: readonly string[]): LoadedSourceProvenance;
 
 	// =========================================================================
 	// Event Subscription
@@ -2282,6 +2415,7 @@ export interface ExtensionAPI {
 	on(
 		event: "assistant_message",
 		handler: ExtensionHandler<AssistantMessageRewriteEvent, AssistantMessageRewriteResult>,
+		options?: AssistantMessageHandlerOptions,
 	): void;
 	on(event: "tool_execution_start", handler: ExtensionHandler<ToolExecutionStartEvent>): void;
 	on(event: "tool_execution_update", handler: ExtensionHandler<ToolExecutionUpdateEvent>): void;
@@ -2316,6 +2450,12 @@ export interface ExtensionAPI {
 
 	/** Register a tool that the LLM can call. */
 	registerTool<TParams extends TSchema = TSchema, TDetails = unknown>(tool: ToolDefinition<TParams, TDetails>): void;
+
+	/** Host-only required-work execution; never enters a model tool registry or catalog. */
+	registerStopAction(
+		name: string,
+		execute: (args: Record<string, unknown>, signal: AbortSignal, ctx: ExtensionContext) => Promise<void>,
+	): void;
 
 	/**
 	 * Register a fallback writer consulted when a native `write`/`edit` byte-write is
@@ -2492,6 +2632,13 @@ export interface ExtensionAPI {
 	 * keeps it; once that id is selected, the others are reported as extension errors.
 	 */
 	registerTodoBackend(definition: TodoBackendDefinition): void;
+
+	/**
+	 * Report the goals this extension is working toward, so `/session` lists them under "Goals" with
+	 * who set each (`source`, e.g. `user`, `autogoal`) and when. The provider is called each time the
+	 * panel opens, so return the current state. A second call replaces this extension's provider.
+	 */
+	registerSessionGoals(provider: SessionGoalsProvider): void;
 
 	// =========================================================================
 	// Actions
@@ -2855,7 +3002,11 @@ export interface ExtensionContextActions {
 	isIdle: () => boolean;
 	abort: () => void;
 	hasPendingMessages: () => boolean;
+	/** Omit when the host cannot tell; the context then reports background work as present. */
+	hasBackgroundWork?: () => boolean;
 	shutdown: () => void;
+	/** Schedule an in-place relaunch. Omitted by hosts that cannot restart in place. */
+	restart?: () => void;
 	resolvePlanReview?: (
 		reviewId: string,
 		choice: PlanReviewChoice,
@@ -2868,6 +3019,7 @@ export interface ExtensionContextActions {
 	keybindings?: KeybindingsManager;
 	getContextUsage: () => ContextUsage | undefined;
 	compact: (instructionsOrOptions?: string | CompactOptions) => Promise<void>;
+	shake?: (modeOrOptions?: ShakeMode | ShakeOptions, options?: ShakeOptions) => Promise<ShakeResult>;
 	getSystemPrompt: () => string[];
 	getSkills: () => readonly Skill[];
 	setSkillHidden: (name: string, hidden: boolean) => Promise<void>;
@@ -2903,7 +3055,12 @@ export interface Extension {
 	resolvedPath: string;
 	label?: string;
 	handlers: Map<string, HandlerFn[]>;
+	assistantMessageHandlerOptions?: Map<HandlerFn, AssistantMessageHandlerOptions>;
 	tools: Map<string, RegisteredTool<any, any>>;
+	stopActions?: Map<
+		string,
+		(args: Record<string, unknown>, signal: AbortSignal, ctx: ExtensionContext) => Promise<void>
+	>;
 	toolRegistrationListeners?: Set<ToolRegistrationListener>;
 	assistantThinkingRenderers: AssistantThinkingRenderer[];
 	assistantTextRenderers: AssistantTextRenderer[];
@@ -2917,11 +3074,19 @@ export interface Extension {
 	composerShapes: Map<string, ComposerShape>;
 	/** Backends registered with `registerTodoBackend`, by id; absent until the first one. */
 	todoBackends?: Map<string, TodoBackendDefinition>;
+	/** Provider registered with `registerSessionGoals`; absent until the extension calls it. */
+	sessionGoals?: SessionGoalsProvider;
 	commands: Map<string, RegisteredCommand>;
 	flags: Map<string, ExtensionFlag>;
 	shortcuts: Map<KeyId, ExtensionShortcut>;
 	/** Set once the extension calls `registerProvider`; providers feed startup model resolution. */
 	registersProviders?: boolean;
+	/**
+	 * Drop the event-bus subscriptions this extension made through its own scoped view of the
+	 * session bus. Set by the loader; a hot reload or removal calls it so the retired instance
+	 * cannot keep handling events.
+	 */
+	disposeEventSubscriptions?: () => void;
 }
 
 /**
@@ -2933,6 +3098,8 @@ export interface PreparedExtension {
 	path: string;
 	resolvedPath: string;
 	factory: ExtensionFactory | null;
+	/** Immutable fingerprints of the sources this import evaluated; absent for inline factories. */
+	sourceSnapshot?: LoadedSourceProvenanceSnapshot;
 	error: string | null;
 }
 

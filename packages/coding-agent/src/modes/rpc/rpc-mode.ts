@@ -64,6 +64,7 @@ import { type AgentSession, type NavigateTreeResult, SessionBusyError } from "..
 import type { AgentSessionHandle } from "../../session/agent-session-handle";
 import { agentMesh } from "../../irc/mesh";
 import { disposeLocalMcpHost } from "../../mcp/host/local";
+import { registerParkedSession } from "../../tools/broker-register";
 import type { MCPManager } from "../../mcp/manager";
 import { reconnectMcpManagerServer } from "../../mcp/oauth-reauth";
 import type { RestoredQueuedMessage } from "../../session/agent-session-types";
@@ -147,6 +148,7 @@ import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import type { ExtensionTheme } from "../../extensibility/extensions/render-types";
 import { extensionTheme } from "../../ui/extensions/render-output";
+import { recordHostLoad } from "../../session/host-events";
 
 const INVALID_TEXT_CURSOR_ERROR = "cursor must be an integer UTF-16 offset within text";
 
@@ -2215,6 +2217,8 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			dictationBridge.dispose();
 			await liveBridge.stop();
 			await session.dispose();
+			// Hand the broker this session's mailbox so a finished detached job can wake it later.
+			await registerParkedSession(Bun.env, session.sessionId);
 			// Releasing the session's leases starts private unit shutdown, but
 			// process.exit() cannot await the host's registered exit callback.
 			await disposeLocalMcpHost();
@@ -2243,6 +2247,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 		const projectPath = await resolveActiveProjectRegistryPath(cwd);
 		clearPluginRootsAndCaches(projectPath ? [projectPath] : undefined);
 		await session.refreshSkillsAndCommands();
+		recordHostLoad(session.sessionManager, "skills", "reload-plugins");
 		await emitAvailableCommandsUpdate();
 	};
 	const emitAvailableCommandsUpdate = async () => {
@@ -2722,6 +2727,12 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 				const queuedMessages = session.getQueuedMessages();
 				const advisorOverview = session.getAdvisorStatusOverview();
 				const state: RpcSessionState = {
+					stopObligations: session.stopObligations.map(({ issuer, id, status, detail }) => ({
+						issuer,
+						id,
+						status,
+						detail,
+					})),
 					model: session.model,
 					thinkingLevel: session.thinkingLevel,
 					configuredThinkingLevel: session.configuredThinkingLevel(),

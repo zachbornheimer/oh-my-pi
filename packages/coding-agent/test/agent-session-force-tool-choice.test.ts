@@ -6,11 +6,12 @@ const h = useSessionHarness();
 afterEach(() => vi.restoreAllMocks());
 
 function setup() {
+	const hiddenAuditTool = { ...stubTool("audit_repo_branches"), hidden: true };
 	const tools = [stubTool("bash"), stubTool("write")];
 	const sessionManager = SessionManager.inMemory(h.dir.path());
 	const created: CreatedSession = h.create({
 		tools,
-		toolRegistry: new Map(tools.map(tool => [tool.name, tool])),
+		toolRegistry: new Map([...tools, hiddenAuditTool].map(tool => [tool.name, tool])),
 		sessionManager,
 		mock: { handler: () => ({ content: ["done"] }) },
 		agent: { getToolChoice: () => created.session.nextToolChoiceDirective() },
@@ -28,13 +29,24 @@ function setup() {
 
 it("forces a specific tool, then none, then clears; rejects non-active tools", () => {
 	const { session } = setup();
-	expect(() => session.setForcedToolChoice("read")).toThrow('Tool "read" is not currently active.');
+	expect(() => session.setForcedToolChoice("read")).toThrow('No tool is registered under the name "read"');
 	session.setForcedToolChoice("write");
 	expect(session.nextToolChoiceDirective()).toEqual({ type: "tool", name: "write" });
 	expect(session.nextToolChoiceDirective()).toBe("none");
 	expect(session.nextToolChoiceDirective()).toBeUndefined();
 });
 
+it("resolves and activates a registered hidden tool when forced (exact or hyphenated)", () => {
+	const { session } = setup();
+	expect(session.getActiveToolNames()).toEqual(["bash", "write"]);
+
+	expect(session.setForcedToolChoice("audit-repo-branches")).toBe("audit_repo_branches");
+
+	expect(session.getActiveToolNames()).toEqual(["bash", "write", "audit_repo_branches"]);
+	expect(session.nextToolChoiceDirective()).toEqual({ type: "tool", name: "audit_repo_branches" });
+	expect(session.nextToolChoiceDirective()).toBe("none");
+	expect(session.nextToolChoiceDirective()).toBeUndefined();
+});
 it("drops an unavailable forced choice with the rest of its sequence", async () => {
 	const { session } = setup();
 	session.setForcedToolChoice("write");
