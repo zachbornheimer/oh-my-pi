@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
+<<<<<<< HEAD
 import {
 	computed,
 	createRoot,
@@ -10,6 +11,10 @@ import {
 	type UiNode,
 	untrack,
 } from "@oh-my-pi/pi-tui";
+=======
+import { normalizeExtensionShakeCall } from "../../session/extension-shake";
+import { createRoot, effect, type JSXNode, onCleanup, type Signal, signal, type UiNode } from "@oh-my-pi/pi-tui";
+>>>>>>> 1e7e116ecadef0ce7b2860fac5d790497c42fcab
 import { bubblePaste, pathTo } from "@oh-my-pi/pi-tui/dispatch";
 import { decodeInput } from "@oh-my-pi/pi-tui/driver/input/decoder";
 import { widgetContext, widgetFor } from "@oh-my-pi/pi-tui/term/widgets";
@@ -416,10 +421,22 @@ export class ExtensionUiController {
 			},
 		};
 		const contextActions: ExtensionContextActions = {
+<<<<<<< HEAD
 			getModel: () => session.model,
 			isIdle: () => !session.isStreaming,
 			abort: () => session.abort({ reason: USER_INTERRUPT_LABEL }),
 			hasPendingMessages: () => session.queuedMessageCount > 0,
+=======
+			getModel: () => this.ctx.session.model,
+			isIdle: () => !this.ctx.session.isStreaming,
+			abort: () => this.ctx.session.abort({ reason: USER_INTERRUPT_LABEL }),
+			hasPendingMessages: () => this.ctx.session.queuedMessageCount > 0,
+			hasBackgroundWork: () => this.ctx.session.wakeSources !== undefined,
+			shake: (modeOrOptions, options) => {
+				const normalized = normalizeExtensionShakeCall(modeOrOptions, options);
+				return this.ctx.session.shake(normalized.mode, normalized.options);
+			},
+>>>>>>> 1e7e116ecadef0ce7b2860fac5d790497c42fcab
 			shutdown: () => this.ctx.requestShutdown(),
 			restart: () => this.ctx.requestRestart(),
 			resolvePlanReview: (reviewId, choice, input) => this.ctx.resolvePlanReview(reviewId, choice, input),
