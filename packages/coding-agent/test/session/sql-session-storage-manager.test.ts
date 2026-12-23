@@ -7,7 +7,6 @@
 import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { SessionWriteConflictError } from "@oh-my-pi/pi-coding-agent/session/session-storage";
 import {
 	type SqlSessionStorageAdapter,
 	SqlSessionStorage,
@@ -56,7 +55,7 @@ describe("SessionManager + SqlSessionStorage (SQLite)", () => {
 		expect(sessions.map(s => s.path).sort()).toEqual(files.sort());
 	});
 
-	it("rejects a stale rewrite after another SQL storage appends", async () => {
+	it("keeps another SQL storage's entries when a stale rewrite meets them", async () => {
 		const client = newClient();
 		const sessionDir = virtualDir("/sessions/shared");
 		const first = SessionManager.create("/cwd", sessionDir, await SqlSessionStorage.create({ client }));
@@ -68,8 +67,13 @@ describe("SessionManager + SqlSessionStorage (SQLite)", () => {
 		second.appendMessage({ role: "user", content: "durable SQL peer turn", timestamp: Date.now() });
 		await second.close();
 
-		await expect(first.rewriteEntries()).rejects.toBeInstanceOf(SessionWriteConflictError);
-		expect(await secondStorage.readText(sessionFile)).toContain("durable SQL peer turn");
+		first.appendMessage({ role: "user", content: "primary session turn", timestamp: Date.now() });
+		await first.rewriteEntries();
+		await first.close();
+		// Neither writer's turns are lost, and the primary keeps persisting without a latched failure.
+		const stored = await secondStorage.readText(sessionFile);
+		expect(stored).toContain("durable SQL peer turn");
+		expect(stored).toContain("primary session turn");
 	});
 
 	it("counts a new session as resumable only once SQL confirms its first write", async () => {
