@@ -2520,6 +2520,21 @@ export class TurnRecovery {
 		return candidates.filter(candidate => provider !== undefined && candidate.provider === provider);
 	}
 
+	/**
+	 * Names the chain a walk ran out of, so the terminal error says what the
+	 * session tried and which entry failed last, not only that entry's message.
+	 */
+	#exhaustedRetryFallbackChainNotice(currentSelector: string | undefined): string | undefined {
+		if (currentSelector === undefined) return undefined;
+		const chains = getRetryFallbackChains(this.#host.settings);
+		for (const key of this.retryFallbackChainKeys(currentSelector)) {
+			const chain = chains[key];
+			if (!Array.isArray(chain) || chain.length === 0) continue;
+			return `Fallback chain '${key}' exhausted: ${chain.join(" -> ")}`;
+		}
+		return undefined;
+	}
+
 	async #maybeApplyUsageAwareFallback(signal: AbortSignal, confirmer?: UsageFallbackConfirmer): Promise<boolean> {
 		if (!cfgRetryUsageAwareFallback.get(this.#host.settings)) return false;
 		const currentModel = this.#host.model();
@@ -3794,12 +3809,16 @@ export class TurnRecovery {
 			if (!switchedModel && !switchedCredential) {
 				const attempt = this.#retryAttempt - 1;
 				// A transport-exhausted failure was never retried here; its own message already says what happened.
+				// Every entry of the walk is spent here, so the terminal error names the
+				// chain it came from as well as the entry that failed last.
+				const chainNotice = this.#exhaustedRetryFallbackChainNotice(currentSelector);
+				const exhaustedError = chainNotice ? `${terminalError}\n\n${chainNotice}` : terminalError;
 				message.errorMessage =
 					transportRetriesExhausted && attempt === 0
-						? terminalError
-						: `Retry budget exhausted after ${attempt} ${attempt === 1 ? "retry" : "retries"}: ${terminalError}`;
+						? exhaustedError
+						: `Retry budget exhausted after ${attempt} ${attempt === 1 ? "retry" : "retries"}: ${exhaustedError}`;
 				await this.#closeRetrySaga(
-					{ success: false, attempt, finalError: withFitSkipped(terminalError) },
+					{ success: false, attempt, finalError: withFitSkipped(exhaustedError) },
 					{ terminalTurn: message, retryErrors: { status: "superseded" } },
 				);
 				return false;
