@@ -233,7 +233,7 @@ import type {
 import { emitSessionShutdownEvent, TOP_LEVEL_AGENT, UNAVAILABLE_ANNOTATIONS } from "../extensibility/extensions";
 import { extensionEventFromSessionEvent } from "../extensibility/extensions/lifecycle-mirror";
 import { runStopObligationAction } from "./stop-obligation-action";
-import { settleStopPass } from "./stop-obligation-pass";
+import { settleStopPass, type StopPassHost, type StopPassMode, type StopPassOutcome } from "./stop-obligation-pass";
 import {
 	cancelStopObligations,
 	EMPTY_STOP_OBLIGATION_STATE,
@@ -519,6 +519,11 @@ import {
 	type ParkedToolCall,
 	continuingFromLastBatch,
 	lastBatchStarted,
+<<<<<<< HEAD
+=======
+	type ParkedJobOutcome,
+	type ParkedToolCall,
+>>>>>>> 93174406c73400767cc8ea019f8be4486dc4a023
 	recordSessionActivation,
 	restoreTerminatedBashJobs,
 	SESSION_EXIT_CUSTOM_TYPE,
@@ -711,6 +716,10 @@ import {
 } from "./session-tools";
 import { resolveWebsocketPreference } from "./settings-stream-fn";
 import { normalizeExtensionShakeCall, type ShakeOptions } from "./extension-shake";
+<<<<<<< HEAD
+=======
+import type { ShakeMode, ShakeResult } from "./shake-types";
+>>>>>>> 93174406c73400767cc8ea019f8be4486dc4a023
 import {
 	describeCustomToolsRefresh,
 	type CustomToolsRefresher,
@@ -1719,6 +1728,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	readonly #nativeTasks = new Map<string, NativeTaskRegistration>();
 	#nativeTaskStopPending = false;
 	#nativeTaskStopRecheck = false;
+	/** The manual stop recheck in flight. It writes the obligation ledger, so a second recheck and a stop wait on it. */
+	#stopRecheck: Promise<void> | undefined;
+	/** Stops asking their hooks right now. They write the same ledger, so a manual recheck stays out until they finish. */
+	#stopPasses = 0;
 	#nativeTaskRefresh: Promise<void> | undefined;
 	#nativeTaskDispatches = 0;
 	#nativeTaskDispatchesSettled: PromiseWithResolvers<void> | undefined;
@@ -7960,6 +7973,46 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	}
 
 	/**
+	 * `/obligations recheck`: ask the stop checks again on the user's command, between turns. What they clear is
+	 * cleared; what they still block is only noted, since no model turn follows: nothing is counted, revived or acted
+	 * on. A session with a turn, a compaction or another stop check in flight is left untouched.
+	 */
+	async recheckStopObligations(): Promise<StopPassOutcome> {
+		const runner = this.#extensionRunner;
+		if (this.#agentKind === "sub" || !runner?.hasHandlers("session_stop")) {
+			return { kind: "paused", detail: "Stop checks are unavailable." };
+		}
+		if (this.#stopRecheck || this.#stopPasses > 0) {
+			return { kind: "paused", detail: "A stop check is already running; try again when it finishes." };
+		}
+		if (this.isStreaming || this.isCompacting || this.#abortInProgress || this.#isDisposed) {
+			return {
+				kind: "paused",
+				detail:
+					"The stop recheck cannot run during an active turn or compaction; try again when the session is idle.",
+			};
+		}
+		const generation = this.#promptGeneration;
+		const { promise, resolve } = Promise.withResolvers<void>();
+		this.#stopRecheck = promise;
+		try {
+			const outcome = await this.#runStopPass(
+				runner,
+				this.agent.state.messages,
+				this.getLastAssistantMessage(),
+				"recheck",
+			);
+			if (this.#promptGeneration !== generation || this.#abortInProgress || this.#isDisposed) {
+				return { kind: "paused", detail: "The session changed while the stop recheck ran; try again." };
+			}
+			return outcome;
+		} finally {
+			this.#stopRecheck = undefined;
+			resolve();
+		}
+	}
+
+	/**
 	 * Cancel obligations on the user's explicit instruction (the `/obligations cancel` command). The issuing
 	 * hook hears of it on its next stop as `cancelled_obligations`. Never reachable from a model tool call.
 	 */
@@ -7996,9 +8049,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.sessionManager.appendCustomEntry(STOP_OBLIGATIONS_CUSTOM_TYPE, state);
 	}
 
-	/** @returns true when a hidden session_stop continuation turn was scheduled. */
-	async #emitSessionStopEvent(
+	/** One issuer check, shared by a stop and `/obligations recheck`; it never starts a model turn itself. */
+	async #runStopPass(
+		runner: ExtensionRunner,
 		messages: AgentMessage[],
+<<<<<<< HEAD
 		lastAssistantMessage = this.getLastAssistantMessage(),
 		/** False when no model turn may follow (compaction blocked continuation): unfinished work then pauses. */
 		continuationAllowed = true,
@@ -8015,12 +8070,23 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		for (const { spec, result } of this.#nativeTasks.values()) {
 			if (result.status !== "blocked") continue;
 			await this.task(spec, { refresh: !this.#nativeTaskStopRecheck && spec.retryOnStop !== false });
+=======
+		lastAssistantMessage: AssistantMessage | undefined,
+		mode: StopPassMode,
+	): Promise<StopPassOutcome> {
+		// One signal for the whole pass: an abort swaps the controller, and a pass it cancelled must stay cancelled.
+		const signal = this.#postPromptTasksAbortController.signal;
+		// Automatic stops observe the board, never retry a failed assignment. Its owner requests recovery explicitly.
+		for (const { spec, result } of this.#nativeTasks.values()) {
+			if (result.status !== "blocked") continue;
+			await this.task(spec, { refresh: false });
+>>>>>>> 93174406c73400767cc8ea019f8be4486dc4a023
 		}
-		const runner = this.#extensionRunner;
-		const outcome = await settleStopPass({
+		const host: StopPassHost = {
 			readState: () => this.#readStopObligationState(),
 			openHolds: () => [...this.#hostStopHolds].flatMap(provide => provide()),
 			writeState: state => this.#writeStopObligationState(state),
+			aborted: () => signal.aborted,
 			emit: (pending, cancelled, onHandlerRun) =>
 				runner.emitSessionStop(
 					{
@@ -8032,7 +8098,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 						stop_hook_active: this.#sessionStopHookActive,
 						pending_obligations: pending,
 						cancelled_obligations: cancelled,
-						signal: this.#postPromptTasksAbortController.signal,
+						signal,
 					},
 					onHandlerRun,
 				),
@@ -8044,11 +8110,39 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					registeredBy: toolName => runner.getRegisteredTool(toolName)?.extensionPath,
 					findTool: toolName => this.getToolByName(toolName),
 					context: this.#stopActionToolContext?.(),
-					signal: this.#postPromptTasksAbortController.signal,
+					signal,
 					toolCallId: `stop-obligation-${Bun.randomUUIDv7()}`,
 				}),
 			notice: (level, message) => this.emitNotice(level, message, STOP_OBLIGATION_NOTICE_SOURCE),
-		});
+		};
+		return await settleStopPass(host, mode);
+	}
+
+	/** @returns true when a hidden session_stop continuation turn was scheduled. */
+	async #emitSessionStopEvent(
+		messages: AgentMessage[],
+		lastAssistantMessage = this.getLastAssistantMessage(),
+		/** False when no model turn may follow (compaction blocked continuation): unfinished work then pauses. */
+		continuationAllowed = true,
+	): Promise<boolean> {
+		// A manual recheck in flight writes the same ledger: it finishes before this stop judges.
+		while (this.#stopRecheck) await this.#stopRecheck;
+		if (this.#abortInProgress || this.#isDisposed || this.#activeAgentPromptGeneration !== this.#promptGeneration) {
+			this.#resetSessionStopContinuationState();
+			return false;
+		}
+		const runner = this.#extensionRunner;
+		if (this.#agentKind === "sub" || !runner?.hasHandlers("session_stop")) {
+			return false;
+		}
+		const generation = this.#promptGeneration;
+		let outcome: StopPassOutcome;
+		this.#stopPasses++;
+		try {
+			outcome = await this.#runStopPass(runner, messages, lastAssistantMessage, "stop");
+		} finally {
+			this.#stopPasses--;
+		}
 		if (this.#promptGeneration !== generation || this.#abortInProgress || this.#isDisposed) {
 			this.#resetSessionStopContinuationState();
 			return false;
@@ -8057,7 +8151,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.#resetSessionStopContinuationState();
 			this.emitNotice(
 				"error",
-				`Required work is still pending and the session stopped without completing it (not a success): ${outcome.detail}. Run /obligations to review or cancel.`,
+				`Required work is still pending and the session stopped without completing it (not a success): ${outcome.detail}. Run /obligations to review, recheck or cancel.`,
 				STOP_OBLIGATION_NOTICE_SOURCE,
 			);
 			return false;
@@ -8074,7 +8168,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			if (outcome.kind !== "settled") {
 				this.emitNotice(
 					"error",
-					`Required work is still pending and no further turn can run because the context could not be compacted (not a success). Run /obligations to review or cancel.`,
+					`Required work is still pending and no further turn can run because the context could not be compacted (not a success). Run /obligations to review, recheck or cancel.`,
 					STOP_OBLIGATION_NOTICE_SOURCE,
 				);
 			}
@@ -9784,11 +9878,14 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return this.#recovery.servingModel;
 	}
 
+<<<<<<< HEAD
 	/** The primary model an active retry fallback stands in for; undefined outside a fallback. */
 	retryFallbackPrimary(): Model | undefined {
 		return this.#recovery.retryFallbackPrimary();
 	}
 
+=======
+>>>>>>> 93174406c73400767cc8ea019f8be4486dc4a023
 	/** Selector the active retry fallback replaced, when one is armed. */
 	get activeRetryFallbackOriginalSelector(): string | undefined {
 		return this.#recovery.activeRetryFallbackOriginalSelector;
@@ -13235,7 +13332,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			openPlanReview: async () => false,
 			resolveToolApproval: () => false,
 			getPendingToolApprovals: () => [],
+<<<<<<< HEAD
 			task: spec => this.task(spec),
+=======
+			task: (spec, options) => this.task(spec, options),
+>>>>>>> 93174406c73400767cc8ea019f8be4486dc4a023
 			getContextUsage: () => this.getContextUsage(),
 			getContextBreakdown: () => computeSessionContextBreakdownWithSavings(this),
 			getAsyncJobSnapshot: () => this.getAsyncJobSnapshot(),
@@ -18169,6 +18270,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				let failure: AssistantMessage | undefined;
 				let consumerFailed = false;
 				try {
+<<<<<<< HEAD
 					for (let round = 0; ; round++) {
 						// Rounds read as one reply: what the model wrote before its calls, then after them.
 						if (round > 0 && providerReplyText && !providerReplyText.endsWith("\n\n")) providerReplyText += "\n\n";
@@ -18192,6 +18294,47 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 											throw error;
 										}
 									}
+=======
+					const source = await this.#sideStreamFn(route.model, context, options);
+					const stream = obfuscateProviderStream(this.#obfuscator, source);
+					for await (const event of stream) {
+						if (event.type === "text_delta") {
+							providerReplyText += event.delta;
+							if (args.onTextDelta) {
+								const readyText = this.#obfuscator?.hasSecrets()
+									? stripPendingSecretPlaceholderSuffix(providerReplyText)
+									: providerReplyText;
+								if (readyText.length > emittedReplyText.length) {
+									const delta = readyText.slice(emittedReplyText.length);
+									emittedReplyText = readyText;
+									try {
+										await args.onTextDelta(delta);
+									} catch (error) {
+										consumerFailed = true;
+										throw error;
+									}
+								}
+							}
+							continue;
+						}
+						if (event.type === "done") {
+							// A well-formed provider "done" event carries `content: AssistantContentBlock[]`,
+							// but a proxy/wrapper (custom extension providers, gateway-wrapped OAuth streams,
+							// see #4323) can hand back a message whose `content` was dropped or replaced with
+							// `undefined`. Downstream `.content.filter` at the sanitize step below would then
+							// crash the recap turn with `TypeError: undefined is not an object (evaluating
+							// 'H.content.filter')`. Normalize to `[]` so the recap surfaces an empty reply
+							// instead of turning a malformed side-channel response into a session-mute crash.
+							const rawContent = Array.isArray(event.message.content) ? event.message.content : [];
+							assistantMessage = { ...event.message, content: rawContent };
+							reportUsage(assistantMessage);
+							break;
+						}
+						if (event.type === "error") {
+							reportUsage(event.error);
+							failure = event.error;
+							break;
+>>>>>>> 93174406c73400767cc8ea019f8be4486dc4a023
 						}
 						continue;
 					}
