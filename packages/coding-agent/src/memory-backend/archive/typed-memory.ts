@@ -120,10 +120,7 @@ export async function retractedRecordIds(
 	);
 	const retired = new Set(
 		rows.flatMap(row => {
-			const at =
-				row.superseded_at instanceof Date
-					? row.superseded_at.getTime()
-					: Date.parse(String(row.superseded_at ?? ""));
+			const at = new Date(row.superseded_at ?? Number.NaN).getTime();
 			return typeof row.id === "string" && (Number.isFinite(at) ? at : Number.POSITIVE_INFINITY) <= atMs
 				? [row.id]
 				: [];
