@@ -24,10 +24,9 @@ import type { StatusDelivery } from "../../../modes/view-model/chrome/status-not
 import { formatCost } from "../../../modes/view-model/overlays/agent-hub-renderer";
 import { TanNote, type TangentView } from "../../fleet/tangent";
 import type { NotificationRule } from "../../../session/transcript/ttsr-notification";
-import { expandKeyLabel } from "../../keys/hints";
+import { InjectionCard } from "./frame";
 import { cardExpansion } from "../expansion";
 import { ansiSpans } from "./spans";
-
 export type NoticeTone = "info" | "success" | "warning" | "error";
 
 /** The word a warning or error leads with in a text terminal (natively the icon's name for screen readers). */
@@ -437,101 +436,31 @@ function headSpans(head: TspText): readonly TspSpan[] {
 	return typeof head === "string" ? [{ t: head }] : head;
 }
 
-/** Rules a collapsed multi-rule notice lists before eliding the rest. */
-const MAX_COLLAPSED_RULES = 4;
-
-function ruleDescription(rule: NotificationRule): string | undefined {
-	return (rule.description || rule.content)?.trim() || undefined;
-}
-
-/** The terminal box of a TTSR notice. */
-function ttsrBox(rules: readonly NotificationRule[], expanded: boolean): NoticeBox {
-	const theme = currentTheme();
-	const bold = (text: string) => `\x1b[1m${text}\x1b[22m`;
-	const italic = (text: string) => theme.style("em", text);
-	const rewind = theme.symbols.icon("rewind");
-	const expandHint = expanded ? "" : ` (${expandKeyLabel(theme)} to expand)`;
-	if (rules.length === 1) {
-		const rule = rules[0]!;
-		const header = `Injecting rule: ${bold(rule.name)}  ${rewind}`;
-		const desc = ruleDescription(rule);
-		if (!desc) return { icon: "status.warning", header };
-		const lines = desc.split("\n");
-		if (expanded || lines.length <= 2) return { icon: "status.warning", header, body: [italic(desc)] };
-		return {
-			icon: "status.warning",
-			header,
-			body: [italic(`${lines.slice(0, 2).join("\n")}…`), italic(expandHint)],
-		};
-	}
-	const visible = expanded ? rules : rules.slice(0, MAX_COLLAPSED_RULES);
-	const body: string[] = [];
-	let elided = false;
-	for (const rule of visible) {
-		const desc = ruleDescription(rule);
-		let line = bold(rule.name);
-		if (desc) {
-			const newline = expanded ? -1 : desc.indexOf("\n");
-			if (newline !== -1) elided = true;
-			line += `: ${italic(newline === -1 ? desc : `${desc.slice(0, newline).trimEnd()}…`)}`;
-		}
-		body.push(line);
-	}
-	const hidden = rules.length - visible.length;
-	if (hidden > 0) body.push(italic(`… +${hidden} more${expandHint}`));
-	else if (elided) body.push(italic(expandHint));
-	return {
-		icon: "status.warning",
-		header: `Injecting ${rules.length} rules:  ${rewind}`,
-		body,
-	};
-}
-
-/** Rules a stream rewind injected (Time Traveling Stream Rules); later matches merge in. */
+/** Later matches replace the row with the complete set of applied rules. */
 export function TtsrNotice(props: {
 	rules: Reactive<readonly NotificationRule[]>;
 	expanded: Reactive<boolean>;
 	visible?: Reactive<boolean>;
 	onToggle?: (expanded: boolean) => void;
 }): JSXNode {
-	const rules = (): readonly NotificationRule[] => read(props.rules);
-	return (
-		<col>
-			<MessageNotice
-				role="omp.notice.ttsr"
+	return () => {
+		const rules = read(props.rules);
+		const text = rules
+			.map(rule => {
+				const body = (rule.description || rule.content)?.trim();
+				return body ? `${rule.name}: ${body}` : rule.name;
+			})
+			.join("\n\n");
+		return (
+			<InjectionCard
+				label="TTSR"
+				text={text}
 				expanded={props.expanded}
-				visible={props.visible}
 				onToggle={props.onToggle}
-				box={expanded => ttsrBox(rules(), expanded)}
-				native={() => {
-					const list = rules();
-					const single = list.length === 1 ? list[0] : undefined;
-					const head: TspSpan[] = single
-						? [
-								{ t: "Rule applied: ", s: "warning" },
-								{ t: single.name, s: "mono strong" },
-							]
-						: [
-								{ t: `${list.length} rules applied: `, s: "warning" },
-								{
-									t: list.map(rule => rule.name).join(", "),
-									s: "mono strong",
-								},
-							];
-					const body = list.flatMap(rule => {
-						const desc = ruleDescription(rule);
-						if (single)
-							return desc ? [<text propKey={rule.name} spans={[{ t: desc, s: "em" }]} wrap="word" />] : [];
-						const spans: TspSpan[] = desc
-							? [{ t: rule.name, s: "strong" }, { t: ": " }, { t: desc, s: "em" }]
-							: [{ t: rule.name, s: "strong" }];
-						return [<text propKey={rule.name} spans={spans} wrap="word" />];
-					});
-					return { head, body, inline: { icon: "shield-alert" } };
-				}}
+				hidden={() => (props.visible === undefined || read(props.visible) ? undefined : true)}
 			/>
-		</col>
-	);
+		);
+	};
 }
 
 /** An open todo of a reminder. */
