@@ -725,6 +725,31 @@ describe("AgentSession retry fallback", () => {
 		]);
 	});
 
+	it("advances past an unroutable (404 Unknown model) and an unfunded (402 budget) entry", async () => {
+		const unroutable =
+			"404 Unknown model: vercel-token-pass/deepseek/deepseek-v4.1-flash (type=invalid_request_error)";
+		// The gateway wraps the budget refusal in a 429, so the entry fails without a
+		// route the chain can serve and the walk must advance instead of ending here.
+		const unfunded =
+			'402 {"error":{"message":"API key budget exceeded. Current spend: $2201.03, limit: $100.00","type":"quota_for_entity_exceeded"}}';
+		const { session, requested, events } = h.fallback({
+			chains: [MINI, GPT4O],
+			respond: { [SONNET]: { throw: unroutable }, [MINI]: { throw: unfunded } },
+		});
+
+		await turn(session, "Recover from a dead chain entry");
+
+		expect(requested).toEqual([SONNET, MINI, GPT4O]);
+		expect(sel(session.model!)).toBe(GPT4O);
+		expect(events("retry_fallback_applied")).toEqual([
+			applied(SONNET, MINI, "default", unroutable),
+			applied(MINI, GPT4O, "default", unfunded),
+		]);
+		expect(events("retry_fallback_succeeded")).toEqual([
+			{ type: "retry_fallback_succeeded", model: GPT4O, role: "default" },
+		]);
+	});
+
 	it("retries a Codex quota failure on a background result without waiting for speculative handoff", async () => {
 		const codex = bundled("openai-codex/gpt-6.2-sol");
 		const opus = "anthropic/claude-opus-5-5";
