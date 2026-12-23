@@ -222,7 +222,6 @@ interface Row {
 	origin_session?: string | null;
 }
 
-const COLUMNS = "id, session_path, source, repository, scope, kind, occurred_at, chunk_index, body, origin_session";
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 const instantOf = (value: Date | string): string => new Date(value).toISOString();
 const UUID_TAIL = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
@@ -345,40 +344,64 @@ interface Filters {
 	chunkSince?: string;
 }
 
-/** The validity, repository and as-of clauses shared by the lexical and fact arms; `values` already holds `$1`. */
-function filterClause(filters: Filters, values: unknown[], kind: "fact" | "chunk"): string {
-	let at = "current_timestamp";
-	if (filters.asOf !== undefined) {
-		values.push(filters.asOf);
-		at = `$${values.length}::timestamptz`;
-	}
-	const parts = [typedMemoryCurrentSql("body", at)];
-	if (filters.asOf !== undefined) parts.push(`occurred_at <= ${at}`);
-	if (filters.repository !== undefined) {
-		values.push(filters.repository);
-		parts.push(`repository = $${values.length}`);
-	}
-	if (kind === "chunk" && filters.chunkSince !== undefined) {
-		values.push(filters.chunkSince);
-		parts.push(`occurred_at >= $${values.length}::timestamptz`);
-	}
-	return ` and ${parts.join(" and ")}`;
+const SELECT_CHUNKS =
+	"select id, session_path, source, repository, scope, kind, occurred_at, chunk_index, body, origin_session from public.memory_chunks";
+/** The typed-memory validity window at the instant bound as `$2`. */
+const CURRENT_AT_PARAM_2 = typedMemoryCurrentSql("body", "$2::timestamptz");
+
+/**
+ * Every query below is fixed text: the query, the kind, the instants, the repository and the depth are bound
+ * parameters. An absent `since` binds `-infinity`, an absent `as_of` upper bound binds `infinity` and an absent
+ * repository binds NULL, so the SQL never changes shape.
+ */
+const LEXICAL_FACT_SQL = [
+	"/* to_bm25query */",
+	SELECT_CHUNKS,
+	"where kind = 'fact' and tsv @@ to_tsquery('english', $1)",
+	`and ${CURRENT_AT_PARAM_2}`,
+	"and occurred_at <= $3::timestamptz and ($4::text is null or repository = $4)",
+	"order by ts_rank(tsv, to_tsquery('english', $1), 2) desc limit $5",
+].join(" ");
+
+const LEXICAL_CHUNK_SQL = [
+	"/* to_bm25query */",
+	SELECT_CHUNKS,
+	"where kind = 'chunk' and tsv @@ to_tsquery('english', $1)",
+	`and ${CURRENT_AT_PARAM_2}`,
+	"and occurred_at <= $3::timestamptz and ($4::text is null or repository = $4)",
+	"and occurred_at >= $5::timestamptz",
+	"order by ts_rank(tsv, to_tsquery('english', $1), 33) desc limit $6",
+].join(" ");
+
+const VECTOR_FACT_SQL = [
+	SELECT_CHUNKS,
+	"where kind = 'fact' and embedding is not null",
+	`and ${CURRENT_AT_PARAM_2}`,
+	"and occurred_at <= $3::timestamptz and ($4::text is null or repository = $4)",
+	"order by embedding <=> $1::vector asc limit $5",
+].join(" ");
+
+// No predicate besides ORDER BY: any WHERE on the table stops `memory_chunks_ann` from serving this.
+const VECTOR_NEAR_SQL = [SELECT_CHUNKS, "order by embedding <=> $1::vector asc limit $2"].join(" ");
+
+const LOOKUP_SQL = [
+	SELECT_CHUNKS,
+	"where kind = 'chunk' and session_path like $1",
+	"and occurred_at >= $2::timestamptz and occurred_at < $3::timestamptz",
+	"order by session_path, chunk_index limit 400",
+].join(" ");
+
+/** The instants and repository every arm binds: the validity instant, the as-of upper bound, the repository. */
+function boundFilters(filters: Filters): [at: string, upper: string, repository: string | null] {
+	return [filters.asOf ?? new Date().toISOString(), filters.asOf ?? "infinity", filters.repository ?? null];
 }
 
 async function lexicalArm(client: ArchiveClient, terms: string, filters: Filters, depth: number): Promise<Row[]> {
-	const run = async (kind: "fact" | "chunk"): Promise<Row[]> => {
-		const values: unknown[] = [terms];
-		const clause = filterClause(filters, values, kind);
-		values.push(depth);
-		return client.query<Row>(
-			`/* to_bm25query */ select ${COLUMNS} from public.memory_chunks
-			  where kind = '${kind}' and tsv @@ to_tsquery('english', $1)${clause}
-			  order by ts_rank(tsv, to_tsquery('english', $1), ${kind === "fact" ? 2 : 33}) desc
-			  limit $${values.length}`,
-			values,
-		);
-	};
-	const [facts, chunks] = await Promise.all([run("fact"), run("chunk")]);
+	const [at, upper, repository] = boundFilters(filters);
+	const [facts, chunks] = await Promise.all([
+		client.query<Row>(LEXICAL_FACT_SQL, [terms, at, upper, repository, depth]),
+		client.query<Row>(LEXICAL_CHUNK_SQL, [terms, at, upper, repository, filters.chunkSince ?? "-infinity", depth]),
+	]);
 	return [...facts, ...chunks];
 }
 
@@ -389,21 +412,10 @@ async function vectorArm(
 	depth: number,
 ): Promise<Row[]> {
 	const literal = `[${vector.join(",")}]`;
-	const factValues: unknown[] = [literal];
-	const clause = filterClause(filters, factValues, "fact");
-	factValues.push(depth);
+	const [at, upper, repository] = boundFilters(filters);
 	const [facts, near] = await Promise.all([
-		client.query<Row>(
-			`select ${COLUMNS} from public.memory_chunks
-			  where kind = 'fact' and embedding is not null${clause}
-			  order by embedding <=> $1::vector asc limit $${factValues.length}`,
-			factValues,
-		),
-		// No predicate besides ORDER BY: any WHERE on the table stops `memory_chunks_ann` from serving this.
-		client.query<Row>(`select ${COLUMNS} from public.memory_chunks order by embedding <=> $1::vector asc limit $2`, [
-			literal,
-			depth * VECTOR_OVERFETCH,
-		]),
+		client.query<Row>(VECTOR_FACT_SQL, [literal, at, upper, repository, depth]),
+		client.query<Row>(VECTOR_NEAR_SQL, [literal, depth * VECTOR_OVERFETCH]),
 	]);
 	const asOfMs = filters.asOf === undefined ? undefined : Date.parse(filters.asOf);
 	const sinceMs = filters.chunkSince === undefined ? undefined : Date.parse(filters.chunkSince);
@@ -685,20 +697,10 @@ export async function lookupSession(
 	if (!parsed) return { reason: `"${ref}" is not a session id or an id prefix of at least 8 hex characters` };
 	const startMs = Number.parseInt(parsed.prefix.slice(0, 8), 16) * 65_536;
 	const plausible = startMs > Date.UTC(2020, 0, 1) && startMs < now.getTime() + 86_400_000;
-	const values: unknown[] = [`%${parsed.prefix}%`];
-	let window = "";
-	if (plausible) {
-		values.push(
-			new Date(startMs - 3_600_000).toISOString(),
-			new Date(startMs + LOOKUP_DAYS * 86_400_000).toISOString(),
-		);
-		window = " and occurred_at >= $2::timestamptz and occurred_at < $3::timestamptz";
-	}
-	const rows = await client.query<Row>(
-		`select ${COLUMNS} from public.memory_chunks where kind = 'chunk' and session_path like $1${window}
-		  order by session_path, chunk_index limit 400`,
-		values,
-	);
+	const window = plausible
+		? [new Date(startMs - 3_600_000).toISOString(), new Date(startMs + LOOKUP_DAYS * 86_400_000).toISOString()]
+		: ["-infinity", "infinity"];
+	const rows = await client.query<Row>(LOOKUP_SQL, [`%${parsed.prefix}%`, ...window]);
 	const matching = rows.filter(row => !parsed.harness || row.source === parsed.harness);
 	const paths = [...new Set(matching.map(row => row.session_path))];
 	if (paths.length === 0) {
