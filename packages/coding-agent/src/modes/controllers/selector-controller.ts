@@ -82,10 +82,9 @@ import {
 	type SessionInfo,
 } from "../../session/session-listing";
 import { sessionLeafCounts } from "../../session/conversation-tree";
-import { SessionManager } from "../../session/session-manager";
-import { FileSessionStorage } from "../../session/session-storage";
-import { loadPinnedSessionIds, setSessionPinned } from "../../session/session-pins";
 import { resolveSessionStorage } from "../../session/session-storage-env";
+import { SessionManager } from "../../session/session-manager";
+import { loadPinnedSessionIds, setSessionPinned } from "../../session/session-pins";
 import { listLogoutAccounts, logoutCredential } from "../../slash-commands/helpers/logout";
 import { providerDisplayName } from "@oh-my-pi/pi-catalog/compat/auth";
 import type { LogoutAccount, LogoutAccountAction } from "../view-model/overlays/logout-account-selector";
@@ -2485,7 +2484,8 @@ export class SelectorController {
 	 * recaps, so their rows are purged there too.
 	 */
 	async #deleteSessionWithArtifacts(sessionPath: string): Promise<void> {
-		await new FileSessionStorage().deleteSessionWithArtifacts(sessionPath, {
+		const storage = await resolveSessionStorage();
+		await storage.deleteSessionWithArtifacts(sessionPath, {
 			recapJournalPath: this.ctx.sessionManager.getRecapJournalPath(),
 		});
 	}
