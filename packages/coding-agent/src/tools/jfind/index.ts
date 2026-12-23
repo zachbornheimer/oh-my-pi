@@ -22,7 +22,7 @@ import type { AgentTool, AgentToolContext, AgentToolResult, AgentToolUpdateCallb
 import type { FindSessionsDetails, FindToolDetails } from "../details/find";
 import { archiveRepositoryOf } from "../../memory-backend/archive/backend";
 import { type ArchiveClient, openArchiveClient } from "../../memory-backend/archive/client";
-import { openArchiveEmbedder } from "../../memory-backend/archive/openrouter";
+import { openGatewayEmbedder } from "../../memory-backend/archive/gateway-embed";
 import {
 	formatSessionLookup,
 	formatSessionRecall,
@@ -240,7 +240,7 @@ export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 					...(since ? { since } : {}),
 					context: { cwd, repository: archiveRepositoryOf(cwd) },
 				},
-				{ client, embed: this.#sessions?.embed ?? openArchiveEmbedder(), ...(signal ? { signal } : {}) },
+				{ client, embed: this.#sessions?.embed ?? openGatewayEmbedder(), ...(signal ? { signal } : {}) },
 			);
 			const details: FindSessionsDetails = {
 				mode: "sessions",

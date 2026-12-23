@@ -10,6 +10,7 @@ import {
 	parseSince,
 	recallSessions,
 } from "../../src/memory-backend/archive/sessions";
+import { openGatewayEmbedder } from "../../src/memory-backend/archive/gateway-embed";
 import { inferFindMode, resolveFindCall } from "../../src/tools/jfind/modes";
 
 const NOW = new Date("2026-12-23T16:00:00Z");
@@ -363,5 +364,61 @@ describe("find mode inference", () => {
 		const { mode, notes } = resolveFindCall({ sessions: true, query: "mise", glob: "*.ts" });
 		expect(mode).toBe("sessions");
 		expect(notes.join("\n")).toContain("`glob` does not apply to sessions mode");
+	});
+});
+
+describe("openGatewayEmbedder", () => {
+	const vector = Array.from({ length: 1536 }, (_, i) => i / 1536);
+	const ok = (body: unknown = { data: [{ embedding: vector }] }) =>
+		new Response(JSON.stringify(body), { status: 200 }) as Response;
+
+	it("posts the query to the gateway with the caller's bearer and returns the vector", async () => {
+		const calls: { url: string; auth: string | null; body: string }[] = [];
+		const embed = openGatewayEmbedder({
+			env: { AUTH_GATEWAY_TOKEN: " tok ", AUTH_GATEWAY_URL: "http://gw.test:4000/" },
+			fetch: (async (url: string, init: RequestInit) => {
+				calls.push({
+					url,
+					auth: new Headers(init.headers).get("authorization"),
+					body: String(init.body),
+				});
+				return ok();
+			}) as unknown as typeof fetch,
+		});
+		expect(await embed("  mise dot slow  ")).toEqual(vector);
+		expect(calls).toEqual([
+			{
+				url: "http://gw.test:4000/v1/embeddings",
+				auth: "Bearer tok",
+				body: JSON.stringify({ model: "openai/text-embedding-3-small", input: ["mise dot slow"] }),
+			},
+		]);
+	});
+
+	it("never reads a provider key: without a gateway identity it answers undefined and sends nothing", async () => {
+		let sent = 0;
+		const embed = openGatewayEmbedder({
+			env: { OPENROUTER_API_KEY: "sk-nope", SYSTEM_ONE_API_KEY: "sk-nope" },
+			fetch: (async () => {
+				sent++;
+				return ok();
+			}) as unknown as typeof fetch,
+		});
+		expect(await embed("mise dot slow")).toBeUndefined();
+		expect(sent).toBe(0);
+	});
+
+	it("refuses a vector of the wrong width and a failed response instead of ranking on them", async () => {
+		const env = { AUTH_GATEWAY_TOKEN: "tok" };
+		const short = openGatewayEmbedder({
+			env,
+			fetch: (async () => ok({ data: [{ embedding: [1, 2] }] })) as unknown as typeof fetch,
+		});
+		await expect(short("q")).rejects.toThrow("invalid vector");
+		const down = openGatewayEmbedder({
+			env,
+			fetch: (async () => new Response("no", { status: 503 })) as unknown as typeof fetch,
+		});
+		await expect(down("q")).rejects.toThrow("HTTP 503");
 	});
 });
