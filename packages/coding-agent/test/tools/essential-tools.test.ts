@@ -33,7 +33,8 @@ function registered(name: string): RegisteredToolAdapter {
 	);
 }
 
-it("lets an explicit loadMode win over the name-based default", () => {
+it("defaults find to essential and lets an explicit loadMode win over the name-based default", () => {
+	expect(defaultLoadModeForToolName("find")).toBe("essential");
 	expect(defaultLoadModeForToolName("read", "discoverable")).toBe("discoverable");
 	expect(defaultLoadModeForToolName("some_extension_tool", "essential")).toBe("essential");
 });
