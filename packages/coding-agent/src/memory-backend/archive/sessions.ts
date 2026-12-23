@@ -559,7 +559,7 @@ export async function recallSessions(request: SessionRecallRequest, deps: Sessio
 			: [cleanLexical.map(r => r.id), cleanVector.map(r => r.id)],
 	);
 	const softRepo = (request.context?.repository ?? "").trim().toLowerCase();
-	const words = [...new Set((terms.match(/[a-z0-9_]+/g) ?? []).filter(word => word !== ""))];
+	const words = [...new Set(terms.match(/[a-z0-9]+/g) ?? [])];
 	interface Scored {
 		row: Row;
 		score: number;
@@ -592,7 +592,7 @@ export async function recallSessions(request: SessionRecallRequest, deps: Sessio
 	let allTermsMatch = false;
 	if (cleanVector.length === 0 && words.length > 1 && scored.length > 1) {
 		const full = scored.filter(hit => {
-			const tokens = new Set(hit.text.toLowerCase().match(/[a-z0-9_]+/g));
+			const tokens = new Set(hit.text.toLowerCase().match(/[a-z0-9]+/g));
 			return words.every(word => tokens.has(word));
 		});
 		if (full.length > 0) allTermsMatch = true;
