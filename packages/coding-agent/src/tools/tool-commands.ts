@@ -128,6 +128,8 @@ export interface ToolCommandState {
 	readonly tools: Map<string, Tool>;
 	/** Ordered names currently presented as mounted commands. */
 	readonly mountedNames: Set<string>;
+	/** Live namespace supplied by the effective executor, when owned by a session. */
+	readonly commandNames?: () => readonly string[];
 	/** Names originating from built-in factories, used only for prompt presentation. */
 	readonly builtInNames: Set<string>;
 	/** Whether a name is active at the top level. */
@@ -312,6 +314,29 @@ export function mcpCommandMemberSummary(tool: Tool): string {
 	return promptCatalogSummary(tool, TOOL_COMMAND_EXTERNAL_DESCRIPTION_CAP);
 }
 
+/** Mounted tool names the shell executor reaches: its own commands and the members of its MCP commands. */
+function shellReachableToolNames(state: ToolCommandState, commandNames: readonly string[]): Set<string> {
+	const reachable = new Set(commandNames);
+	for (const command of mountedMCPCommands(state)) {
+		if (!reachable.has(command.name)) continue;
+		for (const tool of mcpCommandTools(command)) reachable.add(tool.name);
+	}
+	return reachable;
+}
+
+/** Prompt-only view of mounted tools, intersected with the effective executor namespace. */
+export function toolCommandPromptState(state: ToolCommandState): ToolCommandState {
+	if (!state.commandNames) return state;
+	const reachable = shellReachableToolNames(state, state.commandNames());
+	return { ...state, mountedNames: new Set([...state.mountedNames].filter(name => reachable.has(name))) };
+}
+
+/** Non-shell tools remain callable through the session eval bridge. */
+export function apiOnlyToolNames(state: ToolCommandState): string[] {
+	if (!state.commandNames) return [];
+	const reachable = shellReachableToolNames(state, state.commandNames());
+	return [...state.mountedNames].filter(name => state.tools.has(name) && !reachable.has(name));
+}
 /**
  * `{name, summary, dynamic}` triples of the presented commands for prompt
  * templates and `/tools` display: ungrouped mounted tools plus one entry per
@@ -320,7 +345,7 @@ export function mcpCommandMemberSummary(tool: Tool): string {
 export function toolCommandEntries(
 	state: ToolCommandState,
 ): Array<{ name: string; summary: string; dynamic: boolean }> {
-	return presentedToolCommands(state).map(entry => {
+	return presentedToolCommands(toolCommandPromptState(state)).map(entry => {
 		if ("command" in entry) {
 			return { name: entry.command.name, summary: mcpCommandCatalogSummary(entry.command), dynamic: true };
 		}
@@ -364,7 +389,7 @@ export function planToolCommandPromptDocs(
 	const catalog = new Map<string, string>();
 	const inlineGlobs = compileInlineGlobs(inlinePatterns);
 	let used = 0;
-	for (const entry of presentedToolCommands(state)) {
+	for (const entry of presentedToolCommands(toolCommandPromptState(state))) {
 		if ("command" in entry) {
 			catalog.set(entry.command.name, mcpCommandCatalogSummary(entry.command));
 			continue;
@@ -419,6 +444,7 @@ export function toolCommandDocsFor(
 	mode: ToolCommandDocsMode,
 	inlinePatterns: readonly string[] = [],
 ): string {
+	state = toolCommandPromptState(state);
 	const sections: string[] = [];
 	const inlineGlobs = compileInlineGlobs(inlinePatterns);
 	const grouped = new Set(
