@@ -56,7 +56,7 @@ describe("SessionManager + SqlSessionStorage (SQLite)", () => {
 		expect(sessions.map(s => s.path).sort()).toEqual(files.sort());
 	});
 
-	it("rejects a stale rewrite after another SQL storage appends", async () => {
+	it("keeps another SQL storage's entries when a stale rewrite meets them", async () => {
 		const client = newClient();
 		const sessionDir = virtualDir("/sessions/shared");
 		const first = SessionManager.create("/cwd", sessionDir, await SqlSessionStorage.create({ client }));
@@ -68,8 +68,17 @@ describe("SessionManager + SqlSessionStorage (SQLite)", () => {
 		second.appendMessage({ role: "user", content: "durable SQL peer turn", timestamp: Date.now() });
 		await second.close();
 
-		await expect(first.rewriteEntries()).rejects.toBeInstanceOf(SessionWriteConflictError);
-		expect(await secondStorage.readText(sessionFile)).toContain("durable SQL peer turn");
+		const failures: Error[] = [];
+		first.onPersistenceError(error => failures.push(error));
+		first.appendMessage({ role: "user", content: "primary session turn", timestamp: Date.now() });
+		await first.rewriteEntries();
+		await first.close();
+		// Neither writer's turns are lost, and the primary keeps persisting without a latched conflict.
+		expect(failures.filter(error => error instanceof SessionWriteConflictError)).toEqual([]);
+		const stored = await secondStorage.readText(sessionFile);
+		expect(stored).toContain("durable SQL peer turn");
+		expect(stored).toContain("primary session turn");
+		await client.end();
 	});
 
 	it.each(["append", "rewrite", "seal", "title"] as const)(
