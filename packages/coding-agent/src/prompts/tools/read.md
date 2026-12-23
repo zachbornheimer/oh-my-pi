@@ -1,4 +1,7 @@
 Use `read` for static web; browser only if needed.
+{% if READ_SCHEMES %}
+A path of these forms is a `read` path, including one from another machine: {{ READ_SCHEMES }}. Try `read` first; do not guess a local filesystem path or another tool.
+{% endif %}
 
 Put line ranges in `path`, never a separate range/offset/limit parameter:
 - `{"path":"notes.txt:450-455"}` reads lines 450-455; `{"path":"notes.txt:-5"}` reads the last 5.
