@@ -66,6 +66,11 @@ export interface ActiveRetryFallbackState {
 	 * model, so no observer may report the run as having used it.
 	 */
 	served?: boolean;
+	/**
+	 * Selectors walked in order: the failed primary, then every chain entry that
+	 * was applied. Names the chain a terminal error must report when all fail.
+	 */
+	walkedSelectors?: string[];
 }
 
 /** Model a session's produced work is attributed to. */

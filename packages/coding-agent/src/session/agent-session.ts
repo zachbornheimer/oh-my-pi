@@ -6837,6 +6837,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			if (compactionResult.automaticContinuationBlocked && AIError.isPayloadRejection(msg)) {
 				await this.#recovery.persistTerminalEmptyErrorTurn(msg);
 			}
+			// Every entry of the configured fallback chain failed: the surfaced turn
+			// error must name the chain, not only the last entry's error.
+			this.#recovery.annotateExhaustedRetryFallbackChain(msg);
 			await this.#recovery.onErrorSettledWithoutRetry(msg, compactionResult);
 			// Stop-time todo reconciliation only fires at a text-only final stop. A run
 			// that ends still mid-tool-use (deadline hit, context full, etc.) skips the

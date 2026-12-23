@@ -1011,6 +1011,39 @@ describe("AgentSession retry fallback", () => {
 		});
 	});
 
+	it("names the exhausted chain and the last entry's error when every entry fails", async () => {
+		const { session, requested } = h.fallback({
+			model: SONNET,
+			chains: [HAIKU, MINI, GPT4O],
+			settings: { "retry.maxRetries": 1 },
+			respond: model => ({ throw: `404 Unknown model: ${sel(model)} (type=invalid_request_error)` }),
+		});
+
+		await turn(session);
+
+		// Every entry was tried, so the surfaced error names the chain (and each entry
+		// walked), not only the last entry's error.
+		expect(requested).toEqual([SONNET, HAIKU, MINI, GPT4O]);
+		expect(lastAssistant(session)).toMatchObject({
+			stopReason: "error",
+			errorMessage: `Fallback chain 'default' exhausted: ${SONNET} -> ${HAIKU} -> ${MINI} -> ${GPT4O}\n\n404 Unknown model: ${GPT4O} (type=invalid_request_error)`,
+		});
+	});
+
+	it("leaves the error alone when the chain's entry answers", async () => {
+		const { session, requested } = h.fallback({
+			model: SONNET,
+			chains: [HAIKU, MINI],
+			respond: model => (sel(model) === SONNET ? { throw: OVERLOADED_503 } : { content: [`ok:${sel(model)}`] }),
+		});
+
+		await turn(session);
+
+		expect(requested).toEqual([SONNET, HAIKU]);
+		expect(lastAssistant(session).stopReason).toBe("stop");
+		expect(lastAssistant(session).errorMessage).toBeUndefined();
+	});
+
 	it("forwards retry fallback events to extension handlers", async () => {
 		const sessionManager = SessionManager.inMemory();
 		const runtime = new ExtensionRuntime();
@@ -2985,7 +3018,10 @@ describe("AgentSession retry fallback", () => {
 		]);
 		expect(events("retry_fallback_succeeded")).toEqual([]);
 		expect(events("auto_retry_start")).toHaveLength(1);
-		expect(lastAssistant(session)).toMatchObject({ stopReason: "error", errorMessage: envelopeError });
+		expect(lastAssistant(session)).toMatchObject({
+			stopReason: "error",
+			errorMessage: `Fallback chain 'default' exhausted: ${SONNET} -> ${MINI}\n\n${envelopeError}`,
+		});
 	});
 
 	it("closes the retry lifecycle when a retried turn ends with a non-retryable error", async () => {

@@ -2407,6 +2407,29 @@ export class TurnRecovery {
 		this.#activeRetryFallback = undefined;
 		this.#fallbackRoutedFor = undefined;
 	}
+	/**
+	 * Names the fallback chain whose every entry failed, so the surfaced turn
+	 * error names the chain, not only the last entry's error. Undefined unless a
+	 * fallback switch was applied this saga and no turn on it ever served.
+	 */
+	#exhaustedRetryFallbackChainNotice(): string | undefined {
+		const active = this.#activeRetryFallback;
+		if (!active || active.served) return undefined;
+		const walked = active.walkedSelectors ?? [active.originalSelector];
+		return `Fallback chain '${active.role}' exhausted: ${walked.join(" -> ")}`;
+	}
+
+	/**
+	 * Prepends the exhausted-fallback-chain notice to a terminal error turn: every
+	 * entry of the chain was tried and failed, so the reader must see the chain and
+	 * the last entry's error, not the last entry's error alone.
+	 */
+	annotateExhaustedRetryFallbackChain(message: AssistantMessage): void {
+		if (message.stopReason !== "error" || !message.errorMessage) return;
+		const notice = this.#exhaustedRetryFallbackChainNotice();
+		if (!notice || message.errorMessage.startsWith(notice)) return;
+		message.errorMessage = `${notice}\n\n${message.errorMessage}`;
+	}
 
 	/**
 	 * The primary model an active retry fallback stands in for: the model the
@@ -2821,10 +2844,15 @@ export class TurnRecovery {
 				originalThinkingLevel: currentThinkingLevel,
 				lastAppliedFallbackThinkingLevel: nextThinkingLevel,
 				pinned: options.pinFallback === true,
+				walkedSelectors: [currentSelector, candidateSelector],
 			};
 		} else {
 			this.#activeRetryFallback.lastAppliedFallbackThinkingLevel = nextThinkingLevel;
 			this.#activeRetryFallback.pinned = this.#activeRetryFallback.pinned || options.pinFallback === true;
+			const walked = (this.#activeRetryFallback.walkedSelectors ??= [
+				this.#activeRetryFallback.originalSelector,
+			]);
+			if (walked.at(-1) !== candidateSelector) walked.push(candidateSelector);
 		}
 		await this.#host.reconcileHead();
 		await this.#host.emitSessionEvent({
