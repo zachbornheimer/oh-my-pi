@@ -5582,8 +5582,20 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		else this.#persistentNotices.delete(key);
 		this.#emit(event);
 	}
-	emitNotice(level: "info" | "warning" | "error", message: string, source?: string): void {
-		this.#emit({ type: "notice", level, message, source });
+
+	emitNotice(
+		level: "info" | "warning" | "error",
+		message: string,
+		source?: string,
+		supersedes?: { topic?: string; clears?: readonly string[] },
+	): void {
+		this.#emit({
+			type: "notice",
+			level,
+			message,
+			source,
+			...(supersedes ? { topic: supersedes.topic, clears: supersedes.clears } : {}),
+		});
 	}
 
 	/** Prompts scheduled with `/schedule`; inert until a host calls `start()`. */
@@ -9740,6 +9752,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return this.#recovery.retryFallbackPrimary();
 	}
 
+	/** Selector the active retry fallback replaced, when one is armed. */
+	get activeRetryFallbackOriginalSelector(): string | undefined {
+		return this.#recovery.activeRetryFallbackOriginalSelector;
+	}
+
 	/** Install the interactive decision surface for reserve-triggered model changes; it waits for the user mid-turn. */
 	setUsageFallbackConfirmer(confirmer: UsageFallbackConfirmer | undefined): void {
 		this.#usageFallbackConfirmer = confirmer
@@ -10242,7 +10259,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				if (!this.#customToolsRefresher || this.#isDisposed) return undefined;
 				const summary = await this.#customToolsRefresher(options);
 				const notice = describeCustomToolsRefresh(summary);
-				if (notice) this.emitNotice(notice.level, notice.message, "tools");
+				if (notice) this.emitNotice(notice.level, notice.message, "tools", notice);
 				return summary;
 			});
 		this.#customToolsRefresh = refresh;
@@ -10291,7 +10308,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				try {
 					const summary = await this.#extensionsRefresher(options);
 					const notice = describeExtensionsRefresh(summary);
-					if (notice) this.emitNotice(notice.level, notice.message, "extensions");
+					if (notice) this.emitNotice(notice.level, notice.message, "extensions", notice);
 					return summary;
 				} catch (error) {
 					const reason = error instanceof Error ? error.message : String(error);
