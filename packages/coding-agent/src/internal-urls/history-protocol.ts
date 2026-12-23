@@ -657,7 +657,7 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 				`Historical agent "${id}" is ${matches.length ? "ambiguous" : "not in the consulted source"}.`,
 			);
 		const file = matches[0]!;
-		const messages = await loadSessionMessagesReadOnly(file);
+		const messages = await loadSessionTranscriptReadOnly(file, storage);
 		const content = renderTranscriptMessages(messages, historyViewOptions(url, `# ${id}`)).text;
 		return {
 			url: url.href,

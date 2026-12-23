@@ -35,9 +35,8 @@ import {
 	selectChangelogEntries,
 } from "../utils/changelog";
 import { buildContextReportText } from "./helpers/context-report";
-import { truncateToWidth } from "../utils/text-width";
 import { copyToClipboard } from "../utils/clipboard";
-import { errorMessage, sanitizeText } from "@oh-my-pi/pi-utils";
+import { errorMessage } from "@oh-my-pi/pi-utils";
 import { handleMcpAcp } from "./helpers/mcp";
 import { openLocalFileInEditor } from "../modes/local-file-editor";
 import { sessionModeRows } from "./helpers/session-modes";
@@ -51,6 +50,7 @@ import {
 } from "./helpers/reset-usage";
 import { sessionPinReply, toSessionPinAccounts } from "./helpers/session-pin";
 import { deleteCurrentSession } from "./helpers/session-delete";
+import { jobsKillReply, renderJobsText } from "./helpers/jobs-text";
 import { clearThen, inlineChoice, subcommands, thenClear } from "./helpers/spec-handlers";
 import { launchSessionStats, parseStatsDashboardArgs } from "./helpers/stats-dashboard";
 import { handleTodoAcp } from "./helpers/todo";
@@ -148,30 +148,6 @@ async function usageResetReply(arg: string, session: AgentSession): Promise<stri
 	if ("error" in resolved) return resolved.error;
 	const outcome = await session.redeemResetCredit(resolved.account.target);
 	return oneLine(describeRedeemOutcome(outcome, resolved.account.label));
-}
-
-/**
- * `/jobs kill <id>|all`: cancel one running background job this session owns,
- * or every running one. Routes through the same owner-scoped
- * `AgentSession.cancelAsyncJob` the jobs sheet's `x`-to-cancel and
- * `proc://<id>/kill` use, so it can only touch jobs `/jobs` lists.
- */
-function jobsKillReply(arg: string, session: AgentSession): string {
-	const target = arg.trim();
-	if (!target) return "Usage: /jobs kill <id>|all";
-	const snapshot = session.getAsyncJobSnapshot({ recentLimit: 0 });
-	if (!snapshot) return "Async background jobs are unavailable in this session.";
-	if (target === "all") {
-		const cancelled = snapshot.running.filter(job => session.cancelAsyncJob(job.id)).length;
-		return cancelled === 0
-			? "No running background jobs to cancel."
-			: `Cancelled ${cancelled} background job${cancelled === 1 ? "" : "s"}.`;
-	}
-	const safeTarget = truncateToWidth(sanitizeText(target).replace(/\s+/g, " ").trim(), 60);
-	if (!snapshot.running.some(job => job.id === target)) return `No running background job with id "${safeTarget}".`;
-	return session.cancelAsyncJob(target)
-		? `Cancelled background job ${safeTarget}.`
-		: `Could not cancel background job ${safeTarget}.`;
 }
 
 /** `/session unpin`: drop this session's pinned OAuth account so OMP picks the provider account again. */
@@ -530,7 +506,7 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			const session = ctx.commandSession();
 			if (!session) return;
 			try {
-				const result = await launchSessionStatsDashboard(parsed, {
+				const result = await launchSessionStats(parsed, {
 					session,
 					settings: session.settings,
 					sessionManager: session.sessionManager,

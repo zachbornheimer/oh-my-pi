@@ -594,6 +594,14 @@ function intentTracingActive(settings: Settings): boolean {
 	return cfgToolsIntentTracing.isConfigured(settings) ? cfgToolsIntentTracing.get(settings) : isInteractiveHost();
 }
 
+/** Settings skill and file slash-command discovery reads (provider sources gated by `disabledProviders`). */
+const cfgSkillsAndCommandsDiscovery = combine({
+	skills: cfgSkills,
+	commandsClaudeProject: cfgCommandsEnableClaudeProject,
+	commandsOpencodeProject: cfgCommandsEnableOpencodeProject,
+	disabledProviders: cfgDisabledProviders,
+});
+
 /** Settings deciding which configured extension sources a session loads. */
 const cfgExtensionSources = combine({ extensions: cfgExtensions, disabledExtensions: cfgDisabledExtensions });
 
@@ -7231,16 +7239,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		}
 		hasRegistered = true;
 
-		// Live skills/commands discovery settings: rediscover skills and file slash
-		// commands on change, while the session runs.
-		if (agentKind === "main") {
-			combine({
-				skills: cfgSkills,
-				commandsClaudeProject: cfgCommandsEnableClaudeProject,
-				commandsOpencodeProject: cfgCommandsEnableOpencodeProject,
-				disabledProviders: cfgDisabledProviders,
-			}).listen(session, () => session.refreshSkillsAndCommands());
-		}
 		// MCP notification bridge cleanup — assigned when the bridge is wired below,
 		// invoked from the dispose wrapper AND registered as a postmortem so both
 		// explicit-dispose (SDK embedders that reuse the process across sessions) and
