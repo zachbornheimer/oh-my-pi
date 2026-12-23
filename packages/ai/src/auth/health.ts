@@ -242,15 +242,15 @@ export class CredentialHealth implements HealthApi {
 				}
 				const remainingFraction = Math.max(0, 1 - Math.max(...usedFractions));
 				const entryReserve = resolveReserveFraction(entry);
-				const spareRunways = currentLimits
-					.map(limit => usagePace(limit, nowMs, entryReserve)?.spareRunwayHours)
-					.filter((hours): hours is number => hours !== undefined);
+				const daysAhead = currentLimits
+					.map(limit => usagePace(limit, nowMs, entryReserve)?.daysAheadOfPace)
+					.filter((days): days is number => days !== undefined);
 				return {
 					credentialId: entry.id,
 					credentialType,
 					state: isWithinUsageReserve(remainingFraction, entryReserve) ? "reserve" : "healthy",
 					remainingFraction,
-					...(spareRunways.length > 0 ? { spareRunwayHours: Math.min(...spareRunways) } : {}),
+					...(daysAhead.length > 0 ? { daysAheadOfPace: Math.max(...daysAhead) } : {}),
 				};
 			}),
 		);

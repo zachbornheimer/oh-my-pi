@@ -83,17 +83,17 @@ describe("usagePace", () => {
 	});
 });
 
-describe("usagePace spare runway", () => {
-	it("counts the hours until the reserve, not until empty, at the cycle-average burn", () => {
-		// 0.5 used after 4 days burns 0.125/day; 0.9 - 0.5 = 0.4 usable left is 3.2 days.
-		const pace = usagePace(weekly(0.5, 3), NOW, 0.1)!;
-		expect(pace.spareRunwayHours).toBeCloseTo(0.4 / (0.125 / 24), 6);
-		expect(pace.spareRunwayHours).toBeLessThan(pace.runwayHours);
+describe("usagePace days ahead of pace", () => {
+	it("is zero within the paced ceiling and counts whole paced days once ahead of it", () => {
+		// 7d window, 3d left, reserve 0.1: the ceiling is 0.9 * 5/7 = 0.643 now, 0.771 a day on, 0.9 two days on.
+		expect(usagePace(weekly(0.5, 3), NOW, 0.1)!.daysAheadOfPace).toBe(0);
+		expect(usagePace(weekly(0.7, 3), NOW, 0.1)!.daysAheadOfPace).toBe(1);
+		expect(usagePace(weekly(0.85, 3), NOW, 0.1)!.daysAheadOfPace).toBe(2);
 	});
 
-	it("is zero inside the reserve and unbounded when nothing was used", () => {
-		expect(usagePace(weekly(0.95, 3), NOW, 0.1)!.spareRunwayHours).toBe(0);
-		expect(usagePace(weekly(0, 3), NOW, 0.1)!.spareRunwayHours).toBe(Number.POSITIVE_INFINITY);
+	it("is unbounded inside the reserve and zero when nothing was used", () => {
+		expect(usagePace(weekly(0.95, 3), NOW, 0.1)!.daysAheadOfPace).toBe(Number.POSITIVE_INFINITY);
+		expect(usagePace(weekly(0, 3), NOW, 0.1)!.daysAheadOfPace).toBe(0);
 	});
 });
 describe("formatPaceDuration", () => {

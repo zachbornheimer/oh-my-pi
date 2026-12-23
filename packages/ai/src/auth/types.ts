@@ -478,10 +478,10 @@ export interface ModelUsageAccountHealth {
 	remainingFraction?: number;
 	resetsAt?: number;
 	/**
-	 * Hours until the reserve boundary at this account's cycle-average burn, from its binding window.
+	 * Whole paced days this account's binding window is ahead of its ceiling (0 within pace); infinite inside the reserve.
 	 * Absent when no current window carries a duration and a reset time.
 	 */
-	spareRunwayHours?: number;
+	daysAheadOfPace?: number;
 }
 
 /** Aggregate model usage health and account detail. */

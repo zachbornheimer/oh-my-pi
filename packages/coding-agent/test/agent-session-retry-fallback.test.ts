@@ -698,7 +698,7 @@ describe("AgentSession retry fallback", () => {
 		return requested.filter(requested => !requested.startsWith("anthropic/"));
 	}
 
-	const subscriptionWithRunway = (spareRunwayHours: number): ModelUsageHealth => ({
+	const subscriptionAheadOfPace = (daysAheadOfPace: number): ModelUsageHealth => ({
 		state: "healthy",
 		accounts: [
 			{
@@ -707,7 +707,7 @@ describe("AgentSession retry fallback", () => {
 				selected: true,
 				state: "healthy",
 				remainingFraction: 0.5,
-				spareRunwayHours,
+				daysAheadOfPace,
 			},
 		],
 	});
@@ -718,15 +718,24 @@ describe("AgentSession retry fallback", () => {
 		],
 	};
 
-	it("falls back onto the subscription with the most spare runway, not the first in the chain", async () => {
-		const short = bundled(MINI);
-		const long = bundled(FLASH);
+	it("falls back to the first chain entry within its paced ceiling, ahead of an earlier one that is a day over", async () => {
+		const over = bundled(MINI);
+		const within = bundled(FLASH);
 
-		const requested = await recoverOverBudgetChain([short, long], provider =>
-			subscriptionWithRunway(provider === short.provider ? 20 : 300),
+		const requested = await recoverOverBudgetChain([over, within], provider =>
+			subscriptionAheadOfPace(provider === over.provider ? 1 : 0),
 		);
 
-		expect(requested).toEqual([`${long.provider}/${long.id}`]);
+		expect(requested).toEqual([`${within.provider}/${within.id}`]);
+	});
+
+	it("keeps written chain order between subscriptions that are all within their paced ceiling", async () => {
+		const first = bundled(MINI);
+		const second = bundled(FLASH);
+
+		const requested = await recoverOverBudgetChain([first, second], () => subscriptionAheadOfPace(0));
+
+		expect(requested).toEqual([`${first.provider}/${first.id}`]);
 	});
 
 	it("skips a paid route while any subscription still has room", async () => {
@@ -734,7 +743,7 @@ describe("AgentSession retry fallback", () => {
 		const subscription = bundled(MINI);
 
 		const requested = await recoverOverBudgetChain([paid, subscription], provider =>
-			provider === paid.provider ? { state: "unknown", accounts: [] } : subscriptionWithRunway(1),
+			provider === paid.provider ? { state: "unknown", accounts: [] } : subscriptionAheadOfPace(0),
 		);
 
 		expect(requested).toEqual([`${subscription.provider}/${subscription.id}`]);
@@ -747,7 +756,7 @@ describe("AgentSession retry fallback", () => {
 
 		const requested = await recoverOverBudgetChain([first, paid, second], provider =>
 			provider === "anthropic"
-				? subscriptionWithRunway(1)
+				? subscriptionAheadOfPace(0)
 				: provider === paid.provider
 					? { state: "unknown", accounts: [] }
 					: subscriptionAtReserve,
@@ -757,9 +766,7 @@ describe("AgentSession retry fallback", () => {
 	});
 
 	it("still takes a reserved fallback entry when usage-aware fallback is off", async () => {
-		const health = vi
-			.spyOn(h.registry.authStorage.health, "model")
-			.mockResolvedValue({ state: "reserve", accounts: [] });
+		vi.spyOn(h.registry.authStorage.health, "model").mockResolvedValue({ state: "reserve", accounts: [] });
 		const { session, requested } = h.fallback({
 			chains: [MINI],
 			settings: { "retry.usageAwareFallback": false },
