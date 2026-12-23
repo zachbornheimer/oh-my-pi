@@ -9,8 +9,8 @@
  * - `sessionManager` is a {@link ToolContextSessionView}: the scalar getters (`getCwd`, ids, paths,
  *   leaf id, header) answer from the snapshot; `ensureOnDisk`, `allocateArtifactPath`,
  *   `saveArtifact`, `getArtifactPath` and `putBlob` run on the sender's session manager. Synchronous
- *   transcript reads (`getEntries`, `getBranch`, `getTree`, `getEntry`, `getLeafEntry`, `getLabel`,
- *   `getUsageStatistics`), `putBlobSync` and `getArtifactManager` throw: the receiver can never block
+ *   transcript reads (`getEntries`, `getBranch`, `getLastModelChangeRole`, `getTree`, `getEntry`,
+ *   `getLeafEntry`, `getLabel`, `getUsageStatistics`), `putBlobSync` and `getArtifactManager` throw
  *   on the sending thread, and shipping the transcript with every call is not viable.
  * - `isIdle()`/`hasQueuedMessages()` report the sender's state when the call was made.
  * - `abort()` aborts the sender's run (fire-and-forget).
@@ -159,6 +159,10 @@ export class ToolContextSessionView implements ReadonlySessionManager {
 
 	getBranch(_fromId?: string): SessionEntry[] {
 		throw new CrossThreadSessionReadError("getBranch");
+	}
+
+	getLastModelChangeRole(_options?: { skipEphemeral?: boolean }): string | undefined {
+		throw new CrossThreadSessionReadError("getLastModelChangeRole");
 	}
 
 	getEntries(): SessionEntry[] {
