@@ -12,11 +12,14 @@
  * more monitored turn as a background job of its parent: the lifecycle reviver
  * rebuilds it from its transcript, {@link runSubagentFollowUpTurn} goes on with the
  * cut-off turn and drives it to `yield` (then through the steps a stepped run had not
- * sent yet), and the parent receives the result as the
- * ordinary `async-result` of a job with the subagent's id, the id its first run's
- * job had, so a parent waiting on that job finds it again. A parent whose own
- * restored turn was cut off in the `task` call that spawned such subagents does not
- * replay that call ({@link ContinuingSubagents}): it would spawn them a second time.
+ * sent yet). The native task's durable proof and regression contract authorizes
+ * completion; a successful worker exit alone never does. Live parent checks are
+ * re-registered by the stop hooks before the interrupted parent turn continues.
+ * The parent receives the verified result as the ordinary `async-result` of a job
+ * with the subagent's id, the id its first run's job had, so a parent waiting on
+ * that job finds it again. A parent whose own restored turn was cut off in the
+ * `task` call that spawned such subagents does not replay that call
+ * ({@link ContinuingSubagents}): it would spawn them a second time.
  *
  * `/restart` relaunches with `--restore` after a teardown that cuts every running
  * turn off as a process exit does, so a restart and a crash go on the same way.
@@ -38,6 +41,7 @@ import { extractSessionInit } from "../session/session-manager";
 import { customSessionStorage } from "../session/session-storage";
 import { collectSubSessions } from "../session/sub-sessions";
 import type { EventBus } from "../utils/event-bus";
+import { runRestoredAtaskTask } from "./atask-restore";
 import { runSubagentFollowUpTurn, softRequestBudgetFor } from "./executor";
 import { persistedAgentDefinition, persistedAgentName } from "./persisted-revive";
 import { readStepProgress } from "./steps";
@@ -105,6 +109,7 @@ export async function restoreSession(session: AgentSession, options: RestoreOpti
 		for (const revival of revivals) await startRevival(session, manager, revival, revivals, options);
 	}
 	if (revivals.length > 0) logger.info("Restored interrupted subagents", { ids: revivals.map(r => r.id) });
+	await session.recheckNativeTaskHooks?.();
 	const turn = await session.restoreInterruptedTurn(continuingOf(MAIN_AGENT_ID, revivals));
 	return { turn, subagents: revivals.map(revival => revival.id) };
 }
@@ -158,6 +163,7 @@ async function findRevivals(session: AgentSession): Promise<Revival[]> {
 			continue;
 		}
 		const id = sub.agentId;
+		if (manager.getJob(id)) continue;
 		const ref = registry.get(id);
 		const init = extractSessionInit(sub.entries);
 		const expectedFile = path.resolve(sessionFile.slice(0, -6), `${key}.jsonl`);
