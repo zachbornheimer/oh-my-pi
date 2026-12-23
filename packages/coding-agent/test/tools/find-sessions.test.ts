@@ -373,14 +373,14 @@ describe("openGatewayEmbedder", () => {
 		new Response(JSON.stringify(body), { status: 200 }) as Response;
 
 	it("posts the query to the gateway with the caller's bearer and returns the vector", async () => {
-		const calls: { url: string; auth: string | null; body: { model: string; input: string[] } }[] = [];
+		const calls: { url: string; auth: string | null; body: string }[] = [];
 		const embed = openGatewayEmbedder({
 			env: { AUTH_GATEWAY_TOKEN: " tok ", AUTH_GATEWAY_URL: "http://gw.test:4000/" },
 			fetch: (async (url: string, init: RequestInit) => {
 				calls.push({
 					url,
 					auth: new Headers(init.headers).get("authorization"),
-					body: JSON.parse(String(init.body)),
+					body: String(init.body),
 				});
 				return ok();
 			}) as unknown as typeof fetch,
@@ -390,7 +390,7 @@ describe("openGatewayEmbedder", () => {
 			{
 				url: "http://gw.test:4000/v1/embeddings",
 				auth: "Bearer tok",
-				body: { model: "openai/text-embedding-3-small", input: ["mise dot slow"] },
+				body: JSON.stringify({ model: "openai/text-embedding-3-small", input: ["mise dot slow"] }),
 			},
 		]);
 	});
