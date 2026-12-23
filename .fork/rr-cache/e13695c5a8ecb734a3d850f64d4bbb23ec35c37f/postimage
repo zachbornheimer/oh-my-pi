@@ -296,8 +296,8 @@ export function isAgentViewSession(session: AgentSessionHandle): session is Agen
 /** Optional session-local settings applied with a temporary model switch. */
 export interface TemporaryModelOptions {
 	ephemeral?: boolean;
-	speed?: ModelSpeed;
 	role?: string;
+	speed?: ModelSpeed;
 }
 
 /** Extra surface the TUI reads on a focused subagent (`ctx.viewSession`). */
