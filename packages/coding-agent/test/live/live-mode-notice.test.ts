@@ -105,7 +105,7 @@ function fakeSession() {
 		messages: [],
 		sessionManager: { appendCustomEntry: () => "" },
 		subscribe: () => () => {},
-		sendCustomMessage: (message: { customType: string; content: string; attribution: "user" | "agent" }) => {
+		inject: (message: { customType: string; prompt: string; attribution: "user" | "agent" }) => {
 			const target = current;
 			const delivered = (async () => {
 				if (message.customType === LIVE_DELEGATION_MESSAGE_TYPE) {
@@ -115,7 +115,7 @@ function fakeSession() {
 					// AgentSession drops a request whose session was disposed while it waited.
 					if (disposed) return false;
 				}
-				transcript(target).push(custom(message.customType, message.content, true, message.attribution));
+				transcript(target).push(custom(message.customType, message.prompt, true, message.attribution));
 				return false;
 			})();
 			inFlight.push(delivered);
