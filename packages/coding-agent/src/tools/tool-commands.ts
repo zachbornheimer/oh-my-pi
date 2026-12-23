@@ -279,7 +279,7 @@ type PresentedToolCommand = { readonly tool: Tool } | { readonly command: MCPCom
 
 /** Mounted tools in presentation order, each MCP command at the position of its first member. */
 function presentedToolCommands(state: ToolCommandState): PresentedToolCommand[] {
-	const tools = listToolCommands(state);
+	const tools = listToolCommands(toolCommandPromptState(state));
 	const commands = mcpCommands(tools, state.mcpNamespaceThreshold?.() ?? 0);
 	if (commands.length === 0) return tools.map(tool => ({ tool }));
 	const owners = new Map<string, MCPCommand>();

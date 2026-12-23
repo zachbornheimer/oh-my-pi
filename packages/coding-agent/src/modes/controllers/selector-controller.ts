@@ -2397,7 +2397,8 @@ export class SelectorController {
 	 * recaps, so their rows are purged there too.
 	 */
 	async #deleteSessionWithArtifacts(sessionPath: string): Promise<void> {
-		await new FileSessionStorage().deleteSessionWithArtifacts(sessionPath, {
+		const storage = await resolveSessionStorage();
+		await storage.deleteSessionWithArtifacts(sessionPath, {
 			recapJournalPath: this.ctx.sessionManager.getRecapJournalPath(),
 		});
 	}

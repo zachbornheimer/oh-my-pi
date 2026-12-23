@@ -27,8 +27,6 @@ describe("parseAgentFields", () => {
 		["tools", { tools: "" }, []],
 		["tools", { tools: 42 }, []],
 		["tools", { tools: [1, 2] }, []],
-		["tools", { tools: [1, "Read", true, "Search"] }, ["read", "grep"]],
-		["tools", { tools: ["Find", "Glob", "Search", "Grep"] }, ["find", "glob", "grep"]],
 		// `mcp`: absent/`*`/`true` inherit every server; `none`/`false`/`[]` none; malformed grants none, never all.
 		["mcp", {}, undefined],
 		["mcp", { mcp: "*" }, undefined],

@@ -270,7 +270,6 @@ import { SessionFocusController } from "./controllers/session-focus-controller";
 import { SSHCommandController } from "./controllers/ssh-command-controller";
 import { TanCommandController } from "./controllers/tan-command-controller";
 import { TodoCommandController } from "./controllers/todo-command-controller";
-import { evaluateLoopCondition, type LoopConditionVerdict } from "./loop-condition";
 import { describeLoopCondition, evaluateLoopCondition, type LoopConditionVerdict } from "./loop-condition";
 import { defaultModelFollowAction } from "./model-default-follow";
 import {
@@ -316,6 +315,8 @@ import type {
 	ResumeSessionOptions,
 	SubmittedUserInput,
 	YieldCompaction,
+	SelectOnlyModelSelectorOptions,
+	SessionPickHandler,
 } from "./types";
 import type { ConversationPosition } from "./utils/conversation-position";
 import { feedback, type ShowStatusOptions } from "./view-model/chrome/status-notice";
@@ -7074,7 +7075,6 @@ export class InteractiveMode implements InteractiveModeContext {
 	 * `reason` is the dispose reason; absent, running turns are stopped as by a quit.
 	 * A quit clears the program-resume token; a restart keeps the terminal title so tab labels do not flicker.
 	 */
-	async #teardown(options?: { clearResume?: boolean; reason?: postmortem.Reason }): Promise<void> {
 	async #teardown(options?: {
 		clearResume?: boolean;
 		reason?: postmortem.Reason;

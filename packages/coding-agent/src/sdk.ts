@@ -563,6 +563,8 @@ import {
 	cfgTaskPromptCacheFanout,
 	ovnfsCommand,
 } from "./task/settings";
+import { takeStartTrigger } from "./session/host-events";
+import { resolveSessionStorage } from "./session/session-storage-env";
 
 const NON_DEOBFUSCATED_TOOLS = new Set(["task", "ask", "report_issue"]);
 
@@ -2567,9 +2569,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 
 	const sessionManager =
 		options.sessionManager ??
-		(await logger.time("sessionManager", async () =>
-			SessionManager.create(cwd, await SessionManager.getDefaultSessionDirAsync(cwd, agentDir)),
-		));
 		(await logger.time("sessionManager", async () => {
 			const storage = await resolveSessionStorage();
 			return SessionManager.create(
@@ -6897,6 +6896,12 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			scheduledToolRegistrations.set(registered, activation);
 			return activation;
 		};
+		/**
+		 * Bring the live tool registry in line with the extension tool map for `name` after that map
+		 * changed underneath it (an extension was suspended, resumed, reloaded, or removed). A
+		 * surviving registrant is re-activated; with none left the entry is dropped (or the native
+		 * built-in it overrode restored) when `removeIfUnregistered`.
+		 */
 		const reconcileExtensionToolName = async (name: string, removeIfUnregistered: boolean): Promise<void> => {
 			// RPC host, SDK custom, and MCP manager tools keep precedence over extension tools.
 			if (session.hasRpcHostTool(name) || sdkCustomToolNames.has(name) || session.hasMCPManagerTool(name)) return;
@@ -6941,6 +6946,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			// commands, rebuild the prompt, and notify command pickers (TUI/RPC/ACP).
 			// `disabledProviders` gates provider sources.
 			cfgSkillsAndCommandsDiscovery.listen(session, () => session.refreshSkillsAndCommands());
+		}
+		if (!restrictToolNames) {
 			// Project scope: extensions and file custom tools follow the session cwd (`/move`,
 			// cross-project resume) and the live `extensions` / `disabledExtensions` / `enabledExtensions` settings.
 			// A governed extension whose source leaves the rediscovered set is suspended
@@ -7127,37 +7134,6 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				const suspendedToolNames = new Set(suspended.flatMap(extension => [...extension.tools.keys()]));
 				const resumedToolNames = new Set(resumed.flatMap(extension => [...extension.tools.keys()]));
 				for (const name of new Set([...suspendedToolNames, ...resumedToolNames])) {
-					// RPC host, SDK custom, and MCP manager tools keep precedence over extension tools.
-					if (session.hasRpcHostTool(name) || sdkCustomToolNames.has(name) || session.hasMCPManagerTool(name)) {
-						continue;
-					}
-					const effective = extensionRunner.getRegisteredTool(name);
-					if (effective) {
-						// Re-run activation for the surviving registrant, bypassing the once-per-tool cache.
-						scheduledToolRegistrations.delete(effective);
-						await scheduleToolRegistration(effective);
-						continue;
-					}
-					if (!suspendedToolNames.has(name)) continue;
-					await session.runToolRegistryMutation(async () => {
-						const enabledTools = session.getEnabledToolNames();
-						const mounted = session.getMountedToolCommandNames();
-						const native = nativeToolsByName.get(name);
-						session.setExtensionMCPTool(name, undefined);
-						if (native) {
-							// The suspended extension overrode a built-in: restore the native tool.
-							toolRegistry.set(name, new ExtensionToolWrapper(native, extensionRunner));
-							builtInRegistryToolNames.add(name);
-							session.setToolBuiltIn(name, true);
-							await session.setActiveToolPresentation(enabledTools, mounted);
-							return;
-						}
-						toolRegistry.delete(name);
-						await session.setActiveToolPresentation(
-							enabledTools.filter(enabledName => enabledName !== name),
-							mounted.filter(mountedName => mountedName !== name),
-						);
-					});
 					await reconcileExtensionToolName(name, suspendedToolNames.has(name));
 				}
 			};

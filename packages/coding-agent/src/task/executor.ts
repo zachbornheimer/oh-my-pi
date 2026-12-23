@@ -5951,14 +5951,21 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 				refused = true;
 				throw new AgentIdOwnedError(id);
 			}
-			const sessionManagerPromise = sessionFile
-				? SessionManager.open(sessionFile, undefined, options.sessionStorage, {
-						initialCwd: effectiveCwd,
-						parentSession: options.sessionFile ?? undefined,
-						forkTrigger: "task",
-						suppressBreadcrumb: true,
+			const sessionManagerPromise = preparedSession
+				? SessionManager.forkFrom(preparedSession.fork.sourceFile, effectiveCwd, undefined, options.sessionStorage, {
+						sessionFile: sessionFile ?? undefined,
+						seance: true,
+						resetInheritedCost: true,
+						copyArtifacts: false,
 					})
-				: Promise.resolve(SessionManager.inMemory(effectiveCwd));
+				: sessionFile
+					? SessionManager.open(sessionFile, undefined, options.sessionStorage, {
+							initialCwd: effectiveCwd,
+							parentSession: options.sessionFile ?? undefined,
+							forkTrigger: "task",
+							suppressBreadcrumb: true,
+						})
+					: Promise.resolve(SessionManager.inMemory(effectiveCwd));
 			// Setup below can fail before this promise's consumption boundary.
 			// Observe rejection immediately while preserving it for the later await.
 			sessionManagerPromise.catch(() => {});

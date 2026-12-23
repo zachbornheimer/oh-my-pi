@@ -200,8 +200,6 @@ export function parseSessionContent(content: string): SessionLoadResult {
 	return reader.result(parseJsonlLenient<FileEntry>(reader.body, reader));
 }
 
-/** Read the session id from the header without parsing the rest of the transcript. */
-export async function readSessionHeaderId(filePath: string): Promise<string | undefined> {
 const SQL_HEADER_PREFIX_BYTES = 1024 * 1024;
 
 /** The session id from a bounded SQL prefix, past the optional title slot. */

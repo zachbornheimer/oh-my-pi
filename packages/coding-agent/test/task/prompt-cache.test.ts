@@ -209,7 +209,12 @@ describe("task sibling prompt-cache routing", () => {
 			if (!manager) throw new Error("Missing parent job manager");
 			inTask = true;
 			try {
-				const result = await taskTool(parent).execute(name, { name, task: `Review ${name}.`, outputSchema: {} });
+				const result = await taskTool(parent).execute(name, {
+					ataskId: ROUTING_TASK_ID,
+					name,
+					task: `Review ${name}.`,
+					outputSchema: {},
+				});
 				const id = result.details?.async?.jobId;
 				const job = id && manager.getJob(id);
 				if (!job) throw new Error(`Task did not register a job: ${JSON.stringify(result)}`);

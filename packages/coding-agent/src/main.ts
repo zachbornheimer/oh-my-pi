@@ -1422,7 +1422,6 @@ export async function createSessionManager(
 		const match = isPath ? undefined : await resolveResumableSession(forkSource, cwd, sessionDir, forkStorage);
 		if (!isPath && !match) throw sessionNotFound(forkSource);
 		try {
-			return await SessionManager.forkFrom(match?.session.path ?? forkSource, cwd, sessionDir, undefined, {
 			return await SessionManager.forkFrom(match?.session.path ?? forkSource, cwd, sessionDir, forkStorage, {
 				trigger: "fork",
 				repairInterruptedTail: true,
@@ -1984,7 +1983,6 @@ export async function runRootCommand(
 		// before --fork or an import writes anything. An extension that registers the flag owns it: once extensions
 		// load, that takes the run out of schema mode (or, for the mode flag alone, back to the default mode).
 		const outputSchema = await resolveOutputSchema(parsedArgs, isInteractive, isProtocolMode);
-		// An argv prompt is settled only by the post-extension reparse; fail early only when unambiguous.
 		// Without piped text the prompt must come from argv, which only the
 		// post-extension reparse can settle: an extension string flag's value
 		// (`--spawn-peer reviewer`) looks like a prompt here, and a boolean flag

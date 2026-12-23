@@ -5786,7 +5786,6 @@ export class SessionManager {
 		} finally {
 			manager.#verbatimEntryLines = undefined;
 		}
-		if (options?.copyArtifacts !== false) {
 		if (!options?.seance && options?.copyArtifacts !== false) {
 			await copySessionArtifacts(sourcePath, manager.#sessionFile!);
 		}
@@ -5877,7 +5876,7 @@ export class SessionManager {
 	static async open(
 		filePath: string,
 		sessionDir?: string,
-		storage: SessionStorage = new FileSessionStorage(),
+		storage: SessionStorage = requireResolvedSessionStorage(),
 		options?: {
 			initialCwd?: string;
 			parentSession?: string;

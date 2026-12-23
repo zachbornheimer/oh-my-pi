@@ -1,11 +1,24 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import { type } from "@oh-my-pi/omptype";
-import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
-import type { FetchImpl, Message, Model, ProviderInputTransformation, ProviderSessionState } from "@oh-my-pi/pi-ai";
+import { Agent, type StreamFn, ThinkingLevel } from "@oh-my-pi/pi-agent-core";
+import type {
+	Context,
+	FetchImpl,
+	Message,
+	Model,
+	ProviderInputTransformation,
+	ProviderSessionState,
+} from "@oh-my-pi/pi-ai";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { streamOpenAIResponses } from "@oh-my-pi/pi-ai/providers/openai-responses";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { logger } from "@oh-my-pi/pi-utils";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { logger, TempDir } from "@oh-my-pi/pi-utils";
+import * as path from "node:path";
 import { userMessage, useSessionHarness } from "./helpers/agent-session-8";
 import { LeanSessionKit } from "./helpers/sdk-lean-session";
 

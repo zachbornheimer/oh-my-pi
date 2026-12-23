@@ -78,12 +78,6 @@ describe.skipIf(!SYMLINKS_USABLE)("a transcript that is a symlink", () => {
 		await fs.link(real, hardlink);
 
 		const listing = await listAllSessionsForPicker(storage, new Set(), sessionsDir);
-		// Compare listed names, not realpaths: on macOS, realpath of a hardlink may
-		// return a sibling hardlink's path (here `real`, which the aliases resolve to).
-		const names = (await listing.complete).map(session => path.basename(session.path));
-		expect(names).toHaveLength(2);
-		expect(names).toContain("hard.jsonl");
-		expect(names.filter(name => name.startsWith("alias-"))).toHaveLength(1);
 		// Resolve the parent directory, not the file: on macOS F_GETPATH on a hardlink can return a sibling
 		// hardlink's path when both are probed concurrently (see resolveStableRealPath in session-listing).
 		const resolveByDir = async (file: string) =>

@@ -464,7 +464,7 @@ export async function revivePersistedSubagent(spec: PersistedReviveSpec, expecte
 	if (artifactManager && !restoredSeance) reopened.adoptArtifactManager(artifactManager);
 	// A restricted persisted contract must not consult process-global MCP
 	// state: same-name MCP tools are untrusted capability sources.
-	const restrictToolNames = init.restrictToolNames === true;
+	const restrictToolNames = restoredSeance !== undefined || init.restrictToolNames === true;
 	// A subagent limited to no MCP server revives without one, as it spawned.
 	const mcpServers = init.mcpServers;
 	const mcpManager = restrictToolNames || mcpServers?.length === 0 ? undefined : MCPManager.instance();
@@ -499,7 +499,7 @@ export async function revivePersistedSubagent(spec: PersistedReviveSpec, expecte
 				extensionRoots: spec.extensionRoots(),
 			}));
 		({ session } = await createAgentSession({
-			cwd,
+			cwd: restoredSeance?.cwd ?? cwd,
 			costGate: spec.costGate,
 			authStorage: spec.authStorage,
 			// Revived agents join the root session tree, so their observability

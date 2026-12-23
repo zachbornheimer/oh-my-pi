@@ -136,7 +136,6 @@ export class LearnTool implements AgentTool<LearnSchema> {
 				await rememberToolFact(
 					state,
 					params.memory,
-					{ tool: "learn", importance: 0.8, context: params.context },
 					{ tool: "autolearn_learn", importance: 0.8, context: params.context },
 					target,
 				);

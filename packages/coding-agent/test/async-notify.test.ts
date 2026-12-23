@@ -345,11 +345,6 @@ describe("notify delivery", () => {
 		expect(manager.getAllJobs()).toEqual([]);
 	});
 
-	it("ends a blocked wait with the match and injects it after the wait, the job still running", async () => {
-		manager.register("bash", "build", () => Promise.withResolvers<string>().promise, {
-			id: "build",
-			ownerId: "Main",
-		});
 	it.each([false, true])(
 		"a notify-armed job does not interrupt its own wait (queued before watch: %s)",
 		async beforeWatch => {

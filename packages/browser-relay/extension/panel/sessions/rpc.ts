@@ -839,6 +839,16 @@ case "notice":
 		this.#commit();
 	}
 
+	/** Keyed notices replace their predecessor; an empty message retracts it instead of toasting blank text. */
+	#applyKeyedNotice(key: string, level: Notice["level"], message: string): void {
+		const previous = this.#keyedNotices.get(key);
+		if (previous !== undefined) this.#notices = this.#notices.filter(notice => notice.id !== previous);
+		this.#keyedNotices.delete(key);
+		if (message === "") return;
+		this.#pushNotice(level, message);
+		this.#keyedNotices.set(key, this.#noticeSeq);
+	}
+
 	#pushNotice(level: Notice["level"], message: string, compaction?: Notice["compaction"]): void {
 		const next = [...this.#notices, { id: ++this.#noticeSeq, level, message, at: Date.now(), compaction }];
 		if (next.length > MAX_NOTICES) next.splice(0, next.length - MAX_NOTICES);

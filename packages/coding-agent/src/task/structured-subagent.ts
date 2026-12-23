@@ -1147,7 +1147,6 @@ export async function runStructuredSubagent(request: StructuredSubagentRequest):
 			label: request.identity?.label ?? (request.invocationKind === "eval" ? "EvalAgent" : undefined),
 		});
 		agentId = id;
-		await refreshSkillsForAutoload(request.session, policy.agent);
 		if (policy.preparedSession === undefined) await refreshSkillsForAutoload(request.session, policy.agent);
 		const baseOptions = buildExecutorOptions(request, policy, lease, id);
 		baseOptions.onCleanupDeferred = completion => {
@@ -1286,7 +1285,8 @@ export async function runStructuredSubagent(request: StructuredSubagentRequest):
 			const shouldRetainArtifacts =
 				request.detached === true ||
 				retainSalvagedArtifact ||
-				(request.retainArtifacts && (completedSuccessfully || hasValidStructuredOutput)) ||
+				((request.retainArtifacts || policy.preparedSession !== undefined) &&
+					(completedSuccessfully || hasValidStructuredOutput)) ||
 				(policy.isIsolated && (!policy.applyChanges || changesApplied === false || requiresRecoveryArtifacts));
 			if (!shouldRetainArtifacts) {
 				if (deferredCleanup) {

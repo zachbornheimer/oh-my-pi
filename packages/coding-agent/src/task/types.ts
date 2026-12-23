@@ -134,7 +134,6 @@ const taskSchemaBatch = guardBatchAgent(
 	type.raw({
 		context: "string",
 		"wake?": '"each" | "all"',
-		tasks: keepItemModelKey(taskItemSchemaIsolated).array(),
 		tasks: keepGatedItemKeys(taskItemSchemaIsolated).array(),
 		"+": "delete",
 	}),
@@ -143,7 +142,6 @@ const taskSchemaBatchNoIsolation = guardBatchAgent(
 	type.raw({
 		context: "string",
 		"wake?": '"each" | "all"',
-		tasks: keepItemModelKey(taskItemSchema).array(),
 		tasks: keepGatedItemKeys(taskItemSchema).array(),
 		"+": "delete",
 	}),
@@ -219,7 +217,6 @@ function createTaskSchema(options: {
 				type.raw({
 					context: "string",
 					"wake?": '"each" | "all"',
-					tasks: keepItemModelKey(item).array(),
 					tasks: keepGatedItemKeys(item).array(),
 					"+": "delete",
 				}),
@@ -241,7 +238,6 @@ function createTaskSchema(options: {
 			type.raw({
 				context: "string",
 				"wake?": '"each" | "all"',
-				tasks: keepItemModelKey(item).array(),
 				tasks: keepGatedItemKeys(item).array(),
 				"+": "delete",
 			}),

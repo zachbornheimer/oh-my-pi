@@ -197,6 +197,9 @@ function renderDescription(options: TaskDescriptionOptions): string {
 		const allowed = new Set(spawnPolicy.allowedAgents);
 		filteredAgents = filteredAgents.filter(agent => allowed.has(agent.name));
 	}
+	if (options.planMode) {
+		filteredAgents = filteredAgents.filter(agent => !isBundledSeance(agent));
+	}
 	const overrides = cfgTaskAgentModelOverrides.get(options.settings);
 	const renderedAgents = filteredAgents.map(agent => {
 		const configured = configuredAgentModels(
@@ -1275,6 +1278,158 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 	 */
 	static async create(session: ToolSession): Promise<TaskTool> {
 		return new TaskTool(session, await TaskTool.discoverAgents(session));
+	}
+
+	async runHostTask(spec: NativeTaskSpec, options: { refresh?: boolean } = {}): Promise<NativeTaskResult> {
+		spec = { ...spec, cwd: await resolveTaskExecutionCwd(spec.cwd, this.session.cwd) };
+		const sessionId = this.session.sessionManager?.getSessionId?.();
+		if (!sessionId) throw new Error("Native task requires a durable parent session");
+		const key = `${sessionId}:${spec.name}`;
+		const existing = this.#hostTasks.get(key);
+		if (existing && existing.spec.cwd !== spec.cwd)
+			throw new Error(`Native task execution cwd changed for ${spec.name}; use a new invariant name`);
+		if (existing) {
+			if (existing.result.status === "running" && existing.result.jobId) {
+				const job = this.session.asyncJobManager?.getJob(existing.result.jobId);
+				if (job && job.status !== "running") {
+					try {
+						const settled = await readAtaskTaskState({ sessionId, key });
+						if (job.status !== "completed" || settled?.phase !== "complete") {
+							throw new Error(
+								`Native task ${existing.spec.name} did not reach verified completion for job ${job.id}`,
+							);
+						}
+						existing.result = {
+							...existing.result,
+							status: "completed",
+							taskId: settled.taskId,
+							backend: settled.backend,
+							localTaskId: settled.localTaskId,
+						};
+					} catch (error) {
+						existing.result = {
+							...existing.result,
+							status: "blocked",
+							blocker: error instanceof Error ? error.message : String(error),
+						};
+					}
+				}
+			}
+			if (existing.result.status === "blocked" && options.refresh === false && existing.result.taskId) {
+				// A blocked result is cached below the board: another process (or the writer itself) may have completed the
+				// task since. Reading the board costs one CLI call and never re-runs the proof, so a stale failure drops.
+				const cached = await readAtaskTaskState({ sessionId, key }).catch(() => undefined);
+				const board = await readAtaskTaskStatus(existing.result.taskId, existing.spec.cwd!, cached?.project);
+				if (board?.status === "complete") {
+					existing.result = { ...existing.result, status: "completed", taskId: board.taskId };
+					return existing.result;
+				}
+			}
+			if (existing.result.status === "running" || options.refresh === false) return existing.result;
+			this.#hostTasks.delete(key);
+		}
+		const manager = this.session.asyncJobManager;
+		if (!manager) return { key, status: "blocked", blocker: "Native task job manager is unavailable" };
+		const record: { spec: NativeTaskSpec; result: NativeTaskResult; recoverStaleOwner?: boolean } = {
+			spec,
+			result: { key, status: "running", executionCwd: spec.cwd },
+		};
+		this.#hostTasks.set(key, record);
+		try {
+			const state = await readAtaskTaskState({ sessionId, key });
+			if (state && state.executionCwd !== spec.cwd)
+				throw new Error(`Native task execution cwd changed for ${spec.name}; restore its original execution basis`);
+			record.result.taskId = state?.taskId;
+			record.recoverStaleOwner = state !== undefined;
+			const previousJob = state && manager.getJob(state.nativeId);
+			if (previousJob?.status === "running") {
+				record.result.jobId = previousJob.id;
+				await recordAtaskTaskRestore({
+					sessionId,
+					key,
+					name: spec.name,
+					task: spec.task,
+					cwd: spec.cwd!,
+					nativeId: state!.nativeId,
+					...declaredAtaskChecks(spec),
+					recoverStaleOwner: true,
+				});
+				void previousJob.promise.then(
+					async () => {
+						try {
+							const settled = await readAtaskTaskState({ sessionId, key });
+							if (previousJob.status !== "completed" || settled?.phase !== "complete")
+								throw new Error(`Restored task ${spec.name} did not reach verified completion`);
+							record.result = { ...record.result, status: "completed", taskId: settled.taskId };
+						} catch (error) {
+							record.result = { ...record.result, status: "blocked", blocker: String(error) };
+						}
+					},
+					error => {
+						record.result = { ...record.result, status: "blocked", blocker: String(error) };
+					},
+				);
+				return record.result;
+			}
+			const agentId = state?.phase === "running" ? state.nativeId : await this.#outputManager().allocate(spec.name);
+			const progress: AgentProgress = {
+				index: 0,
+				id: agentId,
+				agent: this.#defaultAgent(),
+				agentSource: "user",
+				status: "pending",
+				task: spec.task,
+				assignment: spec.task,
+				recentTools: [],
+				recentOutput: [],
+				toolCount: 0,
+				requests: 0,
+				tokens: 0,
+				cost: 0,
+				durationMs: 0,
+			};
+			const jobId = this.#registerSpawnJob({
+				manager,
+				toolCallId: `host:${key}`,
+				spawnParams: {
+					name: spec.name,
+					cwd: spec.cwd,
+					task: spec.task,
+					agent: this.#defaultAgent(),
+					solutionSpace: "Repair the named invariant using its existing checks",
+				},
+				agentId,
+				progress,
+				ircEnabled: isSessionIrcEnabled(this.session),
+				buildDetails: () => ({
+					projectAgentsDir: null,
+					results: [],
+					progress: [progress],
+					totalDurationMs: progress.durationMs,
+				}),
+				onSettled: failed => {
+					record.result = {
+						...record.result,
+						status: failed ? "blocked" : "completed",
+						...(failed
+							? {
+									blocker:
+										record.result.blocker ?? "Native task verification failed; inspect its native job result",
+								}
+							: {}),
+					};
+				},
+			});
+			record.result.jobId = jobId;
+			return record.result;
+		} catch (error) {
+			record.result = {
+				...record.result,
+				status: "blocked",
+				blocker: error instanceof Error ? error.message : String(error),
+			};
+			return record.result;
+		}
 	}
 
 	async execute(

@@ -223,27 +223,42 @@ async function startRevival(
 		"task",
 		id,
 		async ({ signal }) => {
-			const result = await runSubagentFollowUpTurn({
-				id,
-				agent: persistedAgentDefinition(ref.displayName, init),
-				message: init.task,
-				restore: true,
-				continuing,
-				steps,
-				workPoolYieldItems: init.workPoolYieldItems,
-				// A workpool worker's `session_init` keeps its first batch's keyed schema; the batch
-				// it was cut off in is the one its items name, and its yields are keyed to those.
-				outputSchema: init.workPoolYieldItems
-					? buildWorkPoolOutputSchema(init.workPoolYieldItems)
-					: init.outputSchema,
-				outputSchemaMode: init.outputSchemaMode,
-				signal,
-				eventBus: options.eventBus,
-				subagentEventBus: options.subagentEventBus,
-				artifactsDir: path.dirname(sessionFile),
-				maxRuntimeMs: cfgTaskMaxRuntimeMs.get(session.settings),
-				...softRequestBudgetFor(agentName, session.settings),
-			});
+			const sessionId = session.sessionManager.getSessionId?.();
+			if (!sessionId) throw new Error(`Atask verification parent session unavailable for restored worker ${id}`);
+			const result = await runRestoredAtaskTask(
+				{ sessionId, nativeId: id, signal },
+				async (_assignment, _workspace, _taskId, workerSignal) => {
+					const result = await runSubagentFollowUpTurn({
+						id,
+						agent: persistedAgentDefinition(ref.displayName, init),
+						message: init.task,
+						restore: true,
+						continuing,
+						steps,
+						workPoolYieldItems: init.workPoolYieldItems,
+						// A workpool worker's `session_init` keeps its first batch's keyed schema; the batch
+						// it was cut off in is the one its items name, and its yields are keyed to those.
+						outputSchema: init.workPoolYieldItems
+							? buildWorkPoolOutputSchema(init.workPoolYieldItems)
+							: init.outputSchema,
+						outputSchemaMode: init.outputSchemaMode,
+						signal: workerSignal,
+						eventBus: options.eventBus,
+						subagentEventBus: options.subagentEventBus,
+						artifactsDir: path.dirname(sessionFile),
+						maxRuntimeMs: cfgTaskMaxRuntimeMs.get(session.settings),
+						...softRequestBudgetFor(agentName, session.settings),
+					});
+					if (result.aborted || result.exitCode !== 0 || result.error !== undefined) {
+						throw new AsyncJobError(
+							formatTaskResultSummary(result, { totalDurationMs: result.durationMs }),
+							result.structuredOutput,
+						);
+					}
+					return result;
+				},
+			);
+			if (!result) return "Restored task proof and regression verified without resuming the worker";
 			const text = formatTaskResultSummary(result, { totalDurationMs: result.durationMs });
 			return result.structuredOutput ? { text, structured: result.structuredOutput } : text;
 		},

@@ -621,7 +621,6 @@ describe("task.batch spawning", () => {
 		const spawns = captureSpawns();
 		const run = async (settings: Record<string, unknown>, params: TaskParams) =>
 			(await taskTool({ ...settings })).execute("tc-effort", params);
-		const batch = { context: "Shared.", tasks: [{ name: "Solo", task: "Reply OK.", effort: "hi" }] } as TaskParams;
 		const batch = {
 			context: "Shared.",
 			tasks: [{ ataskId: ROUTING_TASK_ID, name: "Solo", task: "Reply OK.", effort: "hi" }],
@@ -719,7 +718,6 @@ describe("batch model placement", () => {
 		async ({ model }) => {
 			const spawns = captureSpawns();
 			const tool = await taskTool({ "task.batch": true, "task.perCallModel": "off" });
-			const item = { task: "work", solutionSpace: "bounded", model: [] as string[] };
 			const item = { ataskId: ROUTING_TASK_ID, task: "work", solutionSpace: "bounded", model: [] as string[] };
 			const params = { context: "ctx", model, tasks: [item] };
 			const snapshot = structuredClone(params);

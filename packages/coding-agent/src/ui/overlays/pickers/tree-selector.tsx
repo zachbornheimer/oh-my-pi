@@ -244,6 +244,13 @@ function entryParts(entry: SessionTreeEntry, toolCalls: ReadonlyMap<string, Tree
 			return [
 				{ t: `[credential pin: ${sanitizeTreeField(providerDisplayName(String(record.provider)))}]`, s: "dim" },
 			];
+		case "host_event":
+			return [
+				{
+					t: `[host event: ${sanitizeTreeField(String(record.kind))} ${sanitizeTreeField(String(record.trigger))}]`,
+					s: "dim",
+				},
+			];
 		default:
 			return [{ t: `[${record.type.replaceAll("_", " ")}]`, s: "dim" }];
 	}
