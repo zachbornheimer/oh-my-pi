@@ -259,6 +259,20 @@ describe("recallSessions", () => {
 		expect(result.sessions.length).toBe(5);
 	});
 
+	it("matches an underscored identifier in the query against the words of the row", async () => {
+		const hit = row({ id: "u1", body: "[role: user] the memory_search tool does recall of sessions" });
+		const noise = Array.from({ length: 5 }, (_, i) =>
+			row({
+				id: `n${i}`,
+				session_path: OMP_PATH(`01a2a3${i}0-0000-7000-8000-00000000000${i}`, "2026-12-23T14-40-00-000Z"),
+				body: "[role: user] unrelated recall of dates",
+			}),
+		);
+		const { client } = fakeClient({ lexical: [...noise, hit] });
+		const result = await recallSessions({ query: "recall memory_search", limit: 5 }, deps(client));
+		expect(result.sessions.map(s => s.id)).toEqual([SESSION_A]);
+	});
+
 	it("reports an unreachable store as unavailable, not as absence", async () => {
 		const client: ArchiveClient = {
 			url: "fake",
