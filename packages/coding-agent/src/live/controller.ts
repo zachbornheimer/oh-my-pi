@@ -963,16 +963,14 @@ export class LiveSessionController {
 		// No end-of-call message follows: the model sees the call's end before the next typed prompt,
 		// derived from the transcript at LLM conversion (`convertToLlm`), so it survives a crash or switch.
 		void this.#session
-			.sendCustomMessage(
-				{
-					customType: LIVE_DELEGATION_MESSAGE_TYPE,
-					content: request,
-					display: true,
-					attribution: "agent",
-					details,
-				},
-				{ triggerTurn: true },
-			)
+			.inject({
+				customType: LIVE_DELEGATION_MESSAGE_TYPE,
+				prompt: request,
+				attribution: "agent",
+				display: true,
+				details,
+				triggerTurn: true,
+			})
 			.catch(cause => this.#reportFailure(toError(cause)));
 	}
 

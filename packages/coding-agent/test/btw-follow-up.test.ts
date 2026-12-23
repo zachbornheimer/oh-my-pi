@@ -98,9 +98,15 @@ async function harness() {
 	});
 	const speech = { start: vi.fn((_target: DictationTarget) => {}), end: vi.fn((_target: DictationTarget) => {}) };
 	const handleImagePathPaste = vi.fn(async (_path: string) => {});
+	const inject = vi.fn(async (_input: { prompt: string }) => false);
 	const ctx = {
 		...btwShellMembers(new Shell()),
-		session: { model: { provider: "anthropic", id: "claude-sonnet-4-5" }, isStreaming: false, runEphemeralTurn },
+		session: {
+			model: { provider: "anthropic", id: "claude-sonnet-4-5" },
+			isStreaming: false,
+			runEphemeralTurn,
+			inject,
+		},
 		settings: Settings.isolated(),
 		keybindings: KeybindingsManager.inMemory(),
 		sessionManager: manager,
@@ -181,6 +187,7 @@ async function harness() {
 		controller,
 		requests,
 		runEphemeralTurn,
+		inject,
 		speech,
 		handleImagePathPaste,
 		last,
@@ -197,6 +204,22 @@ async function harness() {
 }
 
 describe("BTW follow-up lifecycle", () => {
+	it("shares the focused topic with its follow-ups, not the newest topic, unless asked for all", async () => {
+		const h = await harness();
+		const first = await h.root("older question", "older answer");
+		await h.controller.startFollowUp(first.id, "more detail?");
+		await h.complete("follow-up answer");
+		await h.root("newer question", "newer answer");
+		expect(await h.controller.startFollowUp(first.id, "/inject")).toBe(true);
+		const shared = h.inject.mock.calls[0]![0].prompt;
+		expect(shared).toContain("older answer");
+		expect(shared).toContain("follow-up answer");
+		expect(shared).not.toContain("newer answer");
+		expect(await h.controller.startFollowUp(first.id, "/inject all")).toBe(true);
+		expect(h.inject.mock.calls[1]![0].prompt).toMatch(/older answer[\s\S]*newer answer/);
+		expect(h.requests).toHaveLength(3);
+	});
+
 	it("keeps a question's images in BTW history and sends them again with every follow-up", async () => {
 		const h = await harness();
 		const screenshot: ImageContent = { type: "image", data: "c2NyZWVuc2hvdA==", mimeType: "image/png" };
