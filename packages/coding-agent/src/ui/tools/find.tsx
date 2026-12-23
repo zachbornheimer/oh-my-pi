@@ -24,6 +24,7 @@ import { contentParams, nameParams, inferFindMode, type FindToolInput } from "..
 /** The args find shows. */
 export interface FindArgs {
 	readonly query?: string;
+	readonly session?: string;
 	readonly grep_keywords?: unknown;
 	readonly path?: string;
 	readonly pattern?: string;
@@ -69,6 +70,13 @@ export interface FindDetails {
 	readonly coverage?: "complete" | "partial";
 	readonly stats?: FindStats;
 	readonly scopePath?: string;
+	/** Past-session search: the sessions and distilled memories that matched. */
+	readonly recall?: {
+		readonly sessions: readonly unknown[];
+		readonly memories: readonly unknown[];
+		readonly degraded?: boolean;
+	};
+	readonly lookup?: { readonly session?: unknown };
 	readonly timeout?: { readonly verified: number; readonly passages: number };
 	readonly lexicalFallback?: readonly {
 		readonly rel: string;
@@ -206,6 +214,36 @@ export const findPresenter: ToolPresenter<FindArgs, FindDetails> = {
 		}
 		if (mode === "names") return globPresenter.result?.(result, state, nameParams(params)) ?? callView(args);
 		const details = result.details;
+		if (mode === "sessions") {
+			const target = args?.query ?? args?.session;
+			const text = resultText(result);
+			if (result.isError) {
+				const message = text || "Unknown error";
+				return inlineErrorView(findHead(target, []), message, {
+					term: { look: "find", result: true, error: message } satisfies FindTerm,
+				});
+			}
+			if (state.isPartial || !details) {
+				return callView(args, [[{ s: "muted", t: "searching sessions", fx: "shimmer" }]]);
+			}
+			const found = details.recall?.sessions.length ?? (details.lookup?.session ? 1 : 0);
+			const memories = details.recall?.memories.length ?? 0;
+			const took = details.elapsedMs !== undefined ? `${(details.elapsedMs / 1000).toFixed(1)}s` : undefined;
+			const facts = [
+				countText(found, "session"),
+				...(memories > 0 ? [countText(memories, "memory")] : []),
+				...(took ? [took] : []),
+			];
+			const lines = text.split("\n");
+			const shown = state.expanded ? lines : lines.slice(0, PREVIEW_LINES);
+			return {
+				head: findHead(target, facts),
+				...(found === 0 ? { tone: "warning" as const } : {}),
+				preview: { lines: PREVIEW_LINES },
+				body: [shown.map((line, i) => <text key={`s${i}`} spans={[{ t: replaceTabs(line) }]} wrap="word" />)],
+				term: { look: "find", result: true, query: target, facts } satisfies FindTerm,
+			};
+		}
 		if (result.isError) {
 			const message = resultText(result) || "Unknown error";
 			return inlineErrorView(findHead(args?.query, []), message, {
