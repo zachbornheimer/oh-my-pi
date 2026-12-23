@@ -193,6 +193,8 @@ export interface SessionRecallRequest {
 	limit?: number;
 	/** Hard filter: sessions that worked in this repository (its directory name). */
 	repository?: string;
+	/** Hard filter: this workspace bank (and `global` facts); other banks are never read. */
+	scope?: MemoryScope;
 	/** ISO instant: read the store as it stood then, newest first. */
 	asOf?: string;
 	/** ISO instant: both arms ignore anything older. Widens the lexical window too. */
@@ -339,6 +341,8 @@ export function snippetOf(text: string, words: readonly string[], chars = SNIPPE
 
 interface Filters {
 	repository?: string;
+	/** Hard workspace filter: facts from this bank and `global`, chunks from this bank only. */
+	scope?: MemoryScope;
 	asOf?: string;
 	/** Lower bound on `occurred_at` for chunks. */
 	chunkSince?: string;
@@ -360,6 +364,7 @@ const LEXICAL_FACT_SQL = [
 	"where kind = 'fact' and tsv @@ to_tsquery('english', $1)",
 	`and ${CURRENT_AT_PARAM_2}`,
 	"and occurred_at <= $3::timestamptz and ($4::text is null or repository = $4)",
+	"and ($6::text[] is null or scope = any($6::text[]))",
 	"order by ts_rank(tsv, to_tsquery('english', $1), 2) desc limit $5",
 ].join(" ");
 
@@ -370,6 +375,7 @@ const LEXICAL_CHUNK_SQL = [
 	`and ${CURRENT_AT_PARAM_2}`,
 	"and occurred_at <= $3::timestamptz and ($4::text is null or repository = $4)",
 	"and occurred_at >= $5::timestamptz",
+	"and ($7::text is null or scope = $7)",
 	"order by ts_rank(tsv, to_tsquery('english', $1), 33) desc limit $6",
 ].join(" ");
 
@@ -378,6 +384,7 @@ const VECTOR_FACT_SQL = [
 	"where kind = 'fact' and embedding is not null",
 	`and ${CURRENT_AT_PARAM_2}`,
 	"and occurred_at <= $3::timestamptz and ($4::text is null or repository = $4)",
+	"and ($6::text[] is null or scope = any($6::text[]))",
 	"order by embedding <=> $1::vector asc limit $5",
 ].join(" ");
 
@@ -392,15 +399,35 @@ const LOOKUP_SQL = [
 ].join(" ");
 
 /** The instants and repository every arm binds: the validity instant, the as-of upper bound, the repository. */
-function boundFilters(filters: Filters): [at: string, upper: string, repository: string | null] {
-	return [filters.asOf ?? new Date().toISOString(), filters.asOf ?? "infinity", filters.repository ?? null];
+function boundFilters(
+	filters: Filters,
+): [at: string, upper: string, repository: string | null, factScopes: string | null, chunkScope: string | null] {
+	// A `global` caller reads only the `global` bank; any other scope also reads `global` facts. Chunks never cross banks.
+	const { scope } = filters;
+	const factScopes = scope === undefined ? null : scope === "global" ? "{global}" : `{${scope},global}`;
+	const chunkScope = scope === undefined ? null : scope === "global" ? "personal" : scope;
+	return [
+		filters.asOf ?? new Date().toISOString(),
+		filters.asOf ?? "infinity",
+		filters.repository ?? null,
+		factScopes,
+		chunkScope,
+	];
 }
 
 async function lexicalArm(client: ArchiveClient, terms: string, filters: Filters, depth: number): Promise<Row[]> {
-	const [at, upper, repository] = boundFilters(filters);
+	const [at, upper, repository, factScopes, chunkScope] = boundFilters(filters);
 	const [facts, chunks] = await Promise.all([
-		client.query<Row>(LEXICAL_FACT_SQL, [terms, at, upper, repository, depth]),
-		client.query<Row>(LEXICAL_CHUNK_SQL, [terms, at, upper, repository, filters.chunkSince ?? "-infinity", depth]),
+		client.query<Row>(LEXICAL_FACT_SQL, [terms, at, upper, repository, depth, factScopes]),
+		client.query<Row>(LEXICAL_CHUNK_SQL, [
+			terms,
+			at,
+			upper,
+			repository,
+			filters.chunkSince ?? "-infinity",
+			depth,
+			chunkScope,
+		]),
 	]);
 	return [...facts, ...chunks];
 }
@@ -412,9 +439,9 @@ async function vectorArm(
 	depth: number,
 ): Promise<Row[]> {
 	const literal = `[${vector.join(",")}]`;
-	const [at, upper, repository] = boundFilters(filters);
+	const [at, upper, repository, factScopes, chunkScope] = boundFilters(filters);
 	const [facts, near] = await Promise.all([
-		client.query<Row>(VECTOR_FACT_SQL, [literal, at, upper, repository, depth]),
+		client.query<Row>(VECTOR_FACT_SQL, [literal, at, upper, repository, depth, factScopes]),
 		client.query<Row>(VECTOR_NEAR_SQL, [literal, depth * VECTOR_OVERFETCH]),
 	]);
 	const asOfMs = filters.asOf === undefined ? undefined : Date.parse(filters.asOf);
@@ -423,6 +450,7 @@ async function vectorArm(
 		if (row.kind !== "chunk") return false;
 		const at = new Date(row.occurred_at).getTime();
 		if (filters.repository !== undefined && row.repository !== filters.repository) return false;
+		if (chunkScope !== null && row.scope !== chunkScope) return false;
 		if (asOfMs !== undefined && at > asOfMs) return false;
 		return sinceMs === undefined || at >= sinceMs;
 	});
@@ -482,6 +510,7 @@ export async function recallSessions(request: SessionRecallRequest, deps: Sessio
 	const terms = lexicalTerms(query, request.keywords);
 	const base: Filters = {
 		...(request.repository === undefined ? {} : { repository: request.repository }),
+		...(request.scope === undefined ? {} : { scope: request.scope }),
 		...(request.asOf === undefined ? {} : { asOf: request.asOf }),
 	};
 	const lexical: Promise<Settled<Row[]>> =

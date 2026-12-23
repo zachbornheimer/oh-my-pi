@@ -20,6 +20,7 @@ export const findSchema = type({
 	"since?": "string",
 	"repository?": "string",
 	"as_of?": "string",
+	"scope?": "'sah' | 'zysys' | 'personal' | 'global'",
 });
 export type FindToolInput = typeof findSchema.infer;
 export type FindMode = "semantic" | "content" | "names" | "sessions";
@@ -35,6 +36,7 @@ const MODE_ARGUMENTS: Record<FindMode, Partial<Record<keyof FindToolInput, true>
 		since: true,
 		repository: true,
 		as_of: true,
+		scope: true,
 		limit: true,
 	},
 };
@@ -43,7 +45,7 @@ const MODE_PURPOSE: Record<FindMode, string> = {
 	content: "`pattern` (+ `glob`, `path`, `case`, `gitignore`, `skip`): exact regex over file contents",
 	names: "`glob` or `path` alone (+ `hidden`, `gitignore`, `limit`): exact file and directory names, also lists a directory",
 	sessions:
-		"`sessions: true` + `query` (+ `grep_keywords`, `since`, `repository`, `as_of`, `limit`): past agent sessions by concept; `session` (an id or id prefix) alone looks one session up",
+		"`sessions: true` + `query` (+ `grep_keywords`, `since`, `repository`, `scope`, `as_of`, `limit`): past agent sessions by concept; `session` (an id or id prefix) alone looks one session up",
 };
 const present = (value: unknown): boolean =>
 	value !== undefined && value !== null && (typeof value !== "string" || value.trim() !== "");

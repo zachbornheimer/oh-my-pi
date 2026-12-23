@@ -273,6 +273,39 @@ describe("recallSessions", () => {
 		expect(result.sessions.map(s => s.id)).toEqual([SESSION_A]);
 	});
 
+	it("binds the scope filter on both lexical queries: facts read the bank and global, chunks only the bank", async () => {
+		const { client, seen } = fakeClient({ lexical: [row({ id: "s1", scope: "sah", body: "mise dot is slow" })] });
+		await recallSessions({ query: "mise dot slow", scope: "sah" }, deps(client));
+		const facts = seen.find(q => q.text.includes("kind = 'fact'") && q.text.includes("to_bm25query"))!;
+		const chunks = seen.find(q => q.text.includes("kind = 'chunk'") && q.text.includes("to_bm25query"))!;
+		expect(facts.values[5]).toBe("{sah,global}");
+		expect(chunks.values[6]).toBe("sah");
+		seen.length = 0;
+		await recallSessions({ query: "mise dot slow", scope: "global" }, deps(client));
+		expect(seen.find(q => q.text.includes("kind = 'fact'") && q.text.includes("to_bm25query"))!.values[5]).toBe(
+			"{global}",
+		);
+		seen.length = 0;
+		await recallSessions({ query: "mise dot slow" }, deps(client));
+		expect(seen.find(q => q.text.includes("kind = 'fact'") && q.text.includes("to_bm25query"))!.values[5]).toBeNull();
+	});
+
+	it("drops nearest-neighbour chunks from another workspace bank", async () => {
+		const mine = row({ id: "v1", scope: "sah", body: "[role: user] mise dot is slow" });
+		const theirs = row({
+			id: "v2",
+			scope: "zysys",
+			session_path: OMP_PATH(SESSION_B, "2026-12-23T14-20-31-686Z"),
+			body: "[role: user] mise dot is slow",
+		});
+		const { client } = fakeClient({ vector: [theirs, mine] });
+		const result = await recallSessions(
+			{ query: "mise dot slow", scope: "sah" },
+			{ ...deps(client), embed: async () => Array.from({ length: 1536 }, () => 0.01) },
+		);
+		expect(result.sessions.map(s => s.id)).toEqual([SESSION_A]);
+	});
+
 	it("reports an unreachable store as unavailable, not as absence", async () => {
 		const client: ArchiveClient = {
 			url: "fake",
@@ -321,6 +354,7 @@ describe("find mode inference", () => {
 	it("routes session intent to sessions mode and rejects an empty session search", () => {
 		expect(inferFindMode({ sessions: true, query: "mise dot slow" })).toBe("sessions");
 		expect(inferFindMode({ session: "01a2a358" })).toBe("sessions");
+		expect(resolveFindCall({ sessions: true, query: "mise", scope: "sah" }).notes).toEqual([]);
 		expect(inferFindMode({ query: "mise dot slow" })).toBe("semantic");
 		expect(() => resolveFindCall({ sessions: true })).toThrow("Session search needs");
 	});
