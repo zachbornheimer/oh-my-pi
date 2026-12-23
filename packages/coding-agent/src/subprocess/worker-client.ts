@@ -163,6 +163,13 @@ export function resolveCliEntryCmd(): string[] {
  * {@link resolveExecutablePath} so they stay pinned to the parent build
  * (issues #16262, #19259).
  */
+/** A relaunch argv that runs `liveExecutable` instead of the recorded one, keeping its arguments. */
+export function resolveRestartEntryCmd(liveExecutable?: string): string[] {
+	const cmd = resolveCliEntryCmd();
+	if (!isCompiledBinary() || !liveExecutable || !isExecutable(liveExecutable)) return cmd;
+	return [liveExecutable, ...cmd.slice(1)];
+}
+
 export function resolveRestartCmd(): string[] {
 	if (!isCompiledBinary()) return resolveCliEntryCmd();
 	const argv0 = stripWindowsExtendedLengthPathPrefix(restartLauncherArgv0());
