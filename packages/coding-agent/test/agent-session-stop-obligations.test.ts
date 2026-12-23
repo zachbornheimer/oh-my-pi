@@ -43,7 +43,7 @@ describe("AgentSession stop obligations", () => {
 
 	function createSession(
 		responses: number,
-		hook: () => SessionStopEventResult | undefined,
+		hook: () => SessionStopEventResult | undefined | Promise<SessionStopEventResult | undefined>,
 		sessionManager = SessionManager.inMemory(),
 	) {
 		const model = getBundledModel("openai", "gpt-5");
@@ -135,5 +135,112 @@ describe("AgentSession stop obligations", () => {
 		const removed = session?.cancelStopObligations({ id: "design-review" });
 		expect(removed?.map(record => record.progress)).toEqual(["src-1"]);
 		expect(session?.stopObligations).toEqual([]);
+	});
+
+	it("rechecks a paused obligation on the user's command without starting a model turn", async () => {
+		let blocking = true;
+		const { mock } = createSession(10, () => (blocking ? refuse() : undefined));
+		await session?.prompt("do the thing");
+		await session?.waitForIdle();
+		expect(session?.stopObligations.map(record => record.status)).toEqual(["paused"]);
+		const calls = mock.calls.length;
+		blocking = false;
+		const outcome = await session?.recheckStopObligations();
+		expect(outcome).toMatchObject({ kind: "settled" });
+		expect(session?.stopObligations).toEqual([]);
+		expect(mock.calls).toHaveLength(calls);
+	});
+
+	it("rechecks after an idle abort, and a recheck that still blocks leaves the obligation as it was", async () => {
+		const { mock, stops } = createSession(10, refuse);
+		await session?.prompt("do the thing");
+		await session?.waitForIdle();
+		const owed = session?.stopObligations.map(record => [record.status, record.stops]);
+		expect(owed).toEqual([["paused", 3]]);
+		// `/compact`, `/new` and Esc all abort; with no turn running that must not lock the recheck out.
+		await session?.abort();
+		const calls = mock.calls.length;
+		const asked = stops();
+		const outcome = await session?.recheckStopObligations();
+		expect(outcome).toEqual({ kind: "paused", detail: "rewrite ops.ts: required" });
+		expect(stops()).toBe(asked + 1);
+		expect(session?.stopObligations.map(record => [record.status, record.stops])).toEqual(owed);
+		expect(mock.calls).toHaveLength(calls);
+	});
+
+	it("keeps the obligation when the session is aborted while a recheck waits on its hook", async () => {
+		const gate = Promise.withResolvers<undefined>();
+		let rechecking = false;
+		createSession(10, () => (rechecking ? gate.promise : refuse()));
+		await session?.prompt("do the thing");
+		await session?.waitForIdle();
+		const owed = session?.stopObligations.map(record => [record.status, record.stops]);
+		expect(owed).toEqual([["paused", 3]]);
+		rechecking = true;
+		const recheck = session?.recheckStopObligations();
+		await session?.abort();
+		// A cancelled hook answers nothing, which must not read as the hook passing the work.
+		gate.resolve(undefined);
+		expect((await recheck)?.kind).toBe("paused");
+		expect(session?.stopObligations.map(record => [record.status, record.stops])).toEqual(owed);
+	});
+
+	it("refuses a recheck while a stop is still asking its hooks", async () => {
+		const asked = Promise.withResolvers<void>();
+		const gate = Promise.withResolvers<undefined>();
+		createSession(10, () => {
+			asked.resolve();
+			return gate.promise;
+		});
+		const prompting = session?.prompt("do the thing");
+		await asked.promise;
+		expect(await session?.recheckStopObligations()).toEqual({
+			kind: "paused",
+			detail: "A stop check is already running; try again when it finishes.",
+		});
+		gate.resolve(undefined);
+		await prompting;
+		await session?.waitForIdle();
+		expect(session?.stopObligations).toEqual([]);
+	});
+
+	it("makes a stop wait for a recheck in flight before it asks the hooks itself", async () => {
+		const gate = Promise.withResolvers<undefined>();
+		const log: string[] = [];
+		let gated = false;
+		const { mock } = createSession(10, () => {
+			if (!gated) return refuse();
+			log.push("enter");
+			return gate.promise.then(() => {
+				log.push("exit");
+				return undefined;
+			});
+		});
+		await session?.prompt("do the thing");
+		await session?.waitForIdle();
+		gated = true;
+		const recheck = session?.recheckStopObligations();
+		const calls = mock.calls.length;
+		const prompting = session?.prompt("try again");
+		// Let the new turn reach its own stop while the recheck still holds the hook.
+		while (mock.calls.length === calls) await Bun.sleep(1);
+		await Bun.sleep(20);
+		gate.resolve(undefined);
+		await Promise.all([recheck, prompting]);
+		await session?.waitForIdle();
+		expect(log.slice(0, 3)).toEqual(["enter", "exit", "enter"]);
+	});
+	it("runs one recheck at a time", async () => {
+		const { stops } = createSession(10, refuse);
+		await session?.prompt("do the thing");
+		await session?.waitForIdle();
+		const asked = stops();
+		const [first, second] = await Promise.all([session?.recheckStopObligations(), session?.recheckStopObligations()]);
+		expect(first).toEqual({ kind: "paused", detail: "rewrite ops.ts: required" });
+		expect(second).toEqual({
+			kind: "paused",
+			detail: "A stop check is already running; try again when it finishes.",
+		});
+		expect(stops()).toBe(asked + 1);
 	});
 });
