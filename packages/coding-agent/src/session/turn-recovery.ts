@@ -2526,11 +2526,19 @@ export class TurnRecovery {
 	 */
 	#exhaustedRetryFallbackChainNotice(currentSelector: string | undefined): string | undefined {
 		if (currentSelector === undefined) return undefined;
+		const failed = parseRetryFallbackSelector(currentSelector, this.#host.modelRegistry);
+		if (!failed) return undefined;
+		const failedLabel = formatRetryFallbackBaseSelector(failed);
 		const chains = getRetryFallbackChains(this.#host.settings);
 		for (const key of this.retryFallbackChainKeys(currentSelector)) {
 			const chain = chains[key];
 			if (!Array.isArray(chain) || chain.length === 0) continue;
-			return `Fallback chain '${key}' exhausted: ${chain.join(" -> ")}`;
+			const onEntry = chain.some(entry => {
+				const parsed = parseRetryFallbackSelector(entry, this.#host.modelRegistry);
+				return parsed !== undefined && parsed.provider === failed.provider && parsed.id === failed.id;
+			});
+			if (!onEntry) continue;
+			return `Fallback chain '${key}' exhausted: ${chain.join(" -> ")} (turn ended on ${failedLabel})`;
 		}
 		return undefined;
 	}
@@ -3788,9 +3796,18 @@ export class TurnRecovery {
 
 		const terminalCause = poolUnavailableReason ? `${errorMessage}\n\n${poolUnavailableReason}` : errorMessage;
 		const reasoningRefusal = classifierRefusal && message.stopDetails?.category === "reasoning_extraction";
-		const terminalError = reasoningRefusal
-			? `${terminalCause}\n\nUse /handoff --local to save your task and recorded tool activity for a fresh session without another model call.`
-			: terminalCause;
+		// Every exit below ends the turn on this error, so a walk that spent its
+		// chain names that chain here, not only the last entry's message.
+		const exhaustedChain = this.#exhaustedRetryFallbackChainNotice(currentSelector);
+		const terminalError = `${
+			reasoningRefusal
+				? `${terminalCause}\n\nUse /handoff --local to save your task and recorded tool activity for a fresh session without another model call.`
+				: terminalCause
+		}${exhaustedChain ? `\n\n${exhaustedChain}` : ""}`;
+		// A turn that ends on a chain entry names the chain it walked, so the
+		// surfaced error says what was tried, not only the last entry's message.
+		const terminalFailure = exhaustedChain ? `${errorMessage}\n\n${exhaustedChain}` : errorMessage;
+		const chainSuffix = exhaustedChain ? `\n\n${exhaustedChain}` : "";
 
 		// Name the fallbacks the context guard skipped, so every saga exit below
 		// shows why no fallback was tried, not only its own reason.
@@ -3808,17 +3825,12 @@ export class TurnRecovery {
 		} else if (retryBudgetExhausted) {
 			if (!switchedModel && !switchedCredential) {
 				const attempt = this.#retryAttempt - 1;
-				// A transport-exhausted failure was never retried here; its own message already says what happened.
-				// Every entry of the walk is spent here, so the terminal error names the
-				// chain it came from as well as the entry that failed last.
-				const chainNotice = this.#exhaustedRetryFallbackChainNotice(currentSelector);
-				const exhaustedError = chainNotice ? `${terminalError}\n\n${chainNotice}` : terminalError;
 				message.errorMessage =
 					transportRetriesExhausted && attempt === 0
-						? exhaustedError
-						: `Retry budget exhausted after ${attempt} ${attempt === 1 ? "retry" : "retries"}: ${exhaustedError}`;
+						? terminalError
+						: `Retry budget exhausted after ${attempt} ${attempt === 1 ? "retry" : "retries"}: ${terminalError}`;
 				await this.#closeRetrySaga(
-					{ success: false, attempt, finalError: withFitSkipped(exhaustedError) },
+					{ success: false, attempt, finalError: withFitSkipped(terminalError) },
 					{ terminalTurn: message, retryErrors: { status: "superseded" } },
 				);
 				return false;
@@ -3839,7 +3851,7 @@ export class TurnRecovery {
 			!resampleMidStreamRefusal &&
 			!firstRequestEffort
 		) {
-			if (poolUnavailableReason || reasoningRefusal) message.errorMessage = terminalError;
+			if (poolUnavailableReason || reasoningRefusal || exhaustedChain) message.errorMessage = terminalError;
 			// A prior attempt in this saga already announced `auto_retry_start`
 			// (retryAttempt was incremented for each call to this method, so > 1
 			// means at least one earlier attempt started the loop) but this
@@ -3868,9 +3880,10 @@ export class TurnRecovery {
 			!this.isRetryableError(message)
 		) {
 			// Same auto_retry_end backstop as the classifier-refusal branch above.
+			if (exhaustedChain) message.errorMessage = terminalFailure;
 			if (this.#retryAttempt > 1) {
 				await this.#closeRetrySaga(
-					{ success: false, attempt: this.#retryAttempt - 1, finalError: withFitSkipped(errorMessage) },
+					{ success: false, attempt: this.#retryAttempt - 1, finalError: withFitSkipped(exhaustedChain ? terminalError : errorMessage) },
 					{ terminalTurn: message },
 				);
 			}
@@ -3883,6 +3896,8 @@ export class TurnRecovery {
 		if (!switchedCredential && !switchedModel && (billingCap || exceedsDelayCap(delayMs))) {
 			const attempt = this.#retryAttempt;
 			this.#retryAttempt = 0;
+			// A turn that spent its chain on this failure names the chain it walked.
+			if (exhaustedChain) message.errorMessage = terminalFailure;
 			await this.#closeRetrySaga(
 				{
 					success: false,
@@ -3890,8 +3905,8 @@ export class TurnRecovery {
 					// A billing cap has no wait to report — the account is out of
 					// money — so the message the user acts on is the provider's own.
 					finalError: billingCap
-						? errorMessage
-						: `${delayMs === parsedRetryAfterMs ? "Provider requested" : "Retry requires"} ${Math.ceil(delayMs)}ms wait, exceeds retry.maxDelayMs (${maxDelayMs}ms).${fitSkipped ? ` ${fitSkipped}` : ""} Original error: ${errorMessage}`,
+						? terminalFailure
+						: `${delayMs === parsedRetryAfterMs ? "Provider requested" : "Retry requires"} ${Math.ceil(delayMs)}ms wait, exceeds retry.maxDelayMs (${maxDelayMs}ms).${fitSkipped ? ` ${fitSkipped}` : ""} Original error: ${errorMessage}${chainSuffix}`,
 				},
 				{ terminalTurn: message },
 			);
