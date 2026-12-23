@@ -281,10 +281,27 @@ export class IndexedSessionStorage implements SessionStorage {
 		const entry = this.#index.get(path);
 		if (!entry) throw enoent(path);
 		await this.#awaitPath(path);
+		// The entry as it stands once this process's own publishes settled: the baseline the read can correct.
+		const settled = this.#index.get(path);
 		const content = await this.#backend.readFull(path);
 		if (content === null) throw enoent(path);
+		this.#adoptStoredSize(path, settled, byteLength(content));
 		const title = titleUpdateForIndex(entry);
 		return title ? overlayTitleSlotContent(content, title) : content;
+	}
+
+	/**
+	 * A full read is the backend's truth. When another writer changed `path`
+	 * since this index loaded it, the index still holds the old size, and every
+	 * size-guarded write of this process would keep failing against it. Correct
+	 * the size only while nothing of ours is queued for `path` and the entry is
+	 * the one seen before the read, so a publish that raced the read keeps its
+	 * own optimistic state.
+	 */
+	#adoptStoredSize(path: string, seen: IndexEntry | undefined, size: number): void {
+		const current = this.#index.get(path);
+		if (!seen || current !== seen || current.size === size || this.#pendingFrames.has(path)) return;
+		this.#index.set(path, { ...current, size });
 	}
 
 	async readTextSlices(path: string, prefixBytes: number, suffixBytes: number): Promise<[string, string]> {
