@@ -171,6 +171,8 @@ export interface FileChangeReport {
 export interface NativeTaskSpec {
 	name: string;
 	task: string;
+	/** False for one-shot assignments: Stop may observe completion, but only the owner may retry. */
+	retryOnStop?: boolean;
 	proof: () => Promise<boolean>;
 	regression: () => Promise<boolean>;
 	/**
@@ -351,6 +353,8 @@ export interface ToolSession {
 	 * Constrain the active set to the caller's explicit built-in names (plus a
 	 * required yield tool). Suppresses automatic tool-set expansion.
 	 */
+	/** Read-only consulted source artifacts; never the live global roster. */
+	seanceSourceArtifactsDir?: string;
 	restrictToolNames?: boolean;
 	/** Restricted session that admits its bound extensions' tools; restricted task subagents inherit it. */
 	allowRestrictedExtensionTools?: boolean;
@@ -957,12 +961,12 @@ export function createToolCommandState(
 		tools,
 		mountedNames,
 		builtInNames,
-commandNames: () => {
-	const executor = tools.get("bash");
-	if (session.isToolActive?.("bash") !== true || !executor) return [];
-	if (!("getToolCommandNames" in executor) || typeof executor.getToolCommandNames !== "function") return [];
-	return executor.getToolCommandNames();
-},
+		commandNames: () => {
+			const executor = tools.get("bash");
+			if (session.isToolActive?.("bash") !== true || !executor) return [];
+			if (!("getToolCommandNames" in executor) || typeof executor.getToolCommandNames !== "function") return [];
+			return executor.getToolCommandNames();
+		},
 		isActive: name => session.isToolActive?.(name) === true,
 		// Card rendering reads the same predicate as execution: mounted commands
 		// plus active top-level tools.

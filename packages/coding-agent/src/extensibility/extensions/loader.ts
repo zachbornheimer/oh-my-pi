@@ -64,6 +64,7 @@ import type {
 	ToolInfo,
 	TranscriptPresenter,
 } from "./types";
+import type { SessionGoalsProvider } from "../../session/host-events";
 
 installLegacyPiSpecifierShim();
 
@@ -302,8 +303,11 @@ class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 		this.extension.handlers.set(event, list);
 	}
 
-	registerStopAction(name: string, execute: (args: Record<string, unknown>, signal: AbortSignal, ctx: ExtensionContext) => Promise<void>): void {
-		const actions = this.extension.stopActions ??= new Map();
+	registerStopAction(
+		name: string,
+		execute: (args: Record<string, unknown>, signal: AbortSignal, ctx: ExtensionContext) => Promise<void>,
+	): void {
+		const actions = (this.extension.stopActions ??= new Map());
 		if (actions.has(name)) throw new Error(`Duplicate stop action ${name}`);
 		actions.set(name, execute);
 	}
@@ -465,6 +469,13 @@ class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 		(this.extension.todoBackends ??= new Map()).set(id, definition);
 	}
 
+	registerSessionGoals(provider: SessionGoalsProvider): void {
+		if (typeof provider !== "function") {
+			throw new TypeError(`registerSessionGoals expects a function, got ${typeof provider}`);
+		}
+		this.extension.sessionGoals = provider;
+	}
+
 	getFlag(name: string): boolean | string | undefined {
 		if (!this.extension.flags.has(name)) return undefined;
 		return this.runtime.flagValues.get(name);
@@ -598,8 +609,15 @@ async function runExtensionFactory(
 export async function importExtensionModule(extensionPath: string, cwd: string): Promise<PreparedExtension> {
 	const resolvedPath = resolvePath(extensionPath, cwd);
 	try {
+<<<<<<< HEAD
 		const loaded = await withHostGuard(() => loadLegacyPiModuleWithSourceSnapshot(resolvedPath));
 		const module = loaded.module as LoadedExtensionModule;
+=======
+		const module = (await withHostGuard(
+			() => loadLegacyPiModule(resolvedPath),
+			resolvedPath,
+		)) as LoadedExtensionModule;
+>>>>>>> abb6b5d26b05ba00a9a41d0c06e1a2ba0d3f98d9
 		const factory = getExtensionFactory(module);
 
 		if (typeof factory !== "function") {
@@ -641,8 +659,13 @@ async function bindExtension(
 	try {
 		const extension = createExtension(extensionPath, imported.resolvedPath);
 		extension.disposeEventSubscriptions = () => scopedBus.disposeAll();
+<<<<<<< HEAD
 		const api = new ConcreteExtensionAPI(extension, runtime, cwd, scopedBus, imported.sourceSnapshot);
 		await withHostGuard(() => runExtensionFactory(factory, api, runtime));
+=======
+		const api = new ConcreteExtensionAPI(extension, runtime, cwd, scopedBus);
+		await withHostGuard(() => runExtensionFactory(factory, api, runtime), imported.resolvedPath);
+>>>>>>> abb6b5d26b05ba00a9a41d0c06e1a2ba0d3f98d9
 
 		return { extension, error: null };
 	} catch (err) {

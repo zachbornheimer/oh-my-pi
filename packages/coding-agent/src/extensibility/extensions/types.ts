@@ -101,7 +101,10 @@ export type {
 } from "../../ui/styles/composer/shapes";
 import type { ModelRegistry, ProviderConfigInput } from "../../config/model-registry";
 import type { NativeTaskOptions, NativeTaskResult, NativeTaskSpec } from "../../tools";
+<<<<<<< HEAD
 import type { EditToolDetails } from "../../tools/details/edit";
+=======
+>>>>>>> abb6b5d26b05ba00a9a41d0c06e1a2ba0d3f98d9
 import type { PythonResult } from "../../eval/py/executor";
 import type { BashResult } from "../../exec/bash-executor";
 import type { LiveTranscript } from "../../live/controller";
@@ -114,7 +117,13 @@ import type { AsyncJobManagerApi } from "../../async/job-manager";
 import type { AsyncJobSnapshot, SendUserMessageOptions } from "../../session/agent-session";
 import type { ExtensionAgentAccess } from "./agent-run";
 import type { EphemeralTurnOptions, EphemeralTurnResult } from "../../session/agent-session-types";
+<<<<<<< HEAD
 import type { CompactMode, ShakeMode, ShakeResult } from "../../session/compaction";
+=======
+import type { CompactMode } from "../../session/compact-modes";
+import type { SessionGoalsProvider } from "../../session/host-events";
+import type { ShakeMode, ShakeResult } from "../../session/shake-types";
+>>>>>>> abb6b5d26b05ba00a9a41d0c06e1a2ba0d3f98d9
 import type { ExtensionShakeOptions, ShakeOptions } from "../../session/extension-shake";
 import type { CustomMessagePayload } from "../../session/messages";
 import type { ReadonlySessionManager, SessionManager } from "../../session/session-manager";
@@ -2433,7 +2442,10 @@ export interface ExtensionAPI {
 	registerTool<TParams extends TSchema = TSchema, TDetails = unknown>(tool: ToolDefinition<TParams, TDetails>): void;
 
 	/** Host-only required-work execution; never enters a model tool registry or catalog. */
-	registerStopAction(name: string, execute: (args: Record<string, unknown>, signal: AbortSignal, ctx: ExtensionContext) => Promise<void>): void;
+	registerStopAction(
+		name: string,
+		execute: (args: Record<string, unknown>, signal: AbortSignal, ctx: ExtensionContext) => Promise<void>,
+	): void;
 
 	/**
 	 * Register a fallback writer consulted when a native `write`/`edit` byte-write is
@@ -2610,6 +2622,13 @@ export interface ExtensionAPI {
 	 * keeps it; once that id is selected, the others are reported as extension errors.
 	 */
 	registerTodoBackend(definition: TodoBackendDefinition): void;
+
+	/**
+	 * Report the goals this extension is working toward, so `/session` lists them under "Goals" with
+	 * who set each (`source`, e.g. `user`, `autogoal`) and when. The provider is called each time the
+	 * panel opens, so return the current state. A second call replaces this extension's provider.
+	 */
+	registerSessionGoals(provider: SessionGoalsProvider): void;
 
 	// =========================================================================
 	// Actions
@@ -3027,7 +3046,10 @@ export interface Extension {
 	label?: string;
 	handlers: Map<string, HandlerFn[]>;
 	tools: Map<string, RegisteredTool<any, any>>;
-	stopActions?: Map<string, (args: Record<string, unknown>, signal: AbortSignal, ctx: ExtensionContext) => Promise<void>>;
+	stopActions?: Map<
+		string,
+		(args: Record<string, unknown>, signal: AbortSignal, ctx: ExtensionContext) => Promise<void>
+	>;
 	toolRegistrationListeners?: Set<ToolRegistrationListener>;
 	assistantThinkingRenderers: AssistantThinkingRenderer[];
 	assistantTextRenderers: AssistantTextRenderer[];
@@ -3041,6 +3063,8 @@ export interface Extension {
 	composerShapes: Map<string, ComposerShape>;
 	/** Backends registered with `registerTodoBackend`, by id; absent until the first one. */
 	todoBackends?: Map<string, TodoBackendDefinition>;
+	/** Provider registered with `registerSessionGoals`; absent until the extension calls it. */
+	sessionGoals?: SessionGoalsProvider;
 	commands: Map<string, RegisteredCommand>;
 	flags: Map<string, ExtensionFlag>;
 	shortcuts: Map<KeyId, ExtensionShortcut>;

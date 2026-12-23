@@ -137,10 +137,7 @@ import {
 import { getConfigDirPaths } from "./config";
 import { loadExtensionForReload } from "./extensibility/extensions/loader";
 import type { ExtensionAPI } from "./extensibility/extensions/types";
-import {
-	createMcpConfigHotReloadSubsystem,
-	createMcpServersHotReloadSubsystem,
-} from "./mcp/config-hot-reload";
+import { createMcpConfigHotReloadSubsystem, createMcpServersHotReloadSubsystem } from "./mcp/config-hot-reload";
 import { createExtensionsHotReloadSubsystem, ExtensionsReloader } from "./session/extensions-hot-reload";
 import { HotReloadCoordinator } from "./session/hot-reload";
 import { hotReloadSettings } from "./session/settings";
@@ -557,6 +554,7 @@ import {
 	cfgSnapcompactToolResults,
 	cfgWorkspaceAdditionalDirectories,
 } from "./session/context-settings";
+<<<<<<< HEAD
 import {
 	cfgTaskBatch,
 	cfgTaskCrossInstance,
@@ -577,6 +575,11 @@ const cfgSecuritySettings = combine({
 	security: cfgSecurityEnabled,
 	secrets: cfgSecretsEnabled,
 });
+=======
+import { cfgTaskBatch, cfgTaskCrossInstance, cfgTaskDisabledAgents, cfgTaskEager, ovnfsCommand } from "./task/settings";
+import { takeStartTrigger } from "./session/host-events";
+import { resolveSessionStorage } from "./session/session-storage-env";
+>>>>>>> abb6b5d26b05ba00a9a41d0c06e1a2ba0d3f98d9
 
 /** Agent-level tool-call switches, snapshotted by the agent loop per prompt run. */
 const cfgToolCallSwitches = combine({
@@ -2570,6 +2573,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 
 	const sessionManager =
 		options.sessionManager ??
+<<<<<<< HEAD
 		(await logger.time("sessionManager", async () =>
 			SessionManager.create(cwd, await SessionManager.getDefaultSessionDirAsync(cwd, agentDir)),
 		));
@@ -2579,6 +2583,16 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 	if (path.resolve(agentDir) !== path.resolve(getAgentDir())) {
 		sessionManager.setRecapJournalPath(getHistoryDbPath(agentDir));
 	}
+=======
+		(await logger.time("sessionManager", async () => {
+			const storage = await resolveSessionStorage();
+			return SessionManager.create(
+				cwd,
+				await SessionManager.getDefaultSessionDirAsync(cwd, agentDir, storage),
+				storage,
+			);
+		}));
+>>>>>>> abb6b5d26b05ba00a9a41d0c06e1a2ba0d3f98d9
 	const configuredDirs = options.additionalDirectories
 		? options.additionalDirectories
 		: cfgWorkspaceAdditionalDirectories.get(settings);
@@ -2670,6 +2684,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 	let existingSession = logger.time("loadSessionContext", () => sessionManager.buildSessionContext());
 	await secrets.load(existingBranch, options.inheritedNamedSecrets);
 	const hasExistingSession = existingBranch.length > 0;
+<<<<<<< HEAD
 	// The host session's model preset decides its role models before any of them resolve.
 	const recordedModelPreset = sessionManager.getModelPreset();
 	let sessionModelPreset: SessionModelPreset | undefined;
@@ -2678,6 +2693,14 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		settings.setSessionModelPreset(sessionModelPreset);
 	}
 	const hasThinkingEntry = existingSession.hasSavedThinkingEntry;
+=======
+	if (hasExistingSession) {
+		// A binary hot reload restores the session in the new process; that is a reload, not a resume.
+		if (takeStartTrigger() === "hot-reload") sessionManager.appendHostEvent("omp", "hot-reload");
+		else sessionManager.appendHostEvent("resume", "cli");
+	}
+	const hasThinkingEntry = existingBranch.some(entry => entry.type === "thinking_level_change");
+>>>>>>> abb6b5d26b05ba00a9a41d0c06e1a2ba0d3f98d9
 	const hasServiceTierEntry = existingBranch.some(entry => entry.type === "service_tier_change");
 
 	// Saved model selectors use exact provider lookup, unlike configured model
@@ -3141,6 +3164,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			/** `find` hints frozen with the primary prompt; see `SessionTools.findHintVisible`. */
 			get findHintVisible() {
 				return session?.getFindHintVisible();
+			},
+			get seanceSourceArtifactsDir() {
+				return sessionManager.getSeanceSourceArtifactsDir() ?? undefined;
 			},
 			restrictToolNames,
 			allowRestrictedExtensionTools,
@@ -6700,9 +6726,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				roots: () => [
 					...getConfigDirPaths("tools", { user: false, cwd: sessionManager.getCwd() }),
 					path.join(agentDir, "tools"),
-					...(customToolGenerations.get(path.resolve(sessionManager.getCwd()))?.customTools?.loaded.tools ?? []).map(
-						loaded => loaded.resolvedPath,
-					),
+					...(
+						customToolGenerations.get(path.resolve(sessionManager.getCwd()))?.customTools?.loaded.tools ?? []
+					).map(loaded => loaded.resolvedPath),
 				],
 				enabled: () => hotReloadSettings(settings).tools,
 				reload: async () => {
@@ -6767,10 +6793,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			mcpManager.attachBinaryHotReloadCoordinator(name => changedServers.add(name));
 			hotReloadCoordinator.register(
 				createMcpConfigHotReloadSubsystem({
-					paths: () => [
-						...getConfigDirPaths("mcp.json", { user: false, cwd }),
-						path.join(agentDir, "mcp.json"),
-					],
+					paths: () => [...getConfigDirPaths("mcp.json", { user: false, cwd }), path.join(agentDir, "mcp.json")],
 					enabled: () => hotReloadSettings(settings).mcpConfig,
 					reload: async () => {
 						await mcpManager.reconcileConfigs();
@@ -6926,6 +6949,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				if (!initialRegisteredTools.has(registered)) await scheduleToolRegistration(registered);
 			}
 		}
+<<<<<<< HEAD
 		if (agentKind === "main") {
 			// Live skills/commands discovery settings: rediscover skills and file slash
 			// commands, rebuild the prompt, and notify command pickers (TUI/RPC/ACP).
@@ -6963,6 +6987,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				);
 				return new Set(governedPaths.map(extensionPath => resolvePath(extensionPath, scopeCwd)));
 			};
+=======
+		if (!restrictToolNames) {
+>>>>>>> abb6b5d26b05ba00a9a41d0c06e1a2ba0d3f98d9
 			const loadCustomToolGeneration = async (
 				scopeCwd: string,
 				scopeKey: string,
@@ -7188,13 +7215,13 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 					// AgentSession.dispose() would otherwise set its guards.
 					session.beginDispose();
 					if (agentKind === "main") {
-			// Live skills/commands discovery settings: rediscover skills and file slash commands.
-			combine({
-				skills: cfgSkills,
-				commandsClaudeProject: cfgCommandsEnableClaudeProject,
-				commandsOpencodeProject: cfgCommandsEnableOpencodeProject,
-				disabledProviders: cfgDisabledProviders,
-			}).listen(session, () => session.refreshSkillsAndCommands());
+						// Live skills/commands discovery settings: rediscover skills and file slash commands.
+						combine({
+							skills: cfgSkills,
+							commandsClaudeProject: cfgCommandsEnableClaudeProject,
+							commandsOpencodeProject: cfgCommandsEnableOpencodeProject,
+							disabledProviders: cfgDisabledProviders,
+						}).listen(session, () => session.refreshSkillsAndCommands());
 						// Top-level teardown owns the global agent lifecycle: park timers,
 						// adopted subagent sessions, revivers. Tear it down while shared
 						// resources (kernels, MCP, LSP) are still live. Subagent disposal
