@@ -144,6 +144,7 @@ import {
 	type SessionInfo,
 } from "./session/session-listing";
 import { IndexedSessionStorage } from "./session/indexed-session-storage";
+import { formatSessionDetails, readSessionDetails } from "./session/session-details";
 import { ForkSourceNotFoundError, SessionManager, SessionMoveRefusedError } from "./session/session-manager";
 import { sessionDirForCwd } from "./session/session-paths";
 import type { SessionStorage } from "./session/session-storage";
@@ -304,6 +305,31 @@ function schemaLaunchPickerError(flag: string): CliUsageError {
 	return new CliUsageError(`--output-schema cannot open the session picker; ${fix}.`);
 }
 
+/**
+ * `--resume <session> --details`: prints what the saved session records (name, directory, goal, end state,
+ * last exchange) and quits without opening it, so nothing is locked, moved, forked or written.
+ */
+async function printSessionDetailsAndExit(parsedArgs: Args, cwd: string): Promise<never> {
+	const key = parsedArgs.resume;
+	if (typeof key !== "string") {
+		throw new CliUsageError("--details needs a session: `omp --resume <id|title|path> --details`.");
+	}
+	if (parsedArgs.continue || parsedArgs.fork || parsedArgs.restore || parsedArgs.noSession) {
+		throw new CliUsageError(
+			"--details only reads the one session --resume names (no continue, fork, restore, or --no-session).",
+		);
+	}
+	const info = isSessionPathArg(key)
+		? await readSessionInfo(key)
+		: (await resolveResumeTarget(key, cwd, parsedArgs.sessionDir))?.session;
+	if (!info) {
+		process.stderr.write(`${chalk.red(`Error: Session "${key}" not found.`)}\n`);
+		process.exit(1);
+	}
+	process.stdout.write(formatSessionDetails(await readSessionDetails(info)));
+	stopStartupWatchdog();
+	process.exit(0);
+}
 /** Writes `text` dimmed and quits: startup armed long-lived handles that would keep the process alive. */
 function exitWithNotice(parsedArgs: Pick<Args, "mode" | "outputSchema">, text: string): never {
 	writeStartupNotice(parsedArgs, `${chalk.dim(text)}\n`);
@@ -1972,6 +1998,7 @@ export async function runRootCommand(
 		}
 
 		let cwd = getProjectDir();
+		if (parsedArgs.details) await printSessionDetailsAndExit(parsedArgs, cwd);
 		// Classified before opening storage so database connections pick the right busy timeout.
 		const isProtocolMode = isRpcMode(mode) || mode === "acp";
 		// Protocol modes own stdin; reading it as a prompt would consume JSON-RPC frames.
