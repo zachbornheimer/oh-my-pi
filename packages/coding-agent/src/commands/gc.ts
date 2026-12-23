@@ -19,11 +19,11 @@ export default class Gc extends Command {
 			description: "Prune dangling session markers/breadcrumbs and old debug reports and collab replicas",
 		}),
 		compress: Flags.boolean({
-			description: "Store idle sessions with filesystem compression in place (APFS, NTFS)",
+			description: "Compress idle session artifacts in place (APFS, NTFS); never rewrite transcripts",
 		}),
 		strip: Flags.boolean({
 			description:
-				"Strip provider replay data (signatures, encrypted reasoning, cached responses) from idle sessions",
+				"Strip provider replay data (signatures, encrypted reasoning, cached responses) from closed gzip archives",
 		}),
 		"cold-archive-after-days": Flags.integer({ description: "Minimum session age before archiving" }),
 		"retain-newest-global": Flags.integer({ description: "Always keep this many newest sessions active" }),
@@ -32,8 +32,8 @@ export default class Gc extends Command {
 			description: "Always keep this many newest debug reports and collab replicas",
 		}),
 		"stale-retain-days": Flags.integer({ description: "Minimum debug report/collab replica age before pruning" }),
-		"compress-after-days": Flags.integer({ description: "Minimum idle days before compressing a session" }),
-		"strip-after-days": Flags.integer({ description: "Minimum idle days before stripping a session" }),
+		"compress-after-days": Flags.integer({ description: "Minimum idle days before compressing session artifacts" }),
+		"strip-after-days": Flags.integer({ description: "Minimum idle days before stripping a closed gzip archive" }),
 	};
 
 	async run(): Promise<void> {

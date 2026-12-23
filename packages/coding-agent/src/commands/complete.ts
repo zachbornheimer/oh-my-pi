@@ -12,6 +12,7 @@ import { type GeneratedProvider, getBundledModels, getBundledProviders } from "@
 import { Command } from "@oh-my-pi/pi-utils/cli";
 import { completeHelp as commandHelp } from "../cli/command-help";
 import { SessionManager } from "../session/session-manager";
+import { resolveSessionStorage } from "../session/session-storage-env";
 
 export default class Complete extends Command {
 	static hidden = commandHelp.hidden;
@@ -56,7 +57,7 @@ function completeModels(prefix: string): void {
 }
 
 async function completeSessions(prefix: string): Promise<void> {
-	const sessions = await SessionManager.list(process.cwd());
+	const sessions = await SessionManager.list(process.cwd(), undefined, await resolveSessionStorage());
 	const lines: string[] = [];
 	for (const session of sessions) {
 		if (prefix && !session.id.startsWith(prefix)) continue;

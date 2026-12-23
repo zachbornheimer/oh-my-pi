@@ -20,6 +20,7 @@ import { __resetDirsFromEnvForTests, getTerminalSessionsDir, setAgentDir, TempDi
 import { IsolatedDaemon } from "../fixtures/daemon-harness";
 
 const SESSION_MANAGER_MODULE = path.join(import.meta.dir, "../../src/session/session-manager.ts");
+const SESSION_STORAGE_MODULE = path.join(import.meta.dir, "../../src/session/session-storage.ts");
 const EXIT_DIAGNOSTICS_MODULE = path.join(import.meta.dir, "../../src/session/exit-diagnostics.ts");
 
 /**
@@ -30,8 +31,9 @@ const EXIT_DIAGNOSTICS_MODULE = path.join(import.meta.dir, "../../src/session/ex
  */
 const HOLDER_SCRIPT = `
 import { SessionManager } from ${JSON.stringify(SESSION_MANAGER_MODULE)};
+import { FileSessionStorage } from ${JSON.stringify(SESSION_STORAGE_MODULE)};
 import { SESSION_EXIT_CUSTOM_TYPE } from ${JSON.stringify(EXIT_DIAGNOSTICS_MODULE)};
-const manager = await SessionManager.open(process.argv[2], undefined, undefined, { suppressBreadcrumb: true });
+const manager = await SessionManager.open(process.argv[2], undefined, new FileSessionStorage(), { suppressBreadcrumb: true });
 const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 const writes = {
 	exit: () => manager.appendCustomEntry(SESSION_EXIT_CUSTOM_TYPE, { reason: "dispose", kind: "normal", recordedAt: new Date().toISOString() }),
