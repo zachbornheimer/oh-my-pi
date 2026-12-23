@@ -8,6 +8,24 @@ export async function installArchiveIndex(database: ArchiveDatabase): Promise<vo
 	);
 }
 
+const TEXT_INDEX = "omp_archive_entries_text_trgm";
+
+/**
+ * Trigram index so a content search over `omp_archive_entries.text` is an index scan, not a heap scan.
+ * `CREATE INDEX CONCURRENTLY` cannot run inside a transaction, so this is its own step: it takes no table lock
+ * and does not block session writers. A failed concurrent build leaves an invalid index that blocks `IF NOT EXISTS`,
+ * so an invalid leftover is dropped first.
+ */
+export async function installArchiveTextIndex(database: ArchiveDatabase): Promise<void> {
+	await database.unsafe("CREATE EXTENSION IF NOT EXISTS pg_trgm");
+	await database.unsafe(
+		`DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid WHERE c.relname='${TEXT_INDEX}' AND NOT i.indisvalid) THEN DROP INDEX public.${TEXT_INDEX}; END IF; END $$`,
+	);
+	await database.unsafe(
+		`CREATE INDEX CONCURRENTLY IF NOT EXISTS ${TEXT_INDEX} ON public.omp_archive_entries USING gin (text gin_trgm_ops) WHERE text IS NOT NULL`,
+	);
+}
+
 /** One primary-key-scoped backfill. Serialize against the writer's catalog row before recording coverage. */
 export async function backfillArchivePath(database: ArchiveDatabase, file: string): Promise<void> {
 	await database.unsafe(
@@ -63,11 +81,17 @@ if (import.meta.main) {
 		await database.unsafe("SET statement_timeout=15000");
 		const [operation, ...paths] = process.argv.slice(2);
 		if (operation === "install") await installArchiveIndex(database);
-		else if (operation === "backfill" && paths.length)
+		else if (operation === "install-text-index") {
+			await database.unsafe("SET statement_timeout=0");
+			await installArchiveTextIndex(database);
+		} else if (operation === "backfill" && paths.length)
 			for (const file of paths) await backfillArchivePath(database, file);
 		else if (operation === "tick" && paths.length === 1)
 			console.log({ backfilled: await backfillArchiveBatch(database, Date.parse(paths[0])) });
-		else throw new Error("Usage: archive-index.ts install | backfill <exact-storage-path> [...] | tick <since-date>");
+		else
+			throw new Error(
+				"Usage: archive-index.ts install | install-text-index | backfill <exact-storage-path> [...] | tick <since-date>",
+			);
 	} finally {
 		await database.close();
 	}
