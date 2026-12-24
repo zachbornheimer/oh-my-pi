@@ -170,8 +170,8 @@ function createContext(overrides: ContextOptions = {}) {
 		getAgentId: vi.fn(() => overrides.agentId),
 		messages: overrides.messages ?? [],
 		generateTitle,
-		sendCustomMessage: vi.fn(async () => {
-			sequence.push("sendCustomMessage");
+		inject: vi.fn(async () => {
+			sequence.push("inject");
 		}),
 	};
 	const getArtifactsDir = vi.fn(() => parentArtifactsDir);
@@ -297,8 +297,8 @@ describe("TanCommandController", () => {
 			request: "write the release note",
 			startTime: expect.any(Number) as unknown as number,
 		});
-		expect(harness.sequence).toEqual(["register", "sendCustomMessage"]);
-		expect(harness.session.sendCustomMessage).toHaveBeenCalledWith(
+		expect(harness.sequence).toEqual(["register", "inject"]);
+		expect(harness.session.inject).toHaveBeenCalledWith(
 			expect.objectContaining({
 				customType: "background-tan-dispatch",
 				excludeFromContext: true,
