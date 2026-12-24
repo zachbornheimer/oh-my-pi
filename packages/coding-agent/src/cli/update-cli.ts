@@ -656,10 +656,12 @@ async function resolveEffectiveOmp(): Promise<EffectiveOmp | undefined> {
  */
 async function resolveUpdateTarget(options: {
 	allowPackageManagers: boolean;
-	omp: EffectiveOmp | undefined;
+	/** The launcher on PATH; resolved here when omitted. */
+	omp?: EffectiveOmp | undefined;
 }): Promise<UpdateTarget> {
 	const homebrewPrefix = await getHomebrewFormulaPrefix();
-	const launcher = options.omp?.launcher;
+	const omp = options.omp ?? (await resolveEffectiveOmp());
+	const launcher = omp?.launcher;
 
 	// Binary-only releases skip package-manager routing, but a symlinked
 	// launcher still needs the manager bin dirs to tell a bun/npm launcher
@@ -675,7 +677,7 @@ async function resolveUpdateTarget(options: {
 			allowPackageManagers: options.allowPackageManagers,
 			bunGlobalDir: probeManagers ? process.env.BUN_INSTALL_GLOBAL_DIR : undefined,
 			homebrewPrefix,
-			miseTool: options.omp?.miseTool,
+			miseTool: omp?.miseTool,
 			npmBinDir,
 		});
 	}
