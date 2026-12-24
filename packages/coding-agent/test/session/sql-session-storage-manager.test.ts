@@ -211,6 +211,44 @@ describe("SessionManager + SqlSessionStorage (SQLite)", () => {
 		expect(storage.existsConfirmedSync(sessionFile)).toBe(true);
 		expect(await storage.readText(sessionFile)).toBe("sync\n");
 	});
+
+	it("moves the session row to the new path on moveTo", async () => {
+		// moveTo must go through the storage backend. A raw filesystem rename
+		// finds no file under SQL storage, so the row stays at the old path and
+		// the next resume reads the new path as missing or empty.
+		const client = new SQL("sqlite::memory:");
+		const storage = await SqlSessionStorage.create({ client });
+		const fromDir = virtualDir("/sessions/move-from");
+		const toDir = virtualDir("/sessions/move-to");
+
+		const manager = SessionManager.create("/cwd", fromDir, storage);
+		manager.appendMessage(assistant("moved"));
+		await manager.flush();
+		await storage.drain();
+
+		const oldFile = manager.getSessionFile();
+		if (!oldFile) throw new Error("Expected session file");
+		expect(oldFile.startsWith(fromDir)).toBe(true);
+		expect((await storage.readText(oldFile)).length).toBeGreaterThan(0);
+
+		await manager.moveTo("/other-cwd", toDir);
+		await storage.drain();
+
+		const newFile = manager.getSessionFile();
+		if (!newFile) throw new Error("Expected session file after move");
+		expect(newFile.startsWith(toDir)).toBe(true);
+		const oldRows = await client.unsafe(`SELECT path FROM omp_session_files WHERE path = ?`, [oldFile]);
+		expect(oldRows).toHaveLength(0);
+		const after = await storage.readText(newFile);
+		expect(after).toContain('"text":"moved"');
+		// The fixed-width title slot is the first physical line; the session header follows.
+		const header = JSON.parse(after.trim().split("\n")[1]);
+		expect(header.cwd).toBe("/other-cwd");
+		expect(header.previousSessionFiles).toEqual([oldFile]);
+
+		await manager.close();
+		await client.end();
+	});
 });
 
 /** SQLite always; PostgreSQL when `OMP_TEST_SQL_POSTGRES_URL` names a database. Each case uses a table of its own. */
