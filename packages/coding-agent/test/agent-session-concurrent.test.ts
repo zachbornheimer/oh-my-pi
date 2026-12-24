@@ -408,6 +408,12 @@ describe("AgentSession concurrent prompt guard", () => {
 			stops: 11,
 		},
 		{
+			name: "caps hard-stop continuation attempts at three under shared gate",
+			stop: n => (n <= 10 ? { decision: "block", reason: "Run another pass." } : undefined),
+			calls: 3,
+			stops: 3,
+		},
+		{
 			name: "continues once when a hard block omits context",
 			stop: n => (n === 1 ? { decision: "block" } : undefined),
 			calls: 2,
@@ -433,7 +439,7 @@ describe("AgentSession concurrent prompt guard", () => {
 			stops: 2,
 			text: "ACP stop continuation.",
 		},
-		{ name: "is not emitted for subagent sessions", sub: true, calls: 1, stops: 0 },
+		{ name: "emits session_stop once for subagent sessions", sub: true, calls: 1, stops: 1 },
 	])("session_stop $name", async ({ mock: mockOptions, stop = () => undefined, acp, sub, calls, stops, text }) => {
 		const mock = doneModel(mockOptions);
 		let stopCount = 0;
@@ -458,12 +464,12 @@ describe("AgentSession concurrent prompt guard", () => {
 		const s = start({ agent: mockAgent(mock), extensionRunner });
 		await s.prompt("First message");
 		await s.waitForIdle();
-		expect(mock.calls).toHaveLength(9);
-		expect(extensionRunner.emitSessionStop).toHaveBeenCalledTimes(9);
+		expect(mock.calls).toHaveLength(3);
+		expect(extensionRunner.emitSessionStop).toHaveBeenCalledTimes(3);
 		await s.prompt("Second message");
 		await s.waitForIdle();
-		expect(mock.calls).toHaveLength(18);
-		expect(extensionRunner.emitSessionStop).toHaveBeenCalledTimes(18);
+		expect(mock.calls).toHaveLength(6);
+		expect(extensionRunner.emitSessionStop).toHaveBeenCalledTimes(6);
 	});
 	it("reports streaming while a tool is still executing", async () => {
 		const started = Promise.withResolvers<void>();
