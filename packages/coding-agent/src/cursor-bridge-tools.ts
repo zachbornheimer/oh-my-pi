@@ -9,7 +9,7 @@ import { EditTool } from "./edit";
 import type { ExtensionAgentIdentity, ExtensionRunner } from "./extensibility/extensions";
 import { ExtensionToolWrapper } from "./extensibility/extensions/wrapper";
 import type { GrepToolOptions, Tool, ToolSession } from "./tools";
-import { GrepTool } from "./tools/grep";
+import { FindTool } from "./tools/jfind";
 
 /**
  * Build the bridge's `createGrepTool` factory for one tool session. A `pi_grep` frame carries its own context width
@@ -22,7 +22,7 @@ export function createBridgeGrepFactory(
 	agent?: ExtensionAgentIdentity,
 ): (options: GrepToolOptions) => AgentTool {
 	return options => {
-		const grepTool: Tool = new GrepTool(session, options);
+		const grepTool: Tool = new FindTool(session, { content: options });
 		return new ExtensionToolWrapper(grepTool, extensionRunner, agent);
 	};
 }
