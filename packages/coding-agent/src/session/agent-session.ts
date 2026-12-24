@@ -233,7 +233,7 @@ import type {
 import { emitSessionShutdownEvent, TOP_LEVEL_AGENT, UNAVAILABLE_ANNOTATIONS } from "../extensibility/extensions";
 import { extensionEventFromSessionEvent } from "../extensibility/extensions/lifecycle-mirror";
 import { runStopObligationAction } from "./stop-obligation-action";
-import { settleStopPass } from "./stop-obligation-pass";
+import { settleStopPass, type StopPassHost, type StopPassMode, type StopPassOutcome } from "./stop-obligation-pass";
 import {
 	cancelStopObligations,
 	EMPTY_STOP_OBLIGATION_STATE,
@@ -1719,6 +1719,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	readonly #nativeTasks = new Map<string, NativeTaskRegistration>();
 	#nativeTaskStopPending = false;
 	#nativeTaskStopRecheck = false;
+	/** The manual stop recheck in flight. It writes the obligation ledger, so a second recheck and a stop wait on it. */
+	#stopRecheck: Promise<void> | undefined;
+	/** Stops asking their hooks right now. They write the same ledger, so a manual recheck stays out until they finish. */
+	#stopPasses = 0;
 	#nativeTaskRefresh: Promise<void> | undefined;
 	#nativeTaskDispatches = 0;
 	#nativeTaskDispatchesSettled: PromiseWithResolvers<void> | undefined;
@@ -4865,7 +4869,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * on its own), folds every delivery into context instead.
 	 */
 	#agentInitiatedTurnsSuppressed(): boolean {
-		if (this.agent.state.incomplete || this.#projectMoveInput || this.#clientBridge?.deferAgentInitiatedTurns) return true;
+		if (this.agent.state.incomplete || this.#projectMoveInput || this.#clientBridge?.deferAgentInitiatedTurns)
+			return true;
 		return this.#advisors.autoResumeSuppressed && !this.#turnSettledSinceUserInterrupt;
 	}
 
@@ -7960,6 +7965,46 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	}
 
 	/**
+	 * `/obligations recheck`: ask the stop checks again on the user's command, between turns. What they clear is
+	 * cleared; what they still block is only noted, since no model turn follows: nothing is counted, revived or acted
+	 * on. A session with a turn, a compaction or another stop check in flight is left untouched.
+	 */
+	async recheckStopObligations(): Promise<StopPassOutcome> {
+		const runner = this.#extensionRunner;
+		if (this.#agentKind === "sub" || !runner?.hasHandlers("session_stop")) {
+			return { kind: "paused", detail: "Stop checks are unavailable." };
+		}
+		if (this.#stopRecheck || this.#stopPasses > 0) {
+			return { kind: "paused", detail: "A stop check is already running; try again when it finishes." };
+		}
+		if (this.isStreaming || this.isCompacting || this.#abortInProgress || this.#isDisposed) {
+			return {
+				kind: "paused",
+				detail:
+					"The stop recheck cannot run during an active turn or compaction; try again when the session is idle.",
+			};
+		}
+		const generation = this.#promptGeneration;
+		const { promise, resolve } = Promise.withResolvers<void>();
+		this.#stopRecheck = promise;
+		try {
+			const outcome = await this.#runStopPass(
+				runner,
+				this.agent.state.messages,
+				this.getLastAssistantMessage(),
+				"recheck",
+			);
+			if (this.#promptGeneration !== generation || this.#abortInProgress || this.#isDisposed) {
+				return { kind: "paused", detail: "The session changed while the stop recheck ran; try again." };
+			}
+			return outcome;
+		} finally {
+			this.#stopRecheck = undefined;
+			resolve();
+		}
+	}
+
+	/**
 	 * Cancel obligations on the user's explicit instruction (the `/obligations cancel` command). The issuing
 	 * hook hears of it on its next stop as `cancelled_obligations`. Never reachable from a model tool call.
 	 */
@@ -7996,31 +8041,25 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.sessionManager.appendCustomEntry(STOP_OBLIGATIONS_CUSTOM_TYPE, state);
 	}
 
-	/** @returns true when a hidden session_stop continuation turn was scheduled. */
-	async #emitSessionStopEvent(
+	/** One issuer check, shared by a stop and `/obligations recheck`; it never starts a model turn itself. */
+	async #runStopPass(
+		runner: ExtensionRunner,
 		messages: AgentMessage[],
-		lastAssistantMessage = this.getLastAssistantMessage(),
-		/** False when no model turn may follow (compaction blocked continuation): unfinished work then pauses. */
-		continuationAllowed = true,
-	): Promise<boolean> {
-		if (this.#abortInProgress || this.#isDisposed || this.#activeAgentPromptGeneration !== this.#promptGeneration) {
-			this.#resetSessionStopContinuationState();
-			return false;
-		}
-		if (this.#agentKind === "sub" || !this.#extensionRunner?.hasHandlers("session_stop")) {
-			return false;
-		}
-		const generation = this.#promptGeneration;
-		// Read the board even for one-shot assignments. A Stop isn't authority to relaunch their worker.
+		lastAssistantMessage: AssistantMessage | undefined,
+		mode: StopPassMode,
+	): Promise<StopPassOutcome> {
+		// One signal for the whole pass: an abort swaps the controller, and a pass it cancelled must stay cancelled.
+		const signal = this.#postPromptTasksAbortController.signal;
+		// Automatic stops observe the board; only an explicitly repeatable proof refreshes without its owner asking.
 		for (const { spec, result } of this.#nativeTasks.values()) {
 			if (result.status !== "blocked") continue;
-			await this.task(spec, { refresh: !this.#nativeTaskStopRecheck && spec.retryOnStop !== false });
+			await this.task(spec, { refresh: !this.#nativeTaskStopRecheck && spec.retryOnStop === true });
 		}
-		const runner = this.#extensionRunner;
-		const outcome = await settleStopPass({
+		const host: StopPassHost = {
 			readState: () => this.#readStopObligationState(),
 			openHolds: () => [...this.#hostStopHolds].flatMap(provide => provide()),
 			writeState: state => this.#writeStopObligationState(state),
+			aborted: () => signal.aborted,
 			emit: (pending, cancelled, onHandlerRun) =>
 				runner.emitSessionStop(
 					{
@@ -8032,7 +8071,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 						stop_hook_active: this.#sessionStopHookActive,
 						pending_obligations: pending,
 						cancelled_obligations: cancelled,
-						signal: this.#postPromptTasksAbortController.signal,
+						signal,
 					},
 					onHandlerRun,
 				),
@@ -8044,11 +8083,39 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					registeredBy: toolName => runner.getRegisteredTool(toolName)?.extensionPath,
 					findTool: toolName => this.getToolByName(toolName),
 					context: this.#stopActionToolContext?.(),
-					signal: this.#postPromptTasksAbortController.signal,
+					signal,
 					toolCallId: `stop-obligation-${Bun.randomUUIDv7()}`,
 				}),
 			notice: (level, message) => this.emitNotice(level, message, STOP_OBLIGATION_NOTICE_SOURCE),
-		});
+		};
+		return await settleStopPass(host, mode);
+	}
+
+	/** @returns true when a hidden session_stop continuation turn was scheduled. */
+	async #emitSessionStopEvent(
+		messages: AgentMessage[],
+		lastAssistantMessage = this.getLastAssistantMessage(),
+		/** False when no model turn may follow (compaction blocked continuation): unfinished work then pauses. */
+		continuationAllowed = true,
+	): Promise<boolean> {
+		// A manual recheck in flight writes the same ledger: it finishes before this stop judges.
+		while (this.#stopRecheck) await this.#stopRecheck;
+		if (this.#abortInProgress || this.#isDisposed || this.#activeAgentPromptGeneration !== this.#promptGeneration) {
+			this.#resetSessionStopContinuationState();
+			return false;
+		}
+		const runner = this.#extensionRunner;
+		if (this.#agentKind === "sub" || !runner?.hasHandlers("session_stop")) {
+			return false;
+		}
+		const generation = this.#promptGeneration;
+		let outcome: StopPassOutcome;
+		this.#stopPasses++;
+		try {
+			outcome = await this.#runStopPass(runner, messages, lastAssistantMessage, "stop");
+		} finally {
+			this.#stopPasses--;
+		}
 		if (this.#promptGeneration !== generation || this.#abortInProgress || this.#isDisposed) {
 			this.#resetSessionStopContinuationState();
 			return false;
@@ -8057,7 +8124,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.#resetSessionStopContinuationState();
 			this.emitNotice(
 				"error",
-				`Required work is still pending and the session stopped without completing it (not a success): ${outcome.detail}. Run /obligations to review or cancel.`,
+				`Required work is still pending and the session stopped without completing it (not a success): ${outcome.detail}. Run /obligations to review, recheck or cancel.`,
 				STOP_OBLIGATION_NOTICE_SOURCE,
 			);
 			return false;
@@ -8074,7 +8141,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			if (outcome.kind !== "settled") {
 				this.emitNotice(
 					"error",
-					`Required work is still pending and no further turn can run because the context could not be compacted (not a success). Run /obligations to review or cancel.`,
+					`Required work is still pending and no further turn can run because the context could not be compacted (not a success). Run /obligations to review, recheck or cancel.`,
 					STOP_OBLIGATION_NOTICE_SOURCE,
 				);
 			}
@@ -13235,7 +13302,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			openPlanReview: async () => false,
 			resolveToolApproval: () => false,
 			getPendingToolApprovals: () => [],
-			task: spec => this.task(spec),
+			task: (spec, options) => this.task(spec, options),
 			getContextUsage: () => this.getContextUsage(),
 			getContextBreakdown: () => computeSessionContextBreakdownWithSavings(this),
 			getAsyncJobSnapshot: () => this.getAsyncJobSnapshot(),
@@ -18162,8 +18229,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				assertEphemeralTurnReady();
 				tried.add(formatModelStringWithRouting(route.model));
 				const request = await requestFor(route.model);
-				context = request.context;
-				assertEphemeralTurnReady();
+				context =
+					roundMessages.length === 0
+						? request.context
+						: obfuscateProviderContext(this.#obfuscator, {
+								...request.context,
+								messages: [...request.context.messages, ...roundMessages],
+							});
 				const options = makeOptions(route.model);
 				if (args.tools === false) options.toolChoice = "none";
 				let failure: AssistantMessage | undefined;
@@ -18171,7 +18243,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				try {
 					for (let round = 0; ; round++) {
 						// Rounds read as one reply: what the model wrote before its calls, then after them.
-						if (round > 0 && providerReplyText && !providerReplyText.endsWith("\n\n")) providerReplyText += "\n\n";
+						if (round > 0 && providerReplyText && !providerReplyText.endsWith("\n\n"))
+							providerReplyText += "\n\n";
 						let roundMessage: AssistantMessage | undefined;
 						const source = await this.#sideStreamFn(route.model, context, options);
 						const stream = obfuscateProviderStream(this.#obfuscator, source);
@@ -18192,55 +18265,61 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 											throw error;
 										}
 									}
+								}
+								continue;
+							}
+							if (event.type === "done") {
+								// A well-formed provider "done" event carries `content: AssistantContentBlock[]`,
+								// but a proxy/wrapper (custom extension providers, gateway-wrapped OAuth streams,
+								// see #4323) can hand back a message whose `content` was dropped or replaced with
+								// `undefined`. Downstream `.content.filter` at the sanitize step below would then
+								// crash the recap turn with `TypeError: undefined is not an object (evaluating
+								// 'H.content.filter')`. Normalize to `[]` so the recap surfaces an empty reply
+								// instead of turning a malformed side-channel response into a session-mute crash.
+								const rawContent = Array.isArray(event.message.content) ? event.message.content : [];
+								roundMessage = { ...event.message, content: rawContent };
+								reportUsage(roundMessage);
+								break;
+							}
+							if (event.type === "error") {
+								reportUsage(event.error);
+								failure = event.error;
+								break;
+							}
 						}
-						continue;
-					}
-					if (event.type === "done") {
-						// A well-formed provider "done" event carries `content: AssistantContentBlock[]`,
-						// but a proxy/wrapper (custom extension providers, gateway-wrapped OAuth streams,
-						// see #4323) can hand back a message whose `content` was dropped or replaced with
-						// `undefined`. Downstream `.content.filter` at the sanitize step below would then
-						// crash the recap turn with `TypeError: undefined is not an object (evaluating
-						// 'H.content.filter')`. Normalize to `[]` so the recap surfaces an empty reply
-						// instead of turning a malformed side-channel response into a session-mute crash.
-						const rawContent = Array.isArray(event.message.content) ? event.message.content : [];
-						roundMessage = { ...event.message, content: rawContent };
-						reportUsage(roundMessage);
-						break;
-					}
-					if (event.type === "error") {
-						reportUsage(event.error);
-						throw new Error(event.error.errorMessage || "Ephemeral turn failed");
-					}
-				}
-				assistantMessage = roundMessage;
-				if (!roundMessage || !slate || round > toolRounds) break;
-				const calls = roundMessage.content.filter(block => block.type === "toolCall");
-				// The main loop's rules: a call Cursor already resolved in-stream never runs again, and a reply cut
-				// off by the token limit may carry truncated arguments, so neither starts another round.
-				const resolved = calls.some(block => (block as CursorExecResolvedCarrier)[kCursorExecResolved] === true);
-				const runnableStop = roundMessage.stopReason === "toolUse" || roundMessage.stopReason === "stop";
-				if (calls.length === 0 || resolved || !runnableStop) break;
-				const batch = { batchId: `side:${Snowflake.next()}`, total: calls.length, toolCalls: calls };
-				// Past the budget, one last round answers every call with a refusal so the model replies.
-				const results = await Promise.all(
-					calls.map((call, index) =>
-						round < toolRounds
-							? this.#runSideTool(call, sideTools, route.model, streamAbort, args.signal, {
-									batchId: batch.batchId,
-									index,
-									total: batch.total,
-									toolCalls: batch.toolCalls.map(({ id, name }) => ({ id, name })),
-								})
-							: sideToolResult(call, "The tool budget for this side turn is spent; answer from what you have."),
-					),
-				);
-				roundMessages.push(roundMessage, ...results);
-				assertEphemeralTurnReady();
-				context = obfuscateProviderContext(this.#obfuscator, {
-					...request.context,
-					messages: [...request.context.messages, ...roundMessages],
-				});
+						assistantMessage = roundMessage;
+						if (!roundMessage || !slate || round > toolRounds) break;
+						const calls = roundMessage.content.filter(block => block.type === "toolCall");
+						// The main loop's rules: a call Cursor already resolved in-stream never runs again, and a reply cut
+						// off by the token limit may carry truncated arguments, so neither starts another round.
+						const resolved = calls.some(
+							block => (block as CursorExecResolvedCarrier)[kCursorExecResolved] === true,
+						);
+						const runnableStop = roundMessage.stopReason === "toolUse" || roundMessage.stopReason === "stop";
+						if (calls.length === 0 || resolved || !runnableStop) break;
+						const batch = { batchId: `side:${Snowflake.next()}`, total: calls.length, toolCalls: calls };
+						// Past the budget, one last round answers every call with a refusal so the model replies.
+						const results = await Promise.all(
+							calls.map((call, index) =>
+								round < toolRounds
+									? this.#runSideTool(call, sideTools, route.model, streamAbort, args.signal, {
+											batchId: batch.batchId,
+											index,
+											total: batch.total,
+											toolCalls: batch.toolCalls.map(({ id, name }) => ({ id, name })),
+										})
+									: sideToolResult(
+											call,
+											"The tool budget for this side turn is spent; answer from what you have.",
+										),
+							),
+						);
+						roundMessages.push(roundMessage, ...results);
+						assertEphemeralTurnReady();
+						context = obfuscateProviderContext(this.#obfuscator, {
+							...request.context,
+							messages: [...request.context.messages, ...roundMessages],
+						});
 					}
 				} catch (error) {
 					// A rejected consumer delivery is the caller's failure, not the provider's:

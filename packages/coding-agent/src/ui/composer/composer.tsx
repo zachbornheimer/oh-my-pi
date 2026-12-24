@@ -1309,7 +1309,7 @@ export class Composer {
 				);
 			});
 		}
-		const rich = parts.flatMap((part): RichTextPart[] =>
+		const rich = parts.flatMap((part): readonly RichTextPart[] =>
 			typeof part === "string"
 				? flattenRichText(legacyTextToRichText(part, {
 					imageCount: images.length,
