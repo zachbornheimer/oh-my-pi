@@ -180,7 +180,9 @@ export function requireResolvedSessionStorage(): SessionStorage {
 	if (resolvedStorage) return resolvedStorage;
 	throw new Error(
 		"Session storage is not resolved yet: await resolveSessionStorage() (SESSIONS_DB_URL) before creating a SessionManager, " +
-			"or pass a storage explicitly. Local-only session transcripts are a defect.",
+			"or pass a storage explicitly. Local-only session transcripts are a defect. " +
+			`Under \`bun test\` the store comes from the preload in packages/coding-agent/bunfig.toml, which Bun reads only from the process cwd (currently ${process.cwd()}): ` +
+			"run the suite from packages/coding-agent (cd packages/coding-agent && bun test <file>).",
 	);
 }
 
