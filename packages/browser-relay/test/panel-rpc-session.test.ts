@@ -243,6 +243,17 @@ it("publishes method-specific compaction progress and still surfaces failures", 
 	]);
 });
 
+it("replaces keyed recovery notices and retracts them without a blank toast", async () => {
+	const { worker, snap } = await attached();
+	const keyed = (persistentKey: string, message: string) =>
+		worker.line("notice", { level: "warning", message, source: "auth", persistentKey });
+	keyed("alice", "Alice needs /login");
+	keyed("bob", "Bob needs /login");
+	keyed("alice", "Alice still needs /login");
+	keyed("bob", "");
+	worker.line("notice", { level: "info", message: "ordinary" });
+	expect(snap().notices.map(notice => notice.message)).toEqual(["Alice still needs /login", "ordinary"]);
+});
 it("detaches without publishing more snapshots or stopping the process", async () => {
 	const { worker, session, snap } = await attached();
 	let published = 0;
