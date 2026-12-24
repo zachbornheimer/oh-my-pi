@@ -132,7 +132,9 @@ it("agent:// path extraction prefers the <id>.json sidecar over the markdown bod
 
 	// A corrupt sidecar falls back to <id>.md instead of surfacing its own parse error.
 	await Bun.write(path.join(rootArtifactsDir, "Worker.json"), "{not json");
-	await expect(handler.resolve(new URL("agent://Worker/count") as never)).rejects.toThrow(/Worker is not valid JSON/);
+	await expect(handler.resolve(new URL("agent://Worker/count") as never)).rejects.toThrow(
+		/Worker\/count is not a field of agent:\/\/Worker/,
+	);
 });
 
 it("agent:// marks a published output as the previous run while the agent streams a newer turn", async () => {
