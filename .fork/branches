@@ -38,7 +38,6 @@ relay/zys-13460-fc760cf691
 feat/omp-copy-session-id
 fix/zys-13463-watched-output
 fix/manual-role-family-chain
-local/obligations-view
 
 fix/role-switch-assertion
 feat/required-assistant-rewrite
