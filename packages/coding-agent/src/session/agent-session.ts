@@ -9852,6 +9852,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	get preferredModel(): PreferredModel | undefined {
 		return this.#recovery.preferredModel;
 	}
+
+	/** Selector the active retry fallback replaced, when one is armed. */
+	get activeRetryFallbackOriginalSelector(): string | undefined {
+		return this.#recovery.activeRetryFallbackOriginalSelector;
+	}
+
 	/** Install the interactive decision surface for reserve-triggered model changes; it waits for the user mid-turn. */
 	setUsageFallbackConfirmer(confirmer: UsageFallbackConfirmer | undefined): void {
 		this.#usageFallbackConfirmer = confirmer
