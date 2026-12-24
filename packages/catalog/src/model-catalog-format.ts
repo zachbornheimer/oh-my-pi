@@ -16,6 +16,11 @@ type CompatDelta = [number[], EncodedValue];
 type ModelRow = [string, EncodedValue, CompatDelta?];
 type ProviderRow = [string, EncodedValue, ModelRow[]];
 
+interface ProviderHash {
+	provider: string;
+	hash: string;
+}
+
 interface CatalogData {
 	version: 1;
 	keys: string[];
@@ -24,7 +29,7 @@ interface CatalogData {
 	compat: [string, EncodedValue][];
 	providers: ProviderRow[];
 	/** Digest of each decoded slice in runtime row/property order, not encoder input order. */
-	providerHashes?: Record<string, string>;
+	providerHashes?: ProviderHash[];
 }
 
 /**
@@ -191,12 +196,14 @@ export function encodeModelCatalog(models: Record<string, Record<string, Model<A
 	}
 	const data: CatalogData = { version: 1, keys, booleanShapes, nodes, compat, providers };
 	const catalog = openModelCatalog(data);
-	const hashes: Record<string, string> = Object.create(null);
+	const hashes: ProviderHash[] = [];
 	for (const [provider] of providers) {
 		const rows = Object.values(getCatalogProvider(catalog, provider)!);
 		// A legacy row missing identity is classified on first use; only bake
 		// identities for slices the runtime consumes without changing any row.
-		if (rows.every(row => row.identity != null)) hashes[provider] = Bun.hash(JSON.stringify(rows)).toString(36);
+		if (rows.every(row => row.identity != null)) {
+			hashes.push({ provider, hash: Bun.hash(JSON.stringify(rows)).toString(36) });
+		}
 	}
 	return JSON.stringify({ ...data, providerHashes: hashes } satisfies CatalogData);
 }
