@@ -56,8 +56,8 @@ describe("task review findings and agents", () => {
 		for (const name of ["task", "sonic", "reviewer"]) {
 			expect(isReadOnlyAgent(agents.find(agent => agent.name === name)!)).toBe(false);
 		}
-		expect(isReadOnlyAgent({ ...scout, tools: ["read", "grep", "wait", "yield"] })).toBe(true);
-		expect(isReadOnlyAgent({ ...scout, tools: ["read", "grep", "wait", "bash"] })).toBe(false);
+		expect(isReadOnlyAgent({ ...scout, tools: ["read", "find", "wait", "yield"] })).toBe(true);
+		expect(isReadOnlyAgent({ ...scout, tools: ["read", "find", "wait", "bash"] })).toBe(false);
 	});
 
 	// Only the sync path re-discovers agents (async uses the create-time snapshot and returns a job stub),
