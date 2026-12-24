@@ -87,3 +87,4 @@ style/format-upstream-drift
 fix/ask-dialog-test-import
 fix/paste-remote-path-and-screenshot-text
 fix/empty-resume-selector
+fix/session-peer-writer-merge
