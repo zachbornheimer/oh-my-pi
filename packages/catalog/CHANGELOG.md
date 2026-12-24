@@ -11,6 +11,8 @@
 ### Changed
 
 - Changed the default OpenAI API model from GPT-5.5 to GPT-6.1 Sol. With both an OpenAI API key and a ChatGPT sign-in, omp now starts on the ChatGPT subscription instead of the paid API.
+- Added Verda Inference provider: `/login verda` or `VERDA_INFERENCE_API_KEY`, with Kimi K3.1 Pro and DeepSeek V4.1 Flash 1017 ([#19496](https://github.com/can1357/oh-my-pi/pull/19496) by [@EzgiTastan](https://github.com/EzgiTastan))
+- Added `sort` (`price`, `throughput` or `latency`) to the `OpenRouterRouting` type.
 
 ### Fixed
 
