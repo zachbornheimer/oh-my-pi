@@ -358,7 +358,7 @@ function routedCall(host: HostAudioDevices, history: AgentMessage[] = [], remote
 				emit = listener;
 				return () => {};
 			},
-			sendCustomMessage: async () => {},
+			inject: async () => {},
 		} as unknown as LiveSessionControllerOptions["session"],
 		extractAssistantText: message => message.content.map(block => (block.type === "text" ? block.text : "")).join(""),
 		remoteAudio: remoteAudio ?? remote,

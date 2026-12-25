@@ -139,6 +139,7 @@ import {
 	TAN_RESULT_MESSAGE_TYPE,
 } from "../session/transcript/messages";
 import type { CompactMode, ShakeMode } from "../session/compaction";
+import type { BtwShareSelection } from "../session/btw-share";
 import type { ForeignSessionSource } from "../session/foreign-session-store";
 import { HistoryStorage } from "../session/history-storage";
 import { syncTextPrediction, textPredictionBackend } from "../predict/client";
@@ -8329,6 +8330,10 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	handleBtwCommand(question: string, images?: ImageContent[], title?: string): Promise<boolean> {
 		return this.#btwController.start(question, images, title);
+	}
+
+	handleBtwShareCommand(selection: BtwShareSelection): Promise<boolean> {
+		return this.#btwController.share(selection);
 	}
 
 	handleTanCommand(work: string, images?: ImageContent[]): Promise<boolean> {
