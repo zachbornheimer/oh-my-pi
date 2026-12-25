@@ -11,14 +11,14 @@ export const FOREGROUND_WINDOW_MS = 60_000;
 /**
  * How long a tool foreground-waits before backgrounding. Bounded by the call's
  * own timeout minus a small buffer so a promoted command retains time to run. `0` means background immediately.
- * A call whose declared timeout outlasts the foreground window (or disables its deadline) is expected to run
+ * A call whose positive declared timeout outlasts the foreground window is expected to run
  * long, so it backgrounds at once instead of holding the turn for the whole window.
  */
-export function resolveAutoBackgroundWaitMs(timeoutMs: number | undefined, explicitTimeout = false): number {
-	if (explicitTimeout && (timeoutMs === undefined || timeoutMs > FOREGROUND_WINDOW_MS)) return 0;
-	if (timeoutMs === undefined) return FOREGROUND_WINDOW_MS;
-	const timeoutBufferMs = 1_000;
-	return Math.max(0, Math.min(FOREGROUND_WINDOW_MS, timeoutMs - timeoutBufferMs));
+export function resolveAutoBackgroundWaitMs(timeoutMs: number | undefined, explicitLongTimeout = false): number {
+  if (explicitLongTimeout) return 0;
+  if (timeoutMs === undefined) return FOREGROUND_WINDOW_MS;
+  const timeoutBufferMs = 1_000;
+  return Math.max(0, Math.min(FOREGROUND_WINDOW_MS, timeoutMs - timeoutBufferMs));
 }
 
 /** Non-settled outcomes of {@link raceJobSettlement}. */
@@ -33,48 +33,49 @@ export type JobWaitInterrupt = { kind: "elapsed" } | { kind: "immediate" } | { k
  * no threshold, only settlement, abort or steering end the wait.
  */
 export async function raceJobSettlement<C>(
-	completion: Promise<C>,
-	thresholdMs: number | undefined,
-	signal?: AbortSignal,
-	steeringSignal?: AbortSignal,
+  completion: Promise<C>,
+  thresholdMs: number | undefined,
+  signal?: AbortSignal,
+  steeringSignal?: AbortSignal,
 ): Promise<C | JobWaitInterrupt> {
-	if (signal?.aborted) {
-		return { kind: "aborted" };
-	}
-	if (steeringSignal?.aborted) {
-		return { kind: "steer" };
-	}
+  if (signal?.aborted) {
+    return { kind: "aborted" };
+  }
+  if (steeringSignal?.aborted) {
+    return { kind: "steer" };
+  }
 
-	if (thresholdMs === 0) return { kind: "immediate" };
+  if (thresholdMs === 0) return { kind: "immediate" };
 
-	// Cancellable threshold: a bare Bun.sleep(thresholdMs) leaves a live, ref'd
-	// timer for the full threshold after the job finishes (or abort/steer) wins
-	// the race first — delaying SDK/headless shutdown and accumulating timers
-	// under fast completion rates. Settle a withResolvers promise from
-	// setTimeout so the finally can clear it regardless of which waiter wins.
-	const { promise: thresholdPromise, resolve: resolveThreshold } = Promise.withResolvers<{ kind: "elapsed" }>();
-	const thresholdTimer =
-		thresholdMs === undefined ? undefined : setTimeout(() => resolveThreshold({ kind: "elapsed" }), thresholdMs);
-	const waiters: Array<Promise<C | JobWaitInterrupt>> = [completion];
-	if (thresholdTimer) waiters.push(thresholdPromise);
+  // Cancellable threshold: a bare Bun.sleep(thresholdMs) leaves a live, ref'd
+  // timer for the full threshold after the job finishes (or abort/steer) wins
+  // the race first — delaying SDK/headless shutdown and accumulating timers
+  // under fast completion rates. Settle a withResolvers promise from
+  // setTimeout so the finally can clear it regardless of which waiter wins.
+  const { promise: thresholdPromise, resolve: resolveThreshold } = Promise.withResolvers<{ kind: "elapsed" }>();
+  const thresholdTimer = thresholdMs === undefined
+    ? undefined
+    : setTimeout(() => resolveThreshold({ kind: "elapsed" }), thresholdMs);
+  const waiters: Array<Promise<C | JobWaitInterrupt>> = [completion];
+  if (thresholdTimer) waiters.push(thresholdPromise);
 
-	const { promise: abortedPromise, resolve: resolveAborted } = Promise.withResolvers<{ kind: "aborted" }>();
-	const onAbort = () => resolveAborted({ kind: "aborted" });
-	const { promise: steerPromise, resolve: resolveSteer } = Promise.withResolvers<{ kind: "steer" }>();
-	const onSteer = () => resolveSteer({ kind: "steer" });
-	if (signal) {
-		signal.addEventListener("abort", onAbort, { once: true });
-		waiters.push(abortedPromise);
-	}
-	if (steeringSignal) {
-		steeringSignal.addEventListener("abort", onSteer, { once: true });
-		waiters.push(steerPromise);
-	}
-	try {
-		return await Promise.race(waiters);
-	} finally {
-		clearTimeout(thresholdTimer);
-		signal?.removeEventListener("abort", onAbort);
-		steeringSignal?.removeEventListener("abort", onSteer);
-	}
+  const { promise: abortedPromise, resolve: resolveAborted } = Promise.withResolvers<{ kind: "aborted" }>();
+  const onAbort = () => resolveAborted({ kind: "aborted" });
+  const { promise: steerPromise, resolve: resolveSteer } = Promise.withResolvers<{ kind: "steer" }>();
+  const onSteer = () => resolveSteer({ kind: "steer" });
+  if (signal) {
+    signal.addEventListener("abort", onAbort, { once: true });
+    waiters.push(abortedPromise);
+  }
+  if (steeringSignal) {
+    steeringSignal.addEventListener("abort", onSteer, { once: true });
+    waiters.push(steerPromise);
+  }
+  try {
+    return await Promise.race(waiters);
+  } finally {
+    clearTimeout(thresholdTimer);
+    signal?.removeEventListener("abort", onAbort);
+    steeringSignal?.removeEventListener("abort", onSteer);
+  }
 }
