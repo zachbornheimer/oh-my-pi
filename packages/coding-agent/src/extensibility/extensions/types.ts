@@ -116,6 +116,7 @@ import type { EphemeralTurnOptions, EphemeralTurnResult } from "../../session/ag
 import type { CompactMode, ShakeMode, ShakeResult } from "../../session/compaction";
 import type { SessionGoalsProvider } from "../../session/host-events";
 import type { ExtensionShakeOptions, ShakeOptions } from "../../session/extension-shake";
+import type { SessionInterjection, StartupInjection } from "../../session/interjection";
 import type { CustomMessagePayload } from "../../session/messages";
 import type { ReadonlySessionManager, SessionManager } from "../../session/session-manager";
 import type { BashToolInput, GlobToolInput, GrepToolInput, ReadToolInput, WriteToolInput } from "../../tools";
@@ -2681,6 +2682,14 @@ export interface ExtensionAPI {
 		message: CustomMessagePayload<T>,
 		options?: { triggerTurn?: boolean; deliverAs?: "steer" | "followUp" | "nextTurn" | "aside" },
 	): void;
+
+	/**
+	 * Visible, agent-attributed guidance by default. Return the `beforeAgentStart` form as
+	 * `message` from a before_agent_start hook to stage it with the current prompt. Other
+	 * channels deliver immediately through the host's normal turn and queue tracking.
+	 */
+	inject<T = unknown>(interjection: StartupInjection<T>): CustomMessagePayload<T>;
+	inject<T = unknown>(interjection: SessionInterjection<T>): void;
 
 	/** Send a user prompt: idle starts a turn; streaming queues as steer unless deliverAs is set.
 	 *  `deliverAs: "aside"` injects at the next step boundary without interrupting the in-flight tool

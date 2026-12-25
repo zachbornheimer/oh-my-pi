@@ -56,11 +56,11 @@ function setup(rules: Rule[], judge: Judge) {
 		sessionManager: { getCwd: () => "/work", appendTtsrInjection: vi.fn() } as unknown as SessionManager,
 		settings: {} as Settings,
 		emitSessionEvent: async () => {},
-		schedulePostPromptTask: vi.fn(),
 		scheduleAgentContinue: vi.fn(),
 		promptGeneration: () => 0,
 		ruleJudge: () => judge,
 		deliverRuleWarning: async (content: string, rules: string[]) => void warnings.push({ content, rules }),
+		deliverRuleInterjection: () => {},
 		sessionGeneration: () => generation,
 	} satisfies TtsrCoordinatorHost;
 	return { coordinator: new TtsrCoordinator(host, manager), abort, warnings, replaceSession: () => generation++ };

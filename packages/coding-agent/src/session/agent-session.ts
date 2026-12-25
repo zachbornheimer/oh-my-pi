@@ -35,6 +35,7 @@ import {
 	type AgentToolResult,
 	type AgentTurnEndContext,
 	type AsideMessage,
+	ASIDE_MESSAGE_DISCARD,
 	type BeforeToolCallContext,
 	type BeforeToolCallResult,
 	extractIntent,
@@ -198,6 +199,7 @@ import {
 	sessionModelDiscoveryProviders,
 	withUpstreamPinOf,
 } from "../config/model-resolver";
+import { interjectionToCustomMessage, type SessionInterjection } from "./interjection";
 import { expandPromptTemplate, type PromptTemplate } from "../config/prompt-templates";
 import {
 	type FastServiceTier,
@@ -3696,11 +3698,23 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			sessionManager: this.sessionManager,
 			settings: this.settings,
 			emitSessionEvent: event => this.#emitSessionEvent(event),
-			schedulePostPromptTask: (task, options) => this.#schedulePostPromptTask(task, options),
 			scheduleAgentContinue: options => this.#scheduleAgentContinue(options),
 			promptGeneration: () => this.#promptGeneration,
 			ruleJudge: () => this.ruleJudge(),
 			deliverRuleWarning: (content, ruleNames) => this.#deliverRuleWarning(content, ruleNames),
+			deliverRuleInterjection: (message, deliverAs) => {
+				if (message.role !== "custom") return;
+				this.inject(
+					{
+						prompt: message.content,
+						customType: message.customType,
+						display: false,
+						details: message.details,
+						deliverAs,
+					},
+					() => this.#ttsr.releaseDeferredReservationFromDetails(message.details),
+				);
+			},
 			sessionGeneration: () => this.#sessionGeneration,
 		};
 		this.#ttsr = new TtsrCoordinator(ttsrHost, config.ttsrManager);
@@ -3889,15 +3903,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				}
 			},
 			sendHiddenMessage: async message => {
-				await this.sendCustomMessage(
-					{
-						customType: message.customType,
-						content: message.content,
-						display: false,
-						attribution: "agent",
-					},
-					{ deliverAs: message.deliverAs },
-				);
+				await this.inject({
+					customType: message.customType,
+					prompt: message.content,
+					display: false,
+					deliverAs: message.deliverAs,
+				});
 			},
 		});
 		this.#cancelExitRecorder = postmortem.register(`agent-session:${this.sessionManager.getSessionId()}`, reason => {
@@ -5551,10 +5562,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 */
 	async #deliverRuleWarning(content: string, ruleNames: string[]): Promise<void> {
 		if (this.#isDisposed) return;
-		await this.sendCustomMessage(
-			{ customType: "ttsr-injection", content, display: false, details: { rules: ruleNames }, attribution: "agent" },
-			{ deliverAs: "aside" },
-		);
+		await this.inject({
+			customType: "ttsr-injection",
+			deliverAs: "aside",
+			display: false,
+			prompt: content,
+			details: { rules: ruleNames },
+		});
 	}
 
 	async #formatAsyncResultForFollowUp(result: string, meta?: OutputMeta): Promise<string> {
@@ -6565,8 +6579,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			}
 		}
 		// Stamp suppression before emitting or persisting so live and replayed aborts agree.
-		// The one-shot plan flag applies only to this aborted message_end; TTSR's
-		// abortPending remains set until its deferred retry.
+		// The one-shot plan flag applies only to this aborted message_end. TTSR matches
+		// interject and do not abort, so they never stamp a silent abort here.
 		if (
 			event.type === "message_end" &&
 			event.message.role === "assistant" &&
@@ -6580,16 +6594,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			} else if (this.#pendingAbortErrorId) {
 				message.errorId = this.#pendingAbortErrorId;
 				this.#pendingAbortErrorId = undefined;
-			} else if (this.#ttsr.abortPending) {
-				// A TTSR rule interruption is control flow, not a failure: the turn
-				// re-runs and the injection surfaces via `TtsrNotificationComponent`.
-				// Suppress the abort line while keeping the rule reason on the
-				// message for transcript/debug (the structural flag drives
-				// suppression, not the text).
-				message.errorId = AIError.create(AIError.Flag.SilentAbort);
 			}
 		}
-
 		const interruptedThinkingMessage =
 			event.type === "message_end" && event.message.role === "assistant"
 				? this.#demoteInterruptedThinkingOnUserInterrupt(event.message as AssistantMessage)
@@ -6703,6 +6709,15 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				? this.#queueMessageEndPersistence(event.message, eventPromptGeneration)
 				: undefined;
 
+		// TTSR observes stream deltas and finalizes prose interjections synchronously,
+		// before this handler awaits delivery/persistence and before tool execution.
+		void this.#ttsr.checkMessageUpdate(event).catch(error => {
+			logger.warn("Failed to process TTSR stream update", { error: String(error) });
+		});
+		if (event.type === "message_end" && event.message.role === "assistant") {
+			this.#ttsr.onAssistantMessageEnd(event.message as AssistantMessage);
+		}
+
 		if (event.type !== "agent_end") {
 			try {
 				await this.#emitSessionEvent(event);
@@ -6755,8 +6770,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 		if (event.type === "tool_stream_update") this.#streamingEditGuard.maybeAbort(event);
 
-		if (await this.#ttsr.checkMessageUpdate(event)) return;
-
 		// Handle session persistence
 		if (event.type === "message_end") {
 			await messageEndPersistence;
@@ -6792,7 +6805,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					);
 				}
 				await this.#settleServiceTier(assistantMsg);
-				this.#ttsr.onAssistantMessageEnd(assistantMsg);
 				const speculativeHandoff = this.#maintenance.speculationCompletion("handoff");
 				// Empty and thinking-only stops still need recovery while the handoff runs.
 				// Preserve the existing settle path for completed server-tool output.
@@ -6858,22 +6870,20 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 						"Fix the todo payload and call todo again before continuing.",
 						"</system-reminder>",
 					].join("\n");
-					await this.sendCustomMessage(
-						{
-							customType: "todo-error-reminder",
-							content: reminderText,
-							display: false,
-							details: {
-								toolName,
-								errorText: failureReason,
-								attemptedArgs,
-								attemptedOp:
-									(details && stringProperty(details, "op")) ??
-									(attemptedArgs && stringProperty(attemptedArgs, "op")),
-							},
+					await this.inject({
+						customType: "todo-error-reminder",
+						display: false,
+						prompt: reminderText,
+						deliverAs: "nextTurn",
+						details: {
+							toolName,
+							errorText: failureReason,
+							attemptedArgs,
+							attemptedOp:
+								(details && stringProperty(details, "op")) ??
+								(attemptedArgs && stringProperty(attemptedArgs, "op")),
 						},
-						{ deliverAs: "nextTurn" },
-					);
+					});
 				}
 				if (semanticResult?.toolName === "checkpoint") {
 					// Backfill the checkpoint entry id now that the toolResult entry is
@@ -6918,9 +6928,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			}
 			const settledMessages = event.messages;
 			const activeMessages = this.agent.state.messages;
-			// TTSR retry work runs concurrently and clears the live flag before
-			// maintenance can emit agent_end, so preserve the state at settle entry.
-			const ttsrAbortPendingAtAgentEnd = this.#ttsr.abortPending;
 			const endLoop = (options?: LoopEndOptions) => this.#endLoop(event, activeMessages, loopEpoch, options);
 			await this.#goalRuntime.onAgentEnd({ currentUsage: () => this.#goalUsage() });
 			const fallbackAssistant = settledMessages.findLast(
@@ -7140,14 +7147,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				}
 			}
 
-			// A deliberate abort should settle the current turn, not trigger queued
-			// continuations — except TTSR self-repair, which already scheduled a
-			// hidden retry while #ttsrAbortPending is still true.
+			// A deliberate abort settles the current turn. TTSR matches interject
+			// and do not abort, so they never keep this loop open.
 			if (msg.stopReason === "aborted") {
 				this.#recovery.resolveRetry();
 				this.#recovery.resetPreciseCorrectionCount();
 				this.#resetSessionStopContinuationState();
-				endLoop(ttsrAbortPendingAtAgentEnd ? { continuing: true } : undefined);
+				endLoop();
 				return;
 			}
 			const requestBodyTimeoutRecovery = await this.#recovery.handleResponsesRequestBodyReadTimeout(msg);
@@ -11543,15 +11549,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	async sendPlanModeContext(options?: { deliverAs?: "steer" | "followUp" | "nextTurn" | "aside" }): Promise<void> {
 		const message = await this.#buildPlanModeMessage();
 		if (!message) return;
-		await this.sendCustomMessage(
-			{
-				customType: message.customType,
-				content: message.content,
-				display: message.display,
-				details: message.details,
-			},
-			options ? { deliverAs: options.deliverAs } : undefined,
-		);
+		await this.inject({
+			customType: message.customType,
+			prompt: message.content,
+			display: message.display,
+			details: message.details,
+			deliverAs: options?.deliverAs,
+		});
 	}
 
 	async sendGoalModeContext(options?: { deliverAs?: "steer" | "followUp" | "nextTurn" | "aside" }): Promise<void> {
@@ -11568,16 +11572,14 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		options: { deliverAs?: "steer" | "followUp" | "nextTurn" | "aside" } | undefined,
 	): Promise<void> {
 		if (!message) return;
-		await this.sendCustomMessage(
-			{
-				customType: message.customType,
-				content: message.content,
-				display: message.display,
-				details: message.details,
-				attribution: message.attribution,
-			},
-			options ? { deliverAs: options.deliverAs } : undefined,
-		);
+		await this.inject({
+			customType: message.customType,
+			prompt: message.content,
+			display: message.display,
+			details: message.details,
+			attribution: message.attribution,
+			deliverAs: options?.deliverAs,
+		});
 	}
 
 	resolveRoleModel(role: string): Model | undefined {
@@ -14610,7 +14612,37 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			acceptTerminalEmptyStop?: boolean;
 		},
 	): Promise<boolean> {
-		return this.#admitSubmission(() => this.#sendCustomMessage(message, options));
+		const { content, ...payload } = normalizeCustomMessagePayload<T>(message);
+		return this.inject({ ...payload, prompt: content, ...options });
+	}
+
+	/** Inject a message without turning harness guidance into a user prompt. */
+	inject<T = unknown>(
+		input: SessionInterjection<T> & { acceptTerminalEmptyStop?: boolean },
+		onDiscard?: () => void,
+	): Promise<boolean> {
+		const { message, options } = interjectionToCustomMessage(input);
+		// Stream rules must enter the queue before the message_end listener yields. A dropped
+		// aside releases its repeat reservation; only persisted delivery commits it.
+		if (onDiscard) {
+			if (this.#isDisposed) onDiscard();
+			else {
+				const row: CustomMessage<T> = { ...message, role: "custom", timestamp: Date.now() };
+				if (options.deliverAs === "followUp") this.agent.followUp(row);
+				else {
+					Object.defineProperty(row, ASIDE_MESSAGE_DISCARD, { value: onDiscard });
+					this.#irc.queueAside([row]);
+					this.#resumeStrandedIrcAsides();
+				}
+			}
+			return Promise.resolve(false);
+		}
+		return this.#admitSubmission(() =>
+			this.#sendCustomMessage(
+				message,
+				input.acceptTerminalEmptyStop ? { ...options, acceptTerminalEmptyStop: true } : options,
+			),
+		);
 	}
 
 	/** Append a custom message to the agent context and persist it as a session entry. */
@@ -16011,7 +16043,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			// Abort can put claimed input back on the queues. Drop it after settlement,
 			// while nothing can start a continuation, and invalidate deliveries still in preparation.
 			this.#sessionGeneration++;
-			this.#irc.clearPending();
+			this.#releaseTtsrReservations(this.#irc.clearPending().asides);
 			this.#pendingNextTurnMessages = [];
 			this.#scheduledHiddenNextTurnGeneration = undefined;
 			this.#releaseQueuedTtsrReservations();
@@ -16382,7 +16414,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			// the first ordinary prompt's IrcBridge.flushPending(). Bump #sessionGeneration in
 			// the same breath so an aside-queueing call still awaiting normalization for the
 			// outgoing session also drops its record instead of landing in this new one.
-			this.#irc.clearPending();
+			this.#releaseTtsrReservations(this.#irc.clearPending().asides);
 			this.#sessionGeneration++;
 			this.#scheduledHiddenNextTurnGeneration = undefined;
 			this.#queuedMessageDrainBlocked = false;
@@ -17178,14 +17210,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				message => message.role === "custom" && message.customType === "skillful-notice",
 			);
 			if (hasReadableSkills && !alreadyAnnounced) {
-				await this.sendCustomMessage(
-					{
-						customType: "skillful-notice",
-						content: prompt.render(skillfulNoticePrompt, { skills: renderedSkills }),
-						display: false,
-					},
-					{ deliverAs: "nextTurn" },
-				);
+				await this.inject({
+					customType: "skillful-notice",
+					display: false,
+					prompt: prompt.render(skillfulNoticePrompt, { skills: renderedSkills }),
+					deliverAs: "nextTurn",
+				});
 			}
 		}
 	}
@@ -19244,6 +19274,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			// so the snapshotted old queues can no longer be restored.
 			this.#releaseTtsrReservations(previousSteeringMessages);
 			this.#releaseTtsrReservations(previousFollowUpMessages);
+			this.#releaseTtsrReservations(previousIrcPending.asides);
 			this.#releaseHeldQueuedMessages([...previousSteeringMessages, ...previousFollowUpMessages]);
 			if (previousSessionState.sessionId !== this.sessionManager.getSessionId()) {
 				this.#notifySessionChangeCallbacks();

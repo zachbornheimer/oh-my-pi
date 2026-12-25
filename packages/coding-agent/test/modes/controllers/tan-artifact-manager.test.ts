@@ -56,7 +56,7 @@ async function dispatchTan() {
 		getAgentId: () => undefined,
 		messages: [] as AgentMessage[],
 		generateTitle: async () => null,
-		sendCustomMessage: async () => {},
+		inject: async () => {},
 	};
 	const ctx = {
 		session,

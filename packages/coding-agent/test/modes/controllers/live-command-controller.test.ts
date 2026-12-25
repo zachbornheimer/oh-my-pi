@@ -331,8 +331,8 @@ describe("LiveSessionController with a caller-owned peer", () => {
 					emit = listener;
 					return () => {};
 				},
-				sendCustomMessage: async (message: { content: string }) => {
-					delegated.push(message.content);
+				inject: async (message: { prompt: string }) => {
+					delegated.push(message.prompt);
 				},
 			} as unknown as LiveSessionControllerOptions["session"],
 			extractAssistantText: message =>
