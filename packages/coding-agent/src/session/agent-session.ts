@@ -3663,6 +3663,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			autoApprove: config.autoApprove,
 			toolRegistry: config.toolRegistry,
 			createVibeTools: config.createVibeTools,
+			createSchemaYieldTool: config.createSchemaYieldTool,
 			createThinkTool: config.createThinkTool,
 			createVideoReadTool: config.createVideoReadTool,
 			builtInToolNames: config.builtInToolNames,
@@ -4573,6 +4574,33 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	/** Clear stale non-forcing pending preview invokers after a resolve dispatch proves none can run. */
 	clearPendingInvokers(): void {
 		this.#toolChoiceQueue.clearPendingInvokers();
+	}
+
+	/** Installs the `yield` tool of one `/schema` turn; the returned function removes it. */
+	installSchemaYield(schema: unknown): Promise<() => Promise<void>> {
+		return this.#tools.installSchemaYield(schema);
+	}
+
+	/**
+	 * Keep queued follow-ups waiting while a command owns the next turns; steering still reaches them.
+	 * The returned function releases them.
+	 */
+	holdFollowUps(): () => void {
+		const release = this.agent.holdFollowUps();
+		return () => {
+			release();
+			this.#scheduleIdleQueueDrain();
+		};
+	}
+
+	/**
+	 * A signal that aborts when the session does (Esc, `/new`, `/resume`, `/compact`), for a command
+	 * that spans several turns. `close` it when the command ends.
+	 */
+	openCommandAbortScope(): { signal: AbortSignal; close(): void } {
+		const controller = new AbortController();
+		this.#commandAbortControllers.add(controller);
+		return { signal: controller.signal, close: () => void this.#commandAbortControllers.delete(controller) };
 	}
 
 	/**
@@ -14261,7 +14289,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// A deliberate user interrupt holds follow-ups until explicit input resumes the
 		// session. A queued steer may still wake it; the drain starts with queued input
 		// regardless of the existing context tail.
-		return this.agent.peekSteeringQueue().length > 0 || !this.#advisors.autoResumeSuppressed;
+		return (
+			this.agent.peekSteeringQueue().length > 0 ||
+			(!this.agent.followUpsHeld && !this.#advisors.autoResumeSuppressed)
+		);
 	}
 
 	queueDeferredMessage(message: CustomMessage): void {

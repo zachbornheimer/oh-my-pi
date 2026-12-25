@@ -7,6 +7,8 @@ import { VibeSessionRegistry } from "../vibe/runtime";
 import { clearSubmittedText } from "./helpers/draft";
 import { shutdownHandlerTui } from "./builtin-lifecycle";
 import { commandConsumed, usage } from "./helpers/parse";
+import { refuseImages } from "./helpers/draft";
+import { prepareSchemaCommand } from "./helpers/schema";
 import type { SlashCommandSpec } from "./types";
 import { agentPauseGate } from "@oh-my-pi/pi-agent-core";
 import { signal } from "@oh-my-pi/pi-tui";
@@ -140,6 +142,42 @@ export const BUILTIN_CONTROL_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 
 			// If a prompt was provided, pass it through as input
 			if (prompt) return { prompt };
+		},
+	},
+	{
+		name: "schema",
+		icon: "hammer",
+		description: "Run a prompt whose answer must validate against a JSON Schema or JTD schema",
+		inlineHint: "<schema-file | inline-json> <prompt>",
+		allowArgs: true,
+		// Text hosts settle a client's prompt on the first idle, which can precede the schema turn or fall
+		// between its reminders and lose the result: refuse, rather than send the words to the model.
+		handle: (_command, runtime) =>
+			usage("/schema runs in the interactive TUI; a headless run uses --schema <file | inline-json>.", runtime),
+		handleTui: async (command, runtime) => {
+			const { ctx } = runtime;
+			const session = ctx.session;
+			if (refuseImages(command, runtime)) return;
+			clearSubmittedText(runtime);
+			const prepared = await prepareSchemaCommand(command.args, session, session.sessionManager.getCwd());
+			if ("error" in prepared) {
+				ctx.showError(prepared.error);
+				return;
+			}
+			// Not awaited: the turn streams like any other and the composer stays usable (Esc, steering).
+			void prepared.run().then(async result => {
+				if (!result.ok) {
+					ctx.showError(`/schema failed: ${result.error}`);
+					return;
+				}
+				await session.sendCustomMessage({
+					customType: "schema-result",
+					content: `\`\`\`json\n${JSON.stringify(result.data, null, 2)}\n\`\`\``,
+					display: true,
+					attribution: "agent",
+					excludeFromContext: true,
+				});
+			});
 		},
 	},
 	{

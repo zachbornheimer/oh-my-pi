@@ -471,6 +471,7 @@ export class Agent {
 	#queuedMessageGrouping?: (previous: AgentMessage, next: AgentMessage) => boolean;
 
 	#steeringMode: "all" | "one-at-a-time";
+	#followUpHolds = 0;
 	#followUpMode: "all" | "one-at-a-time";
 	#interruptMode: "immediate" | "wait";
 	#sessionId?: string;
@@ -1309,6 +1310,7 @@ export class Agent {
 	async #dequeueAfterHooks(queue: QueuedMessageQueue, signal: AbortSignal): Promise<AgentMessage[]> {
 		const pending = queue === "steering" ? this.#steeringQueue : this.#followUpQueue;
 		if (signal.aborted || pending.length === 0) return [];
+		if (queue === "followUp" && this.#followUpHolds > 0) return [];
 		const laps = new Laps();
 		await this.#runBeforeQueuedMessageDequeueHooks(signal);
 		laps.lap("hooksMs");
@@ -1620,6 +1622,20 @@ export class Agent {
 		return this.#steeringMode;
 	}
 
+	/** Leave queued follow-ups undelivered until the returned function is called. Holds nest. */
+	holdFollowUps(): () => void {
+		this.#followUpHolds++;
+		let held = true;
+		return () => {
+			if (!held) return;
+			held = false;
+			this.#followUpHolds--;
+		};
+	}
+
+	get followUpsHeld(): boolean {
+		return this.#followUpHolds > 0;
+	}
 	setFollowUpMode(mode: "all" | "one-at-a-time") {
 		this.#followUpMode = mode;
 	}
@@ -2075,7 +2091,8 @@ export class Agent {
 			throw new AgentBusyError();
 		}
 
-		const model = this.requireModel();
+		// Throws when no model is set.
+		this.requireModel();
 
 		let msgs: AgentMessage[];
 		let promptOptions: AgentPromptOptions | undefined;
