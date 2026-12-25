@@ -1987,15 +1987,15 @@ export async function runRootCommand(
 		// Before session resolution, so a usage error leaves no forked/imported transcript behind.
 		validateGoalLaunch(parsedArgs, isInteractive);
 		validateRestoreLaunch(parsedArgs, isInteractive);
-			// Built-in schema flags are judged on the startup parse, as --goal and --restore are, so a bad schema exits
-			// before --fork or an import writes anything. An extension that registers the flag owns it: once extensions
-			// load, that takes the run out of schema mode (or, for the mode flag alone, back to the default mode).
-			const outputSchema = await resolveOutputSchema(parsedArgs, isInteractive, isProtocolMode);
-			// Without piped text the prompt must come from argv, which only the
-			// post-extension reparse can settle: an extension string flag's value
-			// (`--spawn-peer reviewer`) looks like a prompt here, and a boolean flag
-			// shadowing a built-in (`--mode compact`) hides one. Fail early only for
-			// an unambiguous argv; otherwise the recheck there decides.
+		// Built-in schema flags are judged on the startup parse, as --goal and --restore are, so a bad schema exits
+		// before --fork or an import writes anything. An extension that registers the flag owns it: once extensions
+		// load, that takes the run out of schema mode (or, for the mode flag alone, back to the default mode).
+		const outputSchema = await resolveOutputSchema(parsedArgs, isInteractive, isProtocolMode);
+		// Without piped text the prompt must come from argv, which only the
+		// post-extension reparse can settle: an extension string flag's value
+		// (`--spawn-peer reviewer`) looks like a prompt here, and a boolean flag
+		// shadowing a built-in (`--mode compact`) hides one. Fail early only for
+		// an unambiguous argv; otherwise the recheck there decides.
 		const autoPrintNeedsArgPrompt = autoPrint && pipedInput === undefined;
 		if (
 			autoPrintNeedsArgPrompt &&
