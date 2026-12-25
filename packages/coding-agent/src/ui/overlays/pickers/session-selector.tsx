@@ -65,6 +65,11 @@ import { pickerAction } from "./select-sheet";
 export interface SessionSelectorProps {
 	readonly sessions: readonly SessionSelectorEntry[];
 	onSelect(session: SessionSelectorEntry): void;
+	/**
+	 * Makes the picker multi-select: Space (on an empty search), Insert or Alt+M marks the highlighted session, and
+	 * Enter hands over every marked session in marking order (the highlighted one when none is marked).
+	 */
+	onSelectMany?(sessions: readonly SessionSelectorEntry[]): void;
 	onCancel(): void;
 	onExit?(): void;
 	onDelete?(session: SessionSelectorEntry): Promise<boolean>;
@@ -231,6 +236,8 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	const confirmDelete = signal<SessionSelectorEntry | undefined>(undefined);
 	/** The delete question's highlighted answer in the terminal (`Yes` first). */
 	const deleteAnswer = signal<"yes" | "no">("yes");
+	/** Paths of the marked sessions, in marking order (multi-select pickers). */
+	const marked = signal<readonly string[]>([]);
 	const rename = signal<{ session: SessionSelectorEntry; line: LineState } | undefined>(undefined);
 	const search = signal<LineState>({
 		text: props.initialQuery ?? "",
@@ -479,7 +486,24 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		const pick = graphShown() ? graphPick() : undefined;
 		const picked = pick?.root === graphRoot() ? all().find(row => row.path === pick?.path) : undefined;
 		const session = picked ?? selected();
+		if (props.onSelectMany) {
+			const byRow = new Map(all().map(row => [row.path, row]));
+			const chosen = marked().flatMap(file => byRow.get(file) ?? []);
+			if (chosen.length > 0) return props.onSelectMany(chosen);
+			if (session) props.onSelectMany([session]);
+			return;
+		}
 		if (session) props.onSelect(session);
+	};
+	/** Marks or unmarks the highlighted session, then moves to the next row so a run of rows marks quickly. */
+	const toggleMark = (): void => {
+		const session = selected();
+		if (!session || !props.onSelectMany) return;
+		const current = marked();
+		batch(() => {
+			marked.set(current.includes(session.path) ? current.filter(file => file !== session.path) : [...current, session.path]);
+			move(1);
+		});
 	};
 	const requestDelete = (): void => {
 		const session = selected();
@@ -692,6 +716,16 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			case "f2":
 				requestRename();
 				return true;
+			case "insert":
+			case "alt+m":
+				if (!props.onSelectMany) break;
+				toggleMark();
+				return true;
+			case "space":
+				// A space in a typed query belongs to the query.
+				if (!props.onSelectMany || search().text.length > 0) break;
+				toggleMark();
+				return true;
 			case "up":
 				move(-1);
 				return true;
@@ -854,6 +888,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		const at = now();
 		const withFolder = showFolder();
 		const pinned = pins();
+		const marks = new Set(marked());
 		const lookupPassage = passageFor();
 		const view = families();
 		return nativeRows().map(session => {
@@ -877,6 +912,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 					: (folder ?? passage?.spans);
 			const badges: NonNullable<TspPickerItem["badges"]>[number][] = [];
 			if (session.path === props.currentSessionPath) badges.push({ text: "Current", tone: "accent" });
+			if (marks.has(session.path)) badges.push({ text: "Marked", tone: "accent" });
 			if (pinned.has(session.id)) badges.push({ text: "Pinned" });
 			if (session.status === "interrupted") badges.push({ text: "Interrupted", tone: "warning" });
 			if (session.status === "error") badges.push({ text: "Error", tone: "error" });
@@ -1127,6 +1163,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		graphMode() ? (familyShown(root) ? "Hide graph" : "Show graph") : familyShown(root) ? "Fold forks" : "Show forks";
 	const actions = (): TspPickerAction[] => {
 		const out = [pickerAction("resume", "Resume", confirmKbd(), { primary: true })];
+		if (props.onSelectMany) out.push(pickerAction("mark", "Mark", "space"));
 		const [deleteKey] = getKeybindings().keysFor("app.session.delete");
 		if (props.onDelete && deleteKey) out.push(pickerAction("delete", "Delete", kbdOf(deleteKey)));
 		if (props.onRename) out.push(pickerAction("rename", "Rename", "f2"));
@@ -1174,7 +1211,8 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		const root = focused && families()?.familyOf.get(focused.path);
 		const [familyKey] = keybindings.keysFor("app.session.family");
 		if (root && familyKey) parts.push(`${formatKeyHint(familyKey)} ${familyLabel(root).toLowerCase()}`);
-		parts.push(`${formatKeyHint("enter")} select`);
+		if (props.onSelectMany) parts.push(`${formatKeyHint("space")} mark`);
+		parts.push(`${formatKeyHint("enter")} ${props.onSelectMany && marked().length > 0 ? `open ${marked().length}` : "select"}`);
 		parts.push(`${formatKeyHint("tab")} ${scope() === "all" ? "current folder" : "all projects"}`);
 		parts.push(`${formatKeyHint(appInterruptKeys(keybindings)[0] ?? "escape")} cancel`);
 		return `[${parts.join(" · ")}]`;
@@ -1186,12 +1224,13 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		const choice = confirmDelete();
 		const dialog = rename();
 		const pinned = pins();
+		const marks = new Set(marked());
 		const view = families();
 		return {
 			look: "omp.sessions",
 			title:
 				props.title ??
-				`Resume Session (${props.scopeLabel ?? (scope() === "all" ? "all projects" : "current folder")})`,
+				`Resume Session (${props.scopeLabel ?? (scope() === "all" ? "all projects" : "current folder")})${marked().length > 0 ? ` · ${marked().length} marked` : ""}`,
 			field: search(),
 			sessions: visible(),
 			tokens: matches()?.tokens ?? [],
@@ -1227,6 +1266,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 					age: pickerAge(session.modified.getTime(), at),
 					size: formatBytes(session.size),
 					current: session.path === props.currentSessionPath,
+					marked: marks.has(session.path),
 					pinned: pinned.has(session.id),
 					status: session.status,
 					model: session.model ?? "",
@@ -1280,6 +1320,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			else props.onCancel();
 		} else if (choice || rename()) return;
 		else if (act === "resume") resume();
+		else if (act === "mark") toggleMark();
 		else if (act === "delete") requestDelete();
 		else if (act === "rename") requestRename();
 		else if (act === "pin") void setPinned();

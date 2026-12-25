@@ -212,6 +212,11 @@ export const commands: CommandEntry[] = [
 		help: commandHelp.psHelp,
 	},
 	{
+		name: "sessions",
+		load: () => import("./commands/sessions").then(m => m.default),
+		help: commandHelp.sessionsHelp,
+	},
+	{
 		name: "say",
 		load: () => import("./commands/say").then(m => m.default),
 		help: commandHelp.sayHelp,

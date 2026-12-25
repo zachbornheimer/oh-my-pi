@@ -37,6 +37,8 @@ export type SessionsLookRow = {
 	/** `provider/model` of the session's last assistant reply; empty when it is not known. */
 	readonly model: string;
 	readonly current: boolean;
+	/** Marked for opening (multi-select pickers). */
+	readonly marked: boolean;
 	readonly pinned: boolean;
 	readonly status?: string;
 	/** What made the session a fork of its parent (`Fork` when unrecorded); absent when it has no parent. */
@@ -252,7 +254,9 @@ function listRows(
 			ids.push(row.id);
 		}
 		const lead = `${i === selectedIndex ? theme.style("accent", `${theme.symbols.symbol("nav.cursor")} `) : "  "}${indent}`;
-		const pin = row.pinned ? `${theme.style("accent", theme.symbols.symbol("icon.pin"))} ` : "";
+		const pin =
+			(row.marked ? `${theme.style("accent", "[x]")} ` : "") +
+			(row.pinned ? `${theme.style("accent", theme.symbols.symbol("icon.pin"))} ` : "");
 		let badges = row.current ? ` ${theme.style("accent", "current")}` : "";
 		if (row.fork) badges += ` ${dim(`${theme.symbols.icon("branch")} ${row.fork.toLowerCase()}`)}`;
 		const guide = row.shape ? graphRow(theme, row.shape.cells, row.current) : "";
