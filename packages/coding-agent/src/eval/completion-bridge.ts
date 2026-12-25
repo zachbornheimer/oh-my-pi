@@ -52,7 +52,7 @@ import { AUTO_THINKING, shouldDisableReasoning, toReasoningEffort } from "../thi
 import { type ConfiguredThinkingLevel } from "../utils/render-utils";
 import type { JsStatusEvent } from "./js/shared/types";
 
-import { cfgDisabledProviders } from "../config/model-settings";
+import { cfgDisabledProviders, cfgModelProviderMirrors, cfgModelProviderOrder } from "../config/model-settings";
 import { journalCompletion } from "../session/model-usage-journal";
 import { cfgRetry } from "../session/settings";
 
@@ -374,6 +374,8 @@ function appendRetryFallbacks(
 				chains: getRetryFallbackChains(session.settings),
 				getModelRole: (name: string) => session.settings.getModelRole(name),
 				modelLookup: modelRegistry,
+				providerOrder: cfgModelProviderOrder.get(session.settings),
+				mirrorProviders: cfgModelProviderMirrors.get(session.settings),
 			},
 			lookup,
 			settings: session.settings,
