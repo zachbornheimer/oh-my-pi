@@ -71,6 +71,7 @@
 ### Fixed
 
 - Detached `task` calls now return each worker's own verification receipt (`backend`, `status`, `executionCwd`, `taskId`) with the call result and again with that worker's `async-result`, including workers restored by a resumed parent, so caller acceptance checks no longer fail with a missing native receipt. The call waits for each started worker to claim before returning.
+- Fixed SQL session storage losing lines when one process rewrote a session another had appended to: overwritten and dropped lines are now copied to a `<table>_superseded` history table by database triggers, including writes from older builds.
 - Extension handlers now share a five-minute default from the registered timeout setting, including configured tool-call handlers and invalid-value fallbacks; explicit positive finite overrides still apply.
 
 ### Breaking Changes
