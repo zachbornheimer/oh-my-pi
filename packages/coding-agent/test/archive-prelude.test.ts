@@ -168,8 +168,10 @@ describe("archive prelude", () => {
 	it("resolves a session by id prefix with its full recap journal and its own prompts", async () => {
 		const detail = await call<ArchiveSessionDetail>({ action: "session", id: "app-new" });
 		expect(detail.id).toBe(newApp);
+		expect(detail.resolvedFromPrefix).toBe("app-new");
 		expect(detail.recaps.map(recap => recap.text)).toEqual(["first recap", "second recap"]);
 		expect(detail.prompts.map(prompt => prompt.text)).toEqual(["deploy the archive"]);
+		expect((await call<ArchiveSessionDetail>({ action: "session", id: newApp })).resolvedFromPrefix).toBeNull();
 		await expect(call({ action: "session", id: "app-" })).rejects.toThrow("matches 3 sessions");
 	});
 
@@ -184,6 +186,15 @@ describe("archive prelude", () => {
 		// Terms match word prefixes only.
 		expect(texts(await call({ action: "prompts", query: "arch", project: lib }))).toEqual(["archive cleanup"]);
 		expect(texts(await call({ action: "prompts", query: "chiv", project: lib }))).toEqual([]);
+		// A quoted prompt reference must occur consecutively, and the whole prompt is indexed.
+		const quoted = `Fix the "deploy the archive" failure in this prompt ${"tail ".repeat(200)}end`;
+		HistoryStorage.open().add(quoted, app, newApp);
+		expect(texts(await call({ action: "prompts", query: '"deploy the archive"' }))).toEqual([
+			quoted,
+			"deploy the archive",
+		]);
+		expect(texts(await call({ action: "prompts", query: '"archive deploy"' }))).toEqual([]);
+		expect(texts(await call({ action: "prompts", query: "tail end" }))).toEqual([quoted]);
 	});
 
 	it("searches session titles, recaps, and transcripts, newest session first", async () => {
@@ -220,6 +231,25 @@ describe("archive prelude", () => {
 		expect(await search({ query: "secret payload" })).toEqual([]);
 		// Every word must occur in one text, not spread across a session's sources.
 		expect(await search({ query: "login second" })).toEqual([]);
+		// Quoted phrases match consecutive words, not the words anywhere in the message.
+		expect(found(await search({ query: '"edit benchmark"' }))).toEqual([
+			[
+				bench,
+				[
+					["assistant", "The typescript-edit-benchmark finished: 41 of 50 passed."],
+					["user", "run the edit benchmark"],
+				],
+			],
+		]);
+		expect(await search({ query: '"benchmark edit"' })).toEqual([]);
+		// A long user prompt is indexed whole: a phrase near its end still finds the session.
+		const longPrompt = `${"filler ".repeat(400)}closing "quoted reference" needle`;
+		const longSession = writeSession(app, "app-long", "2024-02-20T00:00:00.000Z", { prompt: longPrompt });
+		expect((await syncTranscripts()).outcome).toBe("synced");
+		const longHits = await search({ query: '"quoted reference"' });
+		expect(longHits.map(hit => hit.id)).toEqual([longSession]);
+		expect(longHits[0].matches.map(match => match.source)).toEqual(["user"]);
+		expect(longHits[0].matches[0].text).toContain("quoted reference");
 	});
 
 	it("lists recaps newest first within scope", async () => {
@@ -470,17 +500,36 @@ describe("archive activity", () => {
 		]);
 		const scout = await call<ArchiveMessage[]>({ action: "messages", id: subagentFile(mainFile, "Scout") });
 		expect(scout.map(message => `${message.kind}`)).toEqual(["user", "call", "result"]);
+		// A prefix-only lookup labels the match with the prefix and resolves the full session.
+		const prefix = sessionId.slice(0, 8);
+		const prefixed = await call<ArchiveMessage[]>({ action: "messages", id: prefix, limit: 1 });
+		expect(prefixed.map(message => message.resolvedFromPrefix)).toEqual([prefix]);
+		const prefixedTranscript = await call<ArchiveTranscript>({
+			action: "transcript",
+			id: prefix,
+			detail: "brief",
+			budget: 100_000,
+		});
+		expect(prefixedTranscript.resolvedFromPrefix).toBe(prefix);
+		expect(prefixedTranscript.text).toStartWith(`Transcript (id prefix "${prefix}" matched ${sessionId})`);
 	});
 
 	it("renders a transcript whole when it fits, and terser as the budget shrinks", async () => {
 		const whole = await call<ArchiveTranscript>({ action: "transcript", id: sessionId, budget: 100_000 });
 		expect(whole.detail).toEqual({ user: "full", assistant: "full", thinking: "full", call: "full", result: "full" });
+		expect([whole.total, whole.records, whole.omitted, whole.continuation]).toEqual([
+			whole.records,
+			whole.records,
+			0,
+			undefined,
+		]);
 		expect(whole.text).toContain(`${"x".repeat(3000)}TAIL`);
 		expect(whole.text).toContain('"command":"/usr/bin/sed -z s/a/b/ build.log"');
 
 		const tight = await call<ArchiveTranscript>({ action: "transcript", id: sessionId, budget: 500 });
 		expect(tight.text.length).toBeLessThanOrEqual(500);
 		expect(tight.omitted).toBe(0);
+		expect(tight.total).toBe(tight.records);
 		expect(tight.detail.result).toBe("omit");
 		expect(tight.text).not.toContain("xxxxxxxxxx");
 		expect(tight.text).toContain("clean the build");
@@ -563,10 +612,35 @@ describe("archive activity", () => {
 				call: "brief",
 				result: "omit",
 			});
+			expect(view.total).toBe(60);
+			expect(view.records).toBe(60);
 			expect(view.omitted).toBeGreaterThan(0);
+			expect(view.continuation).toEqual({
+				omitted: view.omitted,
+				turns: expect.arrayContaining([expect.any(Number), expect.any(Number)]),
+			});
+			const [from, to] = view.continuation!.turns;
+			expect(from).toBeGreaterThanOrEqual(1);
+			expect(from).toBeLessThanOrEqual(to);
+			expect(to).toBeLessThanOrEqual(12);
 			expect(view.text).toMatch(/^#1 · .*task 1:/m);
 			expect(view.text).toMatch(/^#12 · .*task 12:/m);
 			expect(view.text).toMatch(/\[… \d+ records dropped, turns \d+–\d+\]/);
+
+			// The continuation names the dropped turns; fetching them returns the middle records whole.
+			const middle = await call<ArchiveTranscript>({
+				action: "transcript",
+				id,
+				turns: [from, to],
+				detail: "brief",
+				budget: 100_000,
+			});
+			expect(middle.total).toBe(60);
+			expect(middle.omitted).toBe(0);
+			expect(middle.continuation).toBeUndefined();
+			expect(middle.records).toBeGreaterThanOrEqual(view.continuation!.omitted);
+			expect(middle.text).toContain(`task ${from}:`);
+			expect(middle.text).toContain(`task ${to}:`);
 		});
 
 		it("zooms into selected turns at pinned detail", async () => {
@@ -576,13 +650,15 @@ describe("archive activity", () => {
 				turns: -1,
 				detail: { result: "full" },
 			});
-			expect([last.turns, last.records, last.omitted]).toEqual([12, 5, 0]);
+			expect([last.turns, last.total, last.records, last.omitted]).toEqual([12, 60, 5, 0]);
+			expect(last.continuation).toBeUndefined();
 			expect(last.text).toStartWith("Transcript · turn 12 of 12");
 			expect(last.text).not.toContain("#11");
 			expect(last.text).toContain("y".repeat(500));
 			expect(last.text).toContain("const secret12 = 1;");
 
 			const brief = await call<ArchiveTranscript>({ action: "transcript", id, turns: [1, 2], detail: "brief" });
+			expect([brief.total, brief.records, brief.omitted, brief.continuation]).toEqual([60, 10, 0, undefined]);
 			expect(brief.text).toStartWith("Transcript · turns 1–2 of 12");
 			expect(brief.text).toContain("call bash ✓500\nresult: yyy");
 			expect(brief.text).toMatch(/^thinking: ponder 1 .*chars omitted/m);
