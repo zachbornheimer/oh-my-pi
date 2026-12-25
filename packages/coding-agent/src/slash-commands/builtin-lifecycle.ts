@@ -1,3 +1,4 @@
+import { SEANCE_SLASH_COMMAND } from "./seance";
 import { clearSubmittedText, refuseImages, restoreDetachedDraft, runWithDetachedDraft } from "./helpers/draft";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
@@ -24,7 +25,7 @@ import { completedCompactionMethod } from "../session/compaction/presentation";
 import { saveLocalHandoff } from "../session/compaction/local-handoff";
 import type { SessionEntry } from "../session/session-entries";
 import type { SessionManager } from "../session/session-manager";
-import { formatStopObligations } from "../session/stop-obligations";
+import { formatStopObligations, formatStopObligationListing } from "../session/stop-obligations";
 import { resolveResumableSession, resolveResumeTarget } from "../session/session-listing";
 import { announceSessionMove, isEmptySession } from "../session/session-move-notice";
 import { toggleSessionPin, unpinSession } from "../session/session-pins";
@@ -671,6 +672,7 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 		handle: handleCompact,
 		handleTui: handleCompactTui,
 	},
+	SEANCE_SLASH_COMMAND,
 	{
 		name: "resume",
 		icon: "history",
@@ -736,12 +738,14 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 	{
 		name: "obligations",
 		icon: "todo",
-		description: "Show required work a stop hook is still holding; `cancel [id]` is the user's explicit waiver",
-		inlineHint: "[cancel [id]]",
+		description:
+			"Show what the session still owes and what already settled; `cancel [id]` waives, `recheck` runs the stop checks again",
+		inlineHint: "[cancel [id] | recheck]",
 		allowArgs: true,
 		handle: async (command, runtime) => {
-			const [verb = "", id] = command.args.trim().split(/\s+/);
+			const [verb = "", id, extra] = command.args.trim().split(/\s+/).filter(Boolean);
 			if (verb === "cancel") {
+				if (extra !== undefined) return usage("Usage: /obligations [cancel [id] | recheck]", runtime);
 				const removed = runtime.session.cancelStopObligations(id ? { id } : {});
 				await runtime.output(
 					removed.length > 0
@@ -750,9 +754,25 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 				);
 				return commandConsumed();
 			}
-			if (verb !== "") return usage("Usage: /obligations [cancel [id]]", runtime);
-			const records = runtime.session.stopObligations;
-			await runtime.output(records.length > 0 ? formatStopObligations(records) : "No pending obligations.");
+			if (verb === "recheck") {
+				if (id !== undefined) return usage("Usage: /obligations [cancel [id] | recheck]", runtime);
+				const outcome = await runtime.session.recheckStopObligations();
+				const listing = formatStopObligationListing(runtime.session.stopObligationState);
+				const summary =
+					outcome.kind === "settled"
+						? "Recheck passed: no stop obligations remain."
+						: outcome.kind === "blocked"
+							? "Recheck did not clear the obligation: a stop hook still blocks."
+							: `Recheck did not clear the obligation: ${outcome.detail}`;
+				const text = `${summary}\n${listing}`;
+				if (runtime.report) runtime.report("Obligations", text);
+				else await runtime.output(text);
+				return commandConsumed();
+			}
+			if (verb !== "") return usage("Usage: /obligations [cancel [id] | recheck]", runtime);
+			const listing = formatStopObligationListing(runtime.session.stopObligationState);
+			if (runtime.report) runtime.report("Obligations", listing);
+			else await runtime.output(listing);
 			return commandConsumed();
 		},
 	},
