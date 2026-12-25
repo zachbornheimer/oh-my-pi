@@ -15,7 +15,7 @@ describe("/omp slash command", () => {
 
 		expect(copied).toHaveBeenCalledWith("sess-1");
 		expect(h.showStatus).toHaveBeenCalledWith("Session ID copied: sess-1");
-		expect(h.composer.setText).toHaveBeenCalledWith("");
+		expect(h.composer.clearDraft).toHaveBeenCalledWith({ recall: false });
 	});
 
 	it("prints the session id in ACP mode", async () => {
