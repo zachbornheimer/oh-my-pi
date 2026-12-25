@@ -1,4 +1,5 @@
 import { type AgentMessage, type AgentToolResult, ThinkingLevel } from "@oh-my-pi/pi-agent-core";
+import type { CompactionOutcome } from "@oh-my-pi/pi-agent-core/compaction";
 import type { Model, UsageReport } from "@oh-my-pi/pi-ai";
 import { LoginCancelledError } from "@oh-my-pi/pi-ai/error";
 import * as path from "node:path";
@@ -31,7 +32,7 @@ import {
 	unsavedModelPresetWarning,
 } from "../../config/model-presets";
 import { resolveAdvisorRoleSelection, resolveModelOverride, resolveModelRoleValue } from "../../config/model-resolver";
-import { routedModelsAreEqual } from "@oh-my-pi/pi-catalog/models";
+import { modelsAreEqual, routedModelsAreEqual } from "@oh-my-pi/pi-catalog/models";
 import { formatModelSelectorValue } from "../../config/model-selector";
 import type { ModelSpeed } from "../../config/service-tier";
 import { configuredProviderIconValue, saveProviderIcon } from "../../config/provider-icons";
@@ -46,10 +47,13 @@ import {
 	getPluginsCacheDir,
 	MarketplaceManager,
 } from "../../extensibility/plugins/marketplace";
+
 import type {
 	AgentHubOpenOptions,
 	InteractiveModeContext,
 	ResumeSessionOptions,
+	SelectOnlyModelSelectorOptions,
+	SessionPickHandler,
 	SubmittedUserInput,
 } from "../../modes/types";
 import { AgentRegistry } from "../../registry/agent-registry";
@@ -79,8 +83,9 @@ import {
 } from "../../session/session-listing";
 import { sessionLeafCounts } from "../../session/conversation-tree";
 import { SessionManager } from "../../session/session-manager";
-import { loadPinnedSessionIds, setSessionPinned } from "../../session/session-pins";
 import { FileSessionStorage } from "../../session/session-storage";
+import { loadPinnedSessionIds, setSessionPinned } from "../../session/session-pins";
+import { resolveSessionStorage } from "../../session/session-storage-env";
 import { listLogoutAccounts, logoutCredential } from "../../slash-commands/helpers/logout";
 import { providerDisplayName } from "@oh-my-pi/pi-catalog/compat/auth";
 import type { LogoutAccount, LogoutAccountAction } from "../view-model/overlays/logout-account-selector";
@@ -103,6 +108,7 @@ import { cfgTodoBackend, NATIVE_TODO_BACKEND } from "../../tools/settings";
 import { liveDeviceSettingOptions } from "../../live/devices";
 import { type AskToolDetails } from "../../tools/details/ask";
 import { sanitizeDisplayWarnings, shortenPath } from "../../utils/render-utils";
+import { sanitizeErrorLine } from "../view-model/chrome/error-block";
 import { ToolAbortError } from "../../tools/tool-errors";
 import { captureBrowserSession } from "../../utils/browser-session";
 import { copyToClipboard } from "../../utils/clipboard";
@@ -187,7 +193,12 @@ import {
 import { cfgAdvisorSyncBacklog } from "../../advisor/settings";
 import { cfgBranchSummaryEnabled } from "../../session/context-settings";
 import { cfgCycleOrder, cfgDisabledProviders } from "../../config/model-settings";
-import { cfgDefaultThinkingLevel, cfgRetryFallbackChains, cfgSessionWorktreeScope } from "../../session/settings";
+import {
+	cfgDefaultThinkingLevel,
+	cfgRetryFallbackChains,
+	cfgRetryUsageReservePct,
+	cfgSessionWorktreeScope,
+} from "../../session/settings";
 import { cfgTreeFilterMode } from "../settings";
 import { cfgTaskAgentModelOverrides } from "../../task/settings";
 import { previewTheme } from "../../ui/theme/service";
@@ -303,6 +314,7 @@ type MenuKind =
 	| "settings"
 	| "model-picker"
 	| "agent-model-picker"
+	| "model-picker-select"
 	| "model-hub"
 	| "agents-dashboard"
 	| "agent-hub"
@@ -649,6 +661,7 @@ export class SelectorController {
 		const dashboard = new UsageDashboardModel({
 			...data,
 			sessionAiu,
+			paidRoutes: this.ctx.session.getSessionStats().paidRoutes,
 			renderDetail: (width, { reports: current, unavailableAccounts }) =>
 				renderUsageReports(
 					current,
@@ -675,6 +688,7 @@ export class SelectorController {
 				return refreshed && dashboardData(refreshed);
 			},
 			terminalRows: () => size().rows,
+			reserveFraction: cfgRetryUsageReservePct.get(settings) / 100,
 			onClose: () => menu.handle?.close(),
 		});
 		// Keep focus on the stable layer when the dashboard rebuilds its body.
@@ -932,7 +946,11 @@ export class SelectorController {
 	 * picker: the hub assigns roles for the main session and future spawns,
 	 * not the agent being viewed.
 	 */
-	showModelSelector(options?: { temporaryOnly?: boolean }): void {
+	showModelSelector(options?: { temporaryOnly?: boolean; selectOnly?: SelectOnlyModelSelectorOptions }): void {
+		if (options?.selectOnly) {
+			this.#showModelPicker({ selectOnly: options.selectOnly });
+			return;
+		}
 		if (options?.temporaryOnly || this.ctx.focusedAgentId) {
 			this.#showModelPicker();
 			return;
@@ -943,7 +961,7 @@ export class SelectorController {
 	/** Switch explicitly addressed agents without changing the displayed session or its configured roles. */
 	showAgentModelPicker(targets: readonly AgentModelTarget[]): void {
 		if (targets.length === 0) return;
-		this.#showModelPicker(targets.map(({ id, session }) => ({ id, session })));
+		this.#showModelPicker({ targets: targets.map(({ id, session }) => ({ id, session })) });
 	}
 
 	/**
@@ -981,9 +999,20 @@ export class SelectorController {
 			this.ctx.showError(`A :${speed} suffix sets the main session's service tier; unfocus the subagent first.`);
 			return;
 		}
+		const contextTokens = this.ctx.viewSession.getContextUsage()?.tokens ?? 0;
+		const contextWindow = model.contextWindow ?? 0;
+		const overContext = contextWindow > 0 && contextTokens > contextWindow;
 		try {
-			await this.#applySessionModel(model, `${model.provider}/${model.id}`, thinkingLevel, role);
-			if (speed) {
+			await this.#applySessionModel(
+				model,
+				`${model.provider}/${model.id}`,
+				thinkingLevel,
+				overContext,
+				undefined,
+				role,
+			);
+			// A cancelled compaction keeps the old model, whose tier the speed must not touch.
+			if (speed && modelsAreEqual(this.ctx.session.model, model)) {
 				this.ctx.session.setModelSpeed(speed);
 				this.ctx.statusLine.refresh();
 			}
@@ -994,32 +1023,56 @@ export class SelectorController {
 
 	/**
 	 * Apply a session-only model to the viewed session: update agent state but
-	 * never persist to settings. The switch lands at once, even when the target
-	 * cannot hold the transcript: the target's own pre-prompt maintenance brings
-	 * the context down before its first request — the deferred model-switch pass
-	 * (`compaction.idleMethodOrder`, spotlight → shake by default, previewed in
-	 * the composer), then the threshold pass.
+	 * never persist to settings. `compactFirst` runs compaction with the current
+	 * model before switching (the target cannot fit the transcript); the switch
+	 * runs in the before-flush hook so any prompt queued during compaction
+	 * executes on the target model, and the idempotent post-return call covers
+	 * the early "nothing to compact" return that skips the hook. A cancelled or
+	 * failed compaction keeps the current model. A focused subagent switches
+	 * directly: `/compact` drives the main session, and the agent's own context
+	 * maintenance recovers an oversized transcript on its next turn.
 	 */
 	async #applySessionModel(
 		model: Model,
 		selector: string,
 		thinkingLevel: ConfiguredThinkingLevel | undefined,
+		compactFirst: boolean,
+		beforeCompact?: () => void,
 		role?: string,
 	): Promise<void> {
+		const target = this.ctx.viewSession;
 		const focusedAgentId = this.ctx.focusedAgentId;
-		// Without a slider level, the session's level carries over (clamped to the model).
-		await this.ctx.viewSession.setModelTemporary(model, thinkingLevel, role ? { role } : undefined);
-		this.ctx.statusLine.refresh();
-		this.ctx.updateEditorBorderColor();
-		if (focusedAgentId) {
-			this.ctx.showStatus(`Agent ${focusedAgentId} model: ${selector}`, feedback.state);
+		const apply = async () => {
+			// Without a slider level, the session's level carries over (clamped to the model).
+			await target.setModelTemporary(model, thinkingLevel, role ? { role } : undefined);
+			this.ctx.statusLine.refresh();
+			this.ctx.updateEditorBorderColor();
+			if (focusedAgentId) {
+				this.ctx.showStatus(`Agent ${focusedAgentId} model: ${selector}`, feedback.state);
+				return;
+			}
+			const roleSelectorHint = actionKey("app.model.select", this.ctx.keybindings) || formatKeyHint("alt+m");
+			this.ctx.showStatus(
+				`Session-only model: ${selector}. Use ${roleSelectorHint} or /model for roles.`,
+				feedback.state,
+			);
+		};
+		if (!compactFirst || focusedAgentId) {
+			await apply();
 			return;
 		}
-		const roleSelectorHint = actionKey("app.model.select", this.ctx.keybindings) || formatKeyHint("alt+m");
-		this.ctx.showStatus(
-			`Session-only model: ${selector}. Use ${roleSelectorHint} or /model for roles.`,
-			feedback.state,
-		);
+		beforeCompact?.();
+		let switched = false;
+		const switchAfterCompaction = async (outcome: CompactionOutcome) => {
+			if (switched || outcome === "cancelled" || outcome === "failed") return;
+			switched = true;
+			await apply();
+		};
+		// The target reads what this pass writes: no provider-native method it cannot replay.
+		const outcome = await this.ctx.handleCompactCommand(undefined, undefined, switchAfterCompaction, {
+			readerModel: model,
+		});
+		await switchAfterCompaction(outcome);
 	}
 
 	/**
@@ -1027,14 +1080,25 @@ export class SelectorController {
 	 * bottom-anchored overlay over the transcript. The current model is
 	 * highlighted and preselected; a leading `@` searches ctrl+p quick roles.
 	 */
-	#showModelPicker(targets?: readonly AgentModelTarget[]): void {
-		const menuKind = targets ? "agent-model-picker" : "model-picker";
-		if (targets) {
-			this.#openMenus.get("model-picker")?.handle?.close();
-			this.#openMenus.get(menuKind)?.handle?.close();
+	#showModelPicker(
+		pickerOptions: { targets?: readonly AgentModelTarget[]; selectOnly?: SelectOnlyModelSelectorOptions } = {},
+	): void {
+		const { targets, selectOnly } = pickerOptions;
+		const menuKind = selectOnly ? "model-picker-select" : targets ? "agent-model-picker" : "model-picker";
+		const closeOpenMenu = (kind: MenuKind) => {
+			const open = this.#openMenus.get(kind);
+			if (!open) return;
+			open.handle?.close();
+			this.#releaseMenu(kind, open);
+		};
+		if (selectOnly || targets) {
+			closeOpenMenu("model-picker");
+			closeOpenMenu("agent-model-picker");
+			closeOpenMenu("model-picker-select");
 		} else {
-			if (this.#focusOpenMenu(menuKind)) return;
-			this.#openMenus.get("agent-model-picker")?.handle?.close();
+			closeOpenMenu("agent-model-picker");
+			closeOpenMenu("model-picker-select");
+			if (this.#focusOpenMenu("model-picker")) return;
 		}
 		const viewed = targets?.[0]?.session ?? this.ctx.viewSession;
 		const currentContextTokens =
@@ -1044,8 +1108,9 @@ export class SelectorController {
 		const current = viewed.model;
 		const quickRoleOrder = targets ? [] : cfgCycleOrder.get(this.ctx.settings);
 		const quickRoleCycle = targets ? undefined : viewed.getRoleModelCycle(quickRoleOrder);
-		const currentSelector =
-			current && (!targets || targets.every(({ session }) => routedModelsAreEqual(session.model, current)))
+		const currentSelector = selectOnly
+			? selectOnly.currentSelector
+			: current && (!targets || targets.every(({ session }) => routedModelsAreEqual(session.model, current)))
 				? `${current.provider}/${current.id}`
 				: undefined;
 		// Preselect the effective Task model in task mode: the configured override,
@@ -1091,8 +1156,19 @@ export class SelectorController {
 		);
 		const size = this.ctx.shell.size;
 		const callbacks: ModelPickerProps["callbacks"] = {
-			onPick: (model, selector, { thinkingLevel, speed }) =>
-				queuePick(`model:${selector}:${thinkingLevel ?? ""}:${speed ?? ""}`, async isLatest => {
+			onPick: async (model, selector, { thinkingLevel, speed }) => {
+				if (!isCurrent()) return;
+				// Selection-only callers get the selector, never a session switch.
+				if (selectOnly) {
+					done();
+					try {
+						await selectOnly.onSelect(selector);
+					} catch (error) {
+						this.ctx.showError(sanitizeErrorLine(error));
+					}
+					return;
+				}
+				await queuePick(`model:${selector}:${thinkingLevel ?? ""}:${speed ?? ""}`, async isLatest => {
 					if (targets) {
 						const options = speed ? { speed } : undefined;
 						const errors = await Promise.all(
@@ -1111,14 +1187,21 @@ export class SelectorController {
 						const failures = errors.filter(error => error !== undefined);
 						if (failures.length > 0) throw new Error(failures.join("\n"));
 					} else {
-						await this.#applySessionModel(model, selector, thinkingLevel);
+						const contextTokens = viewed.getContextUsage()?.tokens ?? 0;
+						const contextWindow = model.contextWindow ?? 0;
+						const overContext = contextWindow > 0 && contextTokens > contextWindow;
+						// The picker closes before a compaction so its loader is visible.
+						await this.#applySessionModel(model, selector, thinkingLevel, overContext, done);
 					}
 					if (isLatest()) done();
-				}),
+				});
+			},
 			onPickRole: targets
 				? undefined
-				: entry =>
-						queuePick(`role:${entry.role}`, async isLatest => {
+				: entry => {
+						// A selection-only picker picks a model, not a role or task override.
+						if (selectOnly) return;
+						return queuePick(`role:${entry.role}`, async isLatest => {
 							await this.ctx.viewSession.applyRoleModel(entry);
 							this.ctx.statusLine.refresh();
 							this.ctx.updateEditorBorderColor();
@@ -1127,11 +1210,12 @@ export class SelectorController {
 								quickRoleOrder.indexOf(entry.role),
 							);
 							if (isLatest()) done();
-						}),
+						});
+					},
 			onPickTask: targets
 				? undefined
 				: (_model, selector) => {
-						if (!isCurrent()) return;
+						if (!isCurrent() || selectOnly) return;
 						// Session-only: layer the Task override onto the runtime settings
 						// layer so it is never persisted, mirroring the session-model pick.
 						cfgTaskAgentModelOverrides.override(this.ctx.settings, {
@@ -2196,7 +2280,7 @@ export class SelectorController {
 		}
 	}
 
-	async showSessionSelector(source?: ForeignSessionSource): Promise<void> {
+	async showSessionSelector(source?: ForeignSessionSource, onSelect?: SessionPickHandler): Promise<void> {
 		let sessions: SessionInfo[];
 		let onSelectSession: (session: SessionInfo) => Promise<boolean>;
 		let selectorOptions: Omit<SessionSelectorProps, "sessions" | "onSelect" | "onCancel" | "onExit">;
@@ -2288,7 +2372,11 @@ export class SelectorController {
 						// row here pointing at the old path. Claim the
 						// lease up front and refuse while it is held by
 						// someone else.
-						const claim = new FileSessionStorage().claimSession(session.id, session.path);
+						const leaseStorage = await resolveSessionStorage();
+						// A shared store has no per-process lease; its writes are serialized by the store itself.
+						const claim = leaseStorage.claimSession
+							? leaseStorage.claimSession(session.id, session.path)
+							: () => {};
 						if (!claim) {
 							throw new Error("Failed to rename session: it is currently in use by another omp process");
 						}
@@ -2345,6 +2433,17 @@ export class SelectorController {
 							if (locked.peek()) return;
 							locked.set(true);
 							void (async () => {
+								if (onSelect) {
+									// Selection-only callers may open a follow-up picker; remove this
+									// fullscreen overlay before invoking them.
+									done();
+									try {
+										await onSelect(session as SessionInfo);
+									} catch (error) {
+										this.ctx.showError(sanitizeErrorLine(error));
+									}
+									return;
+								}
 								let keepOpen = false;
 								try {
 									keepOpen = !(await onSelectSession(session as SessionInfo));
@@ -2435,7 +2534,9 @@ export class SelectorController {
 		// The conversation may have gone on in a sibling file while another process held this one.
 		const continuation =
 			options?.continuation ??
-			(options?.followContinuation ? await findSessionContinuation(sessionPath) : undefined);
+			(options?.followContinuation
+				? await findSessionContinuation(sessionPath, await resolveSessionStorage())
+				: undefined);
 		const target = await this.#relocateStranded(continuation?.session.path ?? sessionPath);
 		await this.ctx.prepareSessionSwitch();
 		// AgentSession owns the transaction. It restores the complete source state
@@ -2515,11 +2616,12 @@ export class SelectorController {
 		if (sessionManager.getSessionFile() === sessionPath) return { sessionPath };
 		const cwd = sessionManager.getCwd();
 		const sessionDir = sessionManager.getSessionDir();
-		const info = await readSessionInfo(sessionPath);
+		const storage = await resolveSessionStorage();
+		const info = await readSessionInfo(sessionPath, storage);
 		if (!info || !(await SessionManager.isStrandedIn(info, cwd, sessionDir, this.ctx.settings)))
 			return { sessionPath };
 		try {
-			const relocated = await SessionManager.openRelocated(sessionPath, info.cwd, cwd, sessionDir);
+			const relocated = await SessionManager.openRelocated(sessionPath, info.cwd, cwd, sessionDir, storage);
 			const movedPath = relocated.getSessionFile() ?? sessionPath;
 			await relocated.close();
 			return { sessionPath: movedPath, movedFrom: info.cwd };
@@ -2539,7 +2641,7 @@ export class SelectorController {
 		}
 
 		// Check if session file exists (may not exist for brand new sessions)
-		const storage = new FileSessionStorage();
+		const storage = await resolveSessionStorage();
 		const fileExists = await storage.exists(sessionFile);
 		if (!fileExists) {
 			this.ctx.showError("Session has not been saved yet");
