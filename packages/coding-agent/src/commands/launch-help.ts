@@ -75,6 +75,10 @@ export const launchHelp = {
 		print: Flags.boolean({ char: "p", description: "Non-interactive mode: process prompt and exit" }),
 		continue: Flags.boolean({ char: "c", description: "Continue previous session" }),
 		resume: Flags.string({ char: "r", description: "Resume a session (by ID prefix, path, or picker if omitted)" }),
+		details: Flags.boolean({
+			description:
+				"With --resume <session>: print its name, directory, goal, end state and last exchange, then exit without opening it",
+		}),
 		session: Flags.string({ description: "Resume a session (by ID prefix, path, or picker if omitted)" }),
 		restore: Flags.string({
 			description:
