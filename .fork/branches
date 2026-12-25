@@ -43,7 +43,6 @@ fix/role-switch-assertion
 feat/required-assistant-rewrite
 fix/archive-neon-discovery
 fix/archive-explicit-file-readers
-local/single-stop-action
 local/relay-zys-14616-fixtures-c506f80b94
 fix/move-notice-context
 feat/completion-gates
