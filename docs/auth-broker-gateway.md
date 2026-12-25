@@ -12,7 +12,7 @@ Source: `packages/ai/src/auth-broker/`, `packages/ai/src/auth-gateway/`, `packag
 
 ## Data flow
 
-```
+```text
                 ┌────────────────────────────────────────────────────────────┐
                 │ broker host                                                │
                 │                                                            │
@@ -46,7 +46,7 @@ The broker is the only writer of OAuth refresh tokens. Clients (including the ga
 
 ### CLI
 
-```
+```text
 omp auth-broker serve     [--bind=host:port] [--trust-proxy-headers] [-e <path>]... [--no-extensions]  # boot the broker
 omp auth-broker token     [--regenerate] [--json]               # print or rotate the bearer token
 omp auth-broker login     [<provider>] [--via=user@host] [--dry-run] [-e <path>]... [--no-extensions]
@@ -67,6 +67,14 @@ omp auth-broker status    [--json]
 - `import <file|dir>` imports CLIProxyAPI-style JSON credentials into the local SQLite store. Maps `type` field → omp provider (`claude → anthropic`, `codex → openai-codex`).
 - `migrate --from-local` uploads local SQLite credentials to the configured broker (`POST /v1/credential`). Local API keys are included by default; local OAuth rows are skipped unless `--include-oauth` is set; environment-derived API keys are skipped unless `--include-env` is set. Re-runs are idempotent against the broker snapshot.
 - `status` health-pings the configured remote broker and flags a broker version that differs from the local omp; `--json` adds `clientVersion`.
+
+### Account recovery reminders
+
+Interactive omp keeps an account-specific warning above the editor when an OAuth account is automatically signed out. Startup and broker reconnect reconcile disabled account summaries too, so a failure while the client was offline does not require another failed request to become visible. The warning survives ordinary turns, transcript redraws, and terminal resizes; healthy sibling accounts remain usable.
+
+Run `/login` and sign back in to the account (and organization/subscription) named in the reminder. A successful broker-backed login clears only that restored account's warning. Deliberate logout, replaced credentials, already-restored identities, and accounts excluded by this client's broker account pool do not create reminders. An unavailable broker does not dismiss an existing reminder. Provider failure bodies stay in diagnostic storage/logs, not the warning.
+
+For isolated development proof, build the checkout's matching native addon (`bun scripts/bazel-natives.ts host`), then run `mise run test:reauth-notice`, `mise run test:reauth-regression`, and `REAUTH_PROOF_OUTPUT=/tmp/reauth-terminal.txt mise run proof:reauth-tui`. The terminal fixture uses a temporary loopback broker and synthetic credentials only; it drives InteractiveMode/Composer through startup, transcript overflow/resize, healthy fallback, and the `/login` controller's broker upload. It never reads or changes real accounts.
 
 ### Endpoints
 
@@ -156,7 +164,7 @@ Extension discovery in `serve`, `login` and `list` is off by default; set `auth.
 
 ### CLI
 
-```
+```text
 omp auth-gateway serve   [--bind=host:port] [--no-auth] [--trust-proxy-headers] [--clients=<file>] [-e <path>]... [--no-extensions]
 omp auth-gateway stdio
 omp auth-gateway token   [--regenerate] [--json]
@@ -176,14 +184,14 @@ omp auth-gateway check   [--strict] [--json]
 
 ```json
 {
-	"ci": {
-		"tokenSha256": "<hex SHA-256 of the client's token>",
-		"models": ["anthropic/claude-sonnet-4-5", "openai-codex/*"],
-		"accounts": {
-			"anthropic": ["email:ci@example.com|org:org-team"],
-			"openai-codex": ["email:ci@example.com|org:ws-team"]
-		}
-	}
+ "ci": {
+  "tokenSha256": "<hex SHA-256 of the client's token>",
+  "models": ["anthropic/claude-sonnet-4-5", "openai-codex/*"],
+  "accounts": {
+   "anthropic": ["email:ci@example.com|org:org-team"],
+   "openai-codex": ["email:ci@example.com|org:ws-team"]
+  }
+ }
 }
 ```
 
@@ -200,7 +208,7 @@ omp auth-gateway check   [--strict] [--json]
 
 `omp auth-gateway stdio` is the gateway for one trusted parent process (an editor, a terminal's git UI, a script): no listener, no token, no broker requirement. It uses the credentials, models (`models.yml` and extension providers included) and settings any other `omp` command would: the broker when one is configured, else the local store. Requests and responses are JSON lines:
 
-```
+```text
 → {"id": 1, "path": "/v1/chat/completions", "body": {"model": "@commit,@smol", "messages": [...]}}
 ← {"ready": true, "version": "18.4.11"}
 ← {"id": 1, "status": 200, "body": {"object": "chat.completion", "choices": [...]}}
@@ -302,8 +310,8 @@ Broker clients can restrict which broker credentials they see by setting `OMP_AU
 
 ```json
 {
-	"anthropic": ["email:alice@example.com|org:org-team"],
-	"openai-codex": []
+ "anthropic": ["email:alice@example.com|org:org-team"],
+ "openai-codex": []
 }
 ```
 
@@ -320,9 +328,9 @@ Providers without their own key follow the `"*"` rule, and with no `"*"` key the
 
 ```json
 {
-	"*": false,
-	"openai-codex": { "accounts": ["account:acct-123"], "apiKeys": false },
-	"openrouter": true
+ "*": false,
+ "openai-codex": { "accounts": ["account:acct-123"], "apiKeys": false },
+ "openrouter": true
 }
 ```
 
