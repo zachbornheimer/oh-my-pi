@@ -12,7 +12,7 @@ import type {
 } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { normalizeExtensionShakeCall } from "@oh-my-pi/pi-coding-agent/session/extension-shake";
-import type { ShakeResult } from "@oh-my-pi/pi-coding-agent/session/shake-types";
+import type { ShakeResult } from "@oh-my-pi/pi-coding-agent/session/compaction";
 
 type TestHandler = (...args: unknown[]) => Promise<unknown>;
 
@@ -50,6 +50,8 @@ function createRunner(extensions: Extension[] = []): ExtensionRunner {
 function contextActions(overrides: Partial<ExtensionContextActions> = {}): ExtensionContextActions {
 	return {
 		getModel: () => undefined,
+		getSkills: () => [],
+		setSkillHidden: async () => {},
 		isIdle: () => true,
 		abort: () => {},
 		hasPendingMessages: () => false,

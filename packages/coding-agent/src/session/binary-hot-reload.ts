@@ -169,7 +169,7 @@ async function resolveLaunchPath(env: NodeJS.ProcessEnv): Promise<string | undef
 
 /** Newest install on the named host. A failed or non-absolute read is no install. */
 async function readRemoteInstall(host: string): Promise<string | undefined> {
-	const result = await execProcess(sshReadLatestArgv(host), {
+	const result = await execProcess([...sshReadLatestArgv(host)], {
 		timeout: REMOTE_INSTALL_READ_TIMEOUT_MS,
 		allowNonZero: true,
 		stderr: "full",

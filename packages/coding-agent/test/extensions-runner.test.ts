@@ -928,7 +928,9 @@ describe("ExtensionRunner", () => {
 		it("attributes blocks to the issuing extension and reports handler errors", async () => {
 			const { runner } = await setup({
 				"stop-a-thrower.ts": ext(`pi.on("session_stop", () => { throw new Error("judge unavailable"); });`),
-				"stop-b-blocker.ts": ext(`pi.on("session_stop", () => ({ decision: "block", reason: "owed", issuer: "/forged", obligation: { id: "o" } }));`),
+				"stop-b-blocker.ts": ext(
+					`pi.on("session_stop", () => ({ decision: "block", reason: "owed", issuer: "/forged", obligation: { id: "o" } }));`,
+				),
 			});
 			const runs: Array<{ issuer: string; error?: string }> = [];
 			const result = await runner.emitSessionStop(stopEvent(), run => runs.push(run));
@@ -3495,9 +3497,11 @@ describe("ExtensionRunner", () => {
 			getSessionName: () => undefined,
 			setSessionName: async () => {},
 		};
-		const contextActions = {
-			getModel: () => undefined,
-			isIdle: () => true,
+			const contextActions = {
+				getModel: () => undefined,
+				getSkills: () => [],
+				setSkillHidden: async () => {},
+				isIdle: () => true,
 			abort: () => {},
 			hasPendingMessages: () => false,
 			shutdown: () => {},
