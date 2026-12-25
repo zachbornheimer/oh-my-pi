@@ -1,3 +1,4 @@
+import { SEANCE_SLASH_COMMAND } from "./seance";
 import { clearSubmittedText, refuseImages, restoreDetachedDraft, runWithDetachedDraft } from "./helpers/draft";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
@@ -9,6 +10,7 @@ import { type CwdRescopeOptions, rescopeSessionToCwd } from "../session/cwd-resc
 import { memoryStatsUnavailableMessage, resolveMemoryBackend } from "../memory-backend";
 import type { InteractiveModeContext } from "../modes/types";
 import { continuesConversation } from "../modes/utils/conversation-position";
+<<<<<<< HEAD
 import { feedback } from "../modes/view-model/chrome/status-notice";
 import {
 	COMPACT_MODES,
@@ -25,6 +27,11 @@ import { saveLocalHandoff } from "../session/compaction/local-handoff";
 import type { SessionEntry } from "../session/session-entries";
 import type { SessionManager } from "../session/session-manager";
 import { formatStopObligations } from "../session/stop-obligations";
+=======
+import { COMPACT_MODES, findCompactMode, type ParsedCompactArgs, parseCompactArgs } from "../session/compact-modes";
+import { isInterruptReason, USER_INTERRUPT_LABEL } from "../session/messages";
+import { formatStopObligationListing } from "../session/stop-obligations";
+>>>>>>> bfecc6150869972f4e3965d0d03bf015d5b2667b
 import { resolveResumableSession, resolveResumeTarget } from "../session/session-listing";
 import { announceSessionMove, isEmptySession } from "../session/session-move-notice";
 import { toggleSessionPin, unpinSession } from "../session/session-pins";
@@ -671,6 +678,7 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 		handle: handleCompact,
 		handleTui: handleCompactTui,
 	},
+	SEANCE_SLASH_COMMAND,
 	{
 		name: "resume",
 		icon: "history",
@@ -736,7 +744,8 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 	{
 		name: "obligations",
 		icon: "todo",
-		description: "Show required work a stop hook is still holding; `cancel [id]` is the user's explicit waiver",
+		description:
+			"Show what the session still owes and what already settled; `cancel [id]` is the user's explicit waiver",
 		inlineHint: "[cancel [id]]",
 		allowArgs: true,
 		handle: async (command, runtime) => {
@@ -751,8 +760,10 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 				return commandConsumed();
 			}
 			if (verb !== "") return usage("Usage: /obligations [cancel [id]]", runtime);
-			const records = runtime.session.stopObligations;
-			await runtime.output(records.length > 0 ? formatStopObligations(records) : "No pending obligations.");
+			if (verb !== "") return usage("Usage: /obligations [cancel [id]]", runtime);
+			const listing = formatStopObligationListing(runtime.session.stopObligationState);
+			if (runtime.report) runtime.report("Obligations", listing);
+			else await runtime.output(listing);
 			return commandConsumed();
 		},
 	},
