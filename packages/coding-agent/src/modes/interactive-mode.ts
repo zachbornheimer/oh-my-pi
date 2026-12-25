@@ -545,6 +545,7 @@ import { composerBorderColor } from "./interactive/border-color";
 import { sharedStartupCache } from "./interactive/startup-cache";
 import { statusLineHost } from "./status-line-host";
 import { statusModel } from "../ui/status/facts";
+import { type SelectOnlyModelSelectorOptions, type SessionPickHandler } from "./types";
 
 /** Settings with live UI side effects; one coalesced listener applies them so a bulk reload rebuilds once. */
 const cfgLiveUiSettings = combine({
@@ -3504,14 +3505,17 @@ export class InteractiveMode implements InteractiveModeContext {
 					case "pause":
 						if (this.goalModeEnabled) return () => this.#pauseGoalAction();
 						return this.goalModePaused ? undefined : invalid("There is no active goal to pause.");
-					case "resume":
+					case "resume": {
 						if (this.goalModeEnabled) return undefined;
 						if (!this.#getPausedGoalState()) return invalid("There is no paused goal to resume.");
 						if (!cfgGoalEnabled.get(this.session.settings)) return goalDisabled;
 						if (this.planModeEnabled) return conflict("plan");
 						if (this.vibeModeEnabled) return conflict("vibe");
 						if (this.preciseModeEnabled) return conflict("precise");
+						const spent = this.#spentGoalBudgetMessage();
+						if (spent) return invalid(spent);
 						return () => this.#enterGoalMode({ resume: true });
+					}
 					case "drop":
 						if (!goalBlocks) return undefined;
 						return async () => {
@@ -4627,6 +4631,13 @@ export class InteractiveMode implements InteractiveModeContext {
 	#getPausedGoalState(): GoalModeState | undefined {
 		const state = this.session.getGoalModeState();
 		return !state?.goal || state.enabled || state.goal.status !== "paused" ? undefined : state;
+	}
+
+	/** A paused goal whose recorded usage already meets its budget cannot resume until the budget is raised. */
+	#spentGoalBudgetMessage(): string | undefined {
+		const goal = this.#getPausedGoalState()?.goal;
+		if (!goal || goal.tokenBudget === undefined || goal.tokensUsed < goal.tokenBudget) return undefined;
+		return `Goal is out of token budget (used ${goal.tokensUsed} of ${goal.tokenBudget}); raise the budget first.`;
 	}
 
 	async #handleGoalSessionEvent(event: AgentSessionEvent): Promise<void> {
@@ -6207,6 +6218,11 @@ export class InteractiveMode implements InteractiveModeContext {
 	async #resumeGoalAction(): Promise<void> {
 		if (!this.#getPausedGoalState()) {
 			this.showWarning("No paused goal to resume.");
+			return;
+		}
+		const spent = this.#spentGoalBudgetMessage();
+		if (spent) {
+			this.showWarning(spent);
 			return;
 		}
 		await this.#enterGoalMode({ resume: true, silent: true });
@@ -8149,7 +8165,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		void this.#selectorController.showGitTui(revision);
 	}
 
-	showModelSelector(options?: { temporaryOnly?: boolean }): void {
+	showModelSelector(options?: { temporaryOnly?: boolean; selectOnly?: SelectOnlyModelSelectorOptions }): void {
 		this.#selectorController.showModelSelector(options);
 	}
 
@@ -8177,8 +8193,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#selectorController.showThinkingSelector();
 	}
 
-	showSessionSelector(source?: ForeignSessionSource): void {
-		void this.#selectorController.showSessionSelector(source);
+	showSessionSelector(source?: ForeignSessionSource, onSelect?: SessionPickHandler): void {
+		void this.#selectorController.showSessionSelector(source, onSelect);
 	}
 
 	async handleResumeSession(sessionPath: string, options?: ResumeSessionOptions): Promise<void> {

@@ -1,3 +1,4 @@
 [test]
 # `bun test` run from this directory reads this file, not the root bunfig.toml.
-preload = ["./test/preload.ts"]
+# Keep the shell's PI_CONFIG_FILES overlays out of test processes and declare the embedded session store.
+preload = ["./test/preload.ts", "./test/preload-session-store.ts"]
