@@ -158,7 +158,11 @@ export async function readSqlite(
 		}
 		const listLimit = applyListLimit(sqlite.listTables(db), { limit: 500 });
 		const output = prependSuffixResolutionNotice(sqlite.renderTableList(listLimit.items), suffixResolution);
-		return headTruncatedResult(details, output, absolutePath, { resultLimit: listLimit.meta.resultLimit?.reached });
+		const reached = listLimit.meta.resultLimit?.reached;
+		// 500 is the tool's own cap: `read` takes no `limit` to raise, so suggest none.
+		return headTruncatedResult(details, output, absolutePath, {
+			resultLimit: reached === undefined ? undefined : { reached, suggestion: null },
+		});
 	} catch (error) {
 		if (error instanceof ToolError) throw error;
 		throw new ToolError(errorMessage(error));

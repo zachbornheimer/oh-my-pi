@@ -53,6 +53,16 @@ export interface ReadToolDetails extends Pick<ToolFileTargets, "readTarget"> {
 		lineNumbers?: Array<number | null>;
 	};
 	summary?: { lines: number; elidedSpans: number; elidedLines: number };
+	/** A read that stopped short of what was asked and records no `meta.truncation`: what it left out. */
+	incomplete?: string;
+	/** The cuts of each part of a `;`/`,` path read, for hooks that see only the list's details. */
+	parts?: {
+		path: string;
+		details: Pick<ReadToolDetails, "incomplete" | "kind" | "laterBytes" | "meta" | "notes" | "parts" | "summary">;
+	}[];
+	/** Bytes of the lines after a partially shown first line, which `meta.truncation`'s totals leave out. */
+	laterBytes?: number;
+	/** Number of unresolved git conflicts surfaced by this read (TUI uses for inline `⚠ N` badge).
 	/** Number of unresolved git conflicts surfaced by this read (TUI uses for inline `⚠ N` badge). */
 	conflictCount?: number;
 	/**
