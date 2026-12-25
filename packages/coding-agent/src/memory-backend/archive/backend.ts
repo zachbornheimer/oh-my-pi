@@ -18,9 +18,9 @@
  * settled the session's own turns are chunked into the same table, so a later session recalls them.
  * `archive.autoRetain` turns it off; `/memory enqueue` writes what is unretained now.
  *
- * Consolidation (`archive/consolidate.ts`): `start` lazily checks `~/.omp/agent/archive-consolidated-at`
- * once per top-level session and, if 24 hours have passed, merges high-similarity `fact` clusters in
- * the background via Haiku (`anthropic/claude-haiku-4.5`).
+ * Consolidation (`archive/consolidate.ts`): each top-level `start` asks the store for the daily claim;
+ * the one caller across all hosts that wins it (at most one per 24 hours) merges high-similarity `fact`
+ * clusters in the background via Haiku (`anthropic/claude-haiku-4.5`).
  */
 
 import { logger } from "@oh-my-pi/pi-utils";
@@ -91,7 +91,7 @@ export interface ArchiveBackendOptions {
 	judge?: ArchiveJudge;
 	/** Minimum relevance confidence ([0, 1]) when `judge` is active. Default 0.65. */
 	threshold?: number;
-	/** When true, checks the daily consolidation stamp on `start` (`taskDepth === 0`) and consolidates similar facts in the background. */
+	/** When true, `start` (`taskDepth === 0`) claims the daily consolidation and, on winning, runs it in the background. */
 	dailyConsolidation?: boolean;
 	now?: () => Date;
 }
@@ -179,7 +179,7 @@ export function createArchiveBackend(options: ArchiveBackendOptions = {}): Memor
 					retainers.set(startOptions.session, retainer);
 					retainer.attach();
 					if (options.dailyConsolidation) {
-						maybeScheduleDailyConsolidation(client);
+						void maybeScheduleDailyConsolidation(client);
 					}
 				}
 				void client.query("select 1").catch(() => {});

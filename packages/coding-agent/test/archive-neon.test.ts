@@ -1,8 +1,10 @@
+import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, expect, it } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { createArchivePrelude } from "../src/archive/prelude-definition";
+import { backfillArchivePath, installArchiveIndex } from "../src/archive/archive-index";
 import { Settings } from "../src/config/settings";
 import { HistoryStorage } from "../src/session/history-storage";
 import { closeSessionIndex } from "../src/session/session-index";
@@ -79,6 +81,89 @@ async function call<T>(action: Record<string, unknown>): Promise<T> {
 	const prelude = createArchivePrelude(session, fixture);
 	return (await prelude.invoke(action, { session, toolCallId: "archive-neon" })).details as T;
 }
+it("lists and searches stored sessions without downloading their bodies", async () => {
+	const db = new PGlite();
+	const received: string[] = [];
+	const port = {
+		async unsafe(sql: string, values: unknown[] = []) {
+			if (!values.length) {
+				await db.exec(sql);
+				return [];
+			}
+			const { rows } = await db.query<Record<string, unknown>>(sql, values);
+			received.push(JSON.stringify(rows));
+			return rows;
+		},
+	};
+	const session = { cwd: "/work", settings: Settings.isolated() } as unknown as ToolSession;
+	const prelude = createArchivePrelude(session, port);
+	const run = async <T>(action: Record<string, unknown>): Promise<T> =>
+		(await prelude.invoke(action, { session, toolCallId: "archive-pg" })).details as T;
+	const store = async (sessionId: string, mtime: number, turns: ["user" | "assistant", string][]) => {
+		const stored = `/sessions/2026-12-04T10-00-00-000Z_${sessionId}.jsonl`;
+		const header = { type: "session", version: 3, id: sessionId, cwd: "/work", timestamp: start };
+		const body = turns.map(([role, text], index) => ({
+			type: "message",
+			id: `${index}`,
+			timestamp: start,
+			message: { role, content: text, stopReason: "stop" },
+		}));
+		// The header is an appended line; the turns stay in the catalog row's own body.
+		const content = body.map(entry => `${JSON.stringify(entry)}\n`).join("");
+		await db.query("INSERT INTO omp_session_files VALUES($1,$2,$3,$4,NULL)", [stored, content, 10, mtime]);
+		await db.query("INSERT INTO omp_session_files_entries VALUES($1,1,$2)", [stored, `${JSON.stringify(header)}\n`]);
+		await backfillArchivePath(port, stored);
+	};
+	const answered = "11111111-1111-1111-1111-111111111111";
+	const accented = "22222222-2222-2222-2222-222222222222";
+	const unanswered = "33333333-3333-3333-3333-333333333333";
+	try {
+		await db.exec(
+			"CREATE TABLE omp_session_files(path text PRIMARY KEY,content text NOT NULL,byte_len bigint NOT NULL,mtime_ms bigint NOT NULL,title text);CREATE TABLE omp_session_files_entries(path text,seq bigint,line text,PRIMARY KEY(path,seq));",
+		);
+		await installArchiveIndex(port);
+		const at = Date.parse(start);
+		await store(answered, at + 3, [
+			["user", "Please rotate the gateway token"],
+			["assistant", "Rotated."],
+		]);
+		await store(accented, at + 2, [
+			["user", "Meet at the Café"],
+			["assistant", "Noted."],
+		]);
+		await store(unanswered, at + 1, [["user", "nobody answered this gateway question"]]);
+		received.length = 0;
+
+		const sessions = await run<ArchiveSession[]>({ action: "sessions", project: "*" });
+		expect(sessions.map(x => [x.id, x.messages])).toEqual([
+			[answered, 2],
+			[accented, 2],
+		]);
+		expect(await run<unknown[]>({ action: "projects" })).toMatchObject([{ path: "/work", sessions: 2 }]);
+		// Neither listing needs message text, so none leaves the store.
+		expect(received.join()).not.toContain("gateway");
+
+		const hits = async (query: string) =>
+			(await run<ArchiveSearchHit[]>({ action: "search", query, project: "*" })).map(x => x.id);
+		expect(await hits("GATE tok")).toEqual([answered]);
+		// Text that cannot match stays in the store; accented text is folded here, so it is always read.
+		expect(received.join()).not.toContain("Noted.");
+		expect(await hits("cafe")).toEqual([accented]);
+		expect(await hits("gateway")).toEqual([answered, unanswered]);
+		const prompts = await run<ArchivePrompt[]>({ action: "prompts", query: "cafe", project: "*" });
+		expect(prompts.map(x => x.text)).toEqual(["Meet at the Café"]);
+		// A catalog body would arrive as serialized entries.
+		expect(received.join()).not.toContain("stopReason");
+
+		// Reading one session still hydrates its own body, and only its own.
+		received.length = 0;
+		const transcript = await run<ArchiveTranscript>({ action: "transcript", id: answered, budget: 10000 });
+		expect(transcript.text).toContain("rotate the gateway token");
+		expect(received.join()).not.toContain("Meet at the");
+	} finally {
+		await db.close();
+	}
+});
 it("discovers stored messages beyond an empty catalog body through native archive search", async () => {
 	const records = await call<ArchiveSearchHit[]>({
 		action: "search",

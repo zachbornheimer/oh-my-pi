@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The `archive` memory backend now consolidates facts at most once per 24 hours across all machines sharing the store, not once per machine or home directory; a machine without an OpenRouter key no longer starts a consolidation.
+- `archive.sessions`, `projects`, `search` and `prompts` on the durable archive no longer download every stored session body; a body is fetched only for the session being read.
 ### Added
 
 - Extensions can register a completion gate with `pi.register({ on: "stop", questions, hook })`. The host consults every gate before it accepts a finished answer and only an explicit `allow` lets it through: a throw, a missing or malformed return, a hook that has not answered within 5 minutes, and an extension that failed to load all keep the answer blocked

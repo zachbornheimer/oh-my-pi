@@ -1,7 +1,5 @@
+import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Settings } from "../../src/config/settings";
 import { archiveRepositoryOf, createArchiveBackend } from "../../src/memory-backend/archive/backend";
 import {
@@ -575,39 +573,40 @@ describe("archiveClusterFacts and archiveConsolidateFacts", () => {
 		expect(executed.some(sql => sql.startsWith("delete from public.memory_chunks"))).toBe(false);
 	});
 
-	it("schedules daily consolidation at most once per 24h interval", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "archive-consolidate-"));
+	it("starts one consolidation per 24h across hosts that start at once with different homes", async () => {
+		const db = new PGlite();
+		// One client per host, all on one store, as `openArchiveClient` is over Neon.
+		const host = () =>
+			openArchiveClient({
+				env: { SESSIONS_DB_URL: "postgres://stub/db" },
+				connect: () => ({
+					unsafe: async <T>(text: string, values: readonly unknown[] = []) =>
+						(await db.query(text, [...values])).rows as T[],
+				}),
+			});
+		let runs = 0;
+		const run = async () => {
+			runs += 1;
+		};
+		let hosts = 0;
+		const start = (apiKey = "key") => {
+			// Every starter is a throwaway box: its own HOME, empty of any earlier state.
+			const env = { HOME: `/nonexistent/host-${hosts++}` };
+			return maybeScheduleDailyConsolidation(host(), { openRouter: { env, apiKey }, run });
+		};
 		try {
-			const stampPath = join(dir, "stamp");
-			let runs = 0;
-			const client = openArchiveClient({ env: {}, readFile: () => undefined });
-			const first = maybeScheduleDailyConsolidation(client, {
-				stampPath,
-				now: () => 1_000_000,
-				run: async () => {
-					runs += 1;
-				},
-			});
-			const second = maybeScheduleDailyConsolidation(client, {
-				stampPath,
-				now: () => 1_000_000 + 3600_000,
-				run: async () => {
-					runs += 1;
-				},
-			});
-			const afterDay = maybeScheduleDailyConsolidation(client, {
-				stampPath,
-				now: () => 1_000_000 + 25 * 3600_000,
-				run: async () => {
-					runs += 1;
-				},
-			});
-			expect(first).toBe(true);
-			expect(second).toBe(false);
-			expect(afterDay).toBe(true);
+			// A host that cannot merge leaves the day's slot for one that can.
+			expect(await start("")).toBe(false);
+			const started = await Promise.all([start(), start(), start()]);
+			expect(started.filter(Boolean)).toHaveLength(1);
+			expect(await start()).toBe(false);
+			expect(runs).toBe(1);
+
+			await db.query("update public.omp_archive_claims set claimed_at = now() - interval '25 hours'");
+			expect(await start()).toBe(true);
 			expect(runs).toBe(2);
 		} finally {
-			rmSync(dir, { recursive: true, force: true });
+			await db.close();
 		}
 	});
 });

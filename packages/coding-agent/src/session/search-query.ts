@@ -13,6 +13,11 @@
 export interface WordQuery {
 	/** FTS5 MATCH expression: every term as a prefix phrase (`git-commit` → `"git commit"*`). */
 	match: string;
+	/**
+	 * ASCII runs that any text {@link test} accepts contains, ignoring case, unless it matches
+	 * {@link LATIN_DIACRITIC}: a store may skip other text without changing what matches.
+	 */
+	needles: string[];
 	/** Whether `text` holds every term the way the FTS5 index matches {@link match}. */
 	test(text: string): boolean;
 	/** Character range of the first place a term matches in `text`; `undefined` when none does. */
@@ -29,8 +34,12 @@ interface PlacedToken {
 const TOKEN = /[\p{L}\p{N}]+/gu;
 const ASCII = /^[\x00-\x7f]*$/;
 const ASCII_ALNUM = /^[a-z0-9]+$/;
-/** Latin letters with diacritics or combining marks that {@link ftsFold} can fold into ASCII tokens. */
-const LATIN_DIACRITIC = /[\u0300-\u036f\u00c0-\u024f\u1e00-\u1eff\u212a]/u;
+/**
+ * Latin letters with diacritics or combining marks that {@link ftsFold} can fold into ASCII tokens.
+ * Only `\uXXXX` ranges and `|`: PostgreSQL regular expressions read this source too.
+ */
+export const LATIN_DIACRITIC =
+	/[\u00c0-\u024f\u1e00-\u1eff\u212a\u212b]|[\u0300-\u036f]|[\u1ab0-\u1aff]|[\u1dc0-\u1dff]|[\u20d0-\u20ff]|[\ufe00-\ufe0f]|[\ufe20-\ufe2f]/u;
 const COMBINING_MARK = /^\p{M}/u;
 
 /** Build a single case-insensitive regex matching any ASCII phrase prefix at a token boundary. */
@@ -95,6 +104,7 @@ export function wordQuery(query: string): WordQuery | undefined {
 	const fastLocate = asciiPhraseRegex(folded);
 	return {
 		match: phrases.map(phrase => `"${phrase.join(" ")}"*`).join(" "),
+		needles: folded.flat().filter(token => ASCII_ALNUM.test(token)),
 		test: text => {
 			const tokens = ftsTokens(ftsFold(text));
 			return folded.every(phrase => hasPhrasePrefix(tokens, phrase));
