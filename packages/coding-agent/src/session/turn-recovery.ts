@@ -2254,8 +2254,8 @@ export class TurnRecovery {
 			chains: this.#getRetryFallbackChains(),
 			getModelRole: role => (this.#requestRoles ? this.#requestRoles[role] : this.#host.settings.getModelRole(role)),
 			modelLookup: this.#host.modelRegistry,
-				providerOrder: cfgModelProviderOrder.get(this.#host.settings),
-				mirrorProviders: cfgModelProviderMirrors.get(this.#host.settings),
+			providerOrder: cfgModelProviderOrder.get(this.#host.settings),
+			mirrorProviders: cfgModelProviderMirrors.get(this.#host.settings),
 		};
 	}
 	#getRetryFallbackChains(): RetryFallbackChains {
