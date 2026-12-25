@@ -11,8 +11,11 @@ export const FOREGROUND_WINDOW_MS = 60_000;
 /**
  * How long a tool foreground-waits before backgrounding. Bounded by the call's
  * own timeout minus a small buffer so a promoted command retains time to run. `0` means background immediately.
+ * A call whose declared timeout outlasts the foreground window (or disables its deadline) is expected to run
+ * long, so it backgrounds at once instead of holding the turn for the whole window.
  */
-export function resolveAutoBackgroundWaitMs(timeoutMs: number | undefined): number {
+export function resolveAutoBackgroundWaitMs(timeoutMs: number | undefined, explicitTimeout = false): number {
+	if (explicitTimeout && (timeoutMs === undefined || timeoutMs > FOREGROUND_WINDOW_MS)) return 0;
 	if (timeoutMs === undefined) return FOREGROUND_WINDOW_MS;
 	const timeoutBufferMs = 1_000;
 	return Math.max(0, Math.min(FOREGROUND_WINDOW_MS, timeoutMs - timeoutBufferMs));

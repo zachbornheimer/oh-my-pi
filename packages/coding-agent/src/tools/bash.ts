@@ -2313,7 +2313,9 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		// instead of failing every bash call until a slot frees up.
 		if (!pty && !bridgeTerminalAvailable && autoBgManager && !autoBgManager.atCapacity) {
 			const foregroundWaitMs =
-				this.session.timedPromotion !== false ? resolveAutoBackgroundWaitMs(timeoutMs) : undefined;
+				this.session.timedPromotion !== false
+					? resolveAutoBackgroundWaitMs(timeoutMs, rawTimeout !== undefined)
+					: undefined;
 			// A tool command about to ask the user promotes the run to the background at once.
 			const approvalPrompt = Promise.withResolvers<{ kind: "approval" }>();
 			const verdictHold = new VerdictHold();
