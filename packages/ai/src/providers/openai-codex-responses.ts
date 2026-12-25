@@ -2389,7 +2389,7 @@ class CodexStreamProcessor {
 			const interruption = this.runtime.handleToolInputDelta(rawEvent, itemType, stream, output, this.tools);
 			if (interruption) {
 				this.runtime.websocketState?.connection?.close("degenerate-tool-call");
-				throw new CodexDegenerateToolCallError(interruption.message);
+				throw new AIError.CodexWhitespaceToolCallLoopError(interruption.message);
 			}
 			return firstTokenTime;
 		}
@@ -2856,7 +2856,7 @@ class CodexStreamProcessor {
 	}
 
 	/**
-	 * Recover from a degenerate tool-call input loop ({@link CodexDegenerateToolCallError}):
+	 * Recover from a degenerate tool-call input loop ({@link AIError.CodexWhitespaceToolCallLoopError}):
 	 * whitespace-only deltas or a repeating block of lines. The interrupted call has
 	 * no usable input, so drop the partial turn and replay the request from
 	 * scratch — bounded by {@link CODEX_DEGENERATE_TOOL_CALL_RETRY_LIMIT}. Sampling
@@ -2868,7 +2868,7 @@ class CodexStreamProcessor {
 	 * tool call is dropped — because replaying re-emits already-streamed deltas.
 	 */
 	async #tryRecoverDegenerateToolCall(error: unknown): Promise<boolean> {
-		if (!(error instanceof CodexDegenerateToolCallError)) {
+		if (!(error instanceof AIError.CodexWhitespaceToolCallLoopError)) {
 			return false;
 		}
 		// Drop the half-built degenerate tool call whether or not we retry, so it
@@ -4806,13 +4806,6 @@ class CodexSteerCommitError extends Error {
 	constructor(message: string) {
 		super(message);
 		this.name = "CodexSteerCommitError";
-	}
-}
-/** A tool call's input stopped making progress (whitespace flood or repeating lines); the call is unusable. */
-class CodexDegenerateToolCallError extends Error {
-	constructor(message: string) {
-		super(message);
-		this.name = "CodexDegenerateToolCallError";
 	}
 }
 
