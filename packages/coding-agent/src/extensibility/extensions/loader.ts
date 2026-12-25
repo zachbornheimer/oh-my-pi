@@ -66,6 +66,7 @@ import type {
 } from "./types";
 import type { SessionGoalsProvider } from "../../session/host-events";
 import type { AssistantMessageHandlerOptions } from "./types";
+import { registerCompletionHook, type CompletionHookRegistration } from "./completion-hooks";
 
 installLegacyPiSpecifierShim();
 
@@ -317,6 +318,9 @@ class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 		this.extension.handlers.set(event, list);
 	}
 
+	register(registration: CompletionHookRegistration): void {
+		registerCompletionHook(this.extension, registration, this.cwd);
+	}
 	registerStopAction(
 		name: string,
 		execute: (args: Record<string, unknown>, signal: AbortSignal, ctx: ExtensionContext) => Promise<void>,
@@ -798,6 +802,20 @@ export async function bindPreparedExtensions(
 
 		if (error) {
 			errors.push({ path: prepared.path, error });
+			const failed = createExtension(prepared.path, prepared.resolvedPath);
+			registerCompletionHook(
+				failed,
+				{
+					on: "stop",
+					hook: () => ({
+						decision: "block",
+						message: `Required extension unavailable: ${error}`,
+						obligation: { id: "extension-load", unavailable: true },
+					}),
+				},
+				cwd,
+			);
+			extensions.push(failed);
 			continue;
 		}
 
