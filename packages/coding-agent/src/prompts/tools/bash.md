@@ -1,6 +1,7 @@
 Persistent bash 5.3.
 Each call starts in the session cwd with `set -e` off{% if hasPty %}; `pty` = interactive{% endif %}.
 Internal URIs work as paths for builtins/coreutils, redirects, globs.
+Allowed bash routes: recursive search goes to `rg`; file writes go to `editor` with `line`/`expect` anchors (or `text`), or `write` for a new file or whole rewrite; session transcripts go to `omp/memory_search` or `omp/get_transcript`. The shell gate refuses the bash form and names this table.
 In-process builtins, ahead of PATH: {{ builtins | join(", ") }}.
 Run finite commands directly (default deadline {{defaultTimeoutSec}}s). Need the foreground back immediately? Use `cmd &`. Each surviving shell job gets a `proc://` ID; `nohup`/`disown` do not hide it.
 {% if strictJobScope %}Unnamed work needs a finite deadline here, including `&`; set `timeout` for long jobs.{% else %}An omitted `timeout` limits the foreground command, not the children it leaves. Supply a positive `timeout` for a finite background job; `0` removes the deadline unless `tools.maxTimeout` caps it.{% endif %}
@@ -11,6 +12,7 @@ Don't trunc output by habit, result will be summarized and saved as an artifact.
 {% endif %}
 {% if hasLaunch %}
 Long-lived services:
+
 - Use `name` for a supervised server, `ready` to await startup. No command `timeout`; pty defaults true.
 - ready needs log regex or port (both if given); host defaults localhost, ready.timeout 30s.
 - `notify` (regex) sends each matching output line as a follow-up while the service runs.
