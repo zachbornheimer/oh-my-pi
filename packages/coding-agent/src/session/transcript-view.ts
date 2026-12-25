@@ -61,14 +61,26 @@ export function withoutThinkingDetail(detail: TranscriptDetailRequest): Transcri
 /** Native transcript record kinds safe to fetch for readers that cannot receive quoted reasoning. */
 export const PUBLIC_TRANSCRIPT_KINDS = ["user", "assistant", "call", "result"] as const;
 
+/** Where a tight budget dropped records from a transcript rendering. */
+export interface TranscriptContinuation {
+	/** Records omitted from the rendering. */
+	omitted: number;
+	/** Inclusive turns holding the omitted records; request them next with `turns`. */
+	turns: [number, number];
+}
+
 /** A rendered transcript. */
 export interface TranscriptView {
 	/** User turns in the whole transcript. */
 	turns: number;
+	/** Records in the whole transcript, before turn selection or budget drops. */
+	total: number;
 	/** Records of the rendered turns. */
 	records: number;
 	/** Records dropped from the middle to fit the budget. */
 	omitted: number;
+	/** Present when `omitted` is nonzero: the turns to request next for the dropped records. */
+	continuation?: TranscriptContinuation;
 	/** Detail each kind rendered at. */
 	detail: TranscriptDetails;
 	/** The rendering, as printed. */
@@ -184,6 +196,8 @@ interface Block {
 	text: string;
 	/** Records it renders. */
 	records: number;
+	/** Turn the block belongs to; 0 for records before the first user message. */
+	turn: number;
 	/** Turn a user block opens; `undefined` for agent work. */
 	prompt: number | undefined;
 }
@@ -357,9 +371,11 @@ function renderTurns(all: readonly Turn[], options: TranscriptViewOptions): Tran
 	const prompts = all.at(-1)?.number ?? 0;
 	const turns = selectTurns(all, prompts, options);
 	const ladder = ladderOf(options.detail);
+	let total = 0;
+	for (const turn of all) for (const item of turn.items) total += itemRecords(item);
 	let records = 0;
 	for (const turn of turns) for (const item of turn.items) records += itemRecords(item);
-	const view: TranscriptView = { turns: prompts, records, omitted: 0, detail: ladder[0], text: "" };
+	const view: TranscriptView = { turns: prompts, total, records, omitted: 0, detail: ladder[0], text: "" };
 	if (turns.length === 0) {
 		view.text =
 			all.length === 0
@@ -378,9 +394,10 @@ function renderTurns(all: readonly Turn[], options: TranscriptViewOptions): Tran
 		const final = index === ladder.length - 1;
 		const blocks = renderBlocks(turns, detail, clock, final ? Number.POSITIVE_INFINITY : room);
 		if (!blocks) continue;
-		const { lines, omitted } = dropToFit(blocks, room, markerChars);
+		const { lines, omitted, omittedTurns } = dropToFit(blocks, room, markerChars);
 		view.detail = detail;
 		view.omitted = omitted;
+		view.continuation = omitted > 0 && omittedTurns ? { omitted, turns: omittedTurns } : undefined;
 		view.text = [heading, captionOf(detail, omitted, options.budget), ...lines].join("\n");
 		break;
 	}
@@ -445,22 +462,23 @@ function* blocksOf(turns: readonly Turn[], detail: TranscriptDetails, clock: Clo
 		for (const item of turn.items) {
 			if (item.kind === "call") {
 				if (gather) run.push(item);
-				else if (!hidden) yield callBlock(item, detail);
+				else if (!hidden) yield callBlock(item, detail, turn.number);
 				continue;
 			}
 			const level = item.kind === "assistant" || item.kind === "thinking" ? detail[item.kind] : undefined;
 			// Omitted text leaves a run whole.
 			if (level === "omit") continue;
 			if (run.length > 0) {
-				yield* runBlocks(run, detail.call);
+				yield* runBlocks(run, detail.call, turn.number);
 				run = [];
 			}
-			if (item.kind === "note") yield { text: cut(item.text, "brief"), records: 1, prompt: undefined };
+			if (item.kind === "note")
+				yield { text: cut(item.text, "brief"), records: 1, turn: turn.number, prompt: undefined };
 			else if (item.kind === "user") yield promptBlock(turn, item, detail.user, clock);
 			else if (level !== undefined)
-				yield { text: `${item.kind}: ${textBody(item, level)}`, records: 1, prompt: undefined };
+				yield { text: `${item.kind}: ${textBody(item, level)}`, records: 1, turn: turn.number, prompt: undefined };
 		}
-		if (run.length > 0) yield* runBlocks(run, detail.call);
+		if (run.length > 0) yield* runBlocks(run, detail.call, turn.number);
 	}
 }
 
@@ -470,18 +488,19 @@ function promptBlock(turn: Turn, item: TextItem, level: TranscriptDetail, clock:
 	return {
 		text: level === "omit" ? head : `${head} · user: ${textBody(item, level)}`,
 		records: 1,
+		turn: turn.number,
 		prompt: turn.number,
 	};
 }
 
-function callBlock(item: CallItem, detail: TranscriptDetails): Block {
+function callBlock(item: CallItem, detail: TranscriptDetails, turn: number): Block {
 	let text = `call ${callLine(item, detail.call)}`;
 	if (item.result && detail.result !== "omit") {
 		const output = item.result.text;
 		// Tool output keeps its code: it is what the tool returned, not prose around it.
 		text += `\nresult: ${detail.result === "full" ? indent(output) : cut(Bun.stripANSI(output), detail.result)}`;
 	}
-	return { text, records: itemRecords(item), prompt: undefined };
+	return { text, records: itemRecords(item), turn, prompt: undefined };
 }
 
 /**
@@ -489,19 +508,19 @@ function callBlock(item: CallItem, detail: TranscriptDetails): Block {
  * tool (`calls: read ×9 ✓96K, bash ×3 ✓4K (1 failed), edit ✗80`); `normal`
  * gives each other call its line and back-to-back lookups one line per tool.
  */
-function* runBlocks(run: readonly CallItem[], level: TranscriptDetail): Generator<Block> {
+function* runBlocks(run: readonly CallItem[], level: TranscriptDetail, turn: number): Generator<Block> {
 	if (level === "brief") {
 		const tokens: string[] = [];
 		for (const [tool, calls] of Map.groupBy(run, call => call.tool)) {
 			tokens.push(calls.length === 1 ? callLine(calls[0], "brief") : `${tool} ×${calls.length} ${outcomeOf(calls)}`);
 		}
-		yield { text: `calls: ${tokens.join(", ")}`, records: recordsOf(run), prompt: undefined };
+		yield { text: `calls: ${tokens.join(", ")}`, records: recordsOf(run), turn, prompt: undefined };
 		return;
 	}
 	for (const stretch of stretchesOf(run)) {
 		yield stretch.length === 1
-			? { text: `call ${callLine(stretch[0], "normal")}`, records: recordsOf(stretch), prompt: undefined }
-			: lookupBlock(stretch);
+			? { text: `call ${callLine(stretch[0], "normal")}`, records: recordsOf(stretch), turn, prompt: undefined }
+			: lookupBlock(stretch, turn);
 	}
 }
 
@@ -523,14 +542,14 @@ function* stretchesOf(run: readonly CallItem[]): Generator<CallItem[]> {
 }
 
 /** `call read ×9: src/{a.ts, b/c.ts} · ✓96K`, one line per tool of a stretch of lookups. */
-function lookupBlock(stretch: readonly CallItem[]): Block {
+function lookupBlock(stretch: readonly CallItem[], turn: number): Block {
 	const lines: string[] = [];
 	for (const [tool, calls] of Map.groupBy(stretch, call => call.tool)) {
 		const count = calls.length === 1 ? "" : ` ×${calls.length}`;
 		const targets = lookupTargets(tool, calls);
 		lines.push(`call ${tool}${count}${targets ? `: ${targets}` : ""} · ${outcomeOf(calls)}`);
 	}
-	return { text: lines.join("\n"), records: recordsOf(stretch), prompt: undefined };
+	return { text: lines.join("\n"), records: recordsOf(stretch), turn, prompt: undefined };
 }
 
 /** What `calls` of one lookup tool looked up, each once: a tree of paths, or quoted patterns and queries. */
@@ -650,12 +669,17 @@ function indent(text: string): string {
  * dropped: blocks nearest the middle go first, prompts after agent work, and
  * each dropped run becomes one marker of at most `markerChars`.
  */
-function dropToFit(blocks: readonly Block[], room: number, markerChars: number): { lines: string[]; omitted: number } {
+function dropToFit(
+	blocks: readonly Block[],
+	room: number,
+	markerChars: number,
+): { lines: string[]; omitted: number; omittedTurns: [number, number] | undefined } {
 	const count = blocks.length;
 	let size = 0;
 	for (const block of blocks) size += block.text.length + 1;
 	const dropped = new Uint8Array(count);
 	let omitted = 0;
+	let omittedTurns: [number, number] | undefined;
 	if (size > room) {
 		const middle = (count - 1) / 2;
 		const distance = (index: number) =>
@@ -667,6 +691,10 @@ function dropToFit(blocks: readonly Block[], room: number, markerChars: number):
 			dropped[index] = 1;
 			size -= blocks[index].text.length + 1;
 			omitted += blocks[index].records;
+			const turn = blocks[index].turn;
+			omittedTurns = omittedTurns
+				? [Math.min(omittedTurns[0], turn), Math.max(omittedTurns[1], turn)]
+				: [turn, turn];
 			// A drop opens a gap, widens one, or joins two.
 			gaps += 1 - Number(dropped[index - 1] === 1) - Number(dropped[index + 1] === 1);
 		}
@@ -691,7 +719,7 @@ function dropToFit(blocks: readonly Block[], room: number, markerChars: number):
 		}
 		lines.push(gapMarker(records, first, last));
 	}
-	return { lines, omitted };
+	return { lines, omitted, omittedTurns };
 }
 
 /** `[… 23 records dropped, turns 4–9]`; the turns are those whose prompts went too. */

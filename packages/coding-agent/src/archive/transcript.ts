@@ -1,4 +1,5 @@
 /** The `archive.transcript` view: one session file rendered within a character budget by the shared transcript view. */
+import { parseSessionFileName } from "../session/session-listing";
 import type { TimeWindow } from "../session/time-window";
 import { renderTranscriptRecords, type TranscriptDetailRequest, type TranscriptView } from "../session/transcript-view";
 import { readTranscript, type TranscriptReadOptions } from "./activity";
@@ -7,6 +8,8 @@ import type { ArchiveView } from "./archive";
 /** One rendered transcript and the file it came from. */
 export interface ArchiveTranscript extends TranscriptView {
 	file: string;
+	/** The id prefix the caller named when it was not the full session id; `null` for an exact id or file. */
+	resolvedFromPrefix: string | null;
 }
 
 /** The scanner's `limit` is a u32; this reads every record. */
@@ -29,11 +32,14 @@ export async function archiveTranscript(
 		signal?: AbortSignal;
 	},
 ): Promise<ArchiveView<ArchiveTranscript>> {
-	const { file, records } = await readTranscript(idOrFile, {
+	const { file, records, resolvedFromPrefix } = await readTranscript(idOrFile, {
 		limit: ALL_RECORDS,
 		kinds: options.kinds,
 		signal: options.signal,
 	});
-	const view = renderTranscriptRecords(records, { ...options, title: "Transcript" });
-	return { text: view.text, records: { file, ...view } };
+	const title = resolvedFromPrefix
+		? `Transcript (id prefix "${resolvedFromPrefix}" matched ${parseSessionFileName(file)?.id ?? file})`
+		: "Transcript";
+	const view = renderTranscriptRecords(records, { ...options, title });
+	return { text: view.text, records: { file, ...view, resolvedFromPrefix } };
 }

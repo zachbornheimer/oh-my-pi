@@ -72,9 +72,22 @@ function foldToken(token: string): string {
 	return ASCII.test(token) ? token.toLowerCase() : ftsFold(token);
 }
 
+/**
+ * Query terms: whitespace-delimited words, except a double-quoted span, which stays one term even
+ * with spaces so its words must occur consecutively (a quoted prompt reference).
+ */
+function queryTerms(query: string): string[] {
+	const terms: string[] = [];
+	for (const match of query.matchAll(/"([^"]*)"|(\S+)/gu)) {
+		const term = match[1] ?? match[2] ?? "";
+		if (term.length > 0) terms.push(term);
+	}
+	return terms;
+}
+
 /** Parses `query`; `undefined` when no term holds a letter or digit, which matches nothing. */
 export function wordQuery(query: string): WordQuery | undefined {
-	const terms = query.split(/\s+/u);
+	const terms = queryTerms(query);
 	// FTS5 folds the MATCH expression with its own tokenizer; JS matching folds both sides here.
 	const phrases = terms.map(ftsTokens).filter(phrase => phrase.length > 0);
 	if (phrases.length === 0) return undefined;
