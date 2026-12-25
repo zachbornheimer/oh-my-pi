@@ -46,6 +46,61 @@ it("publishes the children of a promoted command before reporting its exit", asy
 	}
 });
 
+/**
+ * Runs one BashTool call in an isolated session with a live job manager.
+ */
+async function withBashTool<T>(
+	call: (tool: BashTool, manager: AsyncJobManager, dir: TempDir) => Promise<T>,
+): Promise<T> {
+	const dir = TempDir.createSync("omp-long-timeout-");
+	const manager = new AsyncJobManager({});
+	try {
+		const tool = new BashTool({
+			cwd: dir.path(),
+			getSessionFile: () => null,
+			getSessionId: () => dir.path(),
+			getSessionSpawns: () => "*",
+			hasUI: false,
+			settings: Settings.isolated(),
+			asyncJobManager: manager,
+		});
+		return await call(tool, manager, dir);
+	} finally {
+		manager.cancelAll();
+		await manager.dispose();
+		releaseShellSessions(dir.path());
+		await dir.remove();
+	}
+}
+
+it("returns a proc:// job at once when the declared timeout outlasts the foreground window", async () => {
+	for (const timeout of [120, 0]) {
+		await withBashTool(async (tool, manager) => {
+			const started = performance.now();
+			const result = await tool.execute(`long-${timeout}`, {
+				command: "sleep 1.5; echo long-finished",
+				timeout,
+			});
+			expect(performance.now() - started).toBeLessThan(1_000);
+			const id = result.details?.async?.jobId;
+			expect(id).toBeDefined();
+			const job = manager.getJob(id!);
+			if (!job) throw new Error("missing long-timeout job");
+			await job.promise;
+			expect(job.resultText).toContain("long-finished");
+		});
+	}
+}, 30_000);
+
+it("keeps a fast explicit short-timeout command inline", async () => {
+	await withBashTool(async tool => {
+		const result = await tool.execute("short", { command: "echo inline-ok", timeout: 30 });
+		expect(result.details?.async).toBeUndefined();
+		const text = result.content.map(part => (part.type === "text" ? part.text : "")).join("\n");
+		expect(text).toContain("inline-ok");
+	});
+}, 30_000);
+
 it("does not keep the event loop alive after a fast bash command completes (#7235)", async () => {
 	const start = performance.now();
 	const { exitCode, stdout, stderr } = await runBun([probe], path.resolve(import.meta.dir, "../../.."));
