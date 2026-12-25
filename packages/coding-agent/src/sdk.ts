@@ -7014,6 +7014,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 					builtInRegistryToolNames.add(name);
 					session.setToolBuiltIn(name, true);
 					await session.setActiveToolPresentation(enabledTools, mounted);
+					await session.proposeHeadRefresh();
 					return;
 				}
 				toolRegistry.delete(name);
