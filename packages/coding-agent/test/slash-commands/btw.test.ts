@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "bun:test";
 import type { ImageContent } from "@oh-my-pi/pi-ai";
+import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
+import { executeBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/builtin-registry";
 import { tuiSlash } from "../helpers/codingagen-29";
 
 describe("/btw slash command", () => {
@@ -25,7 +27,7 @@ describe("/btw-share slash command", () => {
 			showStatus,
 			runtime: {
 				ctx: {
-					editor: { clearDraft, addToHistory } as unknown as InteractiveModeContext["editor"],
+					composer: { clearDraft, addToHistory } as unknown as InteractiveModeContext["composer"],
 					handleBtwShareCommand,
 					showStatus,
 				} as unknown as InteractiveModeContext,

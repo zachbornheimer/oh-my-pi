@@ -1,5 +1,5 @@
 import { prompt } from "@oh-my-pi/pi-utils";
-import { type BtwHistoryRecord, getBtwTurns } from "@oh-my-pi/pi-tui/overlays/btw-history";
+import { type BtwHistoryRecord, getBtwTurns } from "./btw-history-model";
 import btwShareTemplate from "../prompts/steering/btw-share.md" with { type: "text" };
 import { escapeHarnessTags } from "./harness-tags";
 

@@ -14,7 +14,7 @@ import { BTW_SHARE_MESSAGE_TYPE, renderBtwSharePrompt } from "@oh-my-pi/pi-codin
 import { convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
-import type { BtwHistoryRecord } from "@oh-my-pi/pi-tui/overlays/btw-history";
+import type { BtwHistoryRecord } from "../src/session/btw-history-model";
 import { TempDir } from "@oh-my-pi/pi-utils";
 
 const zeroUsage = {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { BtwHistoryRecord } from "@oh-my-pi/pi-tui/overlays/btw-history";
+import type { BtwHistoryRecord } from "../src/session/btw-history-model";
 import {
 	parseBtwShareSelection,
 	renderBtwSharePrompt,
