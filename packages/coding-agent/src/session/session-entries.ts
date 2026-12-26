@@ -111,6 +111,11 @@ export interface SessionHeader {
 	 * readers that see both transcripts leave them to the parent. Kept by sessions derived from the fork.
 	 */
 	inheritedThroughEntryId?: string;
+	/**
+	 * Source session file of a read-only seance fork. Its artifacts stay in the
+	 * source: `history://`, `artifact://`, and `agent://` read them from there.
+	 */
+	seanceSource?: string;
 	/** Spend this session already held when it was forked: its counters start from zero above it. */
 	forkBaseline?: SessionSpend;
 }

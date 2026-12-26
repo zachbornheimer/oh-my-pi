@@ -14,4 +14,8 @@ export interface SessionPickerOptions<T extends SessionSelectorEntry = SessionSe
 	allowGlobalScope?: boolean;
 	historySearch?: boolean;
 	pinnedIds?: ReadonlySet<string>;
+	/** Text typed into the search on open, as when `--resume <text>` named no session. */
+	initialQuery?: string;
+	/** Scope the picker opens in; `all` loads every project before showing rows. */
+	initialScope?: "folder" | "all";
 }
