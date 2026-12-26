@@ -42,4 +42,6 @@ test("synchronous entry points refuse to run before the store is resolved", () =
 test("an explicit SQLite declaration remains available to test and SDK callers", async () => {
 	process.env.SESSIONS_DB_URL = "sqlite::memory:";
 	expect(await resolveSessionStorage()).toBeInstanceOf(SqlSessionStorage);
+	delete process.env.SESSIONS_DB_URL;
+	await expect(resolveSessionStorage()).rejects.toThrow("Neon is the exclusive session transcript location");
 });

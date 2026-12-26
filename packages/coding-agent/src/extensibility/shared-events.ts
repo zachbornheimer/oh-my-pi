@@ -128,6 +128,12 @@ export interface SessionStopEvent {
 	session_file?: string;
 	stop_hook_active: boolean;
 	/**
+	 * True when this settle is a scheduling pause with owned async work still
+	 * pending: the async-result delivery re-wakes the run, and a `block`/`continue`
+	 * must not schedule a competing continuation (the pass re-runs at the next settle).
+	 */
+	awaiting_async_work: boolean;
+	/**
 	 * Obligations still owed. A handler that raised one MUST re-judge it on this pass instead of skipping
 	 * (`stop_hook_active` is not a reason to skip): it is cleared only by this handler completing without
 	 * error and without a block.
@@ -340,6 +346,8 @@ export interface RetryFallbackAppliedEvent {
 	from: string;
 	to: string;
 	role: string;
+	/** Advisor-only transitions do not change the session's active model. Absent means session. */
+	target?: "advisor";
 	/** Decision-time cause, including whether the source request was skipped. */
 	reason?: string;
 }

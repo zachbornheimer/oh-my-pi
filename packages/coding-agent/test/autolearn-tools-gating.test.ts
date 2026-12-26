@@ -27,15 +27,16 @@ function makeSession(settingsOverrides: Record<string, unknown> = {}, extra: Par
 }
 
 describe("autolearn tool gating", () => {
-	const autolearnTools = new Set(["learn", "manage_skill"]);
-	const both = ["learn", "manage_skill"];
+	const autolearnTools = new Set(["autolearn_learn", "autolearn_manage_skill"]);
+	const both = ["autolearn_learn", "autolearn_manage_skill"];
 	const cases: { name: string; memory?: string; depth?: number; names?: string[]; expected: string[] }[] = [
 		{ name: "disabled", expected: [] },
-		{ name: "no memory", memory: "off", expected: ["manage_skill"] },
+		{ name: "no memory", memory: "off", expected: ["autolearn_manage_skill"] },
 		{ name: "mnemopi", memory: "mnemopi", expected: both },
 		{ name: "local", memory: "local", expected: both },
+		{ name: "archive", memory: "archive", expected: both },
 		{ name: "narrow main session", memory: "mnemopi", names: ["read"], expected: both },
-		{ name: "narrow without memory", memory: "off", names: ["read"], expected: ["manage_skill"] },
+		{ name: "narrow without memory", memory: "off", names: ["read"], expected: ["autolearn_manage_skill"] },
 		{ name: "narrow with local memory", memory: "local", names: ["read"], expected: both },
 		{ name: "subagent discovery", memory: "mnemopi", depth: 1, expected: [] },
 		{ name: "subagent whitelist", memory: "mnemopi", depth: 1, names: ["read"], expected: [] },
@@ -49,6 +50,14 @@ describe("autolearn tool gating", () => {
 			.sort((a, b) => a.name.localeCompare(b.name));
 		expect(available.map(tool => tool.name)).toEqual(expected);
 		for (const tool of available) expect(tool.loadMode).toBe("essential");
+	});
+
+	it("registers the archive-backed memory tools the carried backend serves", async () => {
+		const session = makeSession({ "autolearn.enabled": true, "memory.backend": "archive" });
+		await createTools(session);
+		expect(session.toolRegistry?.has("retain")).toBe(true);
+		expect(session.toolRegistry?.has("recall")).toBe(true);
+		expect(session.toolRegistry?.has("reflect")).toBe(false);
 	});
 });
 
@@ -132,7 +141,7 @@ describe("manage_skill execute", () => {
 	});
 });
 
-describe("learn execute", () => {
+describe("autolearn_learn execute", () => {
 	withManagedSkills();
 	let remembered: string[];
 	beforeEach(() => {

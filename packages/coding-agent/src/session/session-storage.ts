@@ -194,6 +194,12 @@ export interface SessionStorage {
 	 * reading.
 	 */
 	updateSessionTitle(path: string, update: SessionTitleUpdate): Promise<void>;
+	/**
+	 * The stored title of `path`, read from an in-memory index without touching
+	 * the file body. Optional: only indexed backends keep titles beside the
+	 * content; listings fall back to the title index and header scan without it.
+	 */
+	getSessionTitleSync?(path: string): string | undefined;
 	statSync(path: string): SessionStorageStat;
 	/**
 	 * The stored title of `path`, read from an in-memory index without touching
@@ -215,12 +221,20 @@ export interface SessionStorage {
 	readTextSlices(path: string, prefixBytes: number, suffixBytes: number): Promise<[string, string]>;
 	/**
 	 * The head `prefixBytes` of every `paths` that exists, in one batched
-	 * read. On the shared SQL store one read per file is one WAN round trip
-	 * apiece; a batched backend answers a whole scope in a few queries. Paths
-	 * with no readable content are simply absent from the map. Optional:
-	 * callers fall back to per-file {@link readTextSlices} without it.
+	 * read. Resume lookups must consider every file in a scope — a resume key
+	 * can match a session's header id, which only a content read reveals — and
+	 * on the shared SQL store one read per file is one WAN round trip apiece;
+	 * a batched backend answers a whole scope in a few queries. Paths with no
+	 * readable content are simply absent from the map. Optional: callers fall
+	 * back to per-file {@link readTextSlices} without it.
 	 */
 	readTextPrefixes?(paths: readonly string[], prefixBytes: number): Promise<Map<string, string>>;
+	/**
+	 * Whether the transcript contains at least one assistant message entry.
+	 * Indexed SQL backends evaluate this in the database engine without
+	 * transferring the full transcript body over the wire.
+	 */
+	hasAssistantTurn?(path: string): Promise<boolean>;
 	/**
 	 * Feed each line of the file to `visit`, in order, until it returns true or
 	 * the file ends. Lets callers find records that fall between the bounded
@@ -1141,6 +1155,30 @@ export class FileSessionStorage implements SessionStorage {
 			utf8Decoder.decode(tail),
 		]);
 	}
+	/**
+	 * {@link readTextSlices}'s batched head counterpart. A filesystem has no
+	 * batch primitive, but local slice reads are cheap; the bounded worker
+	 * pool keeps one code path for every resume lookup without opening a
+	 * descriptor per file of a huge scope.
+	 */
+	async readTextPrefixes(paths: readonly string[], prefixBytes: number): Promise<Map<string, string>> {
+		const queue = [...new Set(paths)];
+		const prefixes = new Map<string, string>();
+		await Promise.all(
+			// Same worker bound as the listing scan's pool.
+			Array.from({ length: Math.min(16, queue.length) }, async () => {
+				for (let file = queue.pop(); file !== undefined; file = queue.pop()) {
+					try {
+						const [prefix] = await this.readTextSlices(file, prefixBytes, 0);
+						prefixes.set(file, prefix);
+					} catch {
+						// Vanished between listing and read: absent from the map.
+					}
+				}
+			}),
+		);
+		return prefixes;
+	}
 
 	/**
 	 * {@link readTextSlices}'s batched head counterpart. A filesystem has no
@@ -1830,6 +1868,14 @@ export class MemorySessionStorage implements SessionStorage {
 		const entry = this.#files.get(path);
 		if (!entry) return Promise.reject(memoryFileNotFound(path));
 		return Promise.resolve([sliceChunksHead(entry, prefixBytes), sliceChunksTail(entry, suffixBytes)]);
+	}
+	readTextPrefixes(paths: readonly string[], prefixBytes: number): Promise<Map<string, string>> {
+		const prefixes = new Map<string, string>();
+		for (const file of paths) {
+			const entry = this.#files.get(file);
+			if (entry) prefixes.set(file, sliceChunksHead(entry, prefixBytes));
+		}
+		return Promise.resolve(prefixes);
 	}
 
 	readTextPrefixes(paths: readonly string[], prefixBytes: number): Promise<Map<string, string>> {

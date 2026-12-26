@@ -81,8 +81,13 @@ describe("SessionManager + RedisSessionStorage", () => {
 		second.appendMessage({ role: "user", content: "durable Redis peer turn", timestamp: Date.now() });
 		await second.close();
 
-		await expect(first.rewriteEntries()).rejects.toBeInstanceOf(SessionWriteConflictError);
-		expect(redis.strings.get(`omp:sessions:file:${sessionFile}`)).toContain("durable Redis peer turn");
+		// The stale rewrite reads the key back, keeps the peer's turn, and publishes both.
+		await first.rewriteEntries();
+		await first.flush();
+		const body = redis.strings.get(`omp:sessions:file:${sessionFile}`) ?? "";
+		expect(body).toContain("durable Redis peer turn");
+		expect(first.captureState().expectedDiskSize).toBe(Buffer.byteLength(body, "utf8"));
+		await first.close();
 	});
 
 	it("does not count a session as resumable while its Redis removal is in flight", async () => {

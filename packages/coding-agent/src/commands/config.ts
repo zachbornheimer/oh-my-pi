@@ -7,7 +7,7 @@ import { configHelp as commandHelp } from "../cli/command-help";
 import { type ConfigAction, type ConfigCommandArgs, type ConfigScope, runConfigCommand } from "../cli/config-cli";
 import { initTheme } from "../ui/theme/service";
 
-const ACTIONS: ConfigAction[] = ["list", "get", "set", "reset", "path", "init-xdg"];
+const ACTIONS: ConfigAction[] = ["list", "get", "set", "reset", "path", "init-xdg", "validate"];
 
 export default class Config extends Command {
 	static description = commandHelp.description;
@@ -29,6 +29,12 @@ export default class Config extends Command {
 	};
 
 	static flags = {
+		extension: Flags.string({
+			char: "e",
+			description: "Load an explicit extension for validate (repeatable)",
+			multiple: true,
+		}),
+		"no-extensions": Flags.boolean({ description: "With validate: skip discovered extensions" }),
 		json: Flags.boolean({ description: "Output JSON" }),
 		scope: Flags.string({
 			description:
@@ -53,6 +59,8 @@ export default class Config extends Command {
 			flags: {
 				json: flags.json,
 				scope: flags.scope as ConfigScope | undefined,
+				extensionPaths: flags.extension,
+				noExtensions: flags["no-extensions"],
 				config: flags.config,
 			},
 		};

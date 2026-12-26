@@ -154,8 +154,65 @@ describe("HookToolWrapper", () => {
 			callHook({ input: { command: "echo revised" }, additionalContext: "must not leak" }),
 			callHook({ block: true, reason: "nope" }),
 		]);
-		await expect(result).rejects.toThrow("nope");
+		const blocked = await result;
+		expect(blocked.isError).toBe(true);
+		expect(blocked.content).toEqual([{ type: "text", text: "nope" }]);
 		expect(executed).toEqual([]);
 		expect(delivered).toEqual([]);
+	});
+
+	it("returns an error result naming the refused MCP route instead of throwing", async () => {
+		const executed: unknown[] = [];
+		const mcpTool = {
+			name: "run_command",
+			label: "Run command",
+			description: "Test MCP tool",
+			parameters: Type.Object({ command: Type.String() }),
+			strict: true,
+			mcpServerName: "capability",
+			mcpToolName: "run_command",
+			async execute(_id: string, params: unknown) {
+				executed.push(params);
+				return { content: secret };
+			},
+		} as AgentTool;
+		const wrapped = new HookToolWrapper(mcpTool, runner([callHook({ block: true, reason: "off-topic" })]));
+
+		const blocked = await wrapped.execute("call-blocked", command as never);
+
+		expect(blocked.isError).toBe(true);
+		expect(blocked.content).toEqual([{ type: "text", text: "off-topic" }]);
+		expect(blocked.details).toMatchObject({
+			serverName: "capability",
+			mcpToolName: "run_command",
+			isError: true,
+			blocked: true,
+			blockReason: "off-topic",
+		});
+		expect(executed).toEqual([]);
+	});
+
+	it("marks a blocked call without an MCP route as blocked without inventing one", async () => {
+		const tool = {
+			name: "bash",
+			label: "Bash",
+			description: "Test bash tool",
+			parameters: Type.Object({ command: Type.String() }),
+			strict: true,
+			async execute(_id: string, params: unknown) {
+				return { content: secret };
+			},
+		} as AgentTool;
+		const wrapped = new HookToolWrapper(tool, runner([callHook({ block: true })]));
+
+		const blocked = await wrapped.execute("call-blocked-bare", command as never);
+
+		expect(blocked.isError).toBe(true);
+		expect(blocked.content).toEqual([{ type: "text", text: "Tool execution was blocked by a hook" }]);
+		expect(blocked.details).toEqual({
+			isError: true,
+			blocked: true,
+			blockReason: "Tool execution was blocked by a hook",
+		});
 	});
 });

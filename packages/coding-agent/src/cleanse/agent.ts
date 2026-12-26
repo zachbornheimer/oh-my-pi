@@ -9,6 +9,7 @@ import { cfgLspShared } from "../lsp/settings";
 import { MAIN_AGENT_ID } from "../registry/agent-registry";
 import { discoverAuthStorage } from "../sdk";
 import { SessionManager } from "../session/session-manager";
+import { resolveSessionStorage } from "../session/session-storage-env";
 import { reserveStructuredSubagentId, runStructuredSubagent } from "../task/structured-subagent";
 import type { AgentProgress } from "../task/task-details";
 import type { ToolSession } from "../tools";

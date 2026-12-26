@@ -1,6 +1,8 @@
 import * as path from "node:path";
 import { isRecord } from "@oh-my-pi/pi-utils";
 import { combine, effect, register, type ScopeLike, type Setting, type SettingValueOf } from "../config/registry";
+import { CAPABILITY_SERVER_NAME, CAPABILITY_WAIT_TOOL_NAME } from "../discovery/capability-server";
+import { createMCPToolName } from "../mcp/tool-name";
 import {
 	buildServiceTierByFamily,
 	SERVICE_TIER_ANTHROPIC_OPTIONS,
@@ -38,7 +40,13 @@ import { AUTO_THINKING, getConfiguredThinkingLevelMetadata, getThinkingLevelMeta
 const EMPTY_NUMBER_RECORD: Record<string, number> = {};
 const EMPTY_STRING_ARRAYS_RECORD: Record<string, string[]> = {};
 const EMPTY_STRING_RECORD: Record<string, string> = {};
-const DEFAULT_TOOL_CALL_LOOP_EXEMPT_TOOLS: string[] = ["wait", "vibe_wait"];
+// The loop guard sees tool calls under the name the model emitted — MCP tools
+// mint as `mcp__<server>__<tool>` (createMCPToolName) — so the exemption keys on
+// the minted capability wait, not the removed built-in `wait`.
+const DEFAULT_TOOL_CALL_LOOP_EXEMPT_TOOLS: string[] = [
+	createMCPToolName(CAPABILITY_SERVER_NAME, CAPABILITY_WAIT_TOOL_NAME),
+	"vibe_wait",
+];
 
 /** Scope of the resume picker's current-folder list. */
 export const cfgSessionWorktreeScope = register({
@@ -1801,7 +1809,8 @@ export function hotReloadSettings(settings: Parameters<typeof cfgHotReloadEnable
 		mcpServers: cfgHotReloadMcpServers.get(settings),
 		binary: cfgHotReloadBinary.get(settings),
 	};
-}/** Master switch for live session hot-reload across all subsystems (`hotReload.enabled`). */
+}
+/** Master switch for live session hot-reload across all subsystems (`hotReload.enabled`). */
 export const cfgHotReloadEnabled = register({
 	id: "hotReload.enabled",
 	type: "boolean",
@@ -1898,7 +1907,6 @@ export const cfgHotReloadBinary = register({
 	},
 });
 
-/** Session-tree spend (USD) at which omp stops sending model requests; `--max-cost` overrides it for one run. */
 /** Session-tree spend (USD) at which omp stops sending model requests; `--max-cost` overrides it for one run. */
 export const cfgSessionMaxCost = register({
 	id: "session.maxCost",

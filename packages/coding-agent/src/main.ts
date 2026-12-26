@@ -28,6 +28,7 @@ import {
 	reportUnrecognizedFlags,
 	validateGoalLaunch,
 	validateGoalStartup,
+	validateOutputSchemaLaunch,
 	validateRestoreLaunch,
 	validateRestorePrompt,
 	validateToolNames,
@@ -35,6 +36,7 @@ import {
 import { applyExtensionFlags, type ExtensionFlagSink } from "./cli/extension-flags";
 import type * as FileProcessor from "./cli/file-processor";
 import { buildInitialMessage } from "./cli/initial-message";
+import { loadOutputSchema } from "./modes/output-schema";
 import { KeybindingsManager } from "./config/keybindings/keybindings";
 import { formatKeyHint } from "./ui/keys/hints";
 import type { SessionPickerOptions } from "./modes/view-model/apps/session-picker";
@@ -129,11 +131,9 @@ import {
 	type SessionContinuation,
 	type SessionInfo,
 } from "./session/session-listing";
-import { IndexedSessionStorage } from "./session/indexed-session-storage";
-import { ForkSourceNotFoundError, SessionManager, SessionMoveRefusedError } from "./session/session-manager";
-import type { SessionStorage } from "./session/session-storage";
-import { resolveSessionStorage } from "./session/session-storage-env";
 import { resolveResumeTargetByTitle } from "./session/session-title-match";
+import { ForkSourceNotFoundError, SessionManager, SessionMoveRefusedError } from "./session/session-manager";
+import { resolveSessionStorage } from "./session/session-storage-env";
 import { forkIfMovedAway } from "./session/session-transfer";
 import { shouldShowStartupSplash } from "./startup-splash";
 import {
@@ -207,6 +207,8 @@ import { canSpawnAtDepth } from "./task/types";
 import { cfgSkillsIncludeSkills } from "./extensibility/settings";
 import { cfgWorkspaceAdditionalDirectories } from "./session/context-settings";
 import { ensureTheme, getTerminalAppearance, initTheme, stopThemeWatcher } from "./ui/theme/service";
+import type { SessionStorage } from "./session/session-storage";
+import { IndexedSessionStorage } from "./session/indexed-session-storage";
 
 type RunAcpMode = (createSession: AcpSessionFactory) => Promise<never>;
 
@@ -1273,6 +1275,45 @@ export function normalizeContinueSessionArgs(parsed: Args, rawArgs?: readonly st
 	parsed.messages.splice(messageIndex, 1);
 }
 
+/**
+ * A shared-store index is a snapshot taken at startup, so a miss may be a session another process wrote
+ * since. Re-reads the index once before the miss is believed, and logs the evidence if it still holds.
+ */
+async function findAfterIndexRefresh<T>(
+	storage: SessionStorage,
+	key: string,
+	attempt: () => Promise<T | undefined>,
+): Promise<T | undefined> {
+	const found = await attempt();
+	if (found !== undefined || !(storage instanceof IndexedSessionStorage)) return found;
+	await storage.refresh();
+	const refound = await attempt();
+	if (refound === undefined) {
+		logger.warn("Resume key absent from the shared session index after a refresh", {
+			key,
+			storage: storage.constructor.name,
+		});
+	}
+	return refound;
+}
+
+/**
+ * Whether a `--resume` key is shaped like a session file: a `.jsonl` name, or a path that does not read as a title.
+ * A title can hold `/` (`~/.agents`, `owner/repo`); it is told apart by its spaces, which no session path the
+ * CLI writes contains, so a title never pays for a path lookup and the index refresh a miss triggers.
+ */
+function isSessionPathKey(key: string): boolean {
+	if (key.endsWith(".jsonl")) return true;
+	return (key.includes("/") || key.includes("\\")) && !/\s/.test(key);
+}
+
+/** Whether `key` names a stored session; a stale shared-store index is re-read once before a miss is believed. */
+async function sessionPathExists(storage: SessionStorage, key: string): Promise<boolean> {
+	return (
+		(await findAfterIndexRefresh(storage, key, async () => ((await storage.exists(key)) ? true : undefined))) === true
+	);
+}
+
 function validateSessionPersistenceArgs(parsed: Pick<Args, "continue" | "noSession" | "resume">): void {
 	if (!parsed.noSession) return;
 	if (parsed.resume !== undefined) throw new SessionResolutionError("--resume requires session persistence");
@@ -1306,12 +1347,12 @@ export async function createSessionManager(
 	if (parsed.fork) {
 		if (parsed.noSession) throw new SessionResolutionError("--fork requires session persistence");
 		const forkSource = parsed.fork;
+		const storage = await resolveSessionStorage();
 		const isPath = isSessionPathArg(forkSource);
-		const forkStorage = await resolveSessionStorage();
-		const match = isPath ? undefined : await resolveResumableSession(forkSource, cwd, sessionDir, forkStorage);
+		const match = isPath ? undefined : await resolveResumableSession(forkSource, cwd, sessionDir, storage);
 		if (!isPath && !match) throw sessionNotFound(forkSource);
 		try {
-			return await SessionManager.forkFrom(match?.session.path ?? forkSource, cwd, sessionDir, forkStorage, {
+			return await SessionManager.forkFrom(match?.session.path ?? forkSource, cwd, sessionDir, storage, {
 				repairInterruptedTail: true,
 			});
 		} catch (err) {
@@ -1386,8 +1427,7 @@ export async function createSessionManager(
 		return manager;
 	}
 	if (sessionDir) return SessionManager.create(cwd, sessionDir, await resolveSessionStorage());
-	// Auto-resume behaves
-	// an explicit startup goal starts fresh.
+	// Auto-resume behaves like --continue; an explicit startup goal starts fresh.
 	if (parsed.goal === undefined && cfgAutoResume.get(activeSettings)) {
 		const manager = await continueRecent();
 		if (manager.getEntries().length > 0) parsed.continue = true;
@@ -1832,7 +1872,16 @@ export async function runRootCommand(
 		// Before session resolution, so a usage error leaves no forked/imported transcript behind.
 		validateGoalLaunch(parsedArgs, isInteractive);
 		validateRestoreLaunch(parsedArgs, isInteractive);
-		// An argv prompt is settled only by the post-extension reparse; fail early only when unambiguous.
+		validateOutputSchemaLaunch(parsedArgs, isInteractive);
+		// A malformed, unreadable or unsupported schema fails here, before any session, tool or model call.
+		const outputSchema = parsedArgs.outputSchema
+			? (await loadOutputSchema(parsedArgs.outputSchema)).schema
+			: undefined;
+		// Without piped text the prompt must come from argv, which only the
+		// post-extension reparse can settle: an extension string flag's value
+		// (`--spawn-peer reviewer`) looks like a prompt here, and a boolean flag
+		// shadowing a built-in (`--mode compact`) hides one. Fail early only for
+		// an unambiguous argv; otherwise the recheck there decides.
 		const autoPrintNeedsArgPrompt = autoPrint && pipedInput === undefined;
 		if (
 			autoPrintNeedsArgPrompt &&
@@ -2690,6 +2739,7 @@ export async function runRootCommand(
 				initialCommandStart,
 				printThoughts: initialArgs.printThoughts,
 				planYolo: parsedArgs.planYolo,
+				outputSchema,
 				mcpManager,
 				deadline: sessionOptions.deadline,
 			});

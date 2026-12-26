@@ -55,6 +55,22 @@ const CHILDREN: Record<string, (marker: string) => Promise<void> | void> = {
 		await Bun.write(marker, "survived");
 		process.exit(0);
 	},
+	// A real write to a stderr whose consumer already closed the pipe (a headless
+	// run whose launcher dropped its stderr reader) surfaces on process.stderr's
+	// own `error` event. stderr carries best-effort diagnostics, never session
+	// output, so the session must outlive it. The last write's callback settles
+	// once the stream has resolved the failure.
+	"stderr-disconnect": async marker => {
+		postmortem.registerStdioDisconnectHandling();
+		const settled = Promise.withResolvers<void>();
+		for (let i = 0; i < 64; i++) {
+			process.stderr.write(`${"x".repeat(64 * 1024)}\n`, i === 63 ? () => settled.resolve() : undefined);
+		}
+		await settled.promise;
+		await Bun.write(marker, "survived stderr disconnect");
+		// No explicit process.exit: a fatal path armed by the failed write must be
+		// allowed to run to completion and set the exit code.
+	},
 	"socket-closed": () => {
 		const err = pipeError("Socket is closed", { code: "ERR_SOCKET_CLOSED" });
 		err.stack = "Error: Socket is closed\n    at unknown\n    at close (node:net:686:67)";
@@ -149,6 +165,26 @@ if (childIndex !== -1) {
 				}
 			},
 		);
+
+		// Regression: `omp -p` whose stderr reader vanished (launcher closed its end;
+		// stdout and stdin unaffected) died with `[Uncaught Exception] Error: EPIPE:
+		// broken pipe, write` because nothing listened on process.stderr's `error`
+		// event. A dead diagnostics channel must not take the session down. `2>&1
+		// >/dev/null | true` routes only stderr into a pipe whose read end closes
+		// immediately; PIPESTATUS[0] is the child's exit code.
+		it.skipIf(process.platform === "win32")("survives a stderr consumer that closes early", async () => {
+			const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-postmortem-stderr-"));
+			const marker = path.join(tmpDir, "survived");
+			try {
+				const script = `"${process.execPath}" run "${import.meta.path}" --child stderr-disconnect "${marker}" 2>&1 >/dev/null | true; echo "\${PIPESTATUS[0]}"`;
+				const proc = Bun.spawn(["bash", "-c", script], { stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+				const [, pipestatusText] = await Promise.all([proc.exited, new Response(proc.stdout).text()]);
+				expect(Number(pipestatusText.trim())).toBe(0);
+				expect(await fs.readFile(marker, "utf8")).toBe("survived stderr disconnect");
+			} finally {
+				await fs.rm(tmpDir, { recursive: true, force: true });
+			}
+		});
 
 		it("keeps the process alive for Bun's async node:net close error", async () => {
 			const result = await runChild("socket-closed");

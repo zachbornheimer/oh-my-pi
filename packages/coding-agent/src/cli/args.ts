@@ -35,10 +35,18 @@ export interface Args extends TableFlagFields {
 	maxCost?: number;
 	thinking?: ConfiguredThinkingLevel;
 	serviceTier?: ServiceTierOpenAISettingValue;
+	/** Print mode: path to the JSON Schema file the final answer must satisfy. */
+	outputSchema?: string;
 	resume?: string | true;
-	/** Set by startup when a `--resume <text>` names no session: the picker opens with this text in its search. */
+	/**
+	 * Set when a `--resume` text matched no session by id or title and the picker opens in its place:
+	 * the picker starts in all-projects scope with this text typed into its search.
+	 */
 	resumeQuery?: string;
-	/** `--restore`: resume the session {@link resume} names, then go on with what its last process left unfinished. */
+	/**
+	 * `--restore`: resume the session {@link resume} names, then go on with what its last
+	 * process left unfinished (the turn it was in, the subagents it was running).
+	 */
 	restore?: boolean;
 	mode?: Mode;
 	/** Collab link to join at startup (set by the `join` subcommand; no CLI flag). */
@@ -89,8 +97,25 @@ export function validateGoalLaunch(args: Args, interactive: boolean): void {
 }
 
 /**
- * Reject a `--restore` launch that cannot go on with an interrupted session: it needs the
- * interactive TUI and exactly the session it names. Judged on the startup parse.
+ * Reject a `--output-schema` launch outside plain print mode. Judged on the startup parse, before any
+ * session resolution, so a rejected launch leaves no session behind.
+ */
+export function validateOutputSchemaLaunch(args: Args, interactive: boolean): void {
+	if (args.outputSchema === undefined) return;
+	if (interactive || (args.mode !== undefined && args.mode !== "text")) {
+		throw new CliUsageError(
+			"--output-schema applies to plain print mode (`omp -p`) only; it cannot combine with --mode json, rpc, rpc-ui, acp or the interactive TUI.",
+		);
+	}
+	if (args.restore) {
+		throw new CliUsageError("--output-schema cannot combine with --restore.");
+	}
+}
+
+/**
+ * Reject a `--restore` launch that cannot go on with an interrupted session: it
+ * needs the interactive TUI and exactly the session it names. Judged on the
+ * startup parse, before session resolution, like {@link validateGoalLaunch}.
  */
 export function validateRestoreLaunch(args: Args, interactive: boolean): void {
 	if (!args.restore) return;

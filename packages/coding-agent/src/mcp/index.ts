@@ -6,9 +6,11 @@
  */
 
 // Client
+export * from "./binary-watch";
 export * from "./client";
 // Config
 export * from "./config";
+export * from "./config-hot-reload";
 export * from "./config-writer";
 // JSON-RPC (lightweight HTTP-based MCP calls)
 export * from "./json-rpc";

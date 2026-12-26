@@ -10,7 +10,10 @@ export interface StopObligationActionRequest {
 	/** Extension path that raised the obligation; the tool must be registered by it. */
 	issuer: string;
 	/** Issuer-scoped callbacks deliberately live outside all tool registries. */
-	findHandler?: (issuer: string, name: string) => ((args: Record<string, unknown>, signal: AbortSignal) => Promise<void>) | undefined;
+	findHandler?: (
+		issuer: string,
+		name: string,
+	) => ((args: Record<string, unknown>, signal: AbortSignal) => Promise<void>) | undefined;
 	/** Names the extension that registered a tool, or `undefined` when none did. */
 	registeredBy: (toolName: string) => string | undefined;
 	/** The tool through the session's normal registry: approvals and `tool_call` hooks wrap it. */

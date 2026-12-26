@@ -42,6 +42,13 @@ export interface SessionStorageBackend {
 	 */
 	readPrefixes?(paths: readonly string[], prefixBytes: number): Promise<Map<string, string>>;
 	/**
+	 * Whether the stored content of `path` carries an assistant message record,
+	 * answered where the body lives so it never crosses the wire. Rejects with
+	 * ENOENT for an absent row. Optional: {@link IndexedSessionStorage}
+	 * line-scans a full read without it.
+	 */
+	hasAssistantTurn?(path: string): Promise<boolean>;
+	/**
 	 * Replace content, atomically rejecting when the shared backend's current
 	 * UTF-8 byte length differs from `expectedSize`.
 	 */
@@ -301,6 +308,7 @@ export class IndexedSessionStorage implements SessionStorage {
 		await this.#awaitPath(path);
 		const content = await this.#backend.readFull(path);
 		if (content === null) throw enoent(path);
+		this.#adoptObservedSize(path, byteLength(content));
 		const title = titleUpdateForIndex(entry);
 		return title ? overlayTitleSlotContent(content, title) : content;
 	}
@@ -315,6 +323,53 @@ export class IndexedSessionStorage implements SessionStorage {
 		const [prefix, suffix] = await this.#backend.readSlices(path, prefixLimit, suffixLimit);
 		const title = titleUpdateForIndex(entry);
 		return [title ? overlayTitleSlotPrefix(prefix, prefixLimit, title) : prefix, suffix];
+	}
+	/**
+	 * Batched head read: every `paths` the index knows, in one backend round
+	 * trip when it offers {@link SessionStorageBackend.readPrefixes}, one slice
+	 * read per file when it does not. Each path's queued writes are awaited
+	 * first, so the batch sees exactly what a per-file read would. Deliberately
+	 * without the title-slot overlay a per-file read applies: callers match ids
+	 * and links from the raw header, and the files that match are re-read
+	 * through `readTextSlices` for full parity.
+	 */
+	async readTextPrefixes(paths: readonly string[], prefixBytes: number): Promise<Map<string, string>> {
+		const prefixLimit = normalizeByteLimit(prefixBytes);
+		const present = [...new Set(paths)].filter(path => this.#index.has(path));
+		if (prefixLimit === 0 || present.length === 0) return new Map();
+		await Promise.all(present.map(path => this.#awaitPath(path)));
+		const batch = this.#backend.readPrefixes;
+		if (!batch) {
+			const prefixes = new Map<string, string>();
+			for (const path of present) {
+				try {
+					const [prefix] = await this.#backend.readSlices(path, prefixLimit, 0);
+					prefixes.set(path, prefix);
+				} catch {
+					// A row that vanished mid-batch reads as missing.
+				}
+			}
+			return prefixes;
+		}
+		return batch.call(this.#backend, present, prefixLimit);
+	}
+
+	async hasAssistantTurn(path: string): Promise<boolean> {
+		const backendCheck = this.#backend.hasAssistantTurn;
+		if (backendCheck) {
+			if (!this.#index.has(path)) throw enoent(path);
+			// Queued writes publish first so the engine-side check sees the same body a full read would.
+			await this.#awaitPath(path);
+			return backendCheck.call(this.#backend, path);
+		}
+		let found = false;
+		const assistantLineRe = /^\s*\{[^\r\n]*"type"\s*:\s*"message"[^\r\n]*"role"\s*:\s*"assistant"/;
+		await this.scanLines(path, line => {
+			if (!line.includes('"role":"assistant"') || !assistantLineRe.test(line)) return false;
+			found = true;
+			return true;
+		});
+		return found;
 	}
 
 	/**
@@ -566,6 +621,18 @@ export class IndexedSessionStorage implements SessionStorage {
 		} else {
 			this.#index.delete(path);
 		}
+	}
+
+	/**
+	 * A read just observed `size` bytes on the backend. With no publish of
+	 * this process pending on `path`, that is the durable size: adopt it, so a
+	 * row another process rewrote is size-checked against what the backend
+	 * holds instead of a local view that no publish of ours can ever match.
+	 */
+	#adoptObservedSize(path: string, size: number): void {
+		if (this.#pendingFrames.has(path) || this.#pathPending.has(path)) return;
+		const current = this.#index.get(path);
+		if (current && current.size !== size) this.#index.set(path, { ...current, size });
 	}
 
 	#setIndex(

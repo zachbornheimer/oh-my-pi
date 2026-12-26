@@ -37,13 +37,13 @@ import { searchApprovalCacheTargets } from "../search-approval-targets";
 import { cfgFindVerifyModel } from "../settings";
 import { toolResult } from "../tool-result";
 import { type CascadeResult, runCascade } from "./cascade";
+import { escapeRegex } from "./lexical";
 import { rankedHeat } from "./passages";
 import { resolveSearchRoot } from "./tree";
 
 import { cfgFindEnabled, cfgFindHitThreshold, cfgFindTimeoutMs } from "../settings";
-import {grep, GrepOutputMode} from "@oh-my-pi/pi-natives";
+import { grep, GrepOutputMode } from "@oh-my-pi/pi-natives";
 import { readdir } from "node:fs/promises";
-const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export { findSchema, type FindToolInput };
 export type FindAnyDetails = FindToolDetails | (GrepToolDetails & { mode: "content" }) | (GlobToolDetails & { mode: "names" });
@@ -203,8 +203,10 @@ export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 				},
 			});
 		} catch (error) {
+			// A deadline or a stopped model step both end in a bounded literal search below.
 			if (!deadline.aborted && !signal?.aborted) throw error;
 		}
+		// No cascade result: the deadline fired before one existed, or the model step was stopped.
 		if (!result) {
 			const cause = signal?.aborted ? "find aborted" : `find timed out after ${formatDuration(timeoutMs)} at "${phase}"`;
 			const keywords = (params.grep_keywords ?? []).filter(keyword => keyword.length > 0);

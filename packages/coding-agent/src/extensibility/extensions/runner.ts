@@ -1,3 +1,6 @@
+import { parkableBrokerJob, parkBrokerJob } from "../../tools/job-owner";
+import { collectPendingToolCalls } from "../../session/exit-diagnostics";
+import { cfgTerminalParkToolIdleSec } from "../../exec/settings";
 /**
  * Extension runner - executes extensions and manages their lifecycle.
  */
@@ -44,6 +47,7 @@ import type { SendUserMessageOptions } from "../../session/agent-session";
 import { MAIN_AGENT_ID } from "../../registry/agent-registry";
 import type { SessionManager } from "../../session/session-manager";
 import type { ApprovalRecordSink } from "../../session/tool-approval-records";
+import { normalizeExtensionShakeCall, type ShakeMode, type ShakeOptions } from "../../session/shake-types";
 import { addFileDeleteFallback, addFileWriteFallback } from "../../tools/file-write-fallback";
 import type { BranchHandler, NavigateTreeHandler, NewSessionHandler } from "../session-handler-types";
 import {
@@ -344,10 +348,26 @@ function createHandlerContext(
 	ui: ExtensionUIContext,
 	handlerSignal: AbortSignal,
 	timeoutBudget?: HandlerTimeoutBudget,
+	trackMaintenance?: (task: Promise<unknown>) => void,
 ): ExtensionContext {
 	const scoped: ExtensionContext = Object.create(ctx);
 	Object.defineProperty(scoped, "ui", {
 		value: createHandlerUIContext(ui, handlerSignal, timeoutBudget),
+		enumerable: true,
+		configurable: true,
+	});
+	Object.defineProperty(scoped, "shake", {
+		value: (modeOrOptions?: ShakeMode | ShakeOptions, options?: ShakeOptions) => {
+			const normalized = normalizeExtensionShakeCall(modeOrOptions, options);
+			const signal = normalized.options.signal
+				? AbortSignal.any([normalized.options.signal, handlerSignal])
+				: handlerSignal;
+			const task = ctx.shake(normalized.mode, { ...normalized.options, signal });
+			// A timed-out handler must not leave a rewrite racing its continuation.
+			trackMaintenance?.(task);
+			void task.catch(() => {});
+			return task;
+		},
 		enumerable: true,
 		configurable: true,
 	});
@@ -471,6 +491,13 @@ const MAX_PENDING_CREDENTIAL_DISABLED = 32;
  * spills, but it does so consistently at both ends. Drop-oldest under pressure.
  */
 const MAX_PENDING_MCP_NOTIFICATIONS = 100;
+
+/** Events whose handler timings `extension_handler_settled` never reports: itself, and per-delta streams. */
+const UNREPORTED_HANDLER_EVENTS: Record<string, true> = {
+	extension_handler_settled: true,
+	message_update: true,
+	tool_execution_update: true,
+};
 
 /**
  * Events handled by the generic emit() method.
@@ -661,8 +688,12 @@ export class ExtensionRunner {
 	#waitForIdleFn: () => Promise<void> = async () => {};
 	#abortFn: () => void = () => {};
 	#hasPendingMessagesFn: () => boolean = () => false;
+	#hasBackgroundWorkFn: () => boolean = () => true;
 	#getContextUsageFn: () => ContextUsage | undefined = () => undefined;
 	#compactFn: (instructionsOrOptions?: string | CompactOptions) => Promise<void> = async () => {};
+	#shakeFn: ExtensionContextActions["shake"] = async () => {
+		throw new Error("Session shake is not initialized");
+	};
 	#getSystemPromptFn: () => string[] = () => [];
 	#runEphemeralTurnFn?: ExtensionContextActions["runEphemeralTurn"];
 	#hostTaskDispatcher?: ExtensionContext["task"];
@@ -1068,6 +1099,7 @@ export class ExtensionRunner {
 		this.#isIdleFn = contextActions.isIdle;
 		this.#abortFn = contextActions.abort;
 		this.#hasPendingMessagesFn = contextActions.hasPendingMessages;
+		if (contextActions.hasBackgroundWork) this.#hasBackgroundWorkFn = contextActions.hasBackgroundWork;
 		this.#shutdownHandler = contextActions.shutdown;
 		this.#restartHandler = contextActions.restart;
 		if (contextActions.resolvePlanReview) this.#resolvePlanReviewFn = contextActions.resolvePlanReview;
@@ -1078,6 +1110,7 @@ export class ExtensionRunner {
 		this.#keybindings = contextActions.keybindings;
 		this.#getContextUsageFn = contextActions.getContextUsage;
 		this.#compactFn = contextActions.compact;
+		this.#shakeFn = contextActions.shake;
 		this.#getSystemPromptFn = contextActions.getSystemPrompt;
 		this.#runEphemeralTurnFn = contextActions.runEphemeralTurn;
 		this.#startLiveFn = contextActions.startLive;
@@ -1456,7 +1489,18 @@ export class ExtensionRunner {
 		return failure;
 	}
 
-	/** Replace `previous` with `next`, the same extension re-imported from source. Never throws. */
+	/**
+	 * Swap `previous` for `next` - a fresh instance of the same extension from re-imported source.
+	 * `previous` receives `session_shutdown` and gives up its file fallbacks and timers; `next`
+	 * takes its place in load order (inheriting a suspension), is activated like a late-added
+	 * extension, and receives the replayed `session_start`. Only once `next` has started is
+	 * `commit` run, providers `previous` registered are dropped, and `previous`'s event-bus
+	 * subscriptions released.
+	 *
+	 * If `next` fails to start, it is torn down and `previous` is put back and started again, so
+	 * a failed reload leaves the extension running as before (its `session_shutdown` and
+	 * `session_start` having run once more). Resolves `{ ok: false, error }` in that case; never throws.
+	 */
 	async replaceExtension(
 		previous: Extension,
 		next: Extension,
@@ -1529,7 +1573,11 @@ export class ExtensionRunner {
 		if (suspended) this.#suspendedExtensions.add(next);
 	}
 
-	/** Add an extension whose source appeared after startup, atomically. Never throws. */
+	/**
+	 * Add an extension whose source appeared after startup, like {@link addExtensions} but atomic:
+	 * if it fails to start (`session_start` threw or timed out) it is shut down, released, and
+	 * dropped again, and `{ ok: false, error }` comes back. `commit` runs only on success. Never throws.
+	 */
 	async addReloadedExtension(
 		next: Extension,
 		commit?: () => void,
@@ -1655,7 +1703,10 @@ export class ExtensionRunner {
 	}
 
 	/** Private actions are resolved only within the extension that issued the obligation. */
-	getStopAction(issuer: string, name: string): ((args: Record<string, unknown>, signal: AbortSignal) => Promise<void>) | undefined {
+	getStopAction(
+		issuer: string,
+		name: string,
+	): ((args: Record<string, unknown>, signal: AbortSignal) => Promise<void>) | undefined {
 		const execute = this.extensions.find(extension => extension.path === issuer)?.stopActions?.get(name);
 		return execute ? (args, signal) => execute(args, signal, this.createContext()) : undefined;
 	}
@@ -2385,6 +2436,10 @@ export class ExtensionRunner {
 				return this.#hostTaskDispatcher(spec, options);
 			},
 			compact: instructionsOrOptions => this.#compactFn(instructionsOrOptions),
+			shake: ((modeOrOptions?: ShakeMode | ShakeOptions, options?: ShakeOptions) => {
+				const normalized = normalizeExtensionShakeCall(modeOrOptions, options);
+				return this.#shakeFn(normalized.mode, normalized.options);
+			}) as ExtensionContext["shake"],
 			getAsyncJobSnapshot: () => this.#asyncJobs?.getSnapshot() ?? null,
 			cancelAsyncJob: id => this.#asyncJobs?.cancel(id) ?? false,
 			hasUI: this.hasUI(),
@@ -2400,6 +2455,17 @@ export class ExtensionRunner {
 			isIdle: () => this.#isIdleFn(),
 			abort: () => this.#abortFn(),
 			hasPendingMessages: () => this.#hasPendingMessagesFn(),
+			hasBackgroundWork: () => this.#hasBackgroundWorkFn(),
+			getParkableTool: () => {
+				const job = parkableBrokerJob(this.sessionManager.getSessionId());
+				const pending = collectPendingToolCalls(this.sessionManager.getBranch());
+				if (!job || pending.length !== 1 || pending[0]?.toolCallId !== job.toolCallId) return undefined;
+				return {
+					toolCallId: job.toolCallId,
+					idleSec: this.settings ? cfgTerminalParkToolIdleSec.get(this.settings) : 20,
+				};
+			},
+			parkTool: key => parkBrokerJob(this.sessionManager.getSessionId(), key),
 			shutdown: () => this.#shutdownHandler(),
 			restart: () => {
 				if (!this.#restartHandler) return false;
@@ -2513,7 +2579,9 @@ export class ExtensionRunner {
 	 * context can never fire for another session sharing this process.
 	 */
 	disposeFileFallbacks(): void {
-		for (const disposers of this.#fileFallbackDisposers.values()) for (const dispose of disposers) dispose();
+		for (const disposers of this.#fileFallbackDisposers.values()) {
+			for (const dispose of disposers) dispose();
+		}
 		this.#fileFallbackDisposers.clear();
 	}
 
@@ -2560,9 +2628,11 @@ export class ExtensionRunner {
 		const signals = [outerSignal, ownSignal].filter((s): s is AbortSignal => s !== undefined);
 		const signal = signals.length === 0 ? undefined : signals.length === 1 ? signals[0] : AbortSignal.any(signals);
 		if (signal?.aborted) return undefined;
+		const startedAt = performance.now();
 		const registrationScope: ToolRegistrationScope = { pending: new Set(), closed: false };
 		let handlerResult: R | typeof EXTENSION_HANDLER_TIMEOUT | typeof EXTENSION_HANDLER_ABORTED | undefined;
 		let handlerFailure: { error: unknown } | undefined;
+		let maintenanceTasks: Promise<unknown>[] | undefined;
 		try {
 			handlerResult = await withActiveSettings(this.settings, () =>
 				raceHandlerWithTimeout(
@@ -2579,10 +2649,11 @@ export class ExtensionRunner {
 									SESSION_BEFORE_EVENTS[event.type] === true
 									? budget
 									: undefined,
+								task => (maintenanceTasks ??= []).push(task),
 							);
-			result = await this.#toolRegistrationScope.run(registrationScope, () =>
-				this.#extensionScope.run(ext, () => handler(event, handlerContext)),
-			);
+							result = await this.#toolRegistrationScope.run(registrationScope, () =>
+								this.#extensionScope.run(ext, () => handler(event, handlerContext)),
+							);
 						} catch (error) {
 							handlerFailure = { error };
 						} finally {
@@ -2603,6 +2674,13 @@ export class ExtensionRunner {
 			handlerFailure = { error };
 		} finally {
 			registrationScope.closed = true;
+			// Cancellation prevents uncommitted work; an in-progress persistence/rollback
+			// still owns the history until it settles, even after the handler budget expires.
+			if (maintenanceTasks) {
+				for (const result of await Promise.allSettled(maintenanceTasks)) {
+					if (result.status === "rejected") handlerFailure ??= { error: result.reason };
+				}
+			}
 		}
 		if (handlerResult === EXTENSION_HANDLER_ABORTED) return undefined;
 		if (handlerResult === EXTENSION_HANDLER_TIMEOUT) {
@@ -2617,6 +2695,7 @@ export class ExtensionRunner {
 				event: event.type,
 				error,
 			});
+			this.#reportHandlerSettled(ext, event.type, startedAt, "timeout", timeoutMs, error);
 			return onFailure?.("timeout", error);
 		}
 		if (handlerFailure) {
@@ -2629,9 +2708,41 @@ export class ExtensionRunner {
 				error: message,
 				stack,
 			});
+			this.#reportHandlerSettled(ext, event.type, startedAt, "error", timeoutMs, message);
 			return onFailure?.("error", message);
 		}
+		this.#reportHandlerSettled(ext, event.type, startedAt, "ok", timeoutMs);
 		return handlerResult as R | undefined;
+	}
+
+	/**
+	 * Tell `extension_handler_settled` observers how a handler ended. Fire-and-forget so an observer can never
+	 * delay or fail the handled event; skipped when nothing listens, for the event's own handlers (no
+	 * recursion), and for per-delta streaming events.
+	 */
+	#reportHandlerSettled(
+		ext: Extension,
+		handledEvent: string,
+		startedAt: number,
+		outcome: "ok" | "error" | "timeout",
+		timeoutMs: number,
+		error?: string,
+	): void {
+		if (UNREPORTED_HANDLER_EVENTS[handledEvent] || !this.hasHandlers("extension_handler_settled")) return;
+		const durationMs = Math.round(performance.now() - startedAt);
+		this.emit({
+			type: "extension_handler_settled",
+			extensionPath: ext.path,
+			handledEvent,
+			durationMs,
+			outcome,
+			timeoutMs,
+			...(error === undefined ? {} : { error }),
+		}).catch((cause: unknown) => {
+			logger.warn("extension_handler_settled observer threw", {
+				error: cause instanceof Error ? cause.message : String(cause),
+			});
+		});
 	}
 
 	async emit<TEvent extends RunnerEmitEvent>(event: TEvent): Promise<RunnerEmitResult<TEvent>> {
