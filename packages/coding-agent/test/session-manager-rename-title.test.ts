@@ -6,6 +6,7 @@ import { FileSessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-st
 import { TempDir } from "@oh-my-pi/pi-utils";
 
 const SESSION_MANAGER_MODULE = path.join(import.meta.dir, "../src/session/session-manager.ts");
+const SESSION_STORAGE_MODULE = path.join(import.meta.dir, "../src/session/session-storage.ts");
 
 async function createSession(tempDir: TempDir): Promise<string> {
 	const creator = SessionManager.create(tempDir.path(), tempDir.path(), new FileSessionStorage());
@@ -40,7 +41,8 @@ async function spawnHolder(tempDir: TempDir, sessionFile: string) {
 		script,
 		[
 			`import { SessionManager } from ${JSON.stringify(SESSION_MANAGER_MODULE)};`,
-			"const manager = await SessionManager.open(process.argv[2], undefined, undefined, { suppressBreadcrumb: true });",
+			`import { FileSessionStorage } from ${JSON.stringify(SESSION_STORAGE_MODULE)};`,
+			"const manager = await SessionManager.open(process.argv[2], undefined, new FileSessionStorage(), { suppressBreadcrumb: true });",
 			'manager.appendMessage({ role: "user", content: "holder turn", timestamp: Date.now() });',
 			"await manager.flush();",
 			'process.stdout.write("ready\\n");',
