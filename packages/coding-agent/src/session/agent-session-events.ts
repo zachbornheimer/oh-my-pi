@@ -101,6 +101,7 @@ export type AgentSessionEvent =
 	| { type: "todo_reminder"; todos: TodoItem[]; attempt: number; maxAttempts: number }
 	| { type: "todo_auto_clear" }
 	| { type: "irc_message"; message: CustomMessage }
+<<<<<<< HEAD
 	| {
 			type: "notice";
 			level: "info" | "warning" | "error";
@@ -111,6 +112,9 @@ export type AgentSessionEvent =
 			/** Topics this notice makes stale; a UI retracts those blocks. */
 			clears?: string[];
 	  }
+=======
+	| { type: "notice"; level: "info" | "warning" | "error"; message: string; source?: string; persistentKey?: string }
+>>>>>>> b8e23ff83dda3fbd1bdeffd45372322d1bd5c763
 	| {
 			type: "thinking_level_changed";
 			thinkingLevel: ThinkingLevel | undefined;

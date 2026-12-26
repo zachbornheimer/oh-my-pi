@@ -177,8 +177,15 @@ export const eventDefs = {
 		level: "NotifyType",
 		message: "string",
 		"source?": "string",
+<<<<<<< HEAD
 		"topic?": doc("string", "A UI that keeps notices on screen shows only the latest of a topic."),
 		"clears?": doc("string[]", "Topics this notice makes stale; a UI retracts those blocks."),
+=======
+		"persistentKey?": doc(
+			"string",
+			"Retained UI notice identity; an empty message clears only this key. Replayed when a mode subscribes.",
+		),
+>>>>>>> b8e23ff83dda3fbd1bdeffd45372322d1bd5c763
 	},
 	ThinkingLevelChangedEvent: doc(
 		{
