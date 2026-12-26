@@ -6,10 +6,19 @@ import { recordSessionActivation } from "@oh-my-pi/pi-coding-agent/session/exit-
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { FileSessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-storage";
 import type { AnnotationReviewModel } from "@oh-my-pi/pi-coding-agent/ui/overlays/panels/annotation-review-model";
-import { TempDir } from "@oh-my-pi/pi-utils";
+import { isEnoent, TempDir } from "@oh-my-pi/pi-utils";
 
 const MODEL = "hai-proxy/anthropic--claude-4.6-opus";
 
+async function fileExists(p: string): Promise<boolean> {
+	try {
+		await Bun.file(p).stat();
+		return true;
+	} catch (err) {
+		if (isEnoent(err)) return false;
+		throw err;
+	}
+}
 class SignalingDeleteStorage extends FileSessionStorage {
 	#attemptPath: string;
 	constructor(attemptPath: string) {
@@ -79,6 +88,44 @@ describe("SessionManager close() drops empty metadata-only sessions", () => {
 		await session.close();
 		expect(fs.existsSync(file)).toBe(true);
 		await draft.close(undefined);
+	});
+	// A host_event (reload, resume) is process bookkeeping: a session that holds only those and a
+	// cleared draft is as empty as one holding only model changes, and must not leave a file behind.
+	it("drops the session file when only host events precede a cleared draft", async () => {
+		using tempDir = TempDir.createSync("@pi-session-close-drop-host-event-");
+		const session = SessionManager.create(tempDir.path(), tempDir.path());
+		session.appendModelChange("hai-proxy/anthropic--claude-4.6-opus");
+		session.appendHostEvent("skills", "reload-plugins");
+
+		await session.saveDraft("draft");
+		await session.saveDraft("");
+
+		const sessionFile = session.getSessionFile();
+		if (!sessionFile) throw new Error("Expected persistent session file");
+
+		await session.close();
+
+		expect(await fileExists(sessionFile)).toBe(false);
+	});
+
+	it("drops a resumed draft-only session after consumeDraft removes the sidecar", async () => {
+		using tempDir = TempDir.createSync("@pi-session-close-drop-resumed-draft-");
+		const firstRun = SessionManager.create(tempDir.path(), tempDir.path());
+		firstRun.appendModelChange("hai-proxy/anthropic--claude-4.6-opus");
+		await firstRun.saveDraft("resume me");
+
+		const sessionFile = firstRun.getSessionFile();
+		if (!sessionFile) throw new Error("Expected persistent session file");
+		await firstRun.close();
+		expect(await fileExists(sessionFile)).toBe(true);
+
+		const resumed = SessionManager.create(tempDir.path(), tempDir.path());
+		await resumed.setSessionFile(sessionFile);
+		expect(await resumed.consumeDraft()).toBe("resume me");
+		await resumed.saveDraft("");
+		await resumed.close();
+
+		expect(await fileExists(sessionFile)).toBe(false);
 	});
 
 	it.each([
