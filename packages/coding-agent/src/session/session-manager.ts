@@ -5697,7 +5697,7 @@ export class SessionManager {
 		if (options?.copyArtifacts !== false && sourceSessionFile) {
 			this.#pendingArtifactCopy = {
 				sessionFile: newSessionFile,
-				done: copySessionArtifacts(sourceSessionFile, newSessionFile, options.skipArtifacts),
+				done: copySessionArtifacts(sourceSessionFile, newSessionFile, options?.skipArtifacts),
 			};
 		}
 		this.#expectedDiskSize = null;
