@@ -226,7 +226,7 @@ Uses the same location normalization and output shape as `definition`, but sends
 
 **Execution**
 
-- Uses cached diagnostics for the open URI; when disk reconciliation sent a `didChange` or reopened a document closed for idleness, it first waits for fresh diagnostics at that version (falling back to the cache on non-abort failure). Sends `textDocument/codeAction` for a zero-width range at the resolved position.
+- Uses cached diagnostics for the open URI; when disk reconciliation sent a `didChange` or reopened a document closed for idleness, when cached diagnostics are older than the open document version, or when diagnostics are absent on a pull-diagnostic server or a URI that previously published diagnostics, it first waits for fresh diagnostics at the open document version (falling back to the cache on non-abort failure unless the cached version is older). Sends `textDocument/codeAction` for a zero-width range at the resolved position.
 - When `apply !== true`, `query` is passed as `context.only: [query]`; this is a server-side kind filter.
 - When `apply === true` and `query` is non-empty, it is a client-side selector: either a zero-based numeric index or a case-insensitive substring of the action title.
 - When `apply === true` but `query` is omitted, the current implementation falls through to list mode and does not apply an action.
@@ -268,6 +268,7 @@ Uses the same location normalization and output shape as `definition`, but sends
 - Workspace mode invalidates the per-cwd configuration cache, reloads configuration from disk, stops clients whose initialization identity is absent from the new configuration, then reloads every newly configured non-custom LSP server. A teardown failure is surfaced rather than leaving a duplicate stale client silently running. Checkouts added as workspace folders stay added until the client exits.
 - Single-file mode keeps the cached configuration and reloads the primary server for that file.
 - Both modes clear matching recent initialization failures before starting a server. For rust-analyzer, `reloadServer()` first sends `rust-analyzer/reloadWorkspace`; success returns immediately, method-not-found falls back, and other errors propagate. Generic reload sends a `workspace/didChangeConfiguration` notification carrying configured settings, then refreshes open files. If delivery fails, it tears down the client and confirms process exit so the next request cold-starts it. Shared-mux teardown first sends the mux restart notification.
+- When `typescript-language-server` reports that its TypeScript analysis child exited, requests fail instead of returning empty results. Both reload modes stop the wrapper so the next request starts a fresh process.
 
 **Output text**
 
