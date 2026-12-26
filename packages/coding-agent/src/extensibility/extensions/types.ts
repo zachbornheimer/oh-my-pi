@@ -1055,6 +1055,10 @@ export interface ExtensionContext {
 	 * the process while this is true. A host that cannot say reports true.
 	 */
 	hasBackgroundWork(): boolean;
+	/** The sole pending, broker-owned foreground call, safe to detach on shutdown. */
+	getParkableTool?(): { toolCallId: string; idleSec: number } | undefined;
+	/** Detach that call without cancelling it. Call shutdown() immediately afterward. */
+	parkTool?(toolCallId: string): boolean;
 	/** Gracefully shutdown and exit. */
 	shutdown(): void;
 	/**
@@ -2875,6 +2879,8 @@ export interface ExtensionContextActions {
 	hasPendingMessages: () => boolean;
 	/** Omit when the host cannot tell; the context then reports background work as present. */
 	hasBackgroundWork?: () => boolean;
+	getParkableTool?: () => { toolCallId: string; idleSec: number } | undefined;
+	parkTool?: (toolCallId: string) => boolean;
 	shutdown: () => void;
 	resolvePlanReview?: (
 		reviewId: string,

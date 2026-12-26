@@ -147,6 +147,9 @@ export async function initializeExtensions(session: AgentSession, options: Initi
 			abort: () => session.abort({ reason: USER_INTERRUPT_LABEL }),
 			hasPendingMessages: () => session.queuedMessageCount > 0,
 			hasBackgroundWork: () => session.wakeSources !== undefined,
+
+			getParkableTool: () => (session.queuedMessageCount > 0 ? undefined : session.parkableTool()),
+			parkTool: key => session.parkTool(key),
 			shutdown,
 			getContextUsage: () => session.getContextUsage(),
 			getSystemPrompt: () => session.systemPrompt,

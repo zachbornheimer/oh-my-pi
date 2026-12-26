@@ -33,6 +33,10 @@ export interface SessionTeardownDeps {
 	 * persist the real exit reason instead of the generic `"dispose"`.
 	 */
 	disposeSession: (reason?: postmortem.Reason) => Promise<void>;
+	/** The session id when this teardown exits a parked session; absent for a normal exit. */
+	getParkedSessionId?: () => string | undefined;
+	/** Tell the session broker the disposed session is a stored row a finished job can wake. */
+	registerParked?: (sessionId: string) => Promise<void>;
 }
 
 /**
@@ -73,7 +77,9 @@ export function createSessionTeardown(deps: SessionTeardownDeps): SessionTeardow
 		} catch (err) {
 			logger.warn("Failed to save session draft during teardown", { error: String(err) });
 		}
+		const parkedSessionId = deps.getParkedSessionId?.();
 		await deps.disposeSession(reason);
+		if (parkedSessionId) await deps.registerParked?.(parkedSessionId);
 	};
 	return (reason?: postmortem.Reason) => {
 		if (!pending) pending = run(reason);

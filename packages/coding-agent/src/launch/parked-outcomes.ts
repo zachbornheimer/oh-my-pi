@@ -3,6 +3,7 @@ import { TERMINAL_STATES } from "../cli/ps-model";
 import { canonicalProjectDir, daemonClient } from "../daemon/client";
 import { projectScope } from "../daemon/protocol";
 import type { ParkedJobOutcome, ParkedToolCall } from "../session/exit-diagnostics";
+import { claimBrokerOutcome } from "../tools/job-owner";
 
 /** Longest log tail returned to the model; the broker log holds the rest. */
 const MAX_OUTCOME_CHARS = 64 * 1024;
@@ -19,6 +20,12 @@ export async function settledParkedOutcomes(
 ): Promise<Map<string, ParkedJobOutcome>> {
 	const settled = new Map<string, ParkedJobOutcome>();
 	if (calls.length === 0) return settled;
+	for (const call of calls) {
+		if (!call.jobId.startsWith("/")) continue;
+		const outcome = await claimBrokerOutcome(call.jobId);
+		if (outcome) settled.set(call.jobId, outcome);
+	}
+	if (calls.every(call => call.jobId.startsWith("/"))) return settled;
 	const scope = projectScope(await canonicalProjectDir(cwd));
 	const client = await daemonClient();
 	const listed = await client.request({ op: "list", scope, kind: "proc" }, signal);

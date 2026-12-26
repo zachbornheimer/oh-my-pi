@@ -285,6 +285,8 @@ import {
 	getRunningSubagentBadgeRegistry,
 } from "./view-model/overlays/running-subagent-badge";
 import { SessionObserverRegistry } from "../task/session-observer-registry";
+import { registerParkedSession } from "../tools/broker-register";
+import { brokerSessionParked } from "../tools/job-owner";
 import { createSessionTeardown, type SessionTeardown } from "./session-teardown";
 import { sanitizeStatusText } from "./view-model/chrome/shared";
 import { invokeSkillCommandFromText, isKnownSkillCommand } from "./skill-command";
@@ -2526,6 +2528,11 @@ export class InteractiveMode implements InteractiveModeContext {
 				this.statusLine.dispose();
 			},
 			saveDraft: text => this.sessionManager.saveDraft(text),
+			getParkedSessionId: () =>
+				brokerSessionParked(this.sessionManager.getSessionId()) ? this.sessionManager.getSessionId() : undefined,
+			registerParked: async sessionId => {
+				await registerParkedSession(Bun.env, sessionId);
+			},
 			disposeSession: async reason => {
 				await this.#btwController.dispose();
 				await this.session.dispose({
@@ -2730,6 +2737,13 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#eventController.composerPrediction.restore();
 
 		this.#eventController.subscribeToAgent();
+
+		void this.session
+			.restoreForegroundPark()
+			.then(restored => {
+				if (restored) void this.renderInitialMessages();
+			})
+			.catch(error => this.showError(`Parked tool restore failed: ${String(error)}`));
 
 		this.#syncJobWidgetsListener();
 		this.#eventBusUnsubscribers.push(() => {
@@ -6878,6 +6892,7 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	/** Apply `worktree.onExit` to this launch's worktrees (after stopping writers); returns those to remove. */
 	async #planOwnedWorktreeExit(signal: AbortSignal): Promise<WorktreeExitPlan[]> {
+		if (brokerSessionParked(this.sessionManager.getSessionId())) return [];
 		const policy = cfgWorktreeOnExit.get(this.settings);
 		if (policy === "keep") return [];
 		const owned: SessionWorktree[] = [];
@@ -7065,6 +7080,10 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	async checkShutdownRequested(): Promise<void> {
 		if (!this.shutdownRequested || this.isShuttingDown) return;
+		if (brokerSessionParked(this.sessionManager.getSessionId())) {
+			await this.shutdown({ cancellable: false });
+			return;
+		}
 		// A settling admitted submission may start a turn whose work waitForIdle() must observe again.
 		for (;;) {
 			await this.session.waitForIdle();

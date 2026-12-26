@@ -362,6 +362,17 @@ import { toolCommandDispatches } from "../tools/tool-commands";
 import { PROPOSE_COMMAND_NAME, REJECT_COMMAND_NAME } from "../tools/details/resolve";
 import { supportsExternalThinking } from "../tools/think";
 import { USER_TODO_EDIT_CUSTOM_TYPE } from "../tools/todo";
+
+import { cfgTerminalParkToolIdleSec } from "../exec/settings";
+import {
+	brokerJobOwner,
+	brokerSessionParked,
+	claimBrokerOutcome,
+	releaseParkedBrokerWait,
+	waitBrokerJob,
+	parkableBrokerJob,
+	parkBrokerJob,
+} from "../tools/job-owner";
 import type { TodoApplyOutcome, TodoPhase } from "../tools/details/todo";
 import { ToolError } from "../tools/tool-errors";
 import { currentThreadId, isMainThread } from "../thread/identity";
@@ -9016,6 +9027,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// A process ending under a turn still in flight cuts it off instead of
 		// stopping it: label it as interrupted so `omp --restore` goes on with it.
 		const abortReason = cutsTurnOff(options.reason) ? INTERRUPTED_TURN_ERROR : undefined;
+		this.#foregroundRestoreAbort?.abort();
+		if (brokerSessionParked(this.sessionId)) {
+			// Do not persist a synthetic aborted result for a call whose owner is still running.
+			this.#disconnectFromAgent();
+			releaseParkedBrokerWait(this.sessionId);
+		}
 		const postPromptDrain = this.#cancelPostPromptTasks(abortReason);
 		this.agent.abort(abortReason);
 		try {
@@ -17064,6 +17081,80 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// interrupt's auto-resume suppression the same way a typed prompt does.
 		if (didRetry) this.#advisors.autoResumeSuppressed = false;
 		return didRetry;
+	}
+
+	/**
+	 * Reattach a shell-owned foreground wait after `--resume`; never replay its command. A settled job
+	 * fills its persisted call exactly once. An interrupted job also closes the turn with an aborted
+	 * assistant message, since its `toolResult` is an error with no model answer to go on.
+	 */
+	async restoreForegroundPark(): Promise<boolean> {
+		const owner = brokerJobOwner(Bun.env);
+		if (!owner || !Bun.env.OMP_TERMINAL_PARK_MARKER) return false;
+		const calls = this.parkedToolCalls().filter(call => call.jobId.startsWith("/"));
+		if (calls.length === 0) return false;
+		const controller = new AbortController();
+		this.#foregroundRestoreAbort = controller;
+		try {
+			for (const call of calls) {
+				await waitBrokerJob(owner, this.sessionId, call.toolCallId, call.jobId, { signal: controller.signal });
+				const outcome = await claimBrokerOutcome(call.jobId);
+				if (!outcome) continue;
+				this.fillParkedToolCalls(new Map([[call.jobId, outcome]]));
+				if (!outcome.interrupted) continue;
+				const previous = this.sessionManager
+					.getBranch()
+					.findLast(entry => entry.type === "message" && entry.message.role === "assistant");
+				const model = this.model;
+				const metadata =
+					previous?.type === "message" && previous.message.role === "assistant"
+						? previous.message
+						: model && { api: model.api, provider: model.provider, model: model.id };
+				if (metadata) {
+					this.sessionManager.appendMessage({
+						role: "assistant",
+						content: [],
+						api: metadata.api,
+						provider: metadata.provider,
+						model: metadata.model,
+						usage: {
+							input: 0,
+							output: 0,
+							cacheRead: 0,
+							cacheWrite: 0,
+							totalTokens: 0,
+							cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+						},
+						stopReason: "aborted",
+						errorMessage: "Tool interrupted",
+						timestamp: Date.now(),
+					});
+					this.replaceMessagesFromSessionContext(this.buildDisplaySessionContext().messages);
+				}
+				return true;
+			}
+			if (calls.every(call => !this.parkedToolCalls().some(parked => parked.toolCallId === call.toolCallId))) {
+				this.#scheduleAgentContinue({ source: "foreground-park-resume" });
+			}
+			return true;
+		} finally {
+			this.#foregroundRestoreAbort = undefined;
+		}
+	}
+
+	#foregroundRestoreAbort?: AbortController;
+
+	/** The sole pending broker-owned foreground call, when a terminal extension may detach it. */
+	parkableTool(): { toolCallId: string; idleSec: number } | undefined {
+		const job = parkableBrokerJob(this.sessionId);
+		const pending = collectPendingToolCalls(this.sessionManager.getBranch());
+		if (!job || pending.length !== 1 || pending[0]?.toolCallId !== job.toolCallId) return undefined;
+		return { toolCallId: job.toolCallId, idleSec: cfgTerminalParkToolIdleSec.get(this.settings) };
+	}
+
+	/** Detach the parkable foreground call without cancelling its job. */
+	parkTool(toolCallId: string): boolean {
+		return parkBrokerJob(this.sessionId, toolCallId);
 	}
 
 	/** Tool calls this session parked on a detached job and no result has answered yet. */

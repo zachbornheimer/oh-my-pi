@@ -420,6 +420,15 @@ export class ExtensionUiController {
 			abort: () => session.abort({ reason: USER_INTERRUPT_LABEL }),
 			hasPendingMessages: () => session.queuedMessageCount > 0,
 			hasBackgroundWork: () => session.wakeSources !== undefined,
+
+			getParkableTool: () => {
+				const tool = session.parkableTool();
+				if (!tool || session.queuedMessageCount > 0) return undefined;
+				const composer = this.ctx.composer;
+				if (composer.text().trim().length > 0 || composer.pendingImages.length > 0) return undefined;
+				return tool;
+			},
+			parkTool: key => session.parkTool(key),
 			shutdown: () => this.ctx.requestShutdown(),
 			resolvePlanReview: (reviewId, choice, input) => this.ctx.resolvePlanReview(reviewId, choice, input),
 			getPendingPlanReview: () => this.ctx.getPendingPlanReview(),
