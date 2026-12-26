@@ -545,6 +545,11 @@ import { composerBorderColor } from "./interactive/border-color";
 import { sharedStartupCache } from "./interactive/startup-cache";
 import { statusLineHost } from "./status-line-host";
 import { statusModel } from "../ui/status/facts";
+<<<<<<< HEAD
+=======
+import { bold } from "@oh-my-pi/pi-tui/theme/theme";
+import { type SelectOnlyModelSelectorOptions, type SessionPickHandler } from "./types";
+>>>>>>> 93174406c73400767cc8ea019f8be4486dc4a023
 
 /** Settings with live UI side effects; one coalesced listener applies them so a bulk reload rebuilds once. */
 const cfgLiveUiSettings = combine({
@@ -3504,14 +3509,20 @@ export class InteractiveMode implements InteractiveModeContext {
 					case "pause":
 						if (this.goalModeEnabled) return () => this.#pauseGoalAction();
 						return this.goalModePaused ? undefined : invalid("There is no active goal to pause.");
-					case "resume":
+					case "resume": {
 						if (this.goalModeEnabled) return undefined;
 						if (!this.#getPausedGoalState()) return invalid("There is no paused goal to resume.");
 						if (!cfgGoalEnabled.get(this.session.settings)) return goalDisabled;
+<<<<<<< HEAD
 						if (this.planModeEnabled) return conflict("plan");
 						if (this.vibeModeEnabled) return conflict("vibe");
 						if (this.preciseModeEnabled) return conflict("precise");
+=======
+						const spent = this.#spentGoalBudgetMessage();
+						if (spent) return invalid(spent);
+>>>>>>> 93174406c73400767cc8ea019f8be4486dc4a023
 						return () => this.#enterGoalMode({ resume: true });
+					}
 					case "drop":
 						if (!goalBlocks) return undefined;
 						return async () => {
@@ -4627,6 +4638,13 @@ export class InteractiveMode implements InteractiveModeContext {
 	#getPausedGoalState(): GoalModeState | undefined {
 		const state = this.session.getGoalModeState();
 		return !state?.goal || state.enabled || state.goal.status !== "paused" ? undefined : state;
+	}
+
+	/** A paused goal whose recorded usage already meets its budget cannot resume until the budget is raised. */
+	#spentGoalBudgetMessage(): string | undefined {
+		const goal = this.#getPausedGoalState()?.goal;
+		if (!goal || goal.tokenBudget === undefined || goal.tokensUsed < goal.tokenBudget) return undefined;
+		return `Goal is out of token budget (used ${goal.tokensUsed} of ${goal.tokenBudget}); raise the budget first.`;
 	}
 
 	async #handleGoalSessionEvent(event: AgentSessionEvent): Promise<void> {
@@ -6209,6 +6227,11 @@ export class InteractiveMode implements InteractiveModeContext {
 			this.showWarning("No paused goal to resume.");
 			return;
 		}
+		const spent = this.#spentGoalBudgetMessage();
+		if (spent) {
+			this.showWarning(spent);
+			return;
+		}
 		await this.#enterGoalMode({ resume: true, silent: true });
 		this.showStatus("Goal mode resumed.", feedback.state);
 		this.#scheduleGoalContinuation();
@@ -6959,12 +6982,19 @@ export class InteractiveMode implements InteractiveModeContext {
 
 		const sessionFile = this.sessionManager.isSessionOnDisk() ? this.sessionManager.getSessionFile() : undefined;
 		// On a remote target the relaunch replaces this process with ssh, which execs the far side's latest omp.
+		const cwd = this.sessionManager.getCwd();
 		const remoteTarget = resolveOmpRemoteTarget(Bun.env);
+		const localEntry = resolveRestartEntryCmd(options.liveExecutable);
 		const cmd = remoteTarget
+<<<<<<< HEAD
 			? remoteRestartArgv(remoteTarget.host, buildResumeArgv(sessionFile, this.sessionManager.getCwd()))
 			: buildResumeArgv(sessionFile, this.sessionManager.getCwd(), {
 					baseCmd: resolveRestartEntryCmd(options.liveExecutable),
 				});
+=======
+			? remoteRestartArgv(remoteTarget.host, buildResumeArgv(sessionFile, cwd))
+			: buildResumeArgv(sessionFile, cwd, { baseCmd: localEntry });
+>>>>>>> 93174406c73400767cc8ea019f8be4486dc4a023
 		const resumeToken = getProgramResumeToken();
 		await postmortem.cleanup();
 		await postmortem.drainStdout();
@@ -7051,6 +7081,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	}
 
 	/**
+<<<<<<< HEAD
 	 * Shared `shutdown()`/`restart()` teardown: dispose the session and hand the terminal back. A quit clears the
 	 * program-resume token (`clearResume`); a restart keeps the terminal title (`keepTerminalTitle`): the relaunched
 	 * omp owns the same tab, and clearing the title to the shell's would make tab labels flicker to the shell title
@@ -7063,6 +7094,18 @@ export class InteractiveMode implements InteractiveModeContext {
 		reason?: postmortem.Reason;
 	}): Promise<void> {
 		// A loop condition, auto-submit or goal continuation must not fire into a disposing session.
+=======
+	 * Shared `shutdown()`/`restart()` teardown: dispose the session and hand the terminal back.
+	 * `reason` is the dispose reason; absent, running turns are stopped as by a quit.
+	 * A quit clears the program-resume token; a restart keeps the terminal title so tab labels do not flicker.
+	 */
+	async #teardown(options?: {
+		clearResume?: boolean;
+		reason?: postmortem.Reason;
+		keepTerminalTitle?: boolean;
+	}): Promise<void> {
+		// A loop condition or auto-submit must not fire into a disposing session.
+>>>>>>> 93174406c73400767cc8ea019f8be4486dc4a023
 		this.#abortLoopCondition();
 		this.#cancelLoopAutoSubmit();
 		this.cancelGoalContinuation();
@@ -8149,11 +8192,20 @@ export class InteractiveMode implements InteractiveModeContext {
 		void this.#selectorController.showGitTui(revision);
 	}
 
-	showModelSelector(options?: { temporaryOnly?: boolean }): void {
+	showModelSelector(options?: { temporaryOnly?: boolean; selectOnly?: SelectOnlyModelSelectorOptions }): void {
 		this.#selectorController.showModelSelector(options);
 	}
 
+<<<<<<< HEAD
 	switchSessionModel(model: Model, thinkingLevel?: ConfiguredThinkingLevel, speed?: ModelSpeed, role?: string): Promise<void> {
+=======
+	switchSessionModel(
+		model: Model,
+		thinkingLevel?: ConfiguredThinkingLevel,
+		speed?: ModelSpeed,
+		role?: string,
+	): Promise<void> {
+>>>>>>> 93174406c73400767cc8ea019f8be4486dc4a023
 		return this.#selectorController.switchSessionModel(model, thinkingLevel, speed, role);
 	}
 
@@ -8177,8 +8229,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#selectorController.showThinkingSelector();
 	}
 
-	showSessionSelector(source?: ForeignSessionSource): void {
-		void this.#selectorController.showSessionSelector(source);
+	showSessionSelector(source?: ForeignSessionSource, onSelect?: SessionPickHandler): void {
+		void this.#selectorController.showSessionSelector(source, onSelect);
 	}
 
 	async handleResumeSession(sessionPath: string, options?: ResumeSessionOptions): Promise<void> {
