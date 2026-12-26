@@ -4,11 +4,42 @@ import { isReadOnlyAgent, TaskTool } from "@oh-my-pi/pi-coding-agent/task";
 import { loadBundledAgents } from "@oh-my-pi/pi-coding-agent/task/agents";
 import * as discoveryModule from "@oh-my-pi/pi-coding-agent/task/discovery";
 import { repairDoubleEncodedJsonString, repairTaskParams } from "@oh-my-pi/pi-coding-agent/task/repair-args";
+<<<<<<< HEAD
 import { parseFindingDetails } from "@oh-my-pi/pi-coding-agent/task/task-details";
 import { headlessToolSession as toolSession } from "../helpers/ucodingagen7";
 
 const ENC = "one\\ntwo\\nthree";
 const DEC = "one\ntwo\nthree";
+=======
+import type { TaskParams } from "@oh-my-pi/pi-coding-agent/task/task-details";
+import { isReadOnlyAgent } from "@oh-my-pi/pi-coding-agent/task";
+import { loadBundledAgents } from "@oh-my-pi/pi-coding-agent/task/agents";
+import type { AgentDefinition } from "@oh-my-pi/pi-coding-agent/task/types";
+
+function agentByName(agents: AgentDefinition[], name: string): AgentDefinition {
+	const agent = agents.find(candidate => candidate.name === name);
+	expect(agent).toBeDefined();
+	return agent as AgentDefinition;
+}
+
+describe("task agent capability descriptions", () => {
+	it("classifies bundled scout as the only read-only delegated agent", () => {
+		const agents = loadBundledAgents();
+
+		expect(isReadOnlyAgent(agentByName(agents, "scout"))).toBe(true);
+		for (const name of ["task", "sonic", "reviewer"]) {
+			expect(isReadOnlyAgent(agentByName(agents, name))).toBe(false);
+		}
+	});
+
+	it("keeps `wait` read-only while any exec-tier tool disqualifies the agent", () => {
+		const scout = agentByName(loadBundledAgents(), "scout");
+
+		expect(isReadOnlyAgent({ ...scout, tools: ["read", "find", "wait", "yield"] })).toBe(true);
+		expect(isReadOnlyAgent({ ...scout, tools: ["read", "find", "wait", "bash"] })).toBe(false);
+	});
+});
+>>>>>>> 3cac9b4621cefe2b8131959329eda67b310ff9e7
 
 describe("repairDoubleEncodedJsonString", () => {
 	it("decodes a uniformly double-encoded value (one decode already applied by the provider)", () => {
