@@ -58,6 +58,10 @@ function matchesSubscriptionCapText(errorMessage: string): boolean {
 	return SUBSCRIPTION_CAP_PATTERN.test(errorMessage) && !TRANSIENT_INTERVAL_RATE_LIMIT_PATTERN.test(errorMessage);
 }
 const OPENROUTER_DAILY_FREE_LIMIT_PATTERN = /\bfree[-_ ]models[-_ ]per[-_ ]day\b/i;
+// OpenRouter per-key spend cap: HTTP 403 "Key limit exceeded (daily|weekly|monthly
+// limit)". The key is valid but its cap stays spent until the window resets, so it
+// is account-local quota exhaustion, not an auth failure or an unknown error.
+const OPENROUTER_KEY_LIMIT_PATTERN = /\bkey limit exceeded\b/i;
 // Daily and monthly caps worded as a rate limit: Gemini's per-user quota
 // answers "Rate limit exceeded for model … (tokens per month)", "You've reached
 // your monthly Google AI Ultra allowance …" or "You've reached today's … limit".
@@ -331,7 +335,7 @@ export function parseRateLimitReason(errorMessage: string): RateLimitReason {
 		return "QUOTA_EXHAUSTED";
 	}
 
-	if (OPENROUTER_DAILY_FREE_LIMIT_PATTERN.test(errorMessage)) {
+	if (OPENROUTER_DAILY_FREE_LIMIT_PATTERN.test(errorMessage) || OPENROUTER_KEY_LIMIT_PATTERN.test(errorMessage)) {
 		return "QUOTA_EXHAUSTED";
 	}
 
@@ -607,6 +611,7 @@ export function matchesUsageLimitText(errorMessage: string): boolean {
 		ACCOUNT_RATE_LIMIT_PATTERN.test(errorMessage) ||
 		matchesSubscriptionCapText(errorMessage) ||
 		OPENROUTER_DAILY_FREE_LIMIT_PATTERN.test(errorMessage) ||
+		OPENROUTER_KEY_LIMIT_PATTERN.test(errorMessage) ||
 		QUOTA_CAP_PATTERN.test(errorMessage) ||
 		ZERO_ALLOWANCE_PATTERN.test(errorMessage)
 	);
