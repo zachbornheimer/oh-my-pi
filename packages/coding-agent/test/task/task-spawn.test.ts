@@ -254,6 +254,42 @@ describe("task spawn routing", () => {
 		expect(lookup).toHaveBeenCalledTimes(1);
 		expect(manager.getAllJobs()).toHaveLength(0);
 	});
+	it("settles a blocked native task from the atask board when a stop recheck finds it complete", async () => {
+		const board = vi.spyOn(ataskModule, "readAtaskTaskStatus").mockResolvedValue(undefined);
+		vi.spyOn(ataskModule, "readAtaskTaskState").mockResolvedValue({
+			phase: "failed",
+			taskId: "at-510p5x",
+			nativeId: "native-510p5x",
+			backend: "atask",
+		});
+		const { manager, session } = await setup();
+		session.sessionManager = { getSessionId: () => "native-board-recheck" } as ToolSession["sessionManager"];
+		const settledFailed = Promise.withResolvers<void>();
+		vi.spyOn(manager, "getJob").mockReturnValue({
+			id: "native-510p5x",
+			status: "running",
+			promise: settledFailed.promise,
+		} as never);
+		const tool = await TaskTool.create(session);
+		const request = {
+			name: "LandingReadiness",
+			task: "Keep the invariant",
+			proof: async () => false,
+			regression: async () => true,
+		};
+		const attached = await tool.runHostTask(request);
+		expect(attached.status).toBe("running");
+		expect(attached.taskId).toBe("at-510p5x");
+		// The restored job settles failed while atask is still incomplete: the cached result blocks.
+		settledFailed.resolve();
+		await new Promise(resolve => setTimeout(resolve, 0));
+		expect((await tool.runHostTask(request, { refresh: false }))?.status).toBe("blocked");
+		// Another process completes the task: the next stop recheck reads the board and drops the failure.
+		board.mockResolvedValue({ taskId: "at-510p5x", status: "complete" });
+		const reread = await tool.runHostTask(request, { refresh: false });
+		expect(reread.status).toBe("completed");
+		expect(reread.taskId).toBe("at-510p5x");
+	});
 
 	it("returns a blocker when native output allocation fails", async () => {
 		vi.spyOn(ataskModule, "readAtaskTaskState").mockResolvedValue(undefined);
