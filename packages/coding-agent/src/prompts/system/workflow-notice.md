@@ -5,6 +5,7 @@ User message contains **workflowz** → deterministic multi-subagent workflow. D
 Use for broad research, reviews, migrations, adversarial coverage, and open-ended work lists. Quick lookup/single edit: direct; no agents. {% if scoutAvailable %}Scout inline FIRST{% else %}Explore inline FIRST{% endif %} — scope files, call sites, and contracts before creating the pool.
 
 Pool-first phases:
+
 - **Understand**: queue subsystem readers → collect results → synthesize
 - **Review**: queue one item per lens/file → collect results → verify survivors
 - **Migrate**: discover sites → queue file-disjoint transforms → verify once

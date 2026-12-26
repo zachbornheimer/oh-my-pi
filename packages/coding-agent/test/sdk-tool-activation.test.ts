@@ -259,7 +259,7 @@ describe("createAgentSession defaultInactive tool activation", () => {
 	// Without bash the command transport is inactive: discoverable tools stay top-level and no
 	// write transport is granted; an explicitly requested defaultInactive tool joins them.
 	it.each<{ toolNames: string[]; inactive: boolean }>([
-		{ toolNames: ["read", "grep", "glob"], inactive: false },
+		{ toolNames: ["read", "find"], inactive: false },
 		{ toolNames: ["read", "default_inactive_tool"], inactive: true },
 	])(
 		"presents discoverable tools top-level when an explicit list $toolNames omits bash",
@@ -955,7 +955,7 @@ describe("createAgentSession defaultInactive tool activation", () => {
 	it("activates the yield tool when requireYieldTool is set and toolNames is explicit", async () => {
 		// Regression for #1408: plan-mode subagents pass an explicit `toolNames` list; `yield` ended up
 		// registered but not active, so the model could not satisfy the idle-reminder contract.
-		const session = await open({ requireYieldTool: true, toolNames: ["read", "grep", "glob", "web_search"] });
+		const session = await open({ requireYieldTool: true, toolNames: ["read", "find", "web_search"] });
 		expect(session.getActiveToolNames()).toContain("yield");
 	});
 
@@ -972,8 +972,9 @@ describe("createAgentSession defaultInactive tool activation", () => {
 
 	it("normalizes legacy builtin toolNames before selecting the active SDK tools", async () => {
 		const session = await open({ toolNames: ["read", "search", "glob"] });
-		expect(session.getActiveToolNames()).toEqual(expect.arrayContaining(["read", "grep", "glob"]));
-		expect(session.getActiveToolNames()).not.toContain("search");
+		// The retired `search`/`grep`/`glob` aliases fold onto the single `find` tool.
+		expect(session.getActiveToolNames()).toEqual(expect.arrayContaining(["read", "find"]));
+		for (const retired of ["grep", "glob", "search"]) expect(session.getActiveToolNames()).not.toContain(retired);
 	});
 
 	it("does not activate write merely because plan mode is available", async () => {
@@ -1100,8 +1101,8 @@ describe("createAgentSession defaultInactive tool activation", () => {
 				"read",
 				"yield",
 				"generate_image",
-				"learn",
-				"manage_skill",
+				"autolearn_learn",
+				"autolearn_manage_skill",
 				"tts",
 				"default_active_tool",
 				"sdk_custom_tool",

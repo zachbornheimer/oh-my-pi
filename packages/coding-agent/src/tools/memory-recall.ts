@@ -2,6 +2,7 @@ import { type } from "@oh-my-pi/omptype";
 import type { AgentTool, AgentToolResult } from "@oh-my-pi/pi-agent-core";
 import { pluralize, prompt, untilAborted } from "@oh-my-pi/pi-utils";
 import { formatCurrentTime, formatMemories } from "../hindsight/content";
+import { archiveBackend } from "../memory-backend/archive/backend";
 import recallDescription from "../prompts/tools/recall.md" with { type: "text" };
 import type { ToolSession } from ".";
 import { cfgMemoryBackend } from "../memory-backend/settings";
@@ -28,11 +29,34 @@ export class MemoryRecallTool implements AgentTool<typeof memoryRecallSchema> {
 	constructor(private readonly session: ToolSession) {}
 
 	static createIf(session: ToolSession): MemoryRecallTool | null {
-		return hasRecallBackend(session) ? new MemoryRecallTool(session) : null;
+		return cfgMemoryBackend.get(session.settings) === "archive" || hasRecallBackend(session)
+			? new MemoryRecallTool(session)
+			: null;
 	}
 
 	async execute(_id: string, params: MemoryRecallParams, signal?: AbortSignal): Promise<AgentToolResult> {
 		return untilAborted(signal, async () => {
+			const backend = cfgMemoryBackend.get(this.session.settings);
+			if (backend === "archive") {
+				const result = await archiveBackend.search?.(
+					{ agentDir: this.session.settings.getAgentDir(), cwd: this.session.cwd },
+					params.query,
+					{ signal },
+				);
+				const items = result?.items ?? [];
+				if (items.length === 0)
+					return { content: [{ type: "text", text: "No relevant memories found." }], details: {}, useless: true };
+				const formatted = items
+					.map(item => {
+						const meta = [item.id ? `id:${item.id}` : undefined, item.source, item.timestamp]
+							.filter(Boolean)
+							.join(" · ");
+						return meta ? `- [${meta}] ${item.content}` : `- ${item.content}`;
+					})
+					.join("\n\n");
+				const text = `Found ${items.length} relevant ${pluralize("memory", items.length)} (as of ${formatCurrentTime()} UTC):\n\n${formatted}`;
+				return { content: [{ type: "text", text }], details: {} };
+			}
 			const found = await this.#recall(params.query);
 			if (!found)
 				return { content: [{ type: "text", text: "No relevant memories found." }], details: {}, useless: true };

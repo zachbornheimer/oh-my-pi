@@ -1,3 +1,4 @@
+import { brokerSessionParked } from "../tools/job-owner";
 /**
  * Interactive mode for the coding agent.
  * Handles TUI rendering and user interaction, delegating business logic to AgentSession.
@@ -139,9 +140,17 @@ import { buildStaticInlineHint } from "../slash-commands/builtin-completions";
 import { formatCoarseDuration } from "./view-model/chrome/format";
 import { type DictationTarget, MicCursor, type SttCallbacks, STTController, type SttState } from "../stt";
 import type { SpaceHoldHandler } from "../config/keybindings/space-hold";
+import { resolveRestartCmd, resolveRestartEntryCmd } from "../subprocess/worker-client";
+import {
+	createBinaryHotReloadSubsystem,
+	readBinaryReloadFacts,
+	restartLiveExecutable,
+	shouldWatchBinaryReload,
+} from "../session/binary-hot-reload";
+import { remoteRestartArgv, resolveOmpRemoteTarget } from "../session/omp-remote-target";
+import { capturePage } from "../tools/browser/page-shot";
 
 import { parseConfiguredThinkingLevel } from "../thinking/levels";
-
 import { isMCPToolName } from "../tools/builtin-names";
 import type { LspStartupServerInfo } from "../tools";
 import { listPlanFiles, readPlanFile, resolvePlanFilePath } from "../plan-mode/plan-files";
@@ -275,7 +284,9 @@ import type {
 	RenderInitialMessagesOptions,
 	RenderSessionContextOptions,
 	ResumeSessionOptions,
+	SessionPickHandler,
 	ShowStatusOptions,
+	SelectOnlyModelSelectorOptions,
 	SubmittedUserInput,
 	YieldCompaction,
 } from "./types";
@@ -378,6 +389,7 @@ import {
 	cfgProseOnlyThinking,
 	cfgTierAdvisor,
 } from "../session/settings";
+import { cfgHotReload } from "../session/hot-reload";
 import { cfgCycleOrder, cfgModelRoles } from "../config/model-settings";
 import {
 	cfgExtensionAssistantTextRenderers,
@@ -1301,6 +1313,8 @@ export class InteractiveMode implements InteractiveModeContext {
 	#eventBus?: EventBus;
 	#subagentEventBus?: EventBus;
 	#eventBusUnsubscribers: Array<() => void> = [];
+	/** Unregisters the `binary` subsystem from the session's {@link HotReloadCoordinator}. */
+	#stopBinaryHotReload: (() => void) | undefined;
 	/** Mirror of `tui.mouse`. */
 	#mouseCapture = false;
 	#linkBrowser: { replies: Signal<readonly LinkReply[]>; handle: OverlayHandle } | undefined;
@@ -2099,6 +2113,12 @@ export class InteractiveMode implements InteractiveModeContext {
 		}
 
 		this.#eventController.subscribeToAgent();
+		void this.session
+			.restoreForegroundPark()
+			.then(restored => {
+				if (restored) void this.renderInitialMessages();
+			})
+			.catch(error => this.showError(`Parked tool restore failed: ${String(error)}`));
 
 		this.#syncJobWidgetsListener();
 		this.#eventBusUnsubscribers.push(() => {
@@ -2160,6 +2180,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		if (!options.suppressWelcomeIntro) this.playWelcomeIntro();
 		this.syncIdleMaintenanceView();
 		this.#scheduleStartupBackground(options.startupBackgroundWork);
+		this.#startBinaryHotReload();
 	}
 
 	#scheduleStartupBackground(work: (() => void) | undefined): void {
@@ -5895,6 +5916,7 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	/** Apply `worktree.onExit` to this launch's worktrees (after stopping writers); returns those to remove. */
 	async #planOwnedWorktreeExit(signal: AbortSignal): Promise<WorktreeExitPlan[]> {
+		if (brokerSessionParked(this.sessionManager.getSessionId())) return [];
 		const policy = cfgWorktreeOnExit.get(this.settings);
 		if (policy === "keep") return [];
 		const owned: SessionWorktree[] = [];
@@ -5921,10 +5943,36 @@ export class InteractiveMode implements InteractiveModeContext {
 			message => this.showWarning(message),
 		);
 	}
+	/**
+	 * Poll for a newer omp only inside herdr or tmux, and only for a compiled
+	 * binary. A plain terminal does not auto-restart. `/restart` still execs the
+	 * live shim when the running file exists.
+	 */
+	#startBinaryHotReload(): void {
+		if (this.#stopBinaryHotReload) return;
+		const unregister = this.session.registerHotReloadSubsystem(
+			createBinaryHotReloadSubsystem({
+				observe: () => readBinaryReloadFacts(Bun.env, cfgHotReload.get(this.settings).binary),
+				enabled: () =>
+					!this.#isAutoSubmitBlocked() &&
+					!this.#isShuttingDown &&
+					shouldWatchBinaryReload(cfgHotReload.get(this.settings).binary),
+				restart: () => this.restart(),
+			}),
+		);
+		this.#stopBinaryHotReload = unregister;
+		this.#eventBusUnsubscribers.push(() => {
+			unregister();
+			this.#stopBinaryHotReload = undefined;
+		});
+	}
 
 	/**
 	 * Tear down like {@link shutdown}, then relaunch with the original argv, restoring this session when on disk.
 	 * POSIX replaces the process image (`execvp`); Windows or a failed exec spawns and forwards the exit code.
+	 * The relaunch runs the executable `$which("omp")` would launch now, not `process.execPath`, since a new mise
+	 * install lives at a new path; when `OMP_REMOTE` names a host, it is `ssh` to that host with
+	 * `OMP_REMOTE_ACTIVE=1` instead of another local shim.
 	 */
 	async restart(): Promise<void> {
 		if (this.#isShuttingDown) return;
@@ -5949,8 +5997,15 @@ export class InteractiveMode implements InteractiveModeContext {
 		}
 
 		const sessionFile = this.sessionManager.isSessionOnDisk() ? this.sessionManager.getSessionFile() : undefined;
-		const cmd = buildResumeArgv(sessionFile);
 		const resumeToken = getProgramResumeToken();
+		const remote = resolveOmpRemoteTarget();
+		const liveExecutable = restartLiveExecutable();
+		// Remote restarts stay on the remote host; local reloads use the observed live build.
+		const cmd = remote
+			? remoteRestartArgv(remote.host, buildResumeArgv(sessionFile, { baseCmd: [] }))
+			: buildResumeArgv(sessionFile, {
+					baseCmd: liveExecutable ? resolveRestartEntryCmd(liveExecutable) : resolveRestartCmd(),
+				});
 		await postmortem.cleanup();
 		await postmortem.drainStdout();
 		if (process.platform !== "win32") {
@@ -6066,6 +6121,10 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	async checkShutdownRequested(): Promise<void> {
 		if (!this.shutdownRequested || this.isShuttingDown) return;
+		if (brokerSessionParked(this.sessionManager.getSessionId())) {
+			await this.shutdown({ cancellable: false });
+			return;
+		}
 		// A settling admitted submission may start a turn whose work waitForIdle() must observe again.
 		for (;;) {
 			await this.session.waitForIdle();
@@ -6385,6 +6444,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.transcriptBlocks = new WeakMap();
 		this.#frame.welcomeBlock = undefined;
 		this.#headerBlocks = [];
+		// The blocks are gone with the transcript; tracking them would pin the old session's blocks.
+		this.#topicBlocks.clear();
 		this.shell.transcript.clear();
 		this.#frame.showWelcome();
 		this.#syncHeaderExtras();
@@ -6416,6 +6477,49 @@ export class InteractiveMode implements InteractiveModeContext {
 	}
 
 	showActiveModelNotice = (): void => this.#uiHelpers.showActiveModelNotice();
+
+	/** Transcript blocks per notice topic, so a newer report can retract the one it replaces. */
+	readonly #topicBlocks = new Map<string, TranscriptBlock[]>();
+
+	/**
+	 * Retract the blocks a notice topic presented. A block already retired into native scrollback is
+	 * removed through the transcript, which rebuilds scrollback from the remaining blocks, so the
+	 * stale notice does not outlive the recovery that contradicts it.
+	 */
+	retractTopics(topics: readonly string[]): void {
+		const transcript = this.shell.transcript;
+		for (const topic of topics) {
+			const blocks = this.#topicBlocks.get(topic);
+			if (!blocks) continue;
+			this.#topicBlocks.delete(topic);
+			for (const block of blocks) {
+				if (transcript.blocks().includes(block)) transcript.remove(block);
+			}
+		}
+	}
+
+	presentTopic(topic: string, content: () => JSXNode): void {
+		this.retractTopics([topic]);
+		this.#topicBlocks.set(topic, [this.present(content)]);
+	}
+
+	showTopicNotice(
+		level: "info" | "warning" | "error",
+		message: string,
+		topic: string | undefined,
+		clears: readonly string[] = [],
+	): void {
+		this.retractTopics(topic === undefined ? [...clears] : [topic, ...clears]);
+		const before = new Set(this.shell.transcript.blocks());
+		if (level === "error") this.showError(message);
+		else if (level === "warning") this.showWarning(message);
+		else this.showStatus(message);
+		if (topic === undefined) return;
+		this.#topicBlocks.set(
+			topic,
+			this.shell.transcript.blocks().filter(block => !before.has(block)),
+		);
+	}
 
 	#handleLspStartupEvent(event: LspStartupEvent): void {
 		if (event.type === "failed") {
@@ -6865,7 +6969,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	showExtensionsDashboard = (): void => void this.#selectorController.showExtensionsDashboard();
 	showAgentsDashboard = (): void => void this.#selectorController.showAgentsDashboard();
 	showGitUi = (revision?: string): void => void this.#selectorController.showGitTui(revision);
-	showModelSelector = (options?: { temporaryOnly?: boolean }): void =>
+	showModelSelector = (options?: { temporaryOnly?: boolean; selectOnly?: SelectOnlyModelSelectorOptions }): void =>
 		this.#selectorController.showModelSelector(options);
 	switchSessionModel = (model: Model, thinkingLevel?: ConfiguredThinkingLevel): Promise<void> =>
 		this.#selectorController.switchSessionModel(model, thinkingLevel);
@@ -6876,8 +6980,8 @@ export class InteractiveMode implements InteractiveModeContext {
 	showCopySelector = (): Promise<void> => this.#selectorController.showCopySelector();
 	showTreeSelector = (): Promise<void> => this.#selectorController.showTreeSelector();
 	showThinkingSelector = (): void => this.#selectorController.showThinkingSelector();
-	showSessionSelector = (source?: ForeignSessionSource): void =>
-		void this.#selectorController.showSessionSelector(source);
+	showSessionSelector = (source?: ForeignSessionSource, onSelect?: SessionPickHandler): void =>
+		void this.#selectorController.showSessionSelector(source, onSelect);
 
 	async handleResumeSession(sessionPath: string, options?: ResumeSessionOptions): Promise<void> {
 		await this.#selectorController.handleResumeSession(sessionPath, options);

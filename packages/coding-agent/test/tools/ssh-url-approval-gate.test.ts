@@ -46,7 +46,7 @@ describe("ssh:// tools are exec-gated through the production approval wrapper", 
 			slashCommands: [],
 			enableMCP: false,
 			enableLsp: false,
-			toolNames: ["read", "grep", "glob", "write"],
+			toolNames: ["read", "find", "write"],
 		});
 		session = created.session;
 	});
@@ -60,7 +60,7 @@ describe("ssh:// tools are exec-gated through the production approval wrapper", 
 		}
 	});
 
-	function tool(name: "read" | "grep" | "glob" | "write") {
+	function tool(name: "read" | "find" | "write") {
 		const found = session.getToolByName(name);
 		if (!found) throw new Error(`Expected ${name} tool`);
 		return found;
@@ -92,7 +92,8 @@ describe("ssh:// tools are exec-gated through the production approval wrapper", 
 	] as const)(
 		"%s requires approval for SSH before dispatch, but permits local paths",
 		async (name, mode, remote, local, marker) => {
-			const wrapped = tool(name);
+			// grep and glob are the content and name modes of the one `find` tool.
+			const wrapped = tool(name === "grep" || name === "glob" ? "find" : name);
 			const run = (id: string, args: object) => wrapped.execute(id, args, undefined, undefined, ctx(mode));
 			await expect(run("remote", remote)).rejects.toThrow(APPROVAL_RE);
 			expect(JSON.stringify((await run("local", local)).content)).toContain(marker);

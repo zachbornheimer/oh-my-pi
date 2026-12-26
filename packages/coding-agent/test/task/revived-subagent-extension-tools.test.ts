@@ -3,7 +3,7 @@
  * but its turns are agent-initiated (IRC wakes), which skip `before_agent_start`. A tool an extension
  * registers from that hook must still reach the revived session's first request.
  */
-import { expect, it, vi } from "bun:test";
+import { afterEach, beforeEach, expect, it, vi } from "bun:test";
 import { type } from "@oh-my-pi/omptype";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
@@ -11,6 +11,7 @@ import type { ExtensionFactory } from "@oh-my-pi/pi-coding-agent/extensibility/e
 import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
 import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { resetSessionStorageForTesting } from "@oh-my-pi/pi-coding-agent/session/session-storage-env";
 import { runSubprocess } from "@oh-my-pi/pi-coding-agent/task/executor";
 import { createPersistedSubagentReviverFactory } from "@oh-my-pi/pi-coding-agent/task/persisted-revive";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
@@ -20,6 +21,27 @@ import { quietWorkerSettings, useMockWorkspace } from "../helpers/Ucodingagen10"
 const AGENT_ID = "ReviveTools";
 const MOCK_API_SOURCE = "test/revived-subagent-extension-tools";
 const workspace = useMockWorkspace("@omp-revive-ext-tools-", MOCK_API_SOURCE);
+
+// The persisted store must stay local SQLite: a configured SQL sessions database would leak across tests.
+let savedSessionsDbUrl: string | undefined;
+
+beforeEach(() => {
+	savedSessionsDbUrl = process.env.SESSIONS_DB_URL;
+	delete process.env.SESSIONS_DB_URL;
+	delete Bun.env.SESSIONS_DB_URL;
+	resetSessionStorageForTesting();
+});
+
+afterEach(() => {
+	if (savedSessionsDbUrl === undefined) {
+		delete process.env.SESSIONS_DB_URL;
+		delete Bun.env.SESSIONS_DB_URL;
+	} else {
+		process.env.SESSIONS_DB_URL = savedSessionsDbUrl;
+		Bun.env.SESSIONS_DB_URL = savedSessionsDbUrl;
+	}
+	resetSessionStorageForTesting();
+});
 
 /** Holds the extension's tool discovery open while set, as a slow MCP server start would. */
 let discoveryGate: (() => Promise<void>) | undefined;

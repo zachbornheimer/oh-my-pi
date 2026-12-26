@@ -28,6 +28,7 @@ import type { ExecutorOptions } from "@oh-my-pi/pi-coding-agent/task/executor";
 import { cfgTaskDisabledAgents, cfgTaskEnableEffort, cfgTaskStructured } from "@oh-my-pi/pi-coding-agent/task/settings";
 import type { SingleResult, TaskParams } from "@oh-my-pi/pi-coding-agent/task/task-details";
 import type { AgentDefinition } from "@oh-my-pi/pi-coding-agent/task/types";
+import { loadBundledAgents } from "@oh-my-pi/pi-coding-agent/task/agents";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import { isRecord } from "@oh-my-pi/pi-utils";
 
@@ -311,64 +312,79 @@ describe("task.batch validation", () => {
 	});
 
 	it.each([
-		{ batch: false, structured: true, isolation: false, model: "" },
-		{ batch: true, structured: false, isolation: true, model: [] },
-	])("routes empty model placeholders through the agent loop: $batch $structured $isolation", async options => {
-		mockDiscovery({ ...taskAgent, model: ["default/route"] });
-		const spawns = captureSpawns();
-		const tool = await taskTool({
-			"async.enabled": false,
-			"task.batch": options.batch,
-			"task.structured": options.structured,
-			"task.isolation.enabled": options.isolation,
-			"task.perCallModel": "off",
-		});
-		const wrap = (item: Record<string, unknown>) => (options.batch ? { context: "ctx", tasks: [item] } : item);
-
-		const placeholder = await callThroughAgentLoop(
-			tool,
-			wrap({ agent: "task", task: "Do A.", solutionSpace: "bounded", model: options.model }),
-		);
-		const omitted = await tool.execute(
-			"omitted-model",
-			wrap({ agent: "task", task: "Do B.", solutionSpace: "bounded" }),
-		);
-
-		expect(placeholder.isError).toBe(false);
-		expect(omitted.isError).not.toBe(true);
-		expect(spawns.map(({ modelOverride, perCallModelGrants }) => ({ modelOverride, perCallModelGrants }))).toEqual([
-			{ modelOverride: ["default/route"], perCallModelGrants: undefined },
-			{ modelOverride: ["default/route"], perCallModelGrants: undefined },
-		]);
-	});
-
-	// The agent loop validates arguments against the wire schema, which deletes undeclared keys. With per-call
-	// model off, `model` must still be refused by every call form instead of being silently dropped.
-	// `task.structured` and `task.isolation.enabled` choose between the prebuilt and generated batch schemas.
-	it.each([
-		{ batch: true, structured: false, isolation: false },
-		{ batch: true, structured: true, isolation: false },
-		{ batch: true, structured: false, isolation: true },
-		{ batch: true, structured: true, isolation: true },
-		{ batch: false, structured: false, isolation: false },
+		{ batch: false, structured: true, isolation: false, seance: false, model: "" },
+		{ batch: true, structured: false, isolation: true, seance: true, model: [] },
 	])(
-		"refuses model on an ordinary agent (batch: $batch, structured: $structured, isolation: $isolation)",
+		"routes empty model placeholders through the agent loop: $batch $structured $isolation $seance",
 		async options => {
+			const configuredAgent = { ...taskAgent, model: ["default/route"] };
+			const bundledSeance = loadBundledAgents().find(agent => agent.name === "seance")!;
+			mockDiscovery(options.seance ? [configuredAgent, bundledSeance] : configuredAgent);
 			const spawns = captureSpawns();
 			const tool = await taskTool({
 				"async.enabled": false,
 				"task.batch": options.batch,
 				"task.structured": options.structured,
 				"task.isolation.enabled": options.isolation,
+				"task.perCallModel": "off",
 			});
-			const item = { name: "Alpha", agent: "task", task: "Do A.", solutionSpace: "c", model: "stub/model-b" };
+			const wrap = (item: Record<string, unknown>) => (options.batch ? { context: "ctx", tasks: [item] } : item);
 
-			const toolResult = await callThroughAgentLoop(
+			const placeholder = await callThroughAgentLoop(
 				tool,
-				options.batch ? { context: "# Goal\nX", tasks: [item] } : item,
+				wrap({ agent: "task", task: "Do A.", solutionSpace: "bounded", model: options.model }),
+			);
+			const omitted = await tool.execute(
+				"omitted-model",
+				wrap({ agent: "task", task: "Do B.", solutionSpace: "bounded" }),
 			);
 
-			expect(firstText(toolResult)).toContain("Per-call model is disabled for task calls (task.perCallModel: off).");
+			expect(placeholder.isError).toBe(false);
+			expect(omitted.isError).not.toBe(true);
+			expect(spawns.map(({ modelOverride, perCallModelGrants }) => ({ modelOverride, perCallModelGrants }))).toEqual([
+				{ modelOverride: ["default/route"], perCallModelGrants: undefined },
+				{ modelOverride: ["default/route"], perCallModelGrants: undefined },
+			]);
+		},
+	);
+
+	// The agent loop validates arguments against the wire schema, which deletes undeclared keys. With per-call
+	// model off, `model` (and the seance-only `sourceSession`) must still be refused by every call form instead of
+	// being silently dropped.
+	// `task.structured` and `task.isolation.enabled` choose between the prebuilt and generated batch schemas.
+	it.each([
+		{ form: "batch", seance: "hidden", batch: true, structured: false, isolation: false, field: "model" },
+		{ form: "batch", seance: "hidden", batch: true, structured: true, isolation: false, field: "model" },
+		{ form: "batch", seance: "hidden", batch: true, structured: false, isolation: true, field: "model" },
+		{ form: "batch", seance: "hidden", batch: true, structured: true, isolation: true, field: "model" },
+		{ form: "batch", seance: "hidden", batch: true, structured: false, isolation: false, field: "sourceSession" },
+		{ form: "batch", seance: "hidden", batch: true, structured: true, isolation: false, field: "sourceSession" },
+		{ form: "batch", seance: "hidden", batch: true, structured: false, isolation: true, field: "sourceSession" },
+		{ form: "batch", seance: "hidden", batch: true, structured: true, isolation: true, field: "sourceSession" },
+		{ form: "batch", seance: "advertised", batch: true, structured: false, isolation: false, field: "model" },
+		{ form: "flat", seance: "hidden", batch: false, structured: false, isolation: false, field: "model" },
+	])(
+		"refuses $field on an ordinary agent in the $form form with seance $seance (structured: $structured, isolation: $isolation)",
+		async ({ seance, batch, structured, isolation, field }) => {
+			const bundledSeance = loadBundledAgents().find(agent => agent.name === "seance")!;
+			mockDiscovery(seance === "advertised" ? [taskAgent, bundledSeance] : taskAgent);
+			const spawns = captureSpawns();
+			const tool = await taskTool({
+				"async.enabled": false,
+				"task.batch": batch,
+				"task.structured": structured,
+				"task.isolation.enabled": isolation,
+			});
+			const item = { name: "Alpha", agent: "task", task: "Do A.", solutionSpace: "c", [field]: "stub/model-b" };
+
+			const toolResult = await callThroughAgentLoop(tool, batch ? { context: "# Goal\nX", tasks: [item] } : item);
+
+			// `model` doubles as the per-call selector, whose disabled gate is reported first.
+			expect(firstText(toolResult)).toContain(
+				field === "model"
+					? "Per-call model is disabled for task calls (task.perCallModel: off)."
+					: `\`${field}\` is only accepted for the \`seance\` agent.`,
+			);
 			expect(toolResult.isError).toBe(true);
 			expect(spawns.spy).not.toHaveBeenCalled();
 		},

@@ -68,8 +68,10 @@ describe("tool path root alias", () => {
 		["ast_grep", { pat: "rootAliasSymbol", path: "/**/*.ts" }, ["sample.ts"]],
 	] as const)("%s uses the session cwd for a slash-rooted path", async (name, args, files) => {
 		const tools = await createTools(createTestSession(tempDir));
-		const tool = tools.find(entry => entry.name === name);
-		if (!tool) throw new Error(`Missing ${name} tool`);
+		// grep and glob are folded into `find`: an exact `pattern` searches contents, a bare `path` lists names.
+		const toolName = name === "grep" || name === "glob" ? "find" : name;
+		const tool = tools.find(entry => entry.name === toolName);
+		if (!tool) throw new Error(`Missing ${toolName} tool`);
 		const result = await tool.execute("root-alias", args);
 		const text = getText(result);
 		for (const file of files) expect(text).toContain(file);

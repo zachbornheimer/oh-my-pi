@@ -42,8 +42,10 @@ async function run(
 	cwd = tempDir,
 	overrides: Partial<ToolSession> = {},
 ): Promise<RunResult> {
-	const [tool] = await createTools(createTestSession(cwd, overrides), [name]);
-	if (tool?.name !== name) throw new Error(`Missing ${name} tool`);
+	// grep and glob are folded into `find`, which serves exact content and name searches by argument shape.
+	const toolName = name === "grep" || name === "glob" ? "find" : name;
+	const [tool] = await createTools(createTestSession(cwd, overrides), [toolName]);
+	if (tool?.name !== toolName) throw new Error(`Missing ${toolName} tool`);
 	const result = await tool.execute(name, args);
 	const text = result.content
 		.filter(entry => entry.type === "text")
@@ -185,7 +187,7 @@ describe("tool path arrays", () => {
 
 	it("records hashline snapshots for matched files", async () => {
 		const session = createTestSession(tempDir);
-		const [tool] = await createTools(session, ["grep"]);
+		const [tool] = await createTools(session, ["find"]);
 		const result = await tool!.execute("grep", { pattern: "shared-needle", path: "apps/" });
 		const text = result.content.map(part => (part.type === "text" ? part.text : "")).join("\n");
 		const tag = /^# apps\/\n## grep\.txt#([0-9A-F]{4})/m.exec(text)?.[1];
@@ -196,11 +198,11 @@ describe("tool path arrays", () => {
 	});
 
 	it("grep accepts a single string path with spaces through tool validation", async () => {
-		const [tool] = await createTools(createTestSession(tempDir), ["grep"]);
+		const [tool] = await createTools(createTestSession(tempDir), ["find"]);
 		const args = validateToolArguments(tool!, {
 			type: "toolCall",
 			id: "search-single-string-path",
-			name: "grep",
+			name: "find",
 			arguments: { pattern: "space-needle", path: "folder with spaces/" },
 		});
 		const { text, details } = await run("grep", args);
@@ -325,7 +327,7 @@ describe("tool path arrays", () => {
 			{
 				role: "toolResult",
 				toolCallId: "search-call-1",
-				toolName: "grep",
+				toolName: "find",
 				content: [{ type: "text", text: "note.txt" }],
 				isError: false,
 				timestamp: 3,
@@ -386,11 +388,15 @@ describe("tool path arrays", () => {
 	it("read keeps readable delimited paths when peers are missing", async () => {
 		const { text, details } = await run("read", { path: "missing.txt, packages/grep.txt" });
 		const note = "Note: interpreted as 2 paths: missing.txt, packages/grep.txt";
-		const missing = "Could not read missing.txt: Path 'missing.txt' not found";
+		const missing = "Could not read missing.txt: Path 'missing.txt' not found.";
 		expect(text).toContain(note);
 		expect(text).toContain("shared-needle packages");
-		expect(text).toContain(`[${missing}]`);
-		expect(details.notes).toEqual([note, missing]);
+		expect(text).toContain(`[${missing}`);
+		// The failure names what the nearest existing directory holds, so the next call needs no listing turn.
+		expect(text).toContain("exists and holds:");
+		expect((details.notes as string[])[0]).toBe(note);
+		expect((details.notes as string[])[1]).toStartWith(missing);
+		expect(details.notes).toHaveLength(2);
 		// An unreadable part gets a null link; the readable peer keeps its resolved fs path (#11732).
 		expect(details.displayReadTargetLinks).toEqual([null, ...links("packages")]);
 	});

@@ -1,6 +1,16 @@
 # find
 
-> Semantic grep: describe what you are looking for and get back files and line ranges that implement it, each with a calibrated relevance score. Shown as `Find` in the UI.
+> One search tool with three exclusive modes chosen by the arguments: `query` (judged semantic search: describe what you are looking for and get files and line ranges with calibrated relevance scores), `pattern` (exact regex over file contents), and `glob`/`path` alone (exact file and directory names). Shown as `Find` in the UI. The separate `grep` and `glob` tools no longer exist; `grep`, `glob` and `search` are legacy aliases that normalize to `find`.
+
+## Modes
+
+| Mode     | Selected by                 | Engine                                                                       | Details                                            |
+| -------- | --------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------- |
+| semantic | `query` (+ `grep_keywords`) | judged cascade in `jfind/cascade.ts`; can miss, takes seconds                | this document                                      |
+| content  | `pattern`                   | `ContentSearch` in `jfind/content-search.ts`: exact, complete regex          | [find-content-search.md](./find-content-search.md) |
+| names    | `glob` and/or `path` alone  | `NameSearch` in `jfind/name-search.ts`: exact file and directory names       | [find-name-search.md](./find-name-search.md)       |
+
+Schema (`jfind/modes.ts`): `{query?, grep_keywords?, pattern?, glob?, path?, case?, gitignore?, hidden?, limit?, skip?}`. Modes are exclusive; an argument that belongs to another mode is refused with a `ToolError` that says why and which arguments to use. Content and names results carry `details.mode` (`"content"` or `"names"`) so the renderers dispatch to `contentSearchRenderer` / `nameSearchRenderer`. The sections below describe the semantic mode unless stated otherwise.
 
 ## Source
 
@@ -30,7 +40,7 @@ The cascade follows the semantic-search strategy of [jegrep](https://github.com/
 | `grep_keywords` | `string[]` | Yes      | Extra identifiers or terms for the lexical pre-ranking, in addition to those derived from `query`. `[]` when nothing specific comes to mind.                                                                                                                                                                                                                                                                              |
 | `path`          | `string`   | No       | Directory or single file to search: a host path or an internal URL (`omp://` for all harness docs, `omp://<file>.md` for one doc, `skill://<name>`, `local://notes`). Paths resolve against the session cwd (`~` expanded, a bare `/` means the workspace root). Omitted or empty defaults to the cwd. A missing path is rejected. A trailing `:start-end` selector on a URL is rejected too — `find` judges whole files. |
 
-Internal URLs are searched in place: the native listing and lexical scan and the file reads go through the session's URL filesystem (`InternalUrlFilesystem`, at the call's approval tier: `read`, or `exec` when `path` names `ssh://`, as for `grep`), which is the same one the bash tool uses. Virtual documents need no local files, and file-backed schemes resolve to their host files. Hits under a URL scope are URLs (`omp://tools/read.md`). Open them directly with `read`, including with `:start-end` selectors (`read omp://tools/read.md:50-100`). Hidden files are excluded unless the file is named as the scope. Host hit paths are cwd-relative within the session cwd and absolute outside it, not relative to the searched directory, so `read` and hyperlinks resolve without knowing the scope.
+Internal URLs are searched in place: the native listing and lexical scan and the file reads go through the session's URL filesystem (`InternalUrlFilesystem`, at the call's approval tier: `read`, or `exec` when `path` names `ssh://`, as for the other modes), which is the same one the bash tool uses. Virtual documents need no local files, and file-backed schemes resolve to their host files. Hits under a URL scope are URLs (`omp://tools/read.md`). Open them directly with `read`, including with `:start-end` selectors (`read omp://tools/read.md:50-100`). Hidden files are excluded unless the file is named as the scope. Host hit paths are cwd-relative within the session cwd and absolute outside it, not relative to the searched directory, so `read` and hyperlinks resolve without knowing the scope.
 
 `find.enabled` defaults to `auto`. It enables `find` when the first usable candidate for the `judge` role is a native judge, such as TypeSafe Jev or OpenAI Decisions. Prompted on-device and chat judges do not qualify for `auto`. `on` enables `find` regardless of the judge, and `off` disables it. Once enabled it is an essential (top-level) tool, never mounted as a tool command.
 
@@ -43,14 +53,14 @@ Use `find` first when the implementing location is unknown. Use `grep` for known
 ## Outputs
 
 - Single text block, strongest hit first:
-   - header `N hit(s) for "query" (τ 0.20), strongest first`
-   - per hit: `path  score  N lines judged[, partial]`, then up to three `path:start-end  p  snippet` rows (strongest range first)
-   - footer with `listed`, `judged`, files read and bytes sent, request count (plus `N unanswered` when a successful response left questions without a usable answer), input tokens, cost, and wall/API time
-   - when anything failed: `failures:` followed by up to five distinct phase-prefixed failure messages
+  - header `N hit(s) for "query" (τ 0.20), strongest first`
+  - per hit: `path  score  N lines judged[, partial]`, then up to three `path:start-end  p  snippet` rows (strongest range first)
+  - footer with `listed`, `judged`, files read and bytes sent, request count (plus `N unanswered` when a successful response left questions without a usable answer), input tokens, cost, and wall/API time
+  - when anything failed: `failures:` followed by up to five distinct phase-prefixed failure messages
 - No hits: `no hits for "query" (τ 0.20)` plus the footer; the result is marked `useless`.
 - Some judge requests failed: a `partial: F of R judge requests failed; unjudged files may still match` line follows the header.
 - The 20 s budget ran out during verification after at least one hit was verified: the hits verified so far are returned, followed by ``partial: timed out after 20.0s with V of P passages verified; unverified files may still match. Narrow `path` for a complete search.``; `coverage` is `partial`, `details.timeout` holds `verified` and `passages`, and the renderer shows `timed out, V/P passages verified`.
-- Every judge request failed (for example no judge configured, or the provider rejects the account): the header reads `find unavailable for "query": all R judge requests failed, nothing was judged. This is not evidence of absence; use grep.` and the result is an error. `omp find` prints the same status and exits 1.
+- Every judge request failed (for example no judge configured, or the provider rejects the account): the header reads `find unavailable for "query": all R judge requests failed, nothing was judged. This is not evidence of absence; use`pattern`(exact regex, no judge) to search directly.` and the result is an error. `omp find` prints the same status and exits 1.
 - When `path` narrows the search, the header reads `N hit(s) for "query" in <dir>/ …` and the renderer shows `in <dir>/`.
 - `details`: `query`, `keywords` (lexical keywords used), `threshold`, `hits` (`rel` as a readable host path or URL, `nameScore`, `contentScore`, merged `ranges` with `start`/`end`/`p`/`snippet`, `linesSeen`, `truncated`), `coverage` (`complete`, `partial`, or `unavailable`, from `stats.failed` vs `stats.requests`, and `partial` when the budget cut verification short; also in `omp find --json`), `stats` (`failed` counts failed judge requests, `unanswered` counts unusable answers), `timeout` (set when the budget cut verification short), `elapsedMs`, `cwd` (hyperlink base), and `scopePath` (display form of `path`, absent when searching the cwd).
 - Streaming: phase progress (`lexical scan`, `filename ranking 64/128`, `verifying 8 passages in 5 files`, …) is emitted through `onUpdate` and shown in the transcript header while the call runs.
@@ -59,7 +69,7 @@ Use `find` first when the implementing location is unknown. Use `grep` for known
 
 1. **Lexical scan.** `listFiles()` walks the root (gitignore-aware, no hidden files) and drops build output, lockfiles, binary extensions, credential files, and empty files. Linked regular files use their target's size rather than being mistaken for empty files; dangling links are excluded. Explicit `skill://` scopes also descend contained directory links with cycle detection, preserving skill URLs; host scopes do not descend directory links. A named file bypasses hidden-file exclusion but still must pass the credential/binary/empty-file filter. `grepIndex()` runs one native grep for all keywords and counts per-keyword occurrences on matching lines. Both run concurrently. `idf()` weights rare keywords higher (clamped to `[0.5, 6]`); `fileScore()` ranks every file by weighted log-frequency plus a bonus for keywords in the path.
 2. **Filename ranking.** The top 128 lexical candidates are judged by name in batches of 64: one noul per file over a prefix-folded tree listing (`# e017 name (size)`) and shared criteria.
-3. **Passage scoring.** Twenty files are read (the two strongest lexical candidates unconditionally, the rest by name score then lexical rank): up to 4 MB each, cut into 8 KB whole-line windows tagged `L<n>| `, keeping the 24 best-scoring windows (spread evenly through the file when no keyword matches). Each window becomes a 384-byte sketch of its most keyword-dense verbatim lines; sketches are packed 46 per request across files and judged.
+3. **Passage scoring.** Twenty files are read (the two strongest lexical candidates unconditionally, the rest by name score then lexical rank): up to 4 MB each, cut into 8 KB whole-line windows tagged `L<n>|`, keeping the 24 best-scoring windows (spread evenly through the file when no keyword matches). Each window becomes a 384-byte sketch of its most keyword-dense verbatim lines; sketches are packed 46 per request across files and judged.
 4. **Verification.** Sketches scoring ≥ 0.45 (at most 40) are verified as complete passages, grouped per file three to a request. Only verified passages produce ranges; positive ranges (≥ τ = 0.20) that touch or overlap are merged, keeping the max probability. A file is a hit when its best verified passage reaches τ.
 
 Each judged phase drains through a dispatcher with 16 requests in flight before the next begins, so the critical path is three dependent waves.

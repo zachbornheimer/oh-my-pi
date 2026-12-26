@@ -341,6 +341,18 @@ describe("ExtensionRunner", () => {
 		}
 	});
 
+	it("reports background work from the host, and assumes some when the host does not say", () => {
+		const runner = bareRunner();
+		// A host that cannot say must read as busy: an extension that exits on idle would kill the jobs.
+		init(runner);
+		expect(runner.createContext().hasBackgroundWork()).toBe(true);
+
+		let working = false;
+		init(runner, { context: { hasBackgroundWork: () => working } });
+		expect(runner.createContext().hasBackgroundWork()).toBe(false);
+		working = true;
+		expect(runner.createContext().hasBackgroundWork()).toBe(true);
+	});
 	it("uses required context actions when command actions are unavailable", async () => {
 		const runner = bareRunner();
 		const usage = { tokens: 1200, contextWindow: 8000, percent: 15 };
@@ -2188,6 +2200,70 @@ describe("ExtensionRunner", () => {
 		});
 	});
 
+	describe("extension_handler_settled", () => {
+		const recorderCode = (eventsPath: string) => `
+			import * as fs from "node:fs";
+
+			export default function(pi) {
+				pi.on("extension_handler_settled", async (event) => {
+					fs.appendFileSync(${JSON.stringify(eventsPath)}, JSON.stringify(event) + "\\n");
+				});
+			}
+		`;
+		const readEvents = async (eventsPath: string, count: number) => {
+			for (let i = 0; i < 200; i++) {
+				const events = fs.existsSync(eventsPath)
+					? (Bun.JSONL.parse(fs.readFileSync(eventsPath, "utf8")) as Array<Record<string, any>>)
+					: [];
+				if (events.length >= count) return events;
+				await Bun.sleep(10);
+			}
+			throw new Error("extension_handler_settled events did not arrive");
+		};
+
+		it("reports a handler that hit the time limit with its duration and the timeout error", async () => {
+			const eventsPath = path.join(tempDir.path(), "handler-settled-timeout.jsonl");
+			const { runner } = await setup({
+				"a-recorder.ts": recorderCode(eventsPath),
+				"b-hangs.ts": `export default function(pi) { pi.on("session_start", () => new Promise(() => {})); }`,
+			});
+			testSetExtensionHandlerTimeoutMs(50);
+
+			await runner.emit({ type: "session_start" });
+
+			const events = await readEvents(eventsPath, 1);
+			expect(events).toHaveLength(1);
+			expect(events[0]).toMatchObject({
+				type: "extension_handler_settled",
+				handledEvent: "session_start",
+				outcome: "timeout",
+				timeoutMs: 50,
+				error: "handler timed out after 50ms",
+			});
+			expect(events[0].extensionPath).toContain("b-hangs.ts");
+			expect(events[0].durationMs).toBeGreaterThanOrEqual(40);
+		});
+
+		it("reports ok and error outcomes, never the observer's own handlers", async () => {
+			const eventsPath = path.join(tempDir.path(), "handler-settled-outcomes.jsonl");
+			const { runner } = await setup({
+				"a-recorder.ts": recorderCode(eventsPath),
+				"b-throws.ts": `export default function(pi) { pi.on("credential_disabled", () => { throw new Error("boom"); }); }`,
+				"c-fine.ts": `export default function(pi) { pi.on("credential_disabled", () => {}); }`,
+			});
+
+			await runner.emit({ type: "credential_disabled", provider: "anthropic", disabledCause: "invalid_grant" });
+
+			const events = await readEvents(eventsPath, 2);
+			await Bun.sleep(50);
+			const settled = Bun.JSONL.parse(fs.readFileSync(eventsPath, "utf8")) as Array<Record<string, any>>;
+			expect(settled.map(e => [path.basename(e.extensionPath), e.handledEvent, e.outcome, e.error])).toEqual([
+				["b-throws.ts", "credential_disabled", "error", "boom"],
+				["c-fine.ts", "credential_disabled", "ok", undefined],
+			]);
+			expect(events).toHaveLength(2);
+		});
+	});
 	describe("credential_disabled and mcp_notification", () => {
 		it("delivers credential_disabled with its typed payload, isolating a throwing subscriber", async () => {
 			const { runner, errors } = await setup({
@@ -2201,6 +2277,28 @@ describe("ExtensionRunner", () => {
 			expect(errors).toMatchObject([
 				{ event: "credential_disabled", error: expect.stringContaining("subscriber exploded") },
 			]);
+		});
+
+		it("caps the pre-initialize buffer and drops oldest events under pressure", async () => {
+			const { runner } = await setup({
+				"credential-disabled-cap.ts": ext(`pi.on("credential_disabled", async (event) => {
+					globalThis.__rec.push({ provider: event.provider });
+				});`),
+			});
+
+			// Push 33 events while uninitialized — the 1st should be dropped.
+			for (let i = 0; i < 33; i++) {
+				await runner.emitCredentialDisabled({ provider: `provider-${i}`, disabledCause: "invalid_grant" });
+			}
+
+			init(runner);
+			// The drained emits inside initialize() are fire-and-forget and run one at a time per
+			// extension; one loop turn lets their microtask chain finish.
+			await nextTurn();
+
+			expect(rec).toHaveLength(32);
+			// Drop-oldest policy: provider-0 was evicted, provider-1 survived as the head.
+			expect(rec[0]).toEqual({ provider: "provider-1" });
 		});
 
 		it("delivers mcp_notification events to subscribed extensions with the typed payload", async () => {

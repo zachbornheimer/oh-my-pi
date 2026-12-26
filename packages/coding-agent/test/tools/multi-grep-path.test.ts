@@ -6,7 +6,7 @@ import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { InternalUrlFilesystem } from "@oh-my-pi/pi-coding-agent/internal-urls/url-filesystem";
 import { resolveExplicitSearchPaths } from "@oh-my-pi/pi-coding-agent/tools/path-utils";
 import { removeWithRetries } from "@oh-my-pi/pi-utils";
-import { GrepTool } from "../../src/tools/grep";
+import { ContentSearch } from "../../src/tools/jfind/content-search";
 
 const isWindows = process.platform === "win32";
 const filesystem = new InternalUrlFilesystem({ context: {}, tier: "read" });
@@ -18,7 +18,7 @@ async function resolve(paths: string[], cwd: string, fanOutFileItems?: boolean) 
 }
 
 async function grep(cwd: string, args: { pattern: string; path?: string }) {
-	const tool = new GrepTool({
+	const tool = new ContentSearch({
 		cwd,
 		hasUI: false,
 		getSessionFile: () => null,

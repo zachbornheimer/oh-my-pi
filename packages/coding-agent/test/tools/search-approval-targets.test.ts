@@ -16,8 +16,8 @@ import {
 } from "@oh-my-pi/pi-coding-agent/tools/approval-cache";
 import { approvalTargetKey, approvalTreeSearchKey } from "@oh-my-pi/pi-coding-agent/tools/approval-targets";
 import { AstGrepTool } from "@oh-my-pi/pi-coding-agent/tools/ast-grep";
-import { GlobTool } from "@oh-my-pi/pi-coding-agent/tools/glob";
-import { GrepTool } from "@oh-my-pi/pi-coding-agent/tools/grep";
+import { NameSearch } from "@oh-my-pi/pi-coding-agent/tools/jfind/name-search";
+import { ContentSearch } from "@oh-my-pi/pi-coding-agent/tools/jfind/content-search";
 import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/sdk";
 import type { AgentTool } from "@oh-my-pi/pi-agent-core";
@@ -53,8 +53,8 @@ describe("search tool approval cache targets", () => {
 	let otherDir: string;
 	let notesFile: string;
 
-	let grep: GrepTool;
-	let glob: GlobTool;
+	let grep: ContentSearch;
+	let glob: NameSearch;
 	/** `[folder, tree]` approval keys for `dir`. */
 	const keys = (dir: string) => [approvalDirectoryKey(dir), approvalTreeSearchKey(approvalDirectoryKey(dir))] as const;
 	const cached = (tool: SearchSubject, args: object, grants: ApprovalGrantStore = readTierGrants()) =>
@@ -69,8 +69,8 @@ describe("search tool approval cache targets", () => {
 		fs.mkdirSync(srcDir);
 		fs.mkdirSync(otherDir);
 		fs.writeFileSync(notesFile, "hello\n");
-		grep = new GrepTool(createToolSession(cwd));
-		glob = new GlobTool(createToolSession(cwd));
+		grep = new ContentSearch(createToolSession(cwd));
+		glob = new NameSearch(createToolSession(cwd));
 	});
 
 	afterEach(() => temp.removeSync());

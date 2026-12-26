@@ -8,21 +8,21 @@ import type { AgentTool } from "@oh-my-pi/pi-agent-core";
 import { EditTool } from "./edit";
 import type { ExtensionAgentIdentity, ExtensionRunner } from "./extensibility/extensions";
 import { ExtensionToolWrapper } from "./extensibility/extensions/wrapper";
-import type { GrepToolOptions, Tool, ToolSession } from "./tools";
-import { GrepTool } from "./tools/grep";
+import type { ContentSearchOptions, Tool, ToolSession } from "./tools";
+import { FindTool } from "./tools";
 
 /**
- * Build the bridge's `createGrepTool` factory for one tool session. A `pi_grep` frame carries its own context width
- * and match cap, which the shared `grep` instance fixes at construction, so each call gets a fresh, wrapped tool.
- * `agent` is the `ctx.agent` its extension events report.
+ * Build the bridge's `createGrepTool` factory for one tool session: a `find` whose content mode runs with the frame's
+ * options. A `pi_grep` frame carries its own context width and match cap, which the shared `find` instance fixes at
+ * construction, so each call gets a fresh, wrapped tool. `agent` is the `ctx.agent` its extension events report.
  */
 export function createBridgeGrepFactory(
 	session: ToolSession,
 	extensionRunner: ExtensionRunner,
 	agent?: ExtensionAgentIdentity,
-): (options: GrepToolOptions) => AgentTool {
+): (options: ContentSearchOptions) => AgentTool {
 	return options => {
-		const grepTool: Tool = new GrepTool(session, options);
+		const grepTool: Tool = new FindTool(session, { content: options });
 		return new ExtensionToolWrapper(grepTool, extensionRunner, agent);
 	};
 }

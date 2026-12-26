@@ -7,13 +7,13 @@ import { formatOutputNotice } from "@oh-my-pi/pi-coding-agent/tools/output-meta-
 import { FileType } from "@oh-my-pi/pi-natives";
 import { Settings } from "../../src/config/settings";
 import type { ToolSession } from "../../src/tools";
-import { GlobTool, type GlobToolInput } from "../../src/tools/glob";
+import { NameSearch, type GlobToolInput } from "../../src/tools/jfind/name-search";
 import { findUniqueWorkspaceSuffixWithGlobForTest } from "../../src/tools/path-utils";
 import { ToolAbortError, ToolError } from "../../src/tools/tool-errors";
 
-type GlobOptions = ConstructorParameters<typeof GlobTool>[1];
+type GlobOptions = ConstructorParameters<typeof NameSearch>[1];
 
-function globTool(options?: GlobOptions): GlobTool {
+function globTool(options?: GlobOptions): NameSearch {
 	const session: ToolSession = {
 		cwd: process.cwd(),
 		hasUI: false,
@@ -21,7 +21,7 @@ function globTool(options?: GlobOptions): GlobTool {
 		getSessionFile: () => null,
 		getSessionSpawns: () => null,
 	};
-	return new GlobTool(session, options);
+	return new NameSearch(session, options);
 }
 
 function textOf(result: AgentToolResult<GlobToolDetails>): string {
@@ -39,7 +39,7 @@ function settledFlag(promise: Promise<unknown>): () => boolean {
 	return () => settled;
 }
 
-describe("GlobTool.execute", () => {
+describe("NameSearch.execute", () => {
 	test.each(["/", "//", "/.", "/usr/..", "/usr/../**/*.ts"])("rejects root search path %s", async searchPath => {
 		const error = await globTool()
 			.execute("glob-root", { path: searchPath })
@@ -172,11 +172,11 @@ describe("GlobTool.execute", () => {
 	});
 });
 
-describe("GlobTool hard-cap limit notice", () => {
+describe("NameSearch hard-cap limit notice", () => {
 	const files230 = Array.from({ length: 230 }, (_, i) => `file-${String(i).padStart(3, "0")}.txt`);
 
 	/** Native scan that, like the real one, returns at most `maxResults` matches; records each budget it was given. */
-	function globToolWith(files: string[], scanBudgets: (number | undefined)[] = []): GlobTool {
+	function globToolWith(files: string[], scanBudgets: (number | undefined)[] = []): NameSearch {
 		return globTool({
 			nativeGlob: async options => {
 				scanBudgets.push(options.maxResults);
@@ -228,7 +228,7 @@ describe("GlobTool hard-cap limit notice", () => {
 	});
 });
 
-describe("GlobTool custom backend contract", () => {
+describe("NameSearch custom backend contract", () => {
 	test.each([
 		// A custom backend is third-party code that can hang forever, in glob() or in exists() (a cold SSH round
 		// trip): the call must return at the deadline, and an unanswered exists() must not read as a missing root.

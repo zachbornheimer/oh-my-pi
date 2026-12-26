@@ -20,8 +20,8 @@ import * as toolTimeouts from "@oh-my-pi/pi-coding-agent/tools/tool-timeouts";
 import { WriteTool } from "@oh-my-pi/pi-coding-agent/tools/write";
 import { $which, removeSyncWithRetries, Snowflake, spillFileName, spillUrl } from "@oh-my-pi/pi-utils";
 import { encodeArchive, openArchive, readArchiveEntries, writeArchive } from "@oh-my-pi/pi-utils/ar";
-import { GlobTool } from "../src/tools/glob";
-import { DEFAULT_FILE_LIMIT, GrepTool, MULTI_FILE_PER_FILE_MATCHES } from "../src/tools/grep";
+import { FindTool } from "../src/tools/jfind";
+import { DEFAULT_FILE_LIMIT, MULTI_FILE_PER_FILE_MATCHES } from "../src/tools/jfind/content-search";
 
 import { cfgEditFuzzyMatch, cfgEditFuzzyThreshold } from "@oh-my-pi/pi-coding-agent/edit/settings";
 import { cfgReadDefaultLimit } from "@oh-my-pi/pi-coding-agent/tools/settings";
@@ -211,8 +211,8 @@ describe("Coding Agent Tools", () => {
 	let writeTool: WriteTool;
 	let editTool: EditTool;
 	let bashTool: BashTool;
-	let searchTool: GrepTool;
-	let findTool: GlobTool;
+	let searchTool: AgentTool<any, any, any>;
+	let findTool: AgentTool<any, any, any>;
 	let originalEditVariant: string | undefined;
 	const closers: Array<() => Promise<unknown>> = [];
 
@@ -230,7 +230,7 @@ describe("Coding Agent Tools", () => {
 
 	const read = async (target: string) => getTextOutput(await readTool.execute("read", { path: target }));
 	/** A meta-notice-wrapped `Tool` over the test dir with its own settings. */
-	function toolWith<T extends ReadTool | GrepTool | BashTool>(
+	function toolWith<T extends ReadTool | FindTool | BashTool>(
 		Tool: new (session: ToolSession) => T,
 		settings: Record<string, unknown>,
 		overrides: Partial<ToolSession> = {},
@@ -285,8 +285,8 @@ describe("Coding Agent Tools", () => {
 		writeTool = wrapToolWithMetaNotice(new WriteTool(session));
 		editTool = wrapToolWithMetaNotice(new EditTool(session));
 		bashTool = wrapToolWithMetaNotice(new BashTool(session));
-		searchTool = wrapToolWithMetaNotice(new GrepTool(session));
-		findTool = wrapToolWithMetaNotice(new GlobTool(session));
+		searchTool = wrapToolWithMetaNotice(new FindTool(session));
+		findTool = wrapToolWithMetaNotice(new FindTool(session));
 	});
 
 	afterEach(async () => {
@@ -1311,8 +1311,8 @@ describe("Coding Agent Tools", () => {
 			put("allow-empty.txt", "empty means empty\n");
 			expect(getTextOutput(await run([], "cat allow-empty.txt", ["read"]))).toContain("empty means empty");
 
-			const custom = { pattern: "^\\s*customcmd\\s+", tool: "grep", message: "Use the `grep` tool for customcmd." };
-			await expect(run([custom], "customcmd foo", ["grep"])).rejects.toThrow(/Use the `grep` tool for customcmd\./);
+			const custom = { pattern: "^\\s*customcmd\\s+", tool: "find", message: "Use the `find` tool for customcmd." };
+			await expect(run([custom], "customcmd foo", ["find"])).rejects.toThrow(/Use the `find` tool for customcmd\./);
 		});
 
 		it("should resolve local:// destination paths for mv commands", async () => {
@@ -1590,7 +1590,7 @@ describe("Coding Agent Tools", () => {
 		it("renders configured context lines, separating non-contiguous match blocks with a gap", async () => {
 			const testFile = put("context.txt", "before\nmatch one\nafter\nmiddle\nmatch two\nafter two");
 			const grep = async (context: number) => {
-				const tool = toolWith(GrepTool, { "grep.contextBefore": context, "grep.contextAfter": context });
+				const tool = toolWith(FindTool, { "grep.contextBefore": context, "grep.contextAfter": context });
 				return getTextOutput(await tool.execute("grep", { pattern: "match", path: testFile }));
 			};
 

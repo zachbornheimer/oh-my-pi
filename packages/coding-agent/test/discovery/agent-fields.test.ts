@@ -27,8 +27,9 @@ describe("parseAgentFields", () => {
 		["tools", { tools: "" }, []],
 		["tools", { tools: 42 }, []],
 		["tools", { tools: [1, 2] }, []],
-		["tools", { tools: [1, "Read", true, "Search"] }, ["read", "grep"]],
-		["tools", { tools: ["Find", "Glob", "Search", "Grep"] }, ["find", "glob", "grep"]],
+		["tools", { tools: [1, "Read", true, "Search"] }, ["read", "find"]],
+		// Retired `search`/`grep`/`glob` aliases fold onto the single `find` tool.
+		["tools", { tools: ["Find", "Glob", "Search", "Grep"] }, ["find"]],
 		["autoloadSkills", { autoloadSkills: ["skill-a", "skill-b"] }, ["skill-a", "skill-b"]],
 		["autoloadSkills", { autoloadSkills: "skill-a, skill-b" }, ["skill-a", "skill-b"]],
 		["autoloadSkills", { autoloadSkills: [] }, undefined],

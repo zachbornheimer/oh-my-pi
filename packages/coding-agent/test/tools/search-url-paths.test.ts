@@ -56,10 +56,11 @@ describe("search tools with external URL paths", () => {
 		await removeWithRetries(testDir);
 	});
 
-	/** The `name` tool of a session whose fetches only answer `url` with `body`. */
+	/** The `name` tool of a session whose fetches only answer `url` with `body`; `grep` is the content mode of the unified `find` tool. */
 	async function toolWith(name: string, url: string, body: string | (() => string)) {
 		const request = stubTextResponse(url, body);
-		const tool = (await createTools(createSession(testDir, request))).find(entry => entry.name === name);
+		const toolName = name === "grep" ? "find" : name;
+		const tool = (await createTools(createSession(testDir, request))).find(entry => entry.name === toolName);
 		if (!tool) throw new Error(`${name} is not available`);
 		return { tool, request };
 	}

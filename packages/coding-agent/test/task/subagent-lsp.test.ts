@@ -157,7 +157,7 @@ describe("subagent LSP availability", () => {
 			enableLsp: false,
 			enableIrc: false,
 			restrictToolNames: true,
-			toolNames: ["read", "grep", "glob", "web_search", "ast_grep"],
+			toolNames: ["read", "find", "web_search", "ast_grep"],
 		});
 	});
 });

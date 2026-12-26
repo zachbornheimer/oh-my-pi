@@ -488,8 +488,8 @@ describe("system prompt tool inventory", () => {
 				listed: true,
 			},
 			{
-				name: "glob is the only resolver",
-				options: () => ({ toolNames: ["glob"], tools: TOOLS }),
+				name: "find is the only resolver",
+				options: () => ({ toolNames: ["find"], tools: TOOLS }),
 				guidance: false,
 				listed: false,
 			},

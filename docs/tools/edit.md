@@ -38,7 +38,7 @@ This page primarily documents hashline. The schema, prompt, examples, renderer, 
 - Rename every `retrunValue` to `returnValue`.
 ```
 
-The schema is `{ input: string }`. Providers with custom-tool grammars receive the payload's Lark grammar and send it raw, as in `hashline` mode. A line starting with `# ` opens the next file unless it sits inside a code fence; text before the first `# path` line is rejected. Sections naming the same path merge.
+The schema is `{ input: string }`. Providers with custom-tool grammars receive the payload's Lark grammar and send it raw, as in `hashline` mode. A line starting with `#` opens the next file unless it sits inside a code fence; text before the first `# path` line is rejected. Sections naming the same path merge.
 
 1. The apply model sees the file or a numbered excerpt. It can `search` for literal text and `read` any part of the current draft, including omitted lines and its own edits.
 2. It uses exact `old_string` → `new_string` replacements. A missed or ambiguous match returns an error without discarding successful draft edits. The model can inspect the draft and correct the failed change in another turn.
@@ -52,7 +52,7 @@ Files are independent. An unfinished, declined, timed-out, or rejected section l
 | ------- | -------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `input` | `string` | Yes      | One or more `[PATH#TAG]` sections containing hashline operations. The strict custom-tool grammar wraps the sections in `*** Begin Patch` / `*** End Patch`; the normal parser also accepts an unwrapped payload. |
 
-Each section edits one existing file and MUST copy the four-uppercase-hex snapshot tag from the latest anchored `read`, `grep`, or successful `edit` result:
+Each section edits one existing file and MUST copy the four-uppercase-hex snapshot tag from the latest anchored `read`, `find` (`pattern` mode), or successful `edit` result:
 
 ```text
 [src/example.ts#1A2B]
@@ -191,7 +191,7 @@ For multi-section calls, every section is parsed and prepared before writes begi
 
 - Snapshot tags are four uppercase hexadecimal characters derived from normalized file content and recorded in the session snapshot store.
 - A section with a placeholder tag (`#AUTO`, `#????`, a bare `#`) or no tag, and input that is only a header with no ops, are rejected without writing. Like an unknown-tag mismatch, the reply carries the file's current tag, plus anchored context when the section has anchors.
-- `read`/`grep` exposure matters: with `edit.enforceSeenLines=true` (default), edits targeting lines outside recorded visible ranges are rejected. Re-read elided or undisplayed ranges before editing them. When the store holds no read of the tagged content (new process, evicted snapshot), only anchors on lines longer than the narrowest display column cap (grep's 512 bytes, or a lower `tools.outputMaxColumns`) are rejected, since only those can have been shown cut.
+- `read`/`find` exposure matters: with `edit.enforceSeenLines=true` (default), edits targeting lines outside recorded visible ranges are rejected. Re-read elided or undisplayed ranges before editing them. When the store holds no read of the tagged content (new process, evicted snapshot), only anchors on lines longer than the narrowest display column cap (content search's 512 bytes, or a lower `tools.outputMaxColumns`) are rejected, since only those can have been shown cut.
 - Ranges are inclusive, must be ordered, and are bounded by a parser amplification limit of 100,000 expanded lines before the target file's actual bounds are checked.
 - Conflicting overlapping ranges are rejected. Exact repeated replacement ranges can coalesce to the later body with a warning; author one final-content hunk per range.
 - The rows a mismatch reply prints count as seen for a resend under the tag it hands back: content no retained snapshot holds starts from them, and a retained read's seen set gains them. A resend anchored elsewhere gets the seen-line rejection and reveal. Content recorded with no or an empty seen set (as `write` records) stays unrestricted.

@@ -311,9 +311,16 @@ describe("isolated auto-learn capture", () => {
 		const mock = createMockModel({
 			responses: [{ content: ["Primary answer."] }, { content: ["Nothing to keep."] }],
 		});
-		const readTool: AgentTool = { ...tool("read", "Read files"), concurrency: "shared", intent: "require" };
-		const learnTool = tool("learn", "Remember a fact");
-		const sourceAgent = source(mock, [readTool, learnTool, manageSkillTool], {
+		const readTool: AgentTool = { ...captureTool("read", "Read files"), concurrency: "shared", intent: "require" };
+		const learnTool = captureTool("autolearn_learn", "Remember a fact");
+		const manageSkillTool = captureTool("autolearn_manage_skill", "Manage reusable skills");
+		const sourceAgent = new Agent({
+			initialState: {
+				model: mock,
+				systemPrompt: ["Primary system prompt"],
+				tools: [readTool, learnTool, manageSkillTool],
+			},
+			convertToLlm,
 			streamFn: mock.stream,
 			sessionId: "primary-session",
 			promptCacheKey: "primary-cache",
@@ -326,7 +333,7 @@ describe("isolated auto-learn capture", () => {
 		expect(mock.calls).toHaveLength(2);
 		const [primary, capture] = mock.calls;
 		expect(wireView(capture?.context.tools)).toBe(wireView(primary?.context.tools));
-		expect(capture?.context.tools?.map(t => t.name)).toEqual(["read", "learn", "manage_skill"]);
+		expect(capture?.context.tools?.map(t => t.name)).toEqual(["read", "autolearn_learn", "autolearn_manage_skill"]);
 		// Routed to the primary prompt's cache, under its own provider session (#10869).
 		expect(primary?.options?.promptCacheKey).toBe("primary-cache");
 		expect(capture?.options?.promptCacheKey).toBe("primary-cache");
@@ -340,11 +347,28 @@ describe("isolated auto-learn capture", () => {
 				{ content: ["Stopping."] },
 			],
 		});
-		const execute = spyFunction(async () => ({ content: text("file contents") }));
-		const openArgStream = spyFunction(() => undefined);
-		const blockedRead = { ...readTool, execute, openArgStream };
-		const sourceAgent = source(mock, [blockedRead, manageSkillTool]);
-		const runCapture = captureRunner(mock.stream, sourceAgent, [manageSkillTool]);
+		let executed = 0;
+		let argStreams = 0;
+		const readTool: AgentTool = {
+			...captureTool("read", "Read files"),
+			execute: async () => {
+				executed++;
+				return { content: [{ type: "text", text: "file contents" }] };
+			},
+			openArgStream: () => {
+				argStreams++;
+				return undefined;
+			},
+		};
+		const manageSkillTool = captureTool("autolearn_manage_skill", "Manage reusable skills");
+		const sourceAgent = new Agent({
+			initialState: { model: mock, systemPrompt: ["Test"], tools: [readTool, manageSkillTool] },
+		});
+		const runCapture = createAutoLearnCaptureRunner({
+			sourceAgent,
+			captureTools: () => [manageSkillTool],
+			createAgent: options => new Agent({ ...options, convertToLlm, streamFn: mock.stream }),
+		});
 
 		await runCapture("Automated capture prompt");
 
@@ -451,7 +475,7 @@ describe("isolated auto-learn capture", () => {
 				stopReason: "toolUse",
 				timestamp: 2,
 			};
-			const learnTool = tool("learn", "Record a lesson");
+			const learnTool = captureTool("autolearn_learn", "Record a lesson");
 			let learned = 0;
 			learnTool.execute = async () => {
 				learned++;
@@ -491,7 +515,7 @@ describe("isolated auto-learn capture", () => {
 									type: "function_call",
 									id: "fc_learn",
 									call_id: "call_learn",
-									name: "learn",
+									name: "autolearn_learn",
 									arguments: "{}",
 								},
 							]
@@ -518,9 +542,11 @@ describe("isolated auto-learn capture", () => {
 				return sse(events);
 			};
 			Object.assign(fetchMock, { preconnect: fetch.preconnect });
-			const runCapture = captureRunner(
-				(_model, context, options) =>
-					streamOpenAIResponses(model as Model<"openai-responses">, context, {
+			const runCapture = createAutoLearnCaptureRunner({
+				sourceAgent,
+				captureTools: () => [learnTool, captureTool("autolearn_manage_skill", "Manage skills")],
+				createAgent: options =>
+					new Agent({
 						...options,
 						apiKey: "test-key",
 						fetch: fetchMock,
@@ -566,6 +592,8 @@ describe("isolated auto-learn capture", () => {
 
 	it("advertises the primary tools and sends full Google context without the primary anchor", async () => {
 		const model = googleInteractionsModel();
+		const manageSkillTool = captureTool("autolearn_manage_skill", "Manage reusable skills");
+		const readTool = captureTool("read", "Read files");
 		const primaryAssistant = storedAssistant("primary-interaction");
 		const sourceProviderState = new Map<string, ProviderSessionState>();
 		const sourceAgent = source(model, [readTool, manageSkillTool], { providerSessionState: sourceProviderState }, [
@@ -610,8 +638,8 @@ describe("isolated auto-learn capture", () => {
 		expect(requestBody).not.toContain("previous_interaction_id");
 		expect(requestBody).toContain("Earlier task");
 		expect(requestBody).toContain("Automated capture prompt");
-		expect(requestBody).toContain("manage_skill");
-		expect(requestBody).not.toContain('"name":"learn"');
+		expect(requestBody).toContain("autolearn_manage_skill");
+		expect(requestBody).not.toContain('"name":"autolearn_learn"');
 		expect(requestBody).toContain('"name":"read"');
 		expect(sourceAgent.state.messages).toHaveLength(2);
 		const sourceAssistant = sourceAgent.state.messages.find(
@@ -627,6 +655,7 @@ describe("isolated auto-learn capture", () => {
 			provider: "anthropic",
 			responses: [{ content: ["Captured."] }],
 		});
+		const manageSkillTool = captureTool("autolearn_manage_skill", "Manage reusable skills");
 		const credentialsBySession = new Map([
 			["primary-affinity", "primary-key"],
 			["capture-transport", "other-key"],
@@ -662,7 +691,10 @@ describe("isolated auto-learn capture", () => {
 
 	it("aborts a blocked detached capture and closes its provider state", async () => {
 		const model = googleInteractionsModel();
-		const sourceAgent = source(model, [manageSkillTool]);
+		const manageSkillTool = captureTool("autolearn_manage_skill", "Manage reusable skills");
+		const sourceAgent = new Agent({
+			initialState: { model, systemPrompt: ["Test"], tools: [manageSkillTool] },
+		});
 		const streamStarted = Promise.withResolvers<void>();
 		const captureMock = createMockModel({
 			responses: [
@@ -693,12 +725,24 @@ describe("isolated auto-learn capture", () => {
 });
 
 describe("buildAutoLearnInstructions", () => {
-	it.each([true, false])("requires manage_skill (learn=%s)", learn => {
-		expect(buildAutoLearnInstructions({ manageSkill: false, learn })).toBeNull();
+	it("returns null when autolearn_manage_skill is not in the active tool set", () => {
+		expect(buildAutoLearnInstructions({ manageSkill: false, learn: false })).toBeNull();
+		// learn without autolearn_manage_skill still yields no guidance (autolearn_manage_skill gates it).
+		expect(buildAutoLearnInstructions({ manageSkill: false, learn: true })).toBeNull();
 	});
 
-	it("adds the long-term memory guidance only when learn is available", () => {
-		expect(buildAutoLearnInstructions({ manageSkill: true, learn: true })).toContain("long-term memory");
-		expect(buildAutoLearnInstructions({ manageSkill: true, learn: false })).not.toContain("long-term memory");
+	it("includes the learn addendum and information-vs-actions guidance when the autolearn_learn tool is present", () => {
+		const text = buildAutoLearnInstructions({ manageSkill: true, learn: true });
+		expect(text).toContain("autolearn_manage_skill");
+		expect(text).toContain("When it is a set of actions");
+		expect(text).toContain("When it is information, or a short-term bridge");
+		expect(text).toContain("long-term memory");
+	});
+
+	it("omits the learn addendum when only autolearn_manage_skill is present", () => {
+		const text = buildAutoLearnInstructions({ manageSkill: true, learn: false });
+		expect(text).toContain("autolearn_manage_skill");
+		expect(text).toContain("When it is a set of actions");
+		expect(text).not.toContain("long-term memory");
 	});
 });

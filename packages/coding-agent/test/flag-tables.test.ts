@@ -69,9 +69,10 @@ it("prefers --session-dir over PI_CODING_AGENT_SESSION_DIR", () => {
 
 describe("--tools", () => {
 	it("canonicalizes and deduplicates aliases, deferring validation until the registry is known", () => {
-		const requested = parseArgs(["--tools", "search,find,grep,custom_tool"], new Map()).tools;
-		expect(requested).toEqual(["grep", "find", "custom_tool"]);
-		validateToolNames(requested!, ["grep", "find", "custom_tool"]);
+		const requested = parseArgs(["--tools", "search,find,grep,glob,custom_tool"], new Map()).tools;
+		// The retired `search`/`grep`/`glob` aliases all fold onto the single `find` tool.
+		expect(requested).toEqual(["find", "custom_tool"]);
+		validateToolNames(requested!, ["find", "custom_tool"]);
 	});
 
 	it("distinguishes unavailable built-ins from unknown names and lists the complete catalog", () => {

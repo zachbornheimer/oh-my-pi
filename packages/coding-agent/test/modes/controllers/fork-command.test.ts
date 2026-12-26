@@ -37,6 +37,8 @@ interface ContextOptions {
 	streaming?: boolean;
 	confirmed?: boolean;
 	persisted?: boolean;
+	/** Source session path overriding the fixture file, e.g. one only a storage backend holds. */
+	sessionFile?: string;
 	environment?: () => NodeJS.ProcessEnv;
 	classifyMultiplexer?: (env: NodeJS.ProcessEnv) => MultiplexerId | null;
 	activeProfile?: string | null;
@@ -52,7 +54,7 @@ interface ContextOptions {
 }
 
 function createContext(options: ContextOptions = {}) {
-	const sessionFile = options.persisted === false ? undefined : sourceSessionFile;
+	const sessionFile = options.persisted === false ? undefined : (options.sessionFile ?? sourceSessionFile);
 	const session = {
 		isStreaming: options.streaming ?? false,
 		fork: vi.fn(async () => true),
@@ -403,6 +405,13 @@ describe("/fork terminal placement", () => {
 		expect(extChild.model).toBe("provider/model");
 	});
 
+	it("forks a session its storage backend holds even when no local file exists at its path", async () => {
+		const remoteSession = path.join(tempDirectory, "held-by-the-backend.jsonl");
+		const { controller, showError, launchTerminal } = createContext({ sessionFile: remoteSession });
+		await controller.handleForkCommand("pane");
+		expect(showError).not.toHaveBeenCalled();
+		expect(launchTerminal.mock.calls[0]?.[0].command.at(-1)).toBe(path.resolve(remoteSession));
+	});
 	it("rejects placement forks without a persisted transcript", async () => {
 		const { controller, ctx, expectNothingLaunched } = createContext({ persisted: false });
 		await controller.handleForkCommand("window");

@@ -26,7 +26,7 @@ import { mnemopiBackend } from "@oh-my-pi/pi-coding-agent/mnemopi/backend";
 import type { Tool, ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import { ContextNotesTool, NewContextTool } from "@oh-my-pi/pi-coding-agent/tools/context-notes";
 import { BUILTIN_TOOL_NAMES } from "@oh-my-pi/pi-coding-agent/tools/builtin-names";
-import { GrepTool } from "@oh-my-pi/pi-coding-agent/tools/grep";
+import { FindTool } from "@oh-my-pi/pi-coding-agent/tools";
 import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
@@ -149,7 +149,7 @@ describe("experimental context management", () => {
 		};
 		const readTool = new ReadTool(toolSession);
 		const contextNotes = new ContextNotesTool(toolSession);
-		const tools: Tool[] = [readTool, new GrepTool(toolSession), contextNotes, new NewContextTool(toolSession)];
+		const tools: Tool[] = [readTool, new FindTool(toolSession), contextNotes, new NewContextTool(toolSession)];
 		const agent = new Agent({
 			initialState: { model, systemPrompt: options.systemPrompt ?? ["test"], tools, messages },
 			getApiKey: () => "test-key",

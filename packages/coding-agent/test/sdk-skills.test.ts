@@ -199,7 +199,7 @@ describe("createAgentSession skills option", () => {
 		expect(read.content.some(part => part.type === "text" && part.text.includes(heading))).toBe(true);
 	}
 
-	it("manage_skill hot-registers managed skills in the active session", async () => {
+	it("autolearn_manage_skill hot-registers managed skills in the active session", async () => {
 		const session = await createSession({
 			agentDir: useHomeAgentDir(),
 			settings: skillsSettings({ "autolearn.enabled": true }),
@@ -208,11 +208,11 @@ describe("createAgentSession skills option", () => {
 		session.subscribeCommandMetadataChanged(() => {
 			metadataChanges++;
 		});
-		const manageSkill = session.getToolByName("manage_skill")!;
+		const manageSkill = session.getToolByName("autolearn_manage_skill")!;
 		await manageSkill.execute("manage-skill-create", {
 			action: "create",
 			name: "runtime-managed-skill",
-			description: "Created by manage_skill during the session.",
+			description: "Created by autolearn_manage_skill during the session.",
 			body: "# Runtime Managed Skill\n\nUse this immediately.",
 		});
 		await expectHotRegistered(session, "runtime-managed-skill", "# Runtime Managed Skill");
@@ -227,12 +227,12 @@ describe("createAgentSession skills option", () => {
 		).rejects.toThrow(/Unknown skill/);
 	});
 
-	it("learn hot-registers minted managed skills in the active session", async () => {
+	it("autolearn_learn hot-registers minted managed skills in the active session", async () => {
 		const session = await createSession({
 			agentDir: useHomeAgentDir(),
 			settings: skillsSettings({ "autolearn.enabled": true, "memory.backend": "local" }),
 		});
-		await session.getToolByName("learn")!.execute("learn-skill-create", {
+		await session.getToolByName("autolearn_learn")!.execute("learn-skill-create", {
 			memory: "Use learned-managed-skill immediately in the same session.",
 			skill: {
 				action: "create",

@@ -2,6 +2,7 @@ import type { MemoryRetainDetails } from "./details/memory";
 import { type } from "@oh-my-pi/omptype";
 import type { AgentTool, AgentToolResult } from "@oh-my-pi/pi-agent-core";
 import { formatCount, prompt, withLoopPhase } from "@oh-my-pi/pi-utils";
+import { archiveBackend } from "../memory-backend/archive/backend";
 import retainDescription from "../prompts/tools/retain.md" with { type: "text" };
 import type { ToolSession } from ".";
 import { isGlobalMemoryScopeAvailable } from "../memory-backend/global-scope";
@@ -52,14 +53,48 @@ export class MemoryRetainTool implements AgentTool<MemoryRetainSchema, MemoryRet
 	constructor(private readonly session: ToolSession) {}
 
 	static createIf(session: ToolSession): MemoryRetainTool | null {
-		return hasRecallBackend(session) ? new MemoryRetainTool(session) : null;
+		return cfgMemoryBackend.get(session.settings) === "archive" || hasRecallBackend(session)
+			? new MemoryRetainTool(session)
+			: null;
 	}
 
 	async execute(toolCallId: string, params: MemoryRetainParams): Promise<AgentToolResult<MemoryRetainDetails>> {
 		const { items } = params;
 		const count = items.length;
 		const anyGlobal = items.some(item => item.scope === "global");
-		if (cfgMemoryBackend.get(this.session.settings) === "mnemopi") {
+		const backend = cfgMemoryBackend.get(this.session.settings);
+		if (backend === "archive") {
+			const context = { agentDir: this.session.settings.getAgentDir(), cwd: this.session.cwd };
+			const sessionPath = this.session.getSessionFile() ?? undefined;
+			const storedIds: string[] = [];
+			for (const [index, item] of items.entries()) {
+				try {
+					const saved = await archiveBackend.save?.(context, {
+						content: item.content,
+						context: item.context ?? sessionPath,
+						scope: item.scope,
+						source: "coding-agent-retain",
+						importance: 0.75,
+					});
+					if (!saved || saved.stored === 0) {
+						throw new Error("Item was empty after sanitization.");
+					}
+					if (saved.ids?.[0]) storedIds.push(saved.ids[0]);
+				} catch (error) {
+					const reason = error instanceof Error ? error.message : String(error);
+					const kept =
+						storedIds.length === 0
+							? "Nothing was stored."
+							: `Stored before the failure and kept: ${storedIds.map((storedId, storedIndex) => `item ${storedIndex + 1} (id ${storedId})`).join(", ")}.`;
+					const untried = index + 1 < count ? " Later items were not attempted." : "";
+					throw new Error(`Archive did not store item ${index + 1} of ${count}: ${reason}. ${kept}${untried}`, {
+						cause: error,
+					});
+				}
+			}
+			return { content: [{ type: "text", text: `${formatCount("memory", count)} stored.` }], details: { count } };
+		}
+		if (backend === "mnemopi") {
 			const state = requireMnemopi(this.session);
 			return withLoopPhase("mnemopi.retain", () => {
 				// Resolve the global bank first, so an unsupported scoping mode rejects the batch before any item is stored.

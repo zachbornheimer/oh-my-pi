@@ -81,24 +81,25 @@ describe("runSubprocess parent-discovery pass-through (issue #2190)", () => {
 		expect(forwarded?.preloadedCustomToolPaths).toBe(sources.preloadedCustomToolPaths);
 	});
 
-	it("derives child tool grants: empty and absent declarations, wait for background work, peers for writers", async () => {
+	it("derives child tool grants: empty and absent declarations, no forced built-in wait, peers for writers", async () => {
 		const spy = mockCreateAgentSession(yieldingSession().session);
 		const emptyFields = parseAgentFields({ name: "quiet", description: "desc", tools: [] });
 		const absentFields = parseAgentFields({ name: "default", description: "desc" });
 		if (!emptyFields || !absentFields) throw new Error("agent fields did not parse");
+		// The removed built-in `wait` is never force-granted: the capability wait reaches subagents through the parent's MCP manager.
 		const cases = [
 			{ agent: { ...taskAgent, ...emptyFields }, tools: [] },
 			{ agent: { ...taskAgent, ...absentFields }, tools: undefined },
-			{ agent: { ...taskAgent, tools: ["read", "grep", "glob"] }, tools: ["read", "grep", "glob"], peers: false },
+			{ agent: { ...taskAgent, tools: ["read", "find"] }, tools: ["read", "find"], peers: false },
 			{
 				agent: { ...taskAgent, tools: ["read", "write", "bash"] },
-				tools: ["read", "write", "bash", "wait"],
+				tools: ["read", "write", "bash"],
 				peers: true,
 			},
 			{
 				agent: { ...taskAgent, tools: ["read"], spawns: ["scout"] },
 				settings: Settings.isolated({ "task.maxRecursionDepth": 2 }),
-				tools: ["read", "task", "wait"],
+				tools: ["read", "task"],
 				peers: false,
 			},
 			{ agent: { ...taskAgent, tools: ["read", "bash"] }, restrictToolNames: true, tools: ["read", "bash"] },

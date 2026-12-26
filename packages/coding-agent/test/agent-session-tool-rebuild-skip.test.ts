@@ -21,9 +21,9 @@ import {
 } from "@oh-my-pi/pi-coding-agent/session/session-tools";
 import { cfgSkillful } from "@oh-my-pi/pi-coding-agent/session/settings";
 import { EvalTool } from "@oh-my-pi/pi-coding-agent/tools/eval";
-import { GlobTool } from "@oh-my-pi/pi-coding-agent/tools/glob";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools/index";
 import {
+	cfgToolsCommandAlwaysOn,
 	cfgToolsCommandDocs,
 	cfgToolsCommandInline,
 	cfgToolsCommandNotices,
@@ -688,6 +688,51 @@ describe("AgentSession refreshMCPTools rebuild skipping", () => {
 		);
 	});
 
+	describe("tools.commandAlwaysOn", () => {
+		const alpha = () => mcp("run", "Run alpha", "server_alpha");
+		const beta = () => mcp("other", "Other beta", "server_beta");
+
+		it("mounts every discoverable MCP tool when the setting is unset", async () => {
+			const { session } = newSession({ toolCommands: true });
+			await session.refreshMCPTools([alpha(), beta()]);
+
+			expect(session.getMountedToolCommandNames()).toEqual(
+				expect.arrayContaining(["mcp__server_alpha_run", "mcp__server_beta_other"]),
+			);
+			expect(session.getActiveToolNames()).not.toContain("mcp__server_alpha_run");
+			expect(session.getActiveToolNames()).not.toContain("mcp__server_beta_other");
+		});
+
+		it("keeps a matching tool top-level and out of mountedNames while others still mount", async () => {
+			const { session } = newSession({ toolCommands: true });
+			cfgToolsCommandAlwaysOn.set(session.settings, ["mcp__server_alpha_*"]);
+			await session.refreshMCPTools([alpha(), beta()]);
+
+			expect(session.getMountedToolCommandNames()).not.toContain("mcp__server_alpha_run");
+			expect(session.getMountedToolCommandNames()).toContain("mcp__server_beta_other");
+			// Provider tool list carries the pinned tool's schema, not the mounted one's.
+			expect(session.getActiveToolNames()).toContain("mcp__server_alpha_run");
+			expect(session.getActiveToolNames()).not.toContain("mcp__server_beta_other");
+			// Both stay enabled, so the pinned tool is callable directly and the mounted one by command.
+			expect(session.getEnabledToolNames()).toEqual(
+				expect.arrayContaining(["mcp__server_alpha_run", "mcp__server_beta_other"]),
+			);
+		});
+
+		it("re-partitions a mounted tool when the pattern is added later", async () => {
+			const { session } = newSession({ toolCommands: true });
+			await session.refreshMCPTools([alpha(), beta()]);
+			expect(session.getMountedToolCommandNames()).toContain("mcp__server_alpha_run");
+
+			cfgToolsCommandAlwaysOn.set(session.settings, ["mcp__server_alpha_*"]);
+			await session.refreshMCPTools([alpha(), beta()]);
+
+			expect(session.getMountedToolCommandNames()).not.toContain("mcp__server_alpha_run");
+			expect(session.getActiveToolNames()).toContain("mcp__server_alpha_run");
+			expect(session.getMountedToolCommandNames()).toContain("mcp__server_beta_other");
+		});
+	});
+
 	it.each<[string, CustomTool[], string]>([
 		["a new mount", [SEARCH, FETCH], FETCH.name],
 		// Same mount set and schema-excluding signature, so the revision never moves; only the docs differ.
@@ -764,7 +809,7 @@ describe("AgentSession refreshMCPTools rebuild skipping", () => {
 
 	it.each([true, false])("withdraws a judge-gated find (prefixBound: %p)", async prefixBound => {
 		let findAllowed = true;
-		const { session, systemPrompts, toolRegistry, isToolActive } = newSession({
+		const { session, systemPrompts, toolRegistry } = newSession({
 			responses: 2,
 			prefixBound,
 			extraTools: [basicTool("find", "Find"), basicTool("glob", "Glob")],
@@ -774,17 +819,14 @@ describe("AgentSession refreshMCPTools rebuild skipping", () => {
 				return { added: [], removed, toolCommands: undefined };
 			},
 		});
-		const glob = new GlobTool({
-			cwd: process.cwd(),
-			hasUI: false,
-			settings: session.settings,
-			getSessionFile: () => null,
-			isToolActive,
-			get findHintVisible() {
-				return session.getFindHintVisible();
+		// A sibling tool whose description carries the prompt-frozen `find` hint, as the retired `glob` did.
+		const glob = {
+			...basicTool("glob", "Glob"),
+			get description() {
+				return session.getFindHintVisible() ? `Glob tool. ${FIND_HINT}` : "Glob tool";
 			},
-		} as ToolSession);
-		toolRegistry.set("glob", glob as AgentTool);
+		} as AgentTool;
+		toolRegistry.set("glob", glob);
 		await session.setActiveToolsByName(session.getActiveToolNames());
 		await session.prompt("hi");
 		const boundDescription = glob.description;

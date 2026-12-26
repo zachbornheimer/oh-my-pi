@@ -43,6 +43,7 @@ import {
 import type { SessionEntryBase, SessionInitEntry } from "@oh-my-pi/pi-coding-agent/session/session-entries";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { FileSessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-storage";
+import { resetSessionStorageForTesting } from "@oh-my-pi/pi-coding-agent/session/session-storage-env";
 import * as discoveryModule from "@oh-my-pi/pi-coding-agent/task/discovery";
 import * as executorModule from "@oh-my-pi/pi-coding-agent/task/executor";
 import { buildWakeRelayBody } from "@oh-my-pi/pi-coding-agent/task/executor";
@@ -58,6 +59,18 @@ import { createAssistantMessage } from "../helpers/agent-session-setup";
 import { localSession } from "../helpers/local-session";
 import { createSessionDefaults } from "../helpers/session-defaults";
 
+// The persisted store must stay local SQLite: a configured SQL sessions database would leak across tests.
+let originalSessionsDbUrl: string | undefined;
+beforeEach(() => {
+	originalSessionsDbUrl = process.env.SESSIONS_DB_URL;
+	delete process.env.SESSIONS_DB_URL;
+	resetSessionStorageForTesting();
+});
+afterEach(() => {
+	if (originalSessionsDbUrl === undefined) delete process.env.SESSIONS_DB_URL;
+	else process.env.SESSIONS_DB_URL = originalSessionsDbUrl;
+	resetSessionStorageForTesting();
+});
 const tempDirs: TempDir[] = [];
 /** Teardown for real sessions and stores, run before the temp dirs go. */
 const cleanups: Array<() => unknown> = [];
@@ -1288,17 +1301,18 @@ describe("cold revival replays the system prompt the last request sent", () => {
 	it("replays the blocks after a first-turn before_agent_start tool change", async () => {
 		const cwd = makeTempDir();
 		const buildPrompt = (toolNames: string[]) => ["base", "rules", `tools: ${toolNames.join(",")}`];
-		const dropRead = {
+		const dropOptional = {
 			beforeAgentStart: async (session: AgentSession) => {
 				await session.setActiveToolsByName(["yield"]);
 				return undefined;
 			},
 		};
-		const spawned = await spawn(cwd, buildPrompt, spawnResponses(), dropRead);
+		// read is now always-on; exercise a genuinely removable tool instead.
+		const spawned = await spawn(cwd, buildPrompt, spawnResponses(), dropOptional, ["optional"]);
 		expect(spawned.requests[0]).toEqual(["base", "rules", "tools: yield"]);
 		await spawned.session.dispose();
 
-		expect((await reviveAndFollowUp(cwd, dropRead)).system).toEqual(spawned.requests.at(-1)!);
+		expect((await reviveAndFollowUp(cwd, dropOptional)).system).toEqual(spawned.requests.at(-1)!);
 	});
 
 	it("replays the blocks after a warm revive rebuilds the base and runs a request, without the finished batch's items", async () => {

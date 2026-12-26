@@ -12,9 +12,9 @@ beforeAll(async () => {
 	await Settings.init({ inMemory: true, cwd: process.cwd() });
 }, 15_000);
 
-function makeDefinition(): MCPToolDefinition {
+function makeDefinition(name = "search_events"): MCPToolDefinition {
 	return {
-		name: "search_events",
+		name,
 		description: "Search Sentry events",
 		inputSchema: {
 			type: "object",
@@ -80,5 +80,42 @@ describe("MCP tool rendering", () => {
 		expect(rendered).toContain("local://7.log");
 		// The link appears exactly once, proving the inline notice was not echoed twice.
 		expect(rendered.split("local://7.log").length - 1).toBe(1);
+	});
+
+	it("draws the gateway's shell call as a run, not as its result envelope", () => {
+		const definition = makeDefinition("agentmux_capability_run_command");
+		const connection = createMockConnection({ tools: {} }, createMockTransport(new Map()));
+		const tool = new MCPTool({ ...connection, name: "capability" }, definition);
+		// The envelope the gateway answered a live `run_command { command: "echo card-fixture" }` with.
+		const envelope = {
+			capability: "run_command",
+			output: {
+				status: "ok",
+				exit_code: 0,
+				body: "card-fixture\n",
+				jobId: "job-1",
+				log: "/tmp/job-1.log",
+			},
+		};
+
+		const rendered = toolText({
+			name: tool.name,
+			args: { command: "echo card-fixture", purpose: "smoke the card" },
+			result: {
+				content: [{ type: "text", text: JSON.stringify(envelope, null, 2) }],
+				details: {
+					serverName: "capability",
+					mcpToolName: "agentmux_capability_run_command",
+					structuredContent: envelope,
+				},
+			},
+			width: 160,
+		});
+
+		expect(rendered).toContain("echo card-fixture");
+		expect(rendered).toContain("card-fixture");
+		// The envelope's keys are the card the shell tool must not draw.
+		expect(rendered).not.toContain("exit_code");
+		expect(rendered).not.toContain("capability**");
 	});
 });

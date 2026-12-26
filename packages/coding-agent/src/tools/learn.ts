@@ -4,6 +4,7 @@ import { errorMessage, prompt } from "@oh-my-pi/pi-utils";
 import { sanitizeSkillName, writeManagedSkill } from "../autolearn/managed-skills";
 import { cfgAutolearnEnabled } from "../autolearn/settings";
 import { isNameClaimedByAuthoredSkill } from "../extensibility/skills";
+import { archiveBackend } from "../memory-backend/archive/backend";
 import { isGlobalMemoryScopeAvailable } from "../memory-backend/global-scope";
 import { localBackend } from "../memory-backend/local-backend";
 import { cfgMemoryBackend } from "../memory-backend/settings";
@@ -55,11 +56,13 @@ function isClaimedSkillName(name: string): boolean {
 }
 
 /**
- * Persists a lesson to long-term memory and, given a `skill` payload, mints/enhances a managed skill.
- * Gated behind `autolearn.enabled` plus a `hindsight`, `mnemopi`, or `local` memory backend.
+ * Persists a lesson to long-term memory and, given a `skill` payload, mints/enhances a managed skill via the
+ * shared `writeManagedSkill` primitive. Gated behind `autolearn.enabled` plus a live memory backend:
+ * `hindsight`/`mnemopi` (remote/SQLite), `archive`, or `local` (the file-based rollout backend, where lessons
+ * append to `learned.md`).
  */
 export class LearnTool implements AgentTool<LearnSchema> {
-	readonly name = "learn";
+	readonly name = "autolearn_learn";
 	/** A global lesson reaches every project's recall, so it needs the same approval as a file write. */
 	readonly approval = (args: unknown) => {
 		const params = args as Partial<LearnParams>;
@@ -82,7 +85,8 @@ export class LearnTool implements AgentTool<LearnSchema> {
 
 	static createIf(session: ToolSession): LearnTool | null {
 		if (!cfgAutolearnEnabled.get(session.settings)) return null;
-		const stores = cfgMemoryBackend.get(session.settings) === "local" || hasRecallBackend(session);
+		const backend = cfgMemoryBackend.get(session.settings);
+		const stores = backend === "local" || backend === "archive" || hasRecallBackend(session);
 		return stores ? new LearnTool(session) : null;
 	}
 
@@ -124,7 +128,7 @@ export class LearnTool implements AgentTool<LearnSchema> {
 	/** Stores (or queues) the lesson and returns how; throws when nothing was stored, so no skill is written. */
 	async #storeLesson(toolCallId: string, params: LearnParams): Promise<string> {
 		const backend = cfgMemoryBackend.get(this.session.settings);
-		if (params.scope === "global" && backend !== "mnemopi" && backend !== "hindsight") {
+		if (params.scope === "global" && backend !== "mnemopi" && backend !== "hindsight" && backend !== "archive") {
 			throw new Error(`Global memory scope is not available with the ${backend} memory backend.`);
 		}
 		if (backend === "mnemopi") {
@@ -135,6 +139,28 @@ export class LearnTool implements AgentTool<LearnSchema> {
 				rememberToolFact(state, params.memory, { tool: "learn", importance: 0.8, context: params.context }, target);
 			} catch (error) {
 				throw new Error(`Mnemopi did not store the lesson: ${errorMessage(error)}`, { cause: error });
+			}
+			return "Lesson stored";
+		}
+		if (backend === "archive") {
+			let result: Awaited<ReturnType<NonNullable<typeof archiveBackend.save>>> | undefined;
+			try {
+				result = await archiveBackend.save?.(
+					{ agentDir: this.session.settings.getAgentDir(), cwd: this.session.cwd },
+					{
+						content: params.memory,
+						context: params.context,
+						scope: params.scope,
+						source: "coding-agent-learn",
+						importance: 0.8,
+					},
+				);
+			} catch (error) {
+				const reason = error instanceof Error ? error.message : String(error);
+				throw new Error(`Archive did not store the lesson: ${reason}`, { cause: error });
+			}
+			if (!result || result.stored === 0) {
+				throw new Error("Lesson was empty after sanitization; nothing stored.");
 			}
 			return "Lesson stored";
 		}

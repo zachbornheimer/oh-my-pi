@@ -54,19 +54,7 @@ describe("createTools", () => {
 	it("creates all builtin tools by default", async () => {
 		// Tool-command mounting (default-on) would move discoverables like lsp and web_search into bash commands.
 		const names = await toolNames({}, { "tools.commands": false });
-		for (const name of [
-			"eval",
-			"bash",
-			"read",
-			"edit",
-			"write",
-			"grep",
-			"glob",
-			"lsp",
-			"task",
-			"todo",
-			"web_search",
-		]) {
+		for (const name of ["eval", "bash", "read", "edit", "write", "find", "lsp", "task", "todo", "web_search"]) {
 			expect(names).toContain(name);
 		}
 		expect(names).not.toContain("fetch");
@@ -74,7 +62,8 @@ describe("createTools", () => {
 	});
 
 	it.each<[string, Partial<ToolSession>, Record<string, unknown>, string[], string[]]>([
-		["normalizes legacy names", {}, { "astGrep.enabled": false }, ["search", "glob", "grep"], ["grep", "glob"]],
+		// grep, glob and search are legacy spellings of the single `find` tool.
+		["normalizes legacy names", {}, { "astGrep.enabled": false }, ["search", "glob", "grep"], ["find"]],
 		["lowercases a requested subset", {}, {}, ["Read", "Write"], ["read", "write"]],
 		["includes hidden tools when requested", {}, {}, ["yield"], ["yield"]],
 		[
@@ -207,9 +196,12 @@ describe("createTools", () => {
 	});
 
 	it("filters disabled builtin tools by settings", async () => {
-		const disabled = ["glob", "grep", "astGrep", "astEdit", "bash", "launch", "web_search", "browser"];
-		const names = await toolNames({}, Object.fromEntries(disabled.map(name => [`${name}.enabled`, false])));
-		for (const name of ["bash", "launch", "glob", "grep", "ast_grep", "ast_edit", "web_search", "browser"]) {
+		const disabled = ["astGrep", "astEdit", "bash", "launch", "web_search", "browser"];
+		const names = await toolNames(
+			{},
+			{ "find.enabled": "off", ...Object.fromEntries(disabled.map(name => [`${name}.enabled`, false])) },
+		);
+		for (const name of ["bash", "launch", "find", "ast_grep", "ast_edit", "web_search", "browser"]) {
 			expect(names).not.toContain(name);
 		}
 	});

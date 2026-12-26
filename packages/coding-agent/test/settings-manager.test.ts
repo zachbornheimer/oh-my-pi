@@ -118,7 +118,7 @@ const power = (idle: boolean, system: boolean, userActive: boolean, display: boo
 	},
 });
 const tinyRole = { modelRoles: { tiny: "local/lfm2.5-350m" } };
-const grep = { "grep.enabled": false, "grep.contextBefore": 2, "grep.contextAfter": 5 };
+const grep = { "grep.contextBefore": 2, "grep.contextAfter": 5 };
 const exaOff = [{ "exa.enabled": false }, { exa: { enabled: false } }] as const;
 const codexWeb = ["openai-codex/gpt-5.5", "openai-codex/gpt-5.6"];
 const stopSmart = { "features.unexpectedStopDetection": "smart" };
@@ -216,16 +216,13 @@ const migrationCases: MigrationCase[] = [
 		{ display: { toolActivity: "detailed", showTokenUsage: true } },
 	],
 	['"display.hideToolActivity": true\ndisplay:\n  toolActivity: concise\n', { "display.toolActivity": "concise" }],
-	[{ search: { enabled: false, contextBefore: 2, contextAfter: 5 } }, grep],
-	[{ "search.enabled": false, "search.contextBefore": 2, "search.contextAfter": 5 }, grep],
+	[{ search: { contextBefore: 2, contextAfter: 5 } }, grep],
+	[{ "search.contextBefore": 2, "search.contextAfter": 5 }, grep],
 	[
-		{ search: { enabled: false }, grep: { enabled: true }, "search.enabled": false, "grep.enabled": true },
-		{ "grep.enabled": true },
+		{ search: { contextBefore: 2 }, grep: { contextBefore: 7 }, "search.contextBefore": 2, "grep.contextBefore": 7 },
+		{ "grep.contextBefore": 7 },
 	],
-	[
-		{ find: { enabled: true }, glob: { enabled: false } },
-		{ "find.enabled": "on", "glob.enabled": false },
-	],
+	[{ find: { enabled: true } }, { "find.enabled": "on" }],
 	[
 		{ dev: { autoqa: { consent: "granted" } }, todo: { reminders: { max: 5 } } },
 		{ "dev.autoqaConsent": "granted", "dev.autoqa": true, "todo.remindersMax": 5, "todo.reminders": true },

@@ -91,33 +91,44 @@ describe("advisor memory context", () => {
 			await fs.mkdir(memoryRoot, { recursive: true });
 			await Bun.write(`${memoryRoot}/memory_summary.md`, "Advisor project summary marker.\n");
 
-			const { session, tools } = await startAdvised(backend, true);
+			const { session } = await startAdvised(backend, true);
 			expect(session.sessionFile).toBeUndefined();
-			const call = (name: string, args: Record<string, string>) => tools.get(name)!.execute(name, args);
-			const unavailableRoot = `active backend: ${backend}`;
-			for (const [name, args] of [
-				["read", { path: "memory://root" }],
-				["grep", { path: "memory://root", pattern: "Advisor project summary marker" }],
-				["glob", { path: "memory://root" }],
-				["glob", { path: "memory://root/*.md" }],
-			] as const) {
-				await expect(call(name, args)).rejects.toThrow(unavailableRoot);
-			}
+			const advisor = session.getAdvisorAgent();
+			if (!advisor) throw new Error("Expected advisor agent to exist");
+			const read = advisor.state.tools.find(tool => tool.name === "read");
+			const find = advisor.state.tools.find(tool => tool.name === "find");
+			if (!read || !find) throw new Error("Expected default advisor URL tools");
 
-			if (backend === "hindsight") {
-				await expect(call("read", { path: "memory://some-id" })).rejects.toThrow(
+			const unavailableRoot = `active backend: ${backend}`;
+			await expect(read.execute("advisor-root-read", { path: "memory://root" })).rejects.toThrow(unavailableRoot);
+			await expect(
+				find.execute("advisor-root-grep", {
+					path: "memory://root",
+					pattern: "Advisor project summary marker",
+				}),
+			).rejects.toThrow(unavailableRoot);
+			await expect(find.execute("advisor-root-glob", { path: "memory://root" })).rejects.toThrow(unavailableRoot);
+			await expect(find.execute("advisor-root-glob", { path: "memory://root/*.md" })).rejects.toThrow(
+				unavailableRoot,
+			);
+
+			if (backend === "mnemopi") {
+				for (let attempt = 0; !session.getMnemopiSessionState() && attempt < 100; attempt++) {
+					await Bun.sleep(10);
+				}
+				const id = session.getMnemopiSessionState()?.rememberInScope("Advisor scoped memory marker.");
+				if (!id) throw new Error("Expected a stored memory id");
+				const row = await read.execute("advisor-memory-read", { path: `memory://${id}` });
+				expect(JSON.stringify(row.content)).toContain("Advisor scoped memory marker.");
+				const match = await find.execute("advisor-memory-grep", {
+					path: `memory://${id}`,
+					pattern: "Advisor scoped memory marker",
+				});
+				expect(JSON.stringify(match.content)).toContain("Advisor scoped memory marker.");
+			} else {
+				await expect(read.execute("advisor-memory-read", { path: "memory://some-id" })).rejects.toThrow(
 					"Hindsight memories are not addressable via memory://",
 				);
-				return;
-			}
-			for (let attempt = 0; !session.getMnemopiSessionState() && attempt < 100; attempt++) await Bun.sleep(10);
-			const id = session.getMnemopiSessionState()?.rememberInScope("Advisor scoped memory marker.");
-			const marker = "Advisor scoped memory marker";
-			for (const result of [
-				await call("read", { path: `memory://${id}` }),
-				await call("grep", { path: `memory://${id}`, pattern: marker }),
-			]) {
-				expect(JSON.stringify(result.content)).toContain(`${marker}.`);
 			}
 		} finally {
 			setAgentDir(previousAgentDir);

@@ -285,6 +285,18 @@ describe("memory tool factories", () => {
 	});
 });
 
+describe("archive memory backend tool factories", () => {
+	it("retain/recall/learn factories return tool instances when memory.backend === archive, while reflect/edit return null", () => {
+		const settings = Settings.isolated({ "memory.backend": "archive", "autolearn.enabled": true });
+		const session = makeSession(settings);
+		expect(MemoryRetainTool.createIf(session)).toBeInstanceOf(MemoryRetainTool);
+		expect(MemoryRecallTool.createIf(session)).toBeInstanceOf(MemoryRecallTool);
+		expect(LearnTool.createIf(session)).toBeInstanceOf(LearnTool);
+		expect(MemoryReflectTool.createIf(session)).toBeNull();
+		expect(MemoryEditTool.createIf(session)).toBeNull();
+	});
+});
+
 describe("Hindsight memory tools", () => {
 	it("persists a multi-item call to the outbox without the API, then flushes it as one retainBatch", async () => {
 		const { spy } = spyRetainBatch();

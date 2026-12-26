@@ -88,6 +88,7 @@ import { resolveArtifactSpillThreshold, resolveInlineByteCapBudget, resolveOutpu
 import {
 	expandPath,
 	formatPathRelativeToCwd,
+	missingPathRecovery,
 	probeLiteralPathExists,
 	resolveReadPath,
 	specialFileKind,
@@ -2268,7 +2269,9 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails> {
 							);
 						}
 					}
-					throw new ToolError(`Path '${localReadPath}' not found`);
+					const recovery = await missingPathRecovery(localReadPath, this.session.cwd, signal);
+					const missing = `Path '${localReadPath}' not found`;
+					throw new ToolError(recovery ? `${missing}. ${recovery}` : missing);
 				}
 			} else {
 				throw error;

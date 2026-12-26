@@ -128,7 +128,9 @@ import {
 	type SessionContinuation,
 	type SessionInfo,
 } from "./session/session-listing";
+import { resolveResumeTargetByTitle } from "./session/session-title-match";
 import { ForkSourceNotFoundError, SessionManager, SessionMoveRefusedError } from "./session/session-manager";
+import { resolveSessionStorage } from "./session/session-storage-env";
 import { forkIfMovedAway } from "./session/session-transfer";
 import { shouldShowStartupSplash } from "./startup-splash";
 import {
@@ -202,6 +204,8 @@ import { canSpawnAtDepth } from "./task/types";
 import { cfgSkillsIncludeSkills } from "./extensibility/settings";
 import { cfgWorkspaceAdditionalDirectories } from "./session/context-settings";
 import { ensureTheme, getTerminalAppearance, initTheme, stopThemeWatcher } from "./ui/theme/service";
+import { IndexedSessionStorage } from "./session/indexed-session-storage";
+import type { SessionStorage } from "./session/session-storage";
 
 type RunAcpMode = (createSession: AcpSessionFactory) => Promise<never>;
 
@@ -212,15 +216,13 @@ type SessionPicker = (
 
 /** Resume/import-only graph boundary; ordinary launches never construct a picker. */
 async function loadSessionPicker(init?: { foreign?: boolean }): Promise<SessionPicker> {
-	const [{ selectSession }, { HistoryStorage }, { loadPinnedSessionIds, setSessionPinned }, { FileSessionStorage }] =
-		await Promise.all([
-			import("./cli/session-picker"),
-			import("./session/history-storage"),
-			import("./session/session-pins"),
-			import("./session/session-storage"),
-		]);
-	return (sessions, options) => {
-		const storage = new FileSessionStorage();
+	const [{ selectSession }, { HistoryStorage }, { loadPinnedSessionIds, setSessionPinned }] = await Promise.all([
+		import("./cli/session-picker"),
+		import("./session/history-storage"),
+		import("./session/session-pins"),
+	]);
+	return async (sessions, options) => {
+		const storage = await resolveSessionStorage();
 		// The picker runs before interactive mode loads the user's keymap, and its pin keys are remappable.
 		KeybindingsManager.create();
 		return selectSession(sessions, options, {
@@ -593,6 +595,7 @@ export function createAcpSessionFactory(args: AcpSessionFactoryOptions): AcpSess
 		const nextSessionManager = SessionManager.create(
 			cwd,
 			args.sessionDir ?? (await SessionManager.getDefaultSessionDirAsync(cwd)),
+			await resolveSessionStorage(),
 		);
 		// The launch-cwd title prompt does not apply: re-discover `TITLE_SYSTEM.md` for this workspace (PR #3736).
 		const titleSystemPrompt = await resolvePromptInput(discoverTitleSystemPromptFile(cwd), "title system prompt");
@@ -973,11 +976,12 @@ async function openResumeTarget(
 	askToMoveSession: SessionPrompt,
 ): Promise<SessionManager | undefined> {
 	const sourceCwd = session.cwd;
-	if (!sourceCwd || fsSync.existsSync(sourceCwd)) return SessionManager.open(session.path, sessionDir);
+	const storage = await resolveSessionStorage();
+	if (!sourceCwd || fsSync.existsSync(sourceCwd)) return SessionManager.open(session.path, sessionDir, storage);
 	// Filed under this folder (or a removed worktree of it): the session belongs here, no question to ask.
 	if (!(await SessionManager.isStrandedIn(session, cwd, sessionDir))) {
 		const answer = await askToMoveSession(session);
-		if (answer === "keep") return SessionManager.open(session.path, sessionDir);
+		if (answer === "keep") return SessionManager.open(session.path, sessionDir, storage);
 		if (answer === "unavailable") {
 			throw new SessionResolutionError(
 				`Session "${sessionArg}" belongs to a directory that no longer exists (${sourceCwd}); run interactively to move it into the current project.`,
@@ -995,7 +999,13 @@ async function openRelocatedSession(
 	sessionDir: string | undefined,
 ): Promise<SessionManager> {
 	try {
-		return await SessionManager.openRelocated(session.path, session.cwd, cwd, sessionDir);
+		return await SessionManager.openRelocated(
+			session.path,
+			session.cwd,
+			cwd,
+			sessionDir,
+			await resolveSessionStorage(),
+		);
 	} catch (err) {
 		if (!(err instanceof SessionMoveRefusedError)) throw err;
 		// Its directory is gone, so it cannot be resumed in place either.
@@ -1216,6 +1226,45 @@ export function normalizeContinueSessionArgs(parsed: Args, rawArgs?: readonly st
 	parsed.messages.splice(messageIndex, 1);
 }
 
+/**
+ * A shared-store index is a snapshot taken at startup, so a miss may be a session another process wrote
+ * since. Re-reads the index once before the miss is believed, and logs the evidence if it still holds.
+ */
+async function findAfterIndexRefresh<T>(
+	storage: SessionStorage,
+	key: string,
+	attempt: () => Promise<T | undefined>,
+): Promise<T | undefined> {
+	const found = await attempt();
+	if (found !== undefined || !(storage instanceof IndexedSessionStorage)) return found;
+	await storage.refresh();
+	const refound = await attempt();
+	if (refound === undefined) {
+		logger.warn("Resume key absent from the shared session index after a refresh", {
+			key,
+			storage: storage.constructor.name,
+		});
+	}
+	return refound;
+}
+
+/**
+ * Whether a `--resume` key is shaped like a session file: a `.jsonl` name, or a path that does not read as a title.
+ * A title can hold `/` (`~/.agents`, `owner/repo`); it is told apart by its spaces, which no session path the
+ * CLI writes contains, so a title never pays for a path lookup and the index refresh a miss triggers.
+ */
+function isSessionPathKey(key: string): boolean {
+	if (key.endsWith(".jsonl")) return true;
+	return (key.includes("/") || key.includes("\\")) && !/\s/.test(key);
+}
+
+/** Whether `key` names a stored session; a stale shared-store index is re-read once before a miss is believed. */
+async function sessionPathExists(storage: SessionStorage, key: string): Promise<boolean> {
+	return (
+		(await findAfterIndexRefresh(storage, key, async () => ((await storage.exists(key)) ? true : undefined))) === true
+	);
+}
+
 function validateSessionPersistenceArgs(parsed: Pick<Args, "continue" | "noSession" | "resume">): void {
 	if (!parsed.noSession) return;
 	if (parsed.resume !== undefined) throw new SessionResolutionError("--resume requires session persistence");
@@ -1235,17 +1284,26 @@ export async function createSessionManager(
 	options: {
 		nativeFlagOwnership?: "preliminary" | "resolved";
 		onSessionContinuation?: (continuation: SessionContinuation) => void;
+		/**
+		 * A `--resume` text that names no session by id or title opens the picker with the text
+		 * typed into its search ({@link Args.resumeQuery}) instead of failing. Only a launch that
+		 * can show the picker sets it.
+		 */
+		fallbackToPicker?: boolean;
+		/** Hears the title of the session a non-id `--resume` text resumed, so the launch can say which one. */
+		onTitleMatch?: (title: string) => void;
 	} = {},
 ): Promise<SessionManager | undefined> {
 	const { sessionDir } = parsed;
 	if (parsed.fork) {
 		if (parsed.noSession) throw new SessionResolutionError("--fork requires session persistence");
 		const forkSource = parsed.fork;
+		const forkStorage = await resolveSessionStorage();
 		const isPath = isSessionPathArg(forkSource);
-		const match = isPath ? undefined : await resolveResumableSession(forkSource, cwd, sessionDir);
+		const match = isPath ? undefined : await resolveResumableSession(forkSource, cwd, sessionDir, forkStorage);
 		if (!isPath && !match) throw sessionNotFound(forkSource);
 		try {
-			return await SessionManager.forkFrom(match?.session.path ?? forkSource, cwd, sessionDir, undefined, {
+			return await SessionManager.forkFrom(match?.session.path ?? forkSource, cwd, sessionDir, forkStorage, {
 				repairInterruptedTail: true,
 			});
 		} catch (err) {
@@ -1262,13 +1320,18 @@ export async function createSessionManager(
 
 	if (typeof parsed.resume === "string") {
 		const sessionArg = parsed.resume;
-		if (isSessionPathArg(sessionArg)) {
+		const looksLikePath = isSessionPathKey(sessionArg);
+		const pathStorage = looksLikePath ? await resolveSessionStorage() : undefined;
+		// A key with a slash is a title as often as a path (`~/.agents`, `owner/repo`): it is a path only when that
+		// file or row exists; otherwise it resolves as an id prefix or title like any other key.
+		if (pathStorage && (await sessionPathExists(pathStorage, sessionArg))) {
 			// The conversation may have gone on in a sibling file while another process held this one.
-			const continuation = await findSessionContinuation(sessionArg);
+			const storage = pathStorage;
+			const continuation = await findSessionContinuation(sessionArg, storage);
 			if (continuation) options.onSessionContinuation?.(continuation);
 			let manager: SessionManager;
 			try {
-				manager = await SessionManager.open(continuation?.session.path ?? sessionArg, sessionDir, undefined, {
+				manager = await SessionManager.open(continuation?.session.path ?? sessionArg, sessionDir, storage, {
 					throwIfMissing: true,
 				});
 			} catch (err) {
@@ -1278,15 +1341,37 @@ export async function createSessionManager(
 			// A copy whose conversation moved to another machine continues as a fork.
 			return await forkIfMovedAway(manager, sessionDir);
 		}
-		const target = await resolveResumeTarget(sessionArg, cwd, sessionDir);
-		if (!target) throw sessionNotFound(sessionArg);
+		// An id (or file name) prefix first; otherwise the best-fitting title. A key with a space or punctuation
+		// cannot prefix an id, so a title is never first looked up, and re-indexed, as one.
+		const lookupStorage = await resolveSessionStorage();
+		const mayBeId = /^[\w-]+$/.test(sessionArg);
+		const target =
+			(mayBeId
+				? await findAfterIndexRefresh(lookupStorage, sessionArg, () =>
+						resolveResumeTarget(sessionArg, cwd, sessionDir, {}, lookupStorage),
+					)
+				: undefined) ??
+			(await findAfterIndexRefresh(lookupStorage, sessionArg, () =>
+				resolveResumeTargetByTitle(sessionArg, cwd, sessionDir),
+			).then(titled => {
+				if (titled) options.onTitleMatch?.(titled.matchedTitle);
+				return titled;
+			}));
+		if (!target) {
+			if (options.fallbackToPicker) {
+				parsed.resume = true;
+				parsed.resumeQuery = sessionArg;
+				return undefined;
+			}
+			throw sessionNotFound(sessionArg);
+		}
 		if (target.continuation) options.onSessionContinuation?.(target.continuation);
 		const manager = await openResumeTarget(sessionArg, target.session, cwd, sessionDir, askToMoveSession);
 		return manager && (await forkIfMovedAway(manager, sessionDir));
 	}
 	const continueRecent = async () =>
 		forkIfMovedAway(
-			await SessionManager.continueRecent(cwd, sessionDir, undefined, {
+			await SessionManager.continueRecent(cwd, sessionDir, await resolveSessionStorage(), {
 				onSessionContinuation: options.onSessionContinuation,
 			}),
 			sessionDir,
@@ -1297,7 +1382,7 @@ export async function createSessionManager(
 		if (manager.getEntries().length === 0) parsed.continue = false;
 		return manager;
 	}
-	if (sessionDir) return SessionManager.create(cwd, sessionDir);
+	if (sessionDir) return SessionManager.create(cwd, sessionDir, await resolveSessionStorage());
 	// Auto-resume behaves like --continue (marking it, so the session's model/thinking are restored);
 	// an explicit startup goal starts fresh.
 	if (parsed.goal === undefined && cfgAutoResume.get(activeSettings)) {
@@ -1989,12 +2074,13 @@ export async function runRootCommand(
 		// `--resume` without a value opens the picker. Under --no-session the deferred persistence check
 		// rejects a native --resume, so the picker must not run first.
 		if (parsedArgs.resume === true && !parsedArgs.fork && !parsedArgs.noSession) {
+			const storage = await resolveSessionStorage();
 			const folder = await logger.time(
 				"SessionManager.listForPicker",
 				SessionManager.listForPicker,
 				cwd,
 				parsedArgs.sessionDir,
-				undefined,
+				storage,
 				cfgSessionWorktreeScope.get(settingsInstance),
 			);
 			let preloadedAllSessions: PickerListing | undefined;
@@ -2004,6 +2090,7 @@ export async function runRootCommand(
 				preloadedAllSessions = await logger.time(
 					"SessionManager.listAllForPicker",
 					SessionManager.listAllForPicker,
+					storage,
 				);
 				if (preloadedAllSessions.sessions.length === 0) exitWithNotice(parsedArgs, "No sessions found");
 			}
@@ -2012,19 +2099,21 @@ export async function runRootCommand(
 			const picked = await logger.time("selectSession", selectSessionImpl, folder.sessions, {
 				completeSessions: folder.complete,
 				allSessions: preloadedAllSessions,
+				// A `--resume <text>` that named no session searches every project for the text.
+				...(parsedArgs.resumeQuery ? { initialQuery: parsedArgs.resumeQuery, initialScope: "all" as const } : {}),
 			});
 			resumeStartupWatchdog();
 			if (!picked) exitWithNotice(parsedArgs, "No session selected");
 			// A preliminary row (indexed title, no content read) lacks the recorded cwd the stranded check needs.
-			const selected = (await readSessionInfo(picked.path)) ?? picked;
-			const continuation = await findSessionContinuation(selected.path);
+			const selected = (await readSessionInfo(picked.path, storage)) ?? picked;
+			const continuation = await findSessionContinuation(selected.path, storage);
 			if (continuation) resumedContinuations.push(continuation);
 			const chosen = continuation?.session ?? selected;
 			const manager = await exitOnSessionResolutionError(async () =>
 				forkIfMovedAway(
 					(await SessionManager.isStrandedIn(chosen, cwd, parsedArgs.sessionDir))
 						? await openRelocatedSession(chosen, cwd, parsedArgs.sessionDir)
-						: await SessionManager.open(chosen.path),
+						: await SessionManager.open(chosen.path, undefined, storage),
 					parsedArgs.sessionDir,
 				),
 			);

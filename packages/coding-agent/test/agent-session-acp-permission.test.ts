@@ -337,6 +337,25 @@ it("eval resolves canonical and Claude Code MCP spellings over enabled tools onl
 	await expect(call("nope")).rejects.toThrow("Unknown tool");
 });
 
+it("eval advertises only top-level tools, so a mounted tool command never lengthens the description", async () => {
+	const [read, ...mounted] = ["read", "lsp", "ast_grep", "debug", "github"].map(makeFakeTool);
+	const toolCommands: ToolCommandState = {
+		tools: new Map(mounted.map(tool => [tool.name, tool])),
+		mountedNames: new Set(mounted.map(tool => tool.name)),
+		builtInNames: new Set(),
+		isActive: name => session?.getActiveToolNames().includes(name) ?? false,
+	};
+	session = await createSession([read!], undefined, {}, { toolCommands });
+
+	expect(session.getEvalBridgeToolNames()).toEqual(["read", "lsp", "ast_grep", "debug", "github"]);
+	for (const tool of mounted) expect(session.getToolForEvalBridge(tool.name)?.name).toBe(tool.name);
+	const toolSession = makeToolSession(makeBridge({ outcome: "cancelled" }));
+	toolSession.getAdvertisedEvalToolNames = () => session!.getAdvertisedEvalToolNames();
+	const described = new EvalTool(toolSession).description;
+	expect(described).toContain("Session tool names: read.");
+	for (const tool of mounted) expect(described).not.toContain(tool.name);
+});
+
 it("eval leaves a Claude Code MCP spelling unresolved when mounted and active tools both answer it", async () => {
 	const emitted = "mcp__foo__bar__foo_bar_baz";
 	const active = makeFakeTool(createMCPToolName("foo__bar", "foo_bar_baz"));
@@ -669,11 +688,12 @@ it.each<["allow_always" | "reject_always", "new" | "switch"]>([
 });
 
 it("setActiveToolsByName normalizes legacy tool names", async () => {
-	await createSession([makeFakeTool("grep"), makeFakeTool("glob")]);
+	const findTool = makeFakeTool("find");
+	session = await createSession([findTool]);
 
 	await session!.setActiveToolsByName(["Search", "glob", "grep"]);
 
-	expect(session!.getActiveToolNames().toSorted()).toEqual(["glob", "grep"]);
+	expect(session.getActiveToolNames()).toEqual(["find"]);
 });
 
 // Steering supersedes an open permission dialog (ACP `_session/steering`)

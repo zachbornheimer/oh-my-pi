@@ -107,6 +107,20 @@ describe("collectShakeRegions eligibility", () => {
 	});
 });
 
+describe("collectShakeRegions hard suffix boundary", () => {
+	test("protects useless tool results and fenced blocks without a token window", () => {
+		const older = messageEntry(toolResult("read", "older output ".repeat(100), { useless: true }));
+		const boundary = messageEntry({ role: "user", content: fencedBlock(120), timestamp: 0 });
+		const recent = messageEntry(toolResult("read", "recent output ".repeat(100), { useless: true }));
+		const regions = collectShakeRegions([older, boundary, recent], tokenizer, cfg({ protectFromEntryId: boundary.id }));
+		expect(regions.map(region => region.entry)).toEqual([older]);
+	});
+
+	test("an absent boundary fails closed instead of eliding history", () => {
+		const entry = messageEntry(toolResult("read", "output ".repeat(100), { useless: true }));
+		expect(collectShakeRegions([entry], tokenizer, cfg({ protectFromEntryId: "missing" }))).toEqual([]);
+	});
+});
 describe("collectShakeRegions + applyShakeRegion", () => {
 	test("elides a tool result in place and stamps prunedAt", () => {
 		const tr = toolResult("bash", "x".repeat(400));

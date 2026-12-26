@@ -3,6 +3,7 @@ import * as nodeFs from "node:fs";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
+import type { Readable } from "node:stream";
 import type { BuildAnswer, BuildPatch, Fetch } from "@oh-my-pi/pi-coding-agent/cli/build-service";
 import * as pluginCli from "@oh-my-pi/pi-coding-agent/cli/plugin-cli";
 import * as updateCli from "@oh-my-pi/pi-coding-agent/cli/update-cli";
@@ -808,14 +809,14 @@ describe("update-cli binary replacement", () => {
 	it.skipIf(process.platform !== "darwin")("retains a backup a live process runs until it exits", async () => {
 		const targetPath = path.join(await makeTempDir(), "omp");
 		await fs.copyFile(process.execPath, targetPath);
-		const live = Bun.spawn([targetPath, "-e", "await Bun.sleep(30000)"], { stdout: "ignore", stderr: "ignore" });
+		const live = nodeSpawn(targetPath, ["-e", "await Bun.sleep(30000)"], { stdio: "ignore" });
 		try {
 			// Real-time polling on kernel state (lsof visibility, vnode release) no test clock controls;
 			// the image must be visible or the retention checks pass for the wrong reason.
 			let liveImageVisible = false;
 			for (let i = 0; i < 20 && !liveImageVisible; i++) {
-				const seen = Bun.spawnSync(["/usr/sbin/lsof", "-t", "--", targetPath]);
-				liveImageVisible = seen.exitCode === 0 && seen.stdout.toString().includes(String(live.pid));
+				const seen = nodeSpawnSync("/usr/sbin/lsof", ["-t", "--", targetPath]);
+				liveImageVisible = seen.status === 0 && seen.stdout.toString().includes(String(live.pid));
 				if (!liveImageVisible) await Bun.sleep(100);
 			}
 			expect(liveImageVisible).toBe(true);
@@ -837,7 +838,7 @@ describe("update-cli binary replacement", () => {
 			expect(await Bun.file(backupPath).exists()).toBe(false);
 		} finally {
 			live.kill();
-			await live.exited;
+			await waitForExit(live);
 		}
 	});
 });

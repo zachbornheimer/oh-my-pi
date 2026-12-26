@@ -269,7 +269,7 @@ describe("learned-lesson read-back", () => {
 	});
 });
 
-describe("learn tool (local backend)", () => {
+describe("autolearn_learn tool (local backend)", () => {
 	function localSession(): ToolSession {
 		const settings = Settings.isolated({ "autolearn.enabled": true, "memory.backend": "local" });
 		spyOn(settings, "getAgentDir").mockReturnValue(agentDir);
