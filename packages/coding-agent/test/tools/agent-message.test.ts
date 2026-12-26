@@ -159,12 +159,27 @@ describe("write agent:// messaging", () => {
 			path: `agent://${id}`,
 			content: "hello",
 		});
+<<<<<<< HEAD
 		if (id === "Missing") {
 			const text = result.content[0]?.type === "text" ? result.content[0].text : "";
 			expect(text).toContain("reaches this session's own agents");
 			expect(text).toContain("task.crossInstance");
 		}
 		expect(result.content[0]).toMatchObject({
+=======
+		// The refusal names the real reach of agent:// and the route to another process.
+		expect(unknown.content[0]).toMatchObject({
+			text: expect.stringContaining("reaches this session's own agents"),
+		});
+		expect(unknown.content[0]).toMatchObject({
+			text: expect.stringContaining("task.crossInstance"),
+		});
+		expect(unknown.isError).toBeTrue();
+		expect(unknown.details?.message?.receipts).toMatchObject([{ to: "Missing", outcome: "failed" }]);
+		registry.register({ id: "Stopped", displayName: "Stopped", kind: "sub", session: null, status: "aborted" });
+		const stopped = await tool.execute("stopped", { path: "agent://Stopped", content: "hello" });
+		expect(stopped.content[0]).toMatchObject({
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 			type: "text",
 			text: expect.stringContaining(`Failed: ${id} is not running.`),
 		});

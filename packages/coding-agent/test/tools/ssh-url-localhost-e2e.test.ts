@@ -8,7 +8,7 @@ import { parseInternalUrl } from "@oh-my-pi/pi-coding-agent/internal-urls/parse"
 import { InternalUrlRouter } from "@oh-my-pi/pi-coding-agent/internal-urls/router";
 import { SshProtocolHandler } from "@oh-my-pi/pi-coding-agent/internal-urls/ssh-protocol";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { GrepTool } from "@oh-my-pi/pi-coding-agent/tools/grep";
+import { ContentSearch } from "@oh-my-pi/pi-coding-agent/tools/jfind/content-search";
 import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
 import { WriteTool } from "@oh-my-pi/pi-coding-agent/tools/write";
 
@@ -161,11 +161,18 @@ describe.skipIf(!SSH_OK)("ssh:// through the real read/grep/write tools (localho
 		expect(range).not.toContain("OMEGALINE");
 	});
 
+<<<<<<< HEAD
 	it("GrepTool reports matches under the ssh:// URL with no scratch-temp leak", async () => {
 		const result = await new GrepTool(session).execute("s", {
 			pattern: "beta",
 			path: `ssh://localhost${TMP}/read.txt`,
 		});
+=======
+	it("ContentSearch reports matches under the ssh:// URL with no scratch-temp leak", async () => {
+		mockEmptyHosts();
+		const tool = new ContentSearch(createSession());
+		const result = await tool.execute("s", { pattern: "beta", path: `ssh://localhost${TMP}/read.txt` });
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 		const out = textOf(result);
 		expect(out).toContain("beta");
 		// The resource is reported under its ssh:// URL, not a local scratch path.

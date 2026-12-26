@@ -1484,6 +1484,7 @@ export class SessionAdvisors {
 			// swaps in a `replace` instance for the exec channel only — the
 			// advisor's own loop keeps the tool it was given — and only when
 			// `edit` was actually granted.
+<<<<<<< HEAD
 			const advisorCursorExecHandlers = async () => {
 				const [{ CursorExecHandlers }, { bridgeToolMap }] = await Promise.all([
 					import("../cursor"),
@@ -1509,6 +1510,27 @@ export class SessionAdvisors {
 					mcpResources: this.#advisorMcpResources,
 				});
 			};
+=======
+			const advisorCursorExecHandlers = new CursorExecHandlers({
+				cwd: this.#host.sessionManager.getCwd(),
+				getCwd: () => this.#host.sessionManager.getCwd(),
+				tools: bridgeToolMap(advisorToolMap, slate?.createEditTool),
+				// Approval mode, per-tool policies and `autoApprove` live only on
+				// this context; without it every bridge tool fails closed to
+				// `always-ask`.
+				getToolContext: this.#advisorGetToolContext,
+				allowDirectFileMutation: advisorCanMutateFiles,
+				// Gated on the advisor's own grant: the factory builds a fresh
+				// tool, so handing it over unconditionally would give a roster
+				// without `find` a search tool it was denied.
+				createGrepTool: advisorToolMap.has("find") ? slate?.createGrepTool : undefined,
+				// Advisors share the session's live MCP connections, so their
+				// resource frames answer from the same catalog the primary sees.
+				// Not gated on a tool grant: reading what a server advertises is
+				// not the same permission as calling one of its tools.
+				mcpResources: this.#advisorMcpResources,
+			});
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 			const baseAdvisorStreamFn = this.#advisorStreamFn ?? streamSimple;
 			const advisorStreamFn: StreamFn = (requestModel, context, streamOptions) => {
 				if (

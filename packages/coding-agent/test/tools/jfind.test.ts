@@ -33,6 +33,7 @@ import { ToolAbortError } from "@oh-my-pi/pi-coding-agent/tools/tool-errors";
 import { formatDuration, removeWithRetries } from "@oh-my-pi/pi-utils";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 import { rejectionOf } from "../helpers/rejection";
+import type { FindToolDetails } from "@oh-my-pi/pi-tui/tools/find";
 
 /** Read-tier URL filesystem rooted at `cwd`, as the `find` tool builds one per call. */
 function urlFs(cwd: string): InternalUrlFilesystem {
@@ -377,6 +378,7 @@ describe("jfind cascade", () => {
 		expect(garbled.hits.map(hit => hit.rel)).toEqual(["a.ts"]);
 	});
 
+<<<<<<< HEAD
 	it("reports unavailable with fair literal fallback rows, not an empty result, when every judge request fails", async () => {
 		const dense = Array.from({ length: 50 }, (_, i) => `export const refreshToken${i} = ${i};`).join("\n");
 		const single = await tree({ "auth.ts": "export function refreshToken() { return 1; }\n" });
@@ -405,6 +407,65 @@ describe("jfind cascade", () => {
 		const fallback = (await search(crowded)).details?.lexicalFallback ?? [];
 		expect(fallback).toHaveLength(20);
 		expect(new Set(fallback.map(match => match.rel))).toEqual(new Set(["dense.ts", "sparse.ts"]));
+=======
+	it("reports unavailable, not an empty result, when every judge request fails", async () => {
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "jfind-cascade-down-"));
+		try {
+			await Bun.write(path.join(dir, "auth.ts"), "export function refreshToken() { return 1; }\n");
+			vi.spyOn(ChainJudge.prototype, "judge").mockRejectedValue(new Error("402 billing account rejected"));
+			const tool = new FindTool({
+				cwd: dir,
+				hasUI: false,
+				getSessionFile: () => null,
+				getSessionSpawns: () => "*",
+				settings: Settings.isolated({ "find.enabled": "on" }),
+				modelRegistry: {} as never,
+			});
+			const result = await tool.execute("x", { query: "token refresh", grep_keywords: ["refreshToken"] });
+			const details = result.details as FindToolDetails | undefined;
+			expect(result.isError).toBe(true);
+			expect(details?.coverage).toBe("unavailable");
+			expect(details?.stats.failed).toBe(details?.stats.requests);
+			const text = result.content[0]?.type === "text" ? result.content[0].text : "";
+			expect(text).toStartWith('find unavailable for "token refresh"');
+			expect(text).not.toContain("no hits");
+			expect(details?.lexicalFallback).toEqual([
+				{ rel: "auth.ts", line: 1, snippet: "export function refreshToken() { return 1; }" },
+			]);
+			expect(text).toContain("unranked literal keyword matches (not semantically judged):");
+			expect(text).toContain("auth.ts:1");
+		} finally {
+			await removeWithRetries(dir);
+		}
+	});
+
+	it("shares fallback rows across files when one file is keyword-dense", async () => {
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "jfind-cascade-fair-"));
+		try {
+			const dense = Array.from({ length: 50 }, (_, i) => `export const refreshToken${i} = ${i};`).join("\n");
+			await Bun.write(path.join(dir, "dense.ts"), `${dense}\n`);
+			await Bun.write(path.join(dir, "sparse.ts"), "export function refreshToken() { return 1; }\n");
+			vi.spyOn(ChainJudge.prototype, "judge").mockRejectedValue(new Error("402 billing account rejected"));
+			const tool = new FindTool({
+				cwd: dir,
+				hasUI: false,
+				getSessionFile: () => null,
+				getSessionSpawns: () => "*",
+				settings: Settings.isolated({ "find.enabled": "on" }),
+				modelRegistry: {} as never,
+			});
+			const result = await tool.execute("x", { query: "token refresh", grep_keywords: ["refreshToken"] });
+			const details = result.details as FindToolDetails | undefined;
+			expect(result.isError).toBe(true);
+			expect(details?.coverage).toBe("unavailable");
+			const fallback = details?.lexicalFallback ?? [];
+			// 51 matching lines across two files fill the 20-row cap, and both files contribute.
+			expect(fallback).toHaveLength(20);
+			expect(new Set(fallback.map(match => match.rel))).toEqual(new Set(["dense.ts", "sparse.ts"]));
+		} finally {
+			await removeWithRetries(dir);
+		}
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 	});
 
 	it("keeps an empty result complete when the judge answered and nothing matched", async () => {
@@ -528,6 +589,7 @@ describe("jfind cascade", () => {
 	};
 
 	it("returns the hits verified before find's deadline, marked partial", async () => {
+<<<<<<< HEAD
 		const dir = await tree({
 			"a.ts": "export function refreshToken() { return 1; }\n",
 			"b.ts": "export function renewToken() { return 2; }\n",
@@ -585,6 +647,75 @@ describe("jfind cascade", () => {
 			`timed out after ${formatDuration(90_000)} at "filename ranking 0/1", before any passage was verified`,
 		);
 		expect(text).toContain("unranked literal keyword matches (not semantically judged):");
+=======
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "jfind-deadline-"));
+		try {
+			await Bun.write(path.join(dir, "a.ts"), "export function refreshToken() { return 1; }\n");
+			await Bun.write(path.join(dir, "b.ts"), "export function renewToken() { return 2; }\n");
+			await Bun.write(path.join(dir, "c.ts"), "export function rotateToken() { return 3; }\n");
+			const deadline = stubDeadline();
+			const answers = new FakeJudge(() => 0.9);
+			const aVerified = Promise.withResolvers<void>();
+			const late = Promise.withResolvers<void>();
+			const macrotask = () => {
+				const tick = Promise.withResolvers<void>();
+				setImmediate(tick.resolve);
+				return tick.promise;
+			};
+			vi.spyOn(ChainJudge.prototype, "judge").mockImplementation(async request => {
+				const file = stateOf(request).file;
+				if (file === "b.ts") {
+					// The deadline fires once a.ts's verification has settled, while b.ts's is in flight.
+					await aVerified.promise;
+					await macrotask();
+					deadline.abort();
+					throw new Error("request aborted");
+				}
+				// c.ts's judge ignores the abort and answers only after the call returned.
+				if (file === "c.ts") await late.promise;
+				const result = await answers.judge(request);
+				if (file === "a.ts") aVerified.resolve();
+				return result;
+			});
+			const result = await findTool(dir).execute("x", { query: "token refresh", grep_keywords: [] });
+			const details = result.details as FindToolDetails | undefined;
+			expect(details?.hits.map(hit => hit.rel)).toEqual(["a.ts"]);
+			expect(details?.coverage).toBe("partial");
+			expect(details?.timeout).toEqual({ verified: 1, passages: 3 });
+			const text = result.content[0]?.type === "text" ? result.content[0].text : "";
+			expect(text).toContain("1 of 3 passages verified");
+			expect(text).toContain("Narrow `path`");
+			const stats = structuredClone(details?.stats);
+			late.resolve();
+			await macrotask();
+			expect(details?.stats).toEqual(stats);
+		} finally {
+			await removeWithRetries(dir);
+		}
+	});
+
+	it("names the interrupted phase and returns literal matches when find's deadline fires before anything is verified", async () => {
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "jfind-deadline-early-"));
+		try {
+			await Bun.write(path.join(dir, "a.ts"), "export function refreshToken() { return 1; }\n");
+			const deadline = stubDeadline();
+			vi.spyOn(ChainJudge.prototype, "judge").mockImplementation(async () => {
+				deadline.abort();
+				throw new Error("request aborted");
+			});
+			const result = await findTool(dir).execute("x", { query: "token refresh", grep_keywords: [] });
+			const details = result.details as FindToolDetails | undefined;
+			expect(details?.timeout).toEqual({ verified: 0, passages: 0 });
+			expect(details?.lexicalFallback).toEqual([
+				{ rel: "a.ts", line: 1, snippet: "export function refreshToken() { return 1; }" },
+			]);
+			const text = result.content[0]?.type === "text" ? result.content[0].text : "";
+			expect(text).toContain('at "filename ranking 0/1", before any passage was verified');
+			expect(text).toContain("unranked literal keyword matches (not semantically judged):");
+		} finally {
+			await removeWithRetries(dir);
+		}
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 	});
 
 	it("rejects a caller abort during verification even when the deadline fired too", async () => {

@@ -10,9 +10,13 @@ import {
 	splitDelimitedPathEntry,
 } from "@oh-my-pi/pi-coding-agent/tools/path-utils";
 import { removeWithRetries } from "@oh-my-pi/pi-utils";
+<<<<<<< HEAD
 import { ToolCall } from "../../src/ui/transcript/tool-block";
 import { toolCallText, toolText } from "../helpers/tool-text";
 import { currentTheme, setCurrentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+=======
+import { nameSearchRenderer } from "@oh-my-pi/pi-tui/tools/glob";
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 
 const restoreTheme = currentTheme();
 afterAll(() => setCurrentTheme(restoreTheme));
@@ -128,6 +132,7 @@ describe("delimited path expansion", () => {
 	});
 });
 
+<<<<<<< HEAD
 describe("glob tool card", () => {
 	it("accepts a single string paths value before validation", () => {
 		const args = { paths: "src/**/*.ts" };
@@ -149,6 +154,29 @@ describe("glob tool card", () => {
 			}),
 			toolText({
 				name: "glob",
+=======
+describe("nameSearchRenderer", () => {
+	it("accepts a single string paths value before validation", async () => {
+		const args = { paths: "src/**/*.ts" };
+		const renderings = [
+			nameSearchRenderer.renderCall(args, renderOptions, uiTheme),
+			nameSearchRenderer.renderResult(
+				{ content: [{ type: "text", text: "src/index.ts\n" }] },
+				renderOptions,
+				uiTheme,
+				args,
+			),
+			nameSearchRenderer.renderResult(
+				{ content: [{ type: "text", text: "" }], details: { fileCount: 0, files: [] } },
+				renderOptions,
+				uiTheme,
+				args,
+			),
+			nameSearchRenderer.renderResult(
+				{ content: [{ type: "text", text: "src/index.ts" }], details: { fileCount: 1, files: ["src/index.ts"] } },
+				renderOptions,
+				uiTheme,
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 				args,
 				result: {
 					content: [{ type: "text", text: "src/index.ts" }],

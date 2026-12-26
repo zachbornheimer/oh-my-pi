@@ -68,12 +68,74 @@ describe("tool path root alias", () => {
 		["ast_grep", { pat: "rootAliasSymbol", path: "/**/*.ts" }, ["sample.ts"]],
 	] as const)("%s uses the session cwd for a slash-rooted path", async (name, args, files) => {
 		const tools = await createTools(createTestSession(tempDir));
+<<<<<<< HEAD
 		const tool = tools.find(entry => entry.name === name);
 		if (!tool) throw new Error(`Missing ${name} tool`);
 		const result = await tool.execute("root-alias", args);
 		const text = getText(result);
 		for (const file of files) expect(text).toContain(file);
 		if (name !== "read") expect(result.details).toMatchObject({ scopePath: "." });
+=======
+		const tool = tools.find(entry => entry.name === "find");
+		expect(tool).toBeDefined();
+		if (!tool) throw new Error("Missing search tool");
+
+		const result = await tool.execute("search-root-alias", {
+			pattern: "root-alias-needle",
+			path: "/",
+		});
+		const details = result.details as { scopePath?: string } | undefined;
+
+		expect(getText(result)).toContain("search.txt");
+		expect(details?.scopePath).toBe(".");
+	});
+
+	it("reads cwd when path is slash", async () => {
+		const tools = await createTools(createTestSession(tempDir));
+		const tool = tools.find(entry => entry.name === "read");
+		expect(tool).toBeDefined();
+		if (!tool) throw new Error("Missing read tool");
+
+		const result = await tool.execute("read-root-alias", {
+			path: "/",
+		});
+		const text = getText(result);
+		expect(text).toContain("search.txt");
+		expect(text).toContain("sample.ts");
+	});
+
+	it("finds from cwd when pattern is slash", async () => {
+		const tools = await createTools(createTestSession(tempDir));
+		const tool = tools.find(entry => entry.name === "find");
+		expect(tool).toBeDefined();
+		if (!tool) throw new Error("Missing find tool");
+
+		const result = await tool.execute("find-root-alias", {
+			path: "/",
+		});
+		const details = result.details as { scopePath?: string } | undefined;
+		const text = getText(result);
+
+		expect(details?.scopePath).toBe(".");
+		expect(text).toContain("search.txt");
+		expect(text).toContain("sample.ts");
+	});
+
+	it("ast_grep searches cwd when path is slash", async () => {
+		const tools = await createTools(createTestSession(tempDir));
+		const tool = tools.find(entry => entry.name === "ast_grep");
+		expect(tool).toBeDefined();
+		if (!tool) throw new Error("Missing ast_grep tool");
+
+		const result = await tool.execute("ast-grep-root-alias", {
+			pat: "rootAliasSymbol",
+			path: "/**/*.ts",
+		});
+		const details = result.details as { scopePath?: string } | undefined;
+
+		expect(getText(result)).toContain("sample.ts");
+		expect(details?.scopePath).toBe(".");
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 	});
 
 	it("ast_edit rewrites within cwd when path is slash", async () => {

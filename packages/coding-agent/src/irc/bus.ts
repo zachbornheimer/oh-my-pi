@@ -295,7 +295,11 @@ export class IrcBus implements IrcBusApi {
 				outcome: "failed",
 				error: `Unknown agent "${message.to}". agent://<id> reaches this session's own agents; ${
 					mesh
+<<<<<<< HEAD
 						? "another omp instance is agent://<pid> or agent://<session-id> (list them with agent://peers; requires task.crossInstance in both sessions)"
+=======
+						? "another omp instance in this project is agent://<pid> or agent://<session-id> (list them with agent://peers)"
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 						: "another omp process is reachable only with the `task.crossInstance` setting enabled in both sessions (they must run in the same project directory); otherwise use that process's own terminal channel"
 				}. Read history:// for known local agents.`,
 			};

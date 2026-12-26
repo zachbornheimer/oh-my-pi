@@ -404,10 +404,14 @@ describe("browser targets timeout diagnostics", () => {
 			app: "relay",
 		}).catch((error: unknown) => error);
 		const message = String(failure);
+<<<<<<< HEAD
 		expect(message).toContain("Nothing serves the omp browser relay");
 		expect(message).toContain(app);
 		expect(message).toContain("Open Chrome");
 		expect(message).toContain("browser-relay install");
+=======
+		expect(message).toContain("not reachable");
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 		expect(message).toContain("browser-relay");
 		expect(message).not.toMatch(/timed out after/);
 	}, 20_000);

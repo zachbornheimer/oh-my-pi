@@ -5,6 +5,7 @@ import { resetSettingsForTest, Settings } from "@oh-my-pi/pi-coding-agent/config
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
 import { WriteTool } from "@oh-my-pi/pi-coding-agent/tools/write";
+<<<<<<< HEAD
 import { type JSXNode, signal } from "@oh-my-pi/pi-tui";
 import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
 import { currentTheme, setCurrentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
@@ -27,6 +28,11 @@ import { ToolBlock } from "../../src/ui/transcript/tool-block";
 import { createAssistantMessage } from "../helpers/agent-session-setup";
 import { withLargeMetadata } from "../helpers/jpeg-metadata";
 import { type ToolTextInput, toolCall } from "../helpers/tool-text";
+=======
+import { writeToolRenderer } from "@oh-my-pi/pi-tui/tools/write";
+import { removeSyncWithRetries } from "@oh-my-pi/pi-utils";
+import { contentSearchRenderer } from "@oh-my-pi/pi-tui/tools/grep";
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 
 const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
 const image = { type: "image" as const, data: png, mimeType: "image/png" };
@@ -104,12 +110,44 @@ it("links the edit result's absolute path instead of the relative input, only on
 	expect(links(render(view, 200, false))).toEqual([]);
 });
 
+<<<<<<< HEAD
 it("links both files in an edit move", () => {
 	const details = { op: "update", sourcePath: absolute(file), path: absolute("src/b.ts"), move: "src/b.ts" };
 	expect(card("edit", { path: file, rename: "src/b.ts" }, details)).toEqual(
 		expect.arrayContaining([uri(file), uri("src/b.ts")]),
 	);
 });
+=======
+	it("resolves scoped search links against cwd, not the (sub)scope path", async () => {
+		cfgTuiHyperlinks.override(settings, "always");
+		const theme = (await getThemeByName("dark"))!;
+		// Scoped search: scope dir (`searchPath`) is below cwd, and the grouped
+		// display paths are cwd-relative. Resolving against searchPath would double
+		// the `src` prefix (`/proj/src/src/...`).
+		const projectRoot = path.resolve("/tmp/omp-project");
+		const srcRoot = path.join(projectRoot, "src");
+		const interactiveModePath = path.join(srcRoot, "interactive-mode.ts");
+		const result = {
+			content: [{ type: "text", text: "" }],
+			details: {
+				matchCount: 1,
+				fileCount: 1,
+				cwd: projectRoot,
+				searchPath: srcRoot,
+				scopePath: "src",
+				displayContent: ["# src/", "## interactive-mode.ts#ABCD", "*12│const needle = true;"].join("\n"),
+			},
+		};
+		const rendered = contentSearchRenderer
+			.renderResult(result as never, { expanded: true, isPartial: false }, theme, { pattern: "needle" })
+			.render(240)
+			.join("\n");
+		const interactiveModeUri = url.pathToFileURL(path.resolve(interactiveModePath)).href;
+		const uris = extractLinkUris(rendered);
+		expect(uris.filter(uri => uri === interactiveModeUri)).toHaveLength(2);
+		expect(uris.some(uri => uri.includes("/src/src/"))).toBe(false);
+	});
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 
 it.each(["grep", "ast_grep", "ast_edit"])("resolves scoped %s output against cwd rather than the scope path", name => {
 	const base = { cwd: project, searchPath: absolute("src"), scopePath: "src", filesSearched: 1 };

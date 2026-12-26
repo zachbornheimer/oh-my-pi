@@ -4,8 +4,19 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import { removeWithRetries } from "@oh-my-pi/pi-utils";
+<<<<<<< HEAD
 import { GrepTool, MULTI_FILE_PER_FILE_MATCHES, SINGLE_FILE_MATCHES } from "../../src/tools/grep";
 import { resultText as textOf, toolSession } from "../helpers/ucodingagen7";
+=======
+import { ContentSearch, MULTI_FILE_PER_FILE_MATCHES, SINGLE_FILE_MATCHES } from "../../src/tools/jfind/content-search";
+
+function textOf(result: { content: Array<{ type: string; text?: string }> }): string {
+	return result.content
+		.filter(entry => entry.type === "text")
+		.map(entry => entry.text ?? "")
+		.join("\n");
+}
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 
 describe("grep file pagination", () => {
 	let cwd: string;
@@ -25,8 +36,19 @@ describe("grep file pagination", () => {
 			path.join(cwd, "hot.txt"),
 			Array.from({ length: 30 }, (_, index) => `needle ${index}`).join("\n"),
 		);
+<<<<<<< HEAD
 		const session: ToolSession = toolSession(cwd, { getSessionSpawns: () => "*" });
 		const tool = new GrepTool(session);
+=======
+		const session: ToolSession = {
+			cwd,
+			hasUI: false,
+			getSessionFile: () => null,
+			getSessionSpawns: () => "*",
+			settings: Settings.isolated(),
+		};
+		const tool = new ContentSearch(session);
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 
 		const first = await tool.execute("page-1", { pattern: "needle", path: "." });
 		expect(first.details?.files).toEqual(names.slice(0, 20));
@@ -51,9 +73,21 @@ describe("grep file pagination", () => {
 		expect(alone).not.toContain("More than");
 	});
 
+<<<<<<< HEAD
 	function newTool(options?: ConstructorParameters<typeof GrepTool>[1]): GrepTool {
 		const session: ToolSession = toolSession(cwd, { getSessionSpawns: () => "*" });
 		return new GrepTool(session, options);
+=======
+	function newTool(options?: ConstructorParameters<typeof ContentSearch>[1]): ContentSearch {
+		const session: ToolSession = {
+			cwd,
+			hasUI: false,
+			getSessionFile: () => null,
+			getSessionSpawns: () => "*",
+			settings: Settings.isolated(),
+		};
+		return new ContentSearch(session, options);
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 	}
 
 	it("tells the model when the single-file cap trims a file", async () => {

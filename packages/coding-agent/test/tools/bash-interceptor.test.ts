@@ -218,6 +218,7 @@ describe("default rules", () => {
 	});
 });
 
+<<<<<<< HEAD
 describe("default Perl in-place rule", () => {
 	it.each([
 		`perl -e 'print "re-index\\n"'`,
@@ -231,6 +232,14 @@ describe("default Perl in-place rule", () => {
 		"perl -Ci -e 1",
 	])("does not route %s to edit", command => {
 		expect(checkBashInterception(command, ["edit"]).block).toBe(false);
+=======
+describe("default grep rule and pipeline stdin", () => {
+	const tools = ["find"];
+
+	it("blocks standalone file searches", () => {
+		expect(checkBashInterception("grep pattern path", tools, DEFAULT_BASH_INTERCEPTOR_RULES).block).toBe(true);
+		expect(checkBashInterception("rg pattern src", tools, DEFAULT_BASH_INTERCEPTOR_RULES).block).toBe(true);
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 	});
 
 	it.each([

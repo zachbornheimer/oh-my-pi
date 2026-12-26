@@ -16,8 +16,8 @@ import {
 } from "@oh-my-pi/pi-coding-agent/tools/approval-cache";
 import { approvalTargetKey, approvalTreeSearchKey } from "@oh-my-pi/pi-coding-agent/tools/approval-targets";
 import { AstGrepTool } from "@oh-my-pi/pi-coding-agent/tools/ast-grep";
-import { GlobTool } from "@oh-my-pi/pi-coding-agent/tools/glob";
-import { GrepTool } from "@oh-my-pi/pi-coding-agent/tools/grep";
+import { NameSearch } from "@oh-my-pi/pi-coding-agent/tools/jfind/name-search";
+import { ContentSearch } from "@oh-my-pi/pi-coding-agent/tools/jfind/content-search";
 import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/sdk";
 import type { AgentTool } from "@oh-my-pi/pi-agent-core";
@@ -76,7 +76,14 @@ describe("search tool approval cache targets", () => {
 	afterEach(() => temp.removeSync());
 
 	it("reports a recursive search as the tree key, a one-level one as the folder key", () => {
+<<<<<<< HEAD
 		const [folderKey, treeKey] = keys(srcDir);
+=======
+		const grep = new ContentSearch(createToolSession(cwd));
+		const glob = new NameSearch(createToolSession(cwd));
+		const folderKey = approvalDirectoryKey(srcDir);
+		const treeKey = approvalTreeSearchKey(folderKey);
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 
 		// grep walks below subfolders, so a folder grant on the same folder is not enough for it.
 		expect(grep.approvalCacheTargets?.({ pattern: "hello", path: "src" })).toEqual([treeKey]);
@@ -89,8 +96,15 @@ describe("search tool approval cache targets", () => {
 	});
 
 	it("splits a semicolon-delimited root list the way execution does", () => {
+<<<<<<< HEAD
 		const srcKey = keys(srcDir)[1];
 		const otherKey = keys(otherDir)[1];
+=======
+		const grep = new ContentSearch(createToolSession(cwd));
+		const glob = new NameSearch(createToolSession(cwd));
+		const srcKey = approvalTreeSearchKey(approvalDirectoryKey(srcDir));
+		const otherKey = approvalTreeSearchKey(approvalDirectoryKey(otherDir));
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 
 		// Execution fans `a;b` into two roots; keying the unsplit string would report nothing and
 		// leave the search auto-allowed, so both roots are keyed.
@@ -101,6 +115,11 @@ describe("search tool approval cache targets", () => {
 	});
 
 	it("reports a file root as the file key a read of it would mint", () => {
+<<<<<<< HEAD
+=======
+		const grep = new ContentSearch(createToolSession(cwd));
+		const glob = new NameSearch(createToolSession(cwd));
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 		const fileKey = approvalTargetKey(cwd, "src/notes.txt")!;
 
 		expect(grep.approvalCacheTargets?.({ pattern: "hello", path: "src/notes.txt" })).toEqual([fileKey]);
@@ -110,6 +129,11 @@ describe("search tool approval cache targets", () => {
 	});
 
 	it("reports every distinct root of a multi-root call, in order", () => {
+<<<<<<< HEAD
+=======
+		const grep = new ContentSearch(createToolSession(cwd));
+
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 		expect(grep.approvalCacheTargets?.({ pattern: "hello", path: ["src", "src/notes.txt", "src"] })).toEqual([
 			keys(srcDir)[1],
 			approvalTargetKey(cwd, "src/notes.txt")!,
@@ -119,7 +143,13 @@ describe("search tool approval cache targets", () => {
 	});
 
 	it("falls back to the session cwd with no path, and reports nothing unusable", () => {
+<<<<<<< HEAD
 		const cwdTreeKey = keys(cwd)[1];
+=======
+		const grep = new ContentSearch(createToolSession(cwd));
+		const glob = new NameSearch(createToolSession(cwd));
+		const cwdTreeKey = approvalTreeSearchKey(approvalDirectoryKey(cwd));
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 
 		// No path argument: both tools search the session cwd recursively, so that is the target.
 		expect(grep.approvalCacheTargets?.({ pattern: "hello" })).toEqual([cwdTreeKey]);
@@ -139,6 +169,11 @@ describe("search tool approval cache targets", () => {
 
 	it("gates a private host written as an absolute name like its relative form", () => {
 		const read = new ReadTool(createToolSession(cwd));
+<<<<<<< HEAD
+=======
+		const grep = new ContentSearch(createToolSession(cwd));
+		const glob = new NameSearch(createToolSession(cwd));
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 
 		// DNS resolves `intranet.` and `localhost.` to the same hosts as `intranet` and `localhost`,
 		// so the trailing dot must not turn a private target into an ungated public one.
@@ -154,6 +189,11 @@ describe("search tool approval cache targets", () => {
 	});
 
 	it("prompts until the reported key is granted, under always-ask-cached", () => {
+<<<<<<< HEAD
+=======
+		const grep = new ContentSearch(createToolSession(cwd));
+		const glob = new NameSearch(createToolSession(cwd));
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 		const grepArgs = { pattern: "hello", path: "src" };
 		const globArgs = { path: "src/**/*.txt" };
 
@@ -187,6 +227,10 @@ describe("search tool approval cache targets", () => {
 		const agentDir = TempDir.createSync("@omp-search-approval-agent-");
 		try {
 			const store = getApprovalGrants(agentDir.path(), "s1");
+<<<<<<< HEAD
+=======
+			const grep = new ContentSearch(createToolSession(cwd));
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 			const grepArgs = { pattern: "hello", path: "src" };
 			const folderKey = approvalDirectoryKey(srcDir);
 
@@ -196,7 +240,12 @@ describe("search tool approval cache targets", () => {
 			const folder = approvalGrantKey("read", folderKey);
 			expect([...store.present([tree, folder])].sort()).toEqual([folder, tree].sort());
 
+<<<<<<< HEAD
 			expect(cached(glob, { path: "src/**/*.txt" }, store)).toBe("allow");
+=======
+			const glob = new NameSearch(createToolSession(cwd));
+			expect(resolveApproval(glob, { path: "src/**/*.txt" }, "always-ask-cached", {}, store).policy).toBe("allow");
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 			// The same grant covers a search of one file inside the folder.
 			expect(cached(grep, { pattern: "hello", path: "src/notes.txt" }, store)).toBe("allow");
 		} finally {

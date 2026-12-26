@@ -16,8 +16,13 @@ import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
 import { GrepOutputMode } from "@oh-my-pi/pi-natives";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { runGrepCommand } from "../../src/cli/grep-cli";
+<<<<<<< HEAD
 import { GrepTool } from "../../src/tools/grep";
 import { initTheme } from "../../src/ui/theme/service";
+=======
+import { initTheme } from "@oh-my-pi/pi-tui/theme";
+import { ContentSearch } from "../../src/tools/jfind/content-search";
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 
 function text(result: { content: Array<{ type: string; text?: string }> }): string {
 	return result.content
@@ -174,6 +179,7 @@ describe("literal colon filename resolution (#4618)", () => {
 		expect(await grep(file)).toContain("literal semicolon needle");
 	});
 
+<<<<<<< HEAD
 	it.each(["{proposal} {acme} offer.md", "a;b[1].md"])("ranges a literal glob-shaped grep path: %s", async name => {
 		const file = await write(name, "needle included\nignored\nneedle excluded\n");
 		const output = await grep(`${file}:1-2`);
@@ -189,6 +195,265 @@ describe("literal colon filename resolution (#4618)", () => {
 			expect(output).toContain("needle one");
 			expect(output).toContain("needle two");
 			expect(output).not.toContain("needle excluded");
+=======
+			const tool = new ContentSearch(createSession());
+			const result = await tool.execute("grep-escaped-literal", {
+				pattern: "needle",
+				path: "dir/a\\ b:1-2",
+			});
+			const output = getText(result);
+
+			expect(output).toContain("escaped literal needle");
+		});
+
+		it("searches a literal file whose name contains a semicolon and selector-shaped tail (`a;b:1-2`)", async () => {
+			// Semicolon is the delimited-path separator; without a raw-literal
+			// probe in `splitDelimitedPathEntry`, expandDelimitedPathEntries would
+			// split `a;b:1-2` into `["a", "b:1-2"]` before grep saw the literal file.
+			const literal = path.join(tmpDir, "a;b:1-2");
+			await Bun.write(literal, "delimited literal needle\n");
+
+			const tool = new ContentSearch(createSession());
+			const result = await tool.execute("grep-literal-semicolon-selector", {
+				pattern: "needle",
+				path: literal,
+			});
+			const output = getText(result);
+
+			expect(output).toContain("delimited literal needle");
+			expect(output).not.toMatch(/not found/i);
+		});
+
+		it("searches a literal file that looks like an archive selector (`data.zip:1-2`)", async () => {
+			// The base archive exists too; grep must not rematerialize the raw
+			// literal path as archive `data.zip` plus phantom member `1-2`.
+			const baseArchive = path.join(tmpDir, "data.zip");
+			await Bun.write(baseArchive, EMPTY_ZIP_EOCD);
+			const literal = path.join(tmpDir, "data.zip:1-2");
+			await Bun.write(literal, "literal archive needle\n");
+
+			const tool = new ContentSearch(createSession());
+			const result = await tool.execute("grep-literal-zip-selector", {
+				pattern: "needle",
+				path: literal,
+			});
+			const output = getText(result);
+
+			expect(output).toContain("literal archive needle");
+		});
+
+		it("applies line ranges to an existing file whose name contains glob characters", async () => {
+			const literal = path.join(tmpDir, "{proposal} {acme} offer.md");
+			await Bun.write(literal, "offer included\nignored\noffer excluded\n");
+
+			const tool = new ContentSearch(createSession());
+			const result = await tool.execute("grep-ranged-brace-literal", {
+				pattern: "offer",
+				path: `${literal}:1-2`,
+			});
+			const output = getText(result);
+
+			expect(output).toContain("offer included");
+			expect(output).not.toContain("offer excluded");
+		});
+
+		it("preserves ranged glob-named files before delimiter expansion", async () => {
+			const literal = path.join(tmpDir, "a;b[1].md");
+			await Bun.write(literal, "needle included\nignored\nneedle excluded\n");
+
+			const tool = new ContentSearch(createSession());
+			const result = await tool.execute("grep-ranged-delimiter-literal", {
+				pattern: "needle",
+				path: `${literal}:1-2`,
+			});
+			const output = getText(result);
+
+			expect(output).toContain("needle included");
+			expect(output).not.toContain("needle excluded");
+		});
+
+		it("preserves `:N-M` line-range filtering when the literal file does not exist", async () => {
+			const absolute = path.join(tmpDir, "notes.txt");
+			await Bun.write(absolute, "one\ntwo\nthree\nfour\n");
+
+			const tool = new ContentSearch(createSession());
+			const rangedResult = await tool.execute("grep-range-filter", {
+				pattern: ".",
+				// The native absolute match may retain both C:/ separators and a non-canonical /./ segment.
+				path: `${path.dirname(absolute).replaceAll("\\", "/")}/./notes.txt:1-2`,
+			});
+			const rangedOutput = getText(rangedResult);
+
+			expect(rangedOutput).toContain("one");
+			expect(rangedOutput).toContain("two");
+			// Lines outside the range are filtered out.
+			expect(rangedOutput).not.toContain("three");
+			expect(rangedOutput).not.toContain("four");
+		});
+	});
+});
+
+// Regression: some models intermittently prefix an otherwise-valid path with a
+// stray leading `:` (e.g. `:/abs/path`, `:../rel`). The literal `:/abs/path`
+// does not exist on disk, so the #4618 literal-preferring probe cannot save it;
+// `expandPath` strips the mangled prefix before resolution so `read`, `grep`,
+// and `edit` all open the intended file — see issue #5508.
+describe("leading-colon path recovery (issue #5508)", () => {
+	let tmpDir: string;
+	const sessionSettings = Settings.isolated({
+		"grep.contextBefore": 0,
+		"grep.contextAfter": 0,
+		"edit.mode": "patch",
+	});
+
+	beforeEach(async () => {
+		resetSettingsForTest();
+		tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "leading-colon-"));
+	});
+
+	afterEach(async () => {
+		resetSettingsForTest();
+		await removeWithRetries(tmpDir);
+	});
+
+	function createSession(overrides: Partial<ToolSession> = {}): ToolSession {
+		return {
+			cwd: tmpDir,
+			hasUI: false,
+			enableLsp: false,
+			getSessionFile: () => null,
+			getSessionSpawns: () => "*",
+			getArtifactsDir: () => null,
+			getSessionId: () => null,
+			getPlanModeState: () => undefined,
+			settings: sessionSettings,
+			...overrides,
+		} as unknown as ToolSession;
+	}
+
+	it("strips a leading colon before an absolute path in resolveToCwd", () => {
+		expect(resolveToCwd(":/tmp/omp-colon-test.txt", tmpDir)).toBe("/tmp/omp-colon-test.txt");
+	});
+
+	it("strips a leading colon before `./` and `../` relative paths in resolveToCwd", () => {
+		expect(resolveToCwd(":./sub/file.md", tmpDir)).toBe(path.join(tmpDir, "sub/file.md"));
+		expect(resolveToCwd(":../sibling.md", tmpDir)).toBe(path.resolve(tmpDir, "../sibling.md"));
+	});
+
+	it("does not strip a colon that is not a mangled path prefix", () => {
+		// `:selector` shapes and bare tokens must round-trip unchanged — the
+		// lookahead only fires before `/`, `~/`, `./`, or `../`.
+		expect(resolveToCwd(":raw", tmpDir)).toBe(path.join(tmpDir, ":raw"));
+		expect(resolveToCwd(":name.txt", tmpDir)).toBe(path.join(tmpDir, ":name.txt"));
+	});
+
+	it("strips a leading colon before Windows path shapes in expandPath (issue #5624)", () => {
+		// Windows native paths mangled with a stray leading colon: drive-letter
+		// absolutes and `\`/`.\`/`..\` relative forms. expandPath runs before any
+		// path.resolve, so the strip is platform-independent.
+		expect(expandPath(":C:\\repo\\file.ts")).toBe("C:\\repo\\file.ts");
+		expect(expandPath(":.\\src")).toBe(".\\src");
+		expect(expandPath(":..\\sibling")).toBe("..\\sibling");
+		expect(expandPath(":\\\\server\\share")).toBe("\\\\server\\share");
+	});
+
+	it("does not strip a colon before a bare drive letter without a path (expandPath)", () => {
+		// `:selector` shapes still round-trip; the drive-letter branch requires
+		// the `<letter>:` colon to follow, distinguishing `:C:\x` from `:cache`.
+		expect(expandPath(":raw")).toBe(":raw");
+		expect(expandPath(":cache")).toBe(":cache");
+	});
+
+	it("read opens a file addressed with a leading colon", async () => {
+		const abs = path.join(tmpDir, "colon-read.txt");
+		await Bun.write(abs, "test line A\ntest line B\n");
+
+		const result = await new ReadTool(createSession()).execute("read-leading-colon", { path: `:${abs}` });
+		const output = getText(result);
+
+		expect(output).toContain("test line A");
+		expect(output).not.toMatch(/not found/i);
+	});
+
+	it("read opens a relative file addressed with a leading colon", async () => {
+		await Bun.write(path.join(tmpDir, "rel.txt"), "relative body\n");
+
+		const result = await new ReadTool(createSession()).execute("read-leading-colon-rel", { path: ":./rel.txt" });
+		const output = getText(result);
+
+		expect(output).toContain("relative body");
+		expect(output).not.toMatch(/not found/i);
+	});
+
+	it("grep searches a file addressed with a leading colon", async () => {
+		const abs = path.join(tmpDir, "colon-grep.txt");
+		await Bun.write(abs, "needle here\nsecond line\n");
+
+		const result = await new ContentSearch(createSession()).execute("grep-leading-colon", {
+			pattern: "needle",
+			path: `:${abs}`,
+		});
+		const output = getText(result);
+
+		expect(output).toContain("needle");
+		expect(output).not.toMatch(/not found/i);
+	});
+
+	it("edit updates a file addressed with a leading colon", async () => {
+		const abs = path.join(tmpDir, "colon-edit.txt");
+		await Bun.write(abs, "needle here\nsecond\n");
+		await Settings.init({ inMemory: true, cwd: tmpDir });
+
+		const result = await new EditTool(createSession()).execute("edit-leading-colon", {
+			path: `:${abs}`,
+			edits: [{ op: "update", diff: "@@\n-needle here\n+replaced" }],
+		});
+
+		expect(result.isError).toBeFalsy();
+		expect(getText(result)).not.toMatch(/not found/i);
+		expect(await Bun.file(abs).text()).toBe("replaced\nsecond\n");
+	});
+});
+
+// Regression: the `omp grep` CLI subcommand resolved its path argument with a
+// bare `path.resolve`, bypassing `expandPath`, so the leading-colon strip from
+// #5529 never reached it — see issue #5624.
+describe("grep CLI subcommand leading-colon path (issue #5624)", () => {
+	let tmpDir: string;
+
+	beforeEach(async () => {
+		tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "grep-cli-colon-"));
+		await initTheme();
+	});
+
+	afterEach(async () => {
+		await removeWithRetries(tmpDir);
+	});
+
+	it("strips a leading colon before an absolute path", async () => {
+		const abs = path.join(tmpDir, "colon-grep-cli.txt");
+		await Bun.write(abs, "needle line A\nneedle line B\n");
+
+		const lines: string[] = [];
+		const logSpy = spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+			lines.push(args.map(String).join(" "));
+		});
+		const errSpy = spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+			lines.push(args.map(String).join(" "));
+		});
+		try {
+			await runGrepCommand({
+				pattern: "needle",
+				path: `:${abs}`,
+				limit: 20,
+				context: 2,
+				mode: GrepOutputMode.Content,
+				gitignore: true,
+			});
+		} finally {
+			logSpy.mockRestore();
+			errSpy.mockRestore();
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 		}
 	});
 });

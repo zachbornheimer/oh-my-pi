@@ -157,11 +157,17 @@ function reportInterceptedShutdown(windows: ReadonlyMap<string, number>): void {
 	const who = [...windows.keys()].join(", ") || "an extension/hook module";
 	if (reportedInterceptedShutdowns.has(who)) return;
 	reportedInterceptedShutdowns.add(who);
+<<<<<<< HEAD
 	process.stderr.write(
 		`[omp] extension loading was still guarded for ${who} at shutdown; exiting through the native exit.\n`,
 	);
 }
 export function exitProcess(code: number, options?: { emitExitEvent: boolean }): never {
+=======
+	process.stderr.write(`[omp] extension loading was still guarded for ${who} at shutdown; exiting through the native exit.\n`);
+}
+export function exitProcess(code: number): never {
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 	logger.flush();
 	const reallyExit = nativeHardExit(typeof process.reallyExit === "function" ? process.reallyExit : undefined);
 	const exit = nativeHardExit(process.exit as HardExitFn);

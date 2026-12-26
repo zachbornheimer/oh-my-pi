@@ -586,8 +586,12 @@ async function bindExtension(
 	const scopedBus = new ScopedEventBus(eventBus);
 	try {
 		const extension = createExtension(extensionPath, imported.resolvedPath);
+<<<<<<< HEAD
 		extension.disposeEventSubscriptions = () => scopedBus.disposeAll();
 		const api = new ConcreteExtensionAPI(extension, runtime, cwd, scopedBus);
+=======
+		const api = new ConcreteExtensionAPI(extension, runtime, cwd, eventBus);
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 		await withHostGuard(() => runExtensionFactory(factory, api, runtime), imported.resolvedPath);
 
 		return { extension, error: null };

@@ -17,7 +17,14 @@ import type { ModelRegistry } from "../../config/model-registry";
 import type { ExecOptions, ExecResult } from "../../exec/exec";
 import type * as PiCodingAgent from "../../index";
 import type { CustomMessagePayload } from "../../session/messages";
+<<<<<<< HEAD
 import type { ReadonlySessionManager } from "../../session/session-manager";
+=======
+import type { ReadonlySessionManager, SessionManager } from "../../session/session-manager";
+import type { BashToolDetails } from "@oh-my-pi/pi-tui/tools/bash";
+import type { FindAnyDetails } from "@oh-my-pi/pi-tui/tools/find";
+import type { ReadToolDetails } from "@oh-my-pi/pi-tui/tools/read";
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 import type {
 	AgentEndEvent,
 	AgentStartEvent,
@@ -281,6 +288,7 @@ type HookToolResult<T extends Shared.ToolResultEvent> = T extends Shared.ToolRes
 	? Omit<T, "isError"> & { isError?: boolean }
 	: never;
 
+<<<<<<< HEAD
 export type BashToolResultEvent = HookToolResult<Shared.BashToolResultEvent>;
 export type CustomToolResultEvent = HookToolResult<Shared.CustomToolResultEvent>;
 export type EditToolResultEvent = HookToolResult<Shared.EditToolResultEvent>;
@@ -289,6 +297,56 @@ export type GrepToolResultEvent = HookToolResult<Shared.GrepToolResultEvent>;
 export type ReadToolResultEvent = HookToolResult<Shared.ReadToolResultEvent>;
 export type WriteToolResultEvent = HookToolResult<Shared.WriteToolResultEvent>;
 export type ToolResultEvent = HookToolResult<Shared.ToolResultEvent>;
+=======
+/** Tool result event for bash tool */
+export interface BashToolResultEvent extends ToolResultEventBase {
+	toolName: "bash";
+	details: BashToolDetails | undefined;
+}
+
+/** Tool result event for read tool */
+export interface ReadToolResultEvent extends ToolResultEventBase {
+	toolName: "read";
+	details: ReadToolDetails | undefined;
+}
+
+/** Tool result event for edit tool */
+export interface EditToolResultEvent extends ToolResultEventBase {
+	toolName: "edit";
+	details: EditToolDetails | undefined;
+}
+
+/** Tool result event for write tool */
+export interface WriteToolResultEvent extends ToolResultEventBase {
+	toolName: "write";
+	details: undefined;
+}
+
+/** Tool result event for the find tool (judged, content and name modes) */
+export interface FindToolResultEvent extends ToolResultEventBase {
+	toolName: "find";
+	details: FindAnyDetails | undefined;
+}
+
+/** Tool result event for custom/unknown tools */
+export interface CustomToolResultEvent extends ToolResultEventBase {
+	toolName: string;
+	details: unknown;
+}
+
+/**
+ * Event data for tool_result event.
+ * Fired after a tool is executed. Hooks can modify the result.
+ * Use toolName to discriminate and get typed details.
+ */
+export type ToolResultEvent =
+	| BashToolResultEvent
+	| ReadToolResultEvent
+	| EditToolResultEvent
+	| WriteToolResultEvent
+	| FindToolResultEvent
+	| CustomToolResultEvent;
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 
 /**
  * Union of all hook event types.

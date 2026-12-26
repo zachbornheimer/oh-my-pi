@@ -34,7 +34,18 @@ function tool(
 	return { name, approval, formatApprovalDetails };
 }
 
+<<<<<<< HEAD
 function bashToolFor(settings: Settings, resolvedShell = "/bin/bash"): BashTool {
+=======
+function createBashTool(settingsOverrides: Record<string, unknown> = {}, resolvedShell = "/bin/bash"): BashTool {
+	const settings = Settings.isolated({
+		"async.enabled": false,
+		"bash.autoBackground.enabled": false,
+		"astGrep.enabled": false,
+		"astEdit.enabled": false,
+		...settingsOverrides,
+	});
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 	spyOn(settings, "getShellConfig").mockReturnValue({
 		shell: resolvedShell,
 		args: ["-c"],

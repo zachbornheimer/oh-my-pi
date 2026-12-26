@@ -75,6 +75,7 @@ function pidTarget(url: InternalUrl): PidTarget | undefined {
 	return { address: { pid, ...(id ? { id } : {}) }, segments, local: pid === process.pid };
 }
 
+<<<<<<< HEAD
 /** One roster line per instance: `- agent://<pid> (<status>): <title>`. */
 function peerLines(peers: MeshPeer[]): string {
 	return peers.map(peer => `- agent://${peer.pid} (${peer.status})${peer.title ? `: ${peer.title}` : ""}`).join("\n");
@@ -88,6 +89,8 @@ function peersByProject(peers: MeshPeer[], own: string | undefined): string {
 		.map(([project, group]) => `## ${project}${project === own ? " (this project)" : ""}\n${peerLines(group)}`)
 		.join("\n\n");
 }
+=======
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**

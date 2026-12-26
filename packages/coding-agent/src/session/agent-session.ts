@@ -807,7 +807,7 @@ const EXPERIMENTAL_CONTEXT_REQUIRED_TOOLS: Record<string, true> = {
 	context_notes: true,
 	new_context: true,
 	read: true,
-	grep: true,
+	find: true,
 };
 
 /** Internal marker for hook messages queued through the agent loop */
@@ -6430,6 +6430,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			async signal => {
 				await Promise.resolve();
 				if (signal.aborted) return;
+				// Auto-continuation is a model attempt: a goal that is out of budget
+				// revokes admission (ZYS-11736).
+				if (this.#goalRefusesAdmission()) {
+					logger.warn("auto-continue refused: goal out of budget", { providerSessionId: this.sessionId });
+					return;
+				}
 				if (this.agent.hasQueuedMessages()) {
 					this.#scheduleAgentContinue({
 						source: "auto-continue-queued-message",
@@ -6925,6 +6931,18 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.#resetSessionStopContinuationState();
 			return false;
 		}
+<<<<<<< HEAD
+=======
+		// A goal that is out of budget revokes admission: no Stop continuation may
+		// start another model attempt for it until the budget is raised (ZYS-11736).
+		if (this.#goalRefusesAdmission()) {
+			logger.warn("session_stop continuation refused: goal out of budget", {
+				providerSessionId: this.sessionId,
+			});
+			this.#resetSessionStopContinuationState();
+			return false;
+		}
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 		// Hard `block` counts toward the same cap as advisory continuation. A hook
 		// that keeps blocking used to restart forever; eight continuations is the limit.
 		if (this.#sessionStopContinuationCount >= SESSION_STOP_CONTINUATION_CAP) {
@@ -9360,6 +9378,16 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 	#assertIdleForSnapshot(action: string): void {
 		if (this.isBusyForSnapshot) throw new SessionBusyError(action);
+	}
+
+	/**
+	 * Whether the active goal refuses another model attempt. The goal runtime owns
+	 * the single admission decision; the session consults it before any automatic
+	 * continuation starts a new model attempt (ZYS-11736 / ZYS-11434).
+	 */
+	#goalRefusesAdmission(): boolean {
+		if (this.#goalModeState?.enabled !== true) return false;
+		return !this.#goalRuntime.resolveAdmission().admit;
 	}
 
 	get goalRuntime(): GoalRuntime {

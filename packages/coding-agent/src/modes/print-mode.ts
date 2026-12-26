@@ -31,7 +31,10 @@ import {
 	writeStderrLineFlushed,
 } from "./persistence-failure";
 import { initializeExtensions } from "./runtime-init";
+<<<<<<< HEAD
 import { submitCliPrompt } from "./skill-command";
+=======
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 import {
 	correctionPrompt,
 	OUTPUT_SCHEMA_MAX_CORRECTIONS,
@@ -215,7 +218,10 @@ async function runPrintModeCore(
 		messages = [],
 		initialMessage,
 		initialImages,
+<<<<<<< HEAD
 		initialCommandStart,
+=======
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 		printThoughts,
 		planYolo = false,
 		outputSchema,
@@ -583,7 +589,13 @@ async function runPrintModeCore(
 		admittedAgentTurn = true;
 		costCapRefusalBeforeTurn = session.costCapRefusal;
 		const framed = outputSchema ? `${text}\n\n${outputContractPrompt(outputSchema)}` : text;
+<<<<<<< HEAD
 		await logger.time("print:prompt", () => submitCliPrompt(cliPromptHost, framed, { images, commandStart }));
+=======
+		await logger.time("print:prompt", () =>
+			images !== undefined ? session.prompt(framed, { images }) : session.prompt(framed),
+		);
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 	};
 
 	// Inputs run in order. The merged stdin/@file message is never dispatched
@@ -674,9 +686,12 @@ async function runPrintModeCore(
 		structured = resolveStructuredOutput(assistantMsg, outputSchema);
 		if (!structured.ok && structured.retryable && !signalTeardownActive()) {
 			await session.setActiveToolsByName([]);
+<<<<<<< HEAD
 			// Runtime special tools can remain presented even with no selected tools.
 			// Corrections are deliberately tool-less, including those host-owned tools.
 			session.agent.setTools([]);
+=======
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 			for (
 				let attempt = 0;
 				attempt < OUTPUT_SCHEMA_MAX_CORRECTIONS && !structured.ok && structured.retryable;
@@ -812,7 +827,10 @@ async function runPrintModeCore(
 	) {
 		return 1;
 	}
+<<<<<<< HEAD
 	// Required work a stop hook still holds is not a completed run.
 	if (pendingObligations.length > 0) return PRINT_MODE_PENDING_OBLIGATIONS_EXIT_CODE;
+=======
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 	return costCapped ? PRINT_MODE_COST_CAP_EXIT_CODE : 0;
 }

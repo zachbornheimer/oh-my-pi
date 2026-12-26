@@ -10,12 +10,32 @@ import { SessionMaintenance } from "../src/session/session-maintenance";
 import { SessionManager } from "../src/session/session-manager";
 import { ContextNotesTool, GrepTool, NewContextTool, ReadTool, type ToolSession } from "../src/tools";
 import {
+<<<<<<< HEAD
 	assistantMessage,
 	compactionResult,
 	inlineExtensionRunner,
 	useSessionHarness,
 	userMessage,
 } from "./helpers/agent-session-8";
+=======
+	type AsyncResultEntry,
+	buildAsyncResultBatchMessage,
+} from "@oh-my-pi/pi-coding-agent/session/async-job-delivery";
+import { SessionMaintenance } from "@oh-my-pi/pi-coding-agent/session/session-maintenance";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { convertToLlm, USER_INTERRUPT_LABEL } from "@oh-my-pi/pi-coding-agent/session/messages";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import {
+	ContextNotesTool,
+	FindTool,
+	NewContextTool,
+	ReadTool,
+	type Tool,
+	type ToolSession,
+} from "@oh-my-pi/pi-coding-agent/tools";
+import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
+import { TempDir, withTimeout } from "@oh-my-pi/pi-utils";
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 
 async function cancellationFrom(promise: Promise<unknown>): Promise<CompactionCancelledError> {
 	try {
@@ -62,11 +82,49 @@ describe.each([false, true])("AgentSession compaction cancellation source (exper
 			getSessionFile: () => null,
 			getSessionSpawns: () => null,
 		};
+<<<<<<< HEAD
 		// Context rollover needs the experiment's full tool set.
 		const toolClasses = experimental ? [ReadTool, GrepTool, ContextNotesTool, NewContextTool] : [];
 		const tools = toolClasses.map(ToolClass => new ToolClass(toolSession));
 		const { session, mock } = harness.create({
 			mock: { responses: [{ content: ["result acknowledged"] }] },
+=======
+		const tools: Tool[] = experimental
+			? [
+					new ReadTool(toolSession),
+					new FindTool(toolSession),
+					new ContextNotesTool(toolSession),
+					new NewContextTool(toolSession),
+				]
+			: [];
+		const agent = new Agent({
+			initialState: { model, systemPrompt: ["Test"], tools, messages: [] },
+			convertToLlm,
+		});
+
+		sessionManager.appendMessage({ role: "user", content: "first turn", timestamp: Date.now() });
+		sessionManager.appendMessage({
+			role: "assistant",
+			content: [{ type: "text", text: "first answer" }],
+			api: "anthropic-messages",
+			provider: "anthropic",
+			model: model.id,
+			stopReason: "stop",
+			usage: {
+				input: 1_000,
+				output: 100,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: 1_100,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+			},
+			timestamp: Date.now(),
+		});
+		sessionManager.appendMessage({ role: "user", content: "second turn", timestamp: Date.now() });
+
+		return new AgentSession({
+			agent,
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 			sessionManager,
 			settings,
 			tools,

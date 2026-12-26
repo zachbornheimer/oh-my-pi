@@ -12,6 +12,8 @@ import {
 	GeminiHeaderRunDetector,
 	isReasoningSummaryHeader,
 	loopGuardLevel,
+	ONE_WORD_THOUGHT_RUN,
+	OneWordThoughtDetector,
 	THINKING_LOOP_ERROR_MARKER,
 	ThinkingLoopDetector,
 	withThinkingLoopGuard,
@@ -809,6 +811,222 @@ describe("thinking-loop error accounting", () => {
 	});
 });
 
+<<<<<<< HEAD
+=======
+describe("withThinkingLoopGuard (thinking after toolcall)", () => {
+	test("trips on a thinking loop that continues after toolcall_start", async () => {
+		const model = {
+			api: "openai-responses",
+			provider: "xai-oauth",
+			id: "grok-4.6",
+			identity: classifyModel("xai-oauth", "grok-4.6"),
+		} as unknown as Model<Api>;
+		const partial = { role: "assistant", content: [] } as unknown as AssistantMessage;
+
+		const guarded = withThinkingLoopGuard(model, undefined, () => {
+			const inner = new AssistantMessageEventStream();
+			const events: AssistantMessageEvent[] = [
+				{ type: "start", partial },
+				{ type: "thinking_start", contentIndex: 0, partial },
+				{ type: "thinking_delta", contentIndex: 0, delta: "I'll search the cargo gate next.\n\n", partial },
+				{ type: "toolcall_start", contentIndex: 1, partial },
+				{ type: "thinking_delta", contentIndex: 0, delta: nearDuplicateLoop(12), partial },
+				{ type: "thinking_end", contentIndex: 0, content: "", partial },
+				{ type: "done", reason: "stop", message: partial },
+			];
+			for (const event of events) inner.push(event);
+			inner.end({ ...partial, stopReason: "stop" });
+			return inner;
+		});
+
+		const result = await guarded.result();
+		expect(result.stopReason).toBe("error");
+		expect(result.content).toEqual([]);
+		expect(result.errorMessage).toContain(THINKING_LOOP_ERROR_MARKER);
+		expect(AIError.is(result.errorId, AIError.Flag.ThinkingLoop)).toBe(true);
+	});
+
+	test("re-arms thinking after thinking_end when more reasoning arrives after a tool call", async () => {
+		const model = {
+			api: "openai-responses",
+			provider: "xai-oauth",
+			id: "grok-4.6",
+			identity: classifyModel("xai-oauth", "grok-4.6"),
+		} as unknown as Model<Api>;
+		const partial = { role: "assistant", content: [] } as unknown as AssistantMessage;
+
+		const guarded = withThinkingLoopGuard(model, undefined, () => {
+			const inner = new AssistantMessageEventStream();
+			const events: AssistantMessageEvent[] = [
+				{ type: "start", partial },
+				{ type: "thinking_start", contentIndex: 0, partial },
+				{ type: "thinking_delta", contentIndex: 0, delta: "I'll read the thumper cargo function.\n\n", partial },
+				{ type: "thinking_end", contentIndex: 0, content: "", partial },
+				{ type: "toolcall_start", contentIndex: 1, partial },
+				{ type: "thinking_start", contentIndex: 2, partial },
+				{ type: "thinking_delta", contentIndex: 2, delta: nearDuplicateLoop(12), partial },
+				{ type: "thinking_end", contentIndex: 2, content: "", partial },
+				{ type: "done", reason: "stop", message: partial },
+			];
+			for (const event of events) inner.push(event);
+			inner.end({ ...partial, stopReason: "stop" });
+			return inner;
+		});
+
+		const result = await guarded.result();
+		expect(result.stopReason).toBe("error");
+		expect(result.content).toEqual([]);
+		expect(result.errorMessage).toContain(THINKING_LOOP_ERROR_MARKER);
+	});
+
+	test("does not re-arm thinking after visible answer text even if a tool call already started", async () => {
+		const model = {
+			api: "openai-responses",
+			provider: "xai-oauth",
+			id: "grok-4.6",
+			identity: classifyModel("xai-oauth", "grok-4.6"),
+		} as unknown as Model<Api>;
+		const partial = { role: "assistant", content: [] } as unknown as AssistantMessage;
+
+		const guarded = withThinkingLoopGuard(model, undefined, () => {
+			const inner = new AssistantMessageEventStream();
+			const events: AssistantMessageEvent[] = [
+				{ type: "start", partial },
+				{ type: "toolcall_start", contentIndex: 0, partial },
+				{ type: "text_start", contentIndex: 1, partial },
+				{ type: "text_delta", contentIndex: 1, delta: "Here is the final answer.", partial },
+				{ type: "thinking_start", contentIndex: 2, partial },
+				{ type: "thinking_delta", contentIndex: 2, delta: nearDuplicateLoop(12), partial },
+				{ type: "thinking_end", contentIndex: 2, content: "", partial },
+				{ type: "done", reason: "stop", message: { ...partial, stopReason: "stop" } },
+			];
+			for (const event of events) inner.push(event);
+			inner.end({ ...partial, stopReason: "stop" });
+			return inner;
+		});
+
+		const result = await guarded.result();
+		expect(result.stopReason).toBe("stop");
+	});
+
+	test("does not latch thinking off on text_start before any visible answer text", async () => {
+		const model = {
+			api: "openai-responses",
+			provider: "xai-oauth",
+			id: "grok-4.6",
+			identity: classifyModel("xai-oauth", "grok-4.6"),
+		} as unknown as Model<Api>;
+		const partial = { role: "assistant", content: [] } as unknown as AssistantMessage;
+
+		const guarded = withThinkingLoopGuard(model, undefined, () => {
+			const inner = new AssistantMessageEventStream();
+			const events: AssistantMessageEvent[] = [
+				{ type: "start", partial },
+				{ type: "toolcall_start", contentIndex: 0, partial },
+				{ type: "text_start", contentIndex: 1, partial },
+				{ type: "thinking_start", contentIndex: 2, partial },
+				{ type: "thinking_delta", contentIndex: 2, delta: nearDuplicateLoop(12), partial },
+				{ type: "thinking_end", contentIndex: 2, content: "", partial },
+				{ type: "done", reason: "stop", message: { ...partial, stopReason: "stop" } },
+			];
+			for (const event of events) inner.push(event);
+			inner.end({ ...partial, stopReason: "stop" });
+			return inner;
+		});
+
+		const result = await guarded.result();
+		expect(result.stopReason).toBe("error");
+		expect(result.content).toEqual([]);
+		expect(result.errorMessage).toContain(THINKING_LOOP_ERROR_MARKER);
+		expect(AIError.is(result.errorId, AIError.Flag.ThinkingLoop)).toBe(true);
+	});
+});
+
+/** A degenerate one-word-thought runaway: reasoning collapses into isolated
+ *  single-word lines. Distinct words (no exact cycle) so the detector is
+ *  exercised alone, not via the verbatim-cycle path. */
+function oneWordThoughtRun(lines: number): string {
+	const words = ["Go.", "Emit.", "Writing.", "OK.", "Final.", "Ship.", "Done.", "Now.", "Yes.", "Move."];
+	return `${Array.from({ length: lines }, (_, i) => words[i % words.length]).join("\n")}\n`;
+}
+
+/** Stream `text` through a fresh one-word detector in small chunks. */
+function feedOneWord(text: string, step = 7): string | null {
+	const detector = new OneWordThoughtDetector();
+	let detail: string | null = null;
+	for (let i = 0; i < text.length && !detail; i += step) detail = detector.push(text.slice(i, i + step));
+	return detail;
+}
+
+describe("OneWordThoughtDetector", () => {
+	test("trips on the observed one-word-thought runaway", () => {
+		expect(feedOneWord(oneWordThoughtRun(8))).toContain("one-word thoughts");
+	});
+
+	test("trips on blank-line-separated one-word paragraphs", () => {
+		expect(feedOneWord("Go.\n\nEmit.\n\nWriting.\n\nOK.\n\nFinal.\n")).toContain("one-word thoughts");
+	});
+
+	test("trips on a repeated single word", () => {
+		expect(feedOneWord("Checking\n".repeat(6))).toContain("one-word thoughts");
+	});
+
+	test("trips across delta boundaries mid-word", () => {
+		expect(feedOneWord(oneWordThoughtRun(6), 1)).toContain("one-word thoughts");
+	});
+
+	test("stays silent below the run threshold", () => {
+		expect(feedOneWord(oneWordThoughtRun(ONE_WORD_THOUGHT_RUN - 1))).toBeNull();
+	});
+
+	test("stays silent for distinct prose", () => {
+		expect(feedOneWord(distinctReasoning())).toBeNull();
+	});
+
+	test("skips fenced code blocks whose lines are one word each", () => {
+		expect(feedOneWord("```sh\nif\nfi\ndone\nesac\n```\n")).toBeNull();
+	});
+
+	test("ignores bullets, markup, tables and short fragments", () => {
+		const noisy = ["- Go.", "* Emit.", "1. Writing.", "<tag>", "| x | y |", "I.", "A.", "ok:"].join("\n");
+		expect(feedOneWord(`${noisy}\n${noisy}\n${noisy}\n`)).toBeNull();
+	});
+
+	test("a prose line breaks the run", () => {
+		const text = `${oneWordThoughtRun(4)}Here is a real sentence with several words.\n${oneWordThoughtRun(4)}`;
+		expect(feedOneWord(text)).toBeNull();
+	});
+
+	test("reset() re-arms after a hit", () => {
+		const detector = new OneWordThoughtDetector();
+		expect(detector.push(oneWordThoughtRun(6))).not.toBeNull();
+		detector.reset();
+		expect(detector.push(oneWordThoughtRun(6))).not.toBeNull();
+	});
+});
+
+describe("one-word-thought guard (stream wrapper)", () => {
+	test("terminates a one-word-thought loop with a retryable empty-content error", async () => {
+		registerMockApi();
+		try {
+			const mock = createMockModel({ provider: "openrouter", id: "google/gemini-3.5-flash" });
+			mock.push({ content: [{ type: "thinking", thinking: oneWordThoughtRun(8) }] });
+
+			const result = await stream(mock.model, context()).result();
+
+			expect(result.stopReason).toBe("error");
+			expect(result.content).toEqual([]);
+			expect(result.errorMessage).toContain(THINKING_LOOP_ERROR_MARKER);
+			expect(AIError.is(result.errorId, AIError.Flag.ThinkingLoop)).toBe(true);
+			expect(result.errorMessage).toContain("stream stall");
+			expect(isRetryableError(new Error(result.errorMessage))).toBe(true);
+		} finally {
+			clearCustomApis();
+		}
+	});
+});
+
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 describe("loopGuardLevel", () => {
 	const level = (provider: string, id: string, loopGuard?: { enabled: boolean }) =>
 		loopGuardLevel(createMockModel({ provider, id }).model, loopGuard ? { loopGuard } : undefined);

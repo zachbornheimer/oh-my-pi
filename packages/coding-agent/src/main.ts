@@ -37,12 +37,18 @@ import { applyExtensionFlags, type ExtensionFlagSink } from "./cli/extension-fla
 import type * as FileProcessor from "./cli/file-processor";
 import { buildInitialMessage } from "./cli/initial-message";
 import { loadOutputSchema } from "./modes/output-schema";
+<<<<<<< HEAD
 import { KeybindingsManager } from "./config/keybindings/keybindings";
 import { formatKeyHint } from "./ui/keys/hints";
 import type { SessionPickerOptions } from "./modes/view-model/apps/session-picker";
 import type * as BuildService from "./cli/build-service";
 import type * as AutoUpdate from "./cli/auto-update";
 import type * as UpdateCli from "./cli/update-cli";
+=======
+import { formatKeyHint, KeybindingsManager } from "@oh-my-pi/pi-tui/app-keybindings";
+import type { SessionPickerOptions } from "@oh-my-pi/pi-tui/apps/session-picker";
+import { fetchBuild } from "./cli/build-service";
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 import { applyStartupCwd } from "./cli/startup-cwd";
 import { currentForkBuild, fetchLatestForkReleaseTag, isNewerRelease, staleBuildWarning } from "./cli/fork-release";
 import { isSourceCheckout, managedInstallName } from "./cli/managed-install";
@@ -2683,6 +2689,7 @@ export async function runRootCommand(
 					subagentEventBus,
 					initialMessage,
 					initialImages,
+<<<<<<< HEAD
 					initialCommandStart,
 					parsedArgs.join,
 					startDeferredStartupWork,
@@ -2698,6 +2705,20 @@ export async function runRootCommand(
 				);
 			} finally {
 				startupLease?.dispose();
+=======
+					printThoughts: initialArgs.printThoughts,
+					planYolo: parsedArgs.planYolo,
+					outputSchema,
+					mcpManager,
+					deadline: sessionOptions.deadline,
+				});
+				if ($env.PI_TIMING) {
+					logger.printTimings();
+				}
+				await disposeSessionQuietly(session);
+				stopThemeWatcher();
+				await postmortem.quit(exitCode);
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 			}
 		} else {
 			stopStartupWatchdog();

@@ -19,9 +19,15 @@ import { RACY_STAMP_WINDOW_MS } from "@oh-my-pi/pi-coding-agent/tools/racy-stamp
 import * as toolTimeouts from "@oh-my-pi/pi-coding-agent/tools/tool-timeouts";
 import { WriteTool } from "@oh-my-pi/pi-coding-agent/tools/write";
 import { $which, removeSyncWithRetries, Snowflake, spillFileName, spillUrl } from "@oh-my-pi/pi-utils";
+<<<<<<< HEAD
 import { encodeArchive, openArchive, readArchiveEntries, writeArchive } from "@oh-my-pi/pi-utils/ar";
 import { GlobTool } from "../src/tools/glob";
 import { DEFAULT_FILE_LIMIT, GrepTool, MULTI_FILE_PER_FILE_MATCHES } from "../src/tools/grep";
+=======
+import { openArchive, readArchiveEntries } from "@oh-my-pi/pi-utils/ar";
+import { DEFAULT_FILE_LIMIT, MULTI_FILE_PER_FILE_MATCHES } from "../src/tools/jfind/content-search";
+import { FindTool } from "../src/tools/jfind";
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 
 import { cfgEditFuzzyMatch, cfgEditFuzzyThreshold } from "@oh-my-pi/pi-coding-agent/edit/settings";
 import { cfgReadDefaultLimit } from "@oh-my-pi/pi-coding-agent/tools/settings";
@@ -211,8 +217,8 @@ describe("Coding Agent Tools", () => {
 	let writeTool: WriteTool;
 	let editTool: EditTool;
 	let bashTool: BashTool;
-	let searchTool: GrepTool;
-	let findTool: GlobTool;
+	let searchTool: AgentTool<any, any, any>;
+	let findTool: AgentTool<any, any, any>;
 	let originalEditVariant: string | undefined;
 	const closers: Array<() => Promise<unknown>> = [];
 
@@ -285,8 +291,8 @@ describe("Coding Agent Tools", () => {
 		writeTool = wrapToolWithMetaNotice(new WriteTool(session));
 		editTool = wrapToolWithMetaNotice(new EditTool(session));
 		bashTool = wrapToolWithMetaNotice(new BashTool(session));
-		searchTool = wrapToolWithMetaNotice(new GrepTool(session));
-		findTool = wrapToolWithMetaNotice(new GlobTool(session));
+		searchTool = wrapToolWithMetaNotice(new FindTool(session));
+		findTool = wrapToolWithMetaNotice(new FindTool(session));
 	});
 
 	afterEach(async () => {
@@ -1311,8 +1317,65 @@ describe("Coding Agent Tools", () => {
 			put("allow-empty.txt", "empty means empty\n");
 			expect(getTextOutput(await run([], "cat allow-empty.txt", ["read"]))).toContain("empty means empty");
 
+<<<<<<< HEAD
 			const custom = { pattern: "^\\s*customcmd\\s+", tool: "grep", message: "Use the `grep` tool for customcmd." };
 			await expect(run([custom], "customcmd foo", ["grep"])).rejects.toThrow(/Use the `grep` tool for customcmd\./);
+=======
+		it("should allow an explicit empty interceptor pattern list", async () => {
+			const allowedFile = path.join(testDir, "allow-empty.txt");
+			fs.writeFileSync(allowedFile, "empty means empty\n");
+
+			const interceptedBashTool = wrapToolWithMetaNotice(
+				new BashTool(
+					createTestToolSession(
+						testDir,
+						Settings.isolated({
+							"bashInterceptor.enabled": true,
+							"bashInterceptor.patterns": [],
+						}),
+					),
+				),
+			);
+
+			const result = await interceptedBashTool.execute(
+				"test-call-8-intercept-empty",
+				{ command: `cat ${shellEscape(allowedFile)}` },
+				undefined,
+				undefined,
+				createTestToolContext(["read"]),
+			);
+
+			expect(getTextOutput(result)).toContain("empty means empty");
+		});
+
+		it("should honor custom bash interceptor patterns", async () => {
+			const interceptedBashTool = wrapToolWithMetaNotice(
+				new BashTool(
+					createTestToolSession(
+						testDir,
+						Settings.isolated({
+							"bashInterceptor.enabled": true,
+							"bashInterceptor.patterns": [
+								{
+									pattern: "^\\s*customcmd\\s+",
+									tool: "find",
+									message: "Use the `find` tool for customcmd.",
+								},
+							],
+						}),
+					),
+				),
+			);
+			await expect(
+				interceptedBashTool.execute(
+					"test-call-8-intercept-custom",
+					{ command: "customcmd foo" },
+					undefined,
+					undefined,
+					createTestToolContext(["find"]),
+				),
+			).rejects.toThrow(/Use the `find` tool for customcmd\./);
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 		});
 
 		it("should resolve local:// destination paths for mv commands", async () => {
@@ -1594,6 +1657,7 @@ describe("Coding Agent Tools", () => {
 				return getTextOutput(await tool.execute("grep", { pattern: "match", path: testFile }));
 			};
 
+<<<<<<< HEAD
 			const withContext = await grep(1);
 			expect(withContext).not.toContain("# context.txt");
 			expect(withContext).toMatch(/ 1\|before/);
@@ -1601,6 +1665,67 @@ describe("Coding Agent Tools", () => {
 			expect(withContext).toMatch(/ 3\|after/);
 			expect(withContext).toMatch(/\*5\|match two/);
 			expect(await grep(0)).toMatch(/\*2\|match one\n\.\.\.\n\*5\|match two/);
+=======
+			const contextSettings = Settings.isolated({ "grep.contextBefore": 1, "grep.contextAfter": 1 });
+			const contextSearchTool = wrapToolWithMetaNotice(
+				new FindTool(createTestToolSession(testDir, contextSettings)),
+			);
+			const result = await contextSearchTool.execute("test-call-12", {
+				pattern: "match",
+				path: testFile,
+			});
+
+			const output = getTextOutput(result);
+			expect(output).not.toContain("# context.txt");
+			expect(output).toMatch(/ 1\|before/);
+			expect(output).toMatch(/\*2\|match one/);
+			expect(output).toMatch(/ 3\|after/);
+			expect(output).toMatch(/\*5\|match two/);
+		});
+
+		it("inserts a gap separator between non-contiguous match blocks", async () => {
+			const testFile = path.join(testDir, "gaps.txt");
+			const lines = Array.from({ length: 10 }, (_, idx) => (idx === 0 || idx === 5 ? "match" : `filler ${idx}`));
+			fs.writeFileSync(testFile, lines.join("\n"));
+
+			const noContextSettings = Settings.isolated({ "grep.contextBefore": 0, "grep.contextAfter": 0 });
+			const noContextSearchTool = wrapToolWithMetaNotice(
+				new FindTool(createTestToolSession(testDir, noContextSettings)),
+			);
+			const result = await noContextSearchTool.execute("test-call-12-gap", {
+				pattern: "match",
+				path: testFile,
+			});
+
+			const output = getTextOutput(result);
+			expect(output).toMatch(/\*1\|match\n\.\.\.\n\*6\|match/);
+		});
+
+		it("should paginate files via the skip parameter", async () => {
+			const skipDir = path.join(testDir, "skip-dir");
+			fs.mkdirSync(skipDir, { recursive: true });
+			for (let i = 1; i <= 4; i++) {
+				fs.writeFileSync(path.join(skipDir, `file-${i}.txt`), `needle ${i}`);
+			}
+
+			const first = await searchTool.execute("test-call-12-skip-first", {
+				pattern: "needle",
+				path: skipDir,
+			});
+			expect(first.details?.fileCount).toBe(4);
+
+			const second = await searchTool.execute("test-call-12-skip-page", {
+				pattern: "needle",
+				path: skipDir,
+				skip: 2,
+			});
+			const secondOutput = getTextOutput(second);
+			expect(second.details?.fileCount).toBe(2);
+			expect(secondOutput).not.toContain("# file-1.txt");
+			expect(secondOutput).not.toContain("# file-2.txt");
+			expect(secondOutput).toContain("# file-3.txt");
+			expect(secondOutput).toContain("# file-4.txt");
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 		});
 
 		it("respects the case parameter (case-sensitive by default, case-insensitive if false)", async () => {
@@ -1686,7 +1811,35 @@ describe("Coding Agent Tools", () => {
 			expect(getTextOutput(next)).toContain(`# f-${totalFiles}.txt`);
 		});
 
+<<<<<<< HEAD
 		it("caps matches per file in multi-file scopes but not for a single-file scope", async () => {
+=======
+		it("should cap matches per file in multi-file scopes", async () => {
+			const concDir = path.join(testDir, "concentration-dir");
+			fs.mkdirSync(concDir, { recursive: true });
+			const hotMatches = MULTI_FILE_PER_FILE_MATCHES + 30;
+			fs.writeFileSync(
+				path.join(concDir, "hot.txt"),
+				Array.from({ length: hotMatches }, (_, i) => `needle ${i + 1}`).join("\n"),
+			);
+			fs.writeFileSync(path.join(concDir, "cool.txt"), "needle cool");
+
+			const result = await searchTool.execute("test-call-14-per-file-cap", {
+				pattern: "needle",
+				path: concDir,
+			});
+
+			const hotCount =
+				(result.details?.fileMatches as Array<{ path: string; count: number }> | undefined)?.find(entry =>
+					entry.path.endsWith("hot.txt"),
+				)?.count ?? 0;
+			expect(hotCount).toBe(MULTI_FILE_PER_FILE_MATCHES);
+			expect(result.details?.perFileLimitReached).toBe(MULTI_FILE_PER_FILE_MATCHES);
+		});
+
+		it("should let a single-file scope exceed the multi-file per-file cap", async () => {
+			const single = path.join(testDir, "single-file.txt");
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 			const count = MULTI_FILE_PER_FILE_MATCHES + 30;
 			const hot = put(
 				"hot.txt",

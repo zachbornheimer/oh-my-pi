@@ -88,6 +88,7 @@ import { resolveArtifactSpillThreshold, resolveInlineByteCapBudget, resolveOutpu
 import {
 	expandPath,
 	formatPathRelativeToCwd,
+	missingPathRecovery,
 	probeLiteralPathExists,
 	resolveReadPath,
 	specialFileKind,
@@ -2284,6 +2285,7 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails> {
 				if (!recoveredApprovedPlan && !suffixResolution) {
 					const delimitedResult = await this.#tryReadDelimitedPaths(readPath, signal, toolContext);
 					if (delimitedResult) return delimitedResult;
+<<<<<<< HEAD
 					const pair = /^(.*):(\d+):(\d+)$/.exec(localReadPath);
 					if (
 						pair &&
@@ -2297,6 +2299,11 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails> {
 						);
 					}
 					throw new ToolError(missingReadPathError(readPath, localReadPath));
+=======
+					const recovery = await missingPathRecovery(localReadPath, this.session.cwd, signal);
+					const missing = missingReadPathError(readPath, localReadPath);
+					throw new ToolError(recovery ? `${missing} ${recovery}` : missing);
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 				}
 			} else {
 				throw error;

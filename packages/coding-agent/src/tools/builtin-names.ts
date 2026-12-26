@@ -10,7 +10,10 @@ export const BUILTIN_TOOL_NAMES = [
 	"debug",
 	"eval",
 	"github",
+<<<<<<< HEAD
 	"gitlab",
+=======
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 	"find",
 	"lsp",
 	"checkpoint",
@@ -45,7 +48,11 @@ export const BUILTIN_TOOL_HELP: Record<BuiltinToolName, BuiltinToolHelp> = {
 	write: { summary: "Create or overwrite files", defaultState: "on" },
 	bash: { summary: "Execute shell commands", defaultState: "on" },
 	find: {
+<<<<<<< HEAD
 		summary: "Search files by content regex, name/glob, or judged description",
+=======
+		summary: "Search files by regex, by name or glob, or (with a judge model) by description",
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 		defaultState: "on",
 	},
 	eval: { summary: "Run Python/JS cells with browser, computer, and binary-analysis helpers", defaultState: "on" },
@@ -77,7 +84,19 @@ export const HIDDEN_TOOL_NAMES = ["yield", "goal", "think"] as const;
 
 export type HiddenToolName = (typeof HIDDEN_TOOL_NAMES)[number];
 
+<<<<<<< HEAD
 const CANONICAL_TOOL_NAMES: ReadonlySet<string> = new Set([...BUILTIN_TOOL_NAMES, ...HIDDEN_TOOL_NAMES]);
+=======
+/** Retired tool names that now resolve to `find`: `grep` (content mode) and `glob` (names mode) were folded into it. */
+const LEGACY_BUILTIN_TOOL_NAME_ALIASES: ReadonlyMap<string, BuiltinToolName> = new Map([
+	["search", "find"],
+	["grep", "find"],
+	["glob", "find"],
+]);
+const CANONICAL_TOOL_NAMES: Record<string, true> = Object.fromEntries(
+	[...BUILTIN_TOOL_NAMES, ...HIDDEN_TOOL_NAMES].map(name => [name, true]),
+);
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 
 /** Canonicalize built-in IDs and legacy aliases. Leave plugin names unchanged. */
 export function normalizeToolName(name: string): string {

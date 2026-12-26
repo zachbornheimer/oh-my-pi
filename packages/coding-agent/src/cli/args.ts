@@ -35,8 +35,19 @@ export interface Args extends TableFlagFields {
 	maxCost?: number;
 	thinking?: ConfiguredThinkingLevel;
 	serviceTier?: ServiceTierOpenAISettingValue;
+<<<<<<< HEAD
 	/** Print mode: path to the JSON Schema file the final answer must satisfy. */
 	outputSchema?: string;
+=======
+	hideThinking?: boolean;
+	advisor?: boolean;
+	/** Print mode: wake the session with background-job results before exiting (`async.printWake`). */
+	waitAsync?: boolean;
+	/** Print mode: path to a JSON Schema file the final answer must satisfy (`--output-schema`). */
+	outputSchema?: string;
+	externalThinking?: boolean;
+	continue?: boolean;
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 	resume?: string | true;
 	/** Set by startup when a `--resume <text>` names no session: the picker opens with this text in its search. */
 	resumeQuery?: string;

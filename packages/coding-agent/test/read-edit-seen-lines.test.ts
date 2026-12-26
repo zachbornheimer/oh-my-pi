@@ -7,7 +7,7 @@ import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { EditTool } from "@oh-my-pi/pi-coding-agent/edit";
 import { getEditStore } from "@oh-my-pi/pi-coding-agent/edit/store";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
-import { GrepTool } from "@oh-my-pi/pi-coding-agent/tools/grep";
+import { ContentSearch } from "@oh-my-pi/pi-coding-agent/tools/jfind/content-search";
 import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
 import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES } from "@oh-my-pi/pi-coding-agent/tools/streaming-output";
 import { generateFileMentionMessages } from "@oh-my-pi/pi-coding-agent/utils/file-mentions";
@@ -96,6 +96,7 @@ describe("grep → edit seen-line guard", () => {
 		expect(await Bun.file(file).text()).toBe(CONF.replace("port):", "port=5432):"));
 	});
 
+<<<<<<< HEAD
 	it("keeps continuation rows outside the selected line range hidden and unseen", async () => {
 		const file = await write("conf.py", CONF);
 		// The match starts on line 3 but continues onto line 4, which the selector excludes.
@@ -104,15 +105,41 @@ describe("grep → edit seen-line guard", () => {
 		expect(output).not.toContain("port):");
 		expect(await put(headerOf(output), 4, "            port=5432):")).toContain(NEVER_DISPLAYED);
 		expect(await Bun.file(file).text()).toBe(CONF);
+=======
+		const grep = textOutput(
+			await new ContentSearch(session, { contextBefore: 0, contextAfter: 1 }).execute("grep", {
+				pattern: "def connect\\(host,\\n\\s+port\\)",
+				path: "conf.py",
+			}),
+		);
+		expect(grep).toContain("*3:def connect(host,\n 4:            port):\n 5:    return (host, port)");
+
+		await new EditTool(session, "hashline").execute("edit", {
+			input: `${grep.split("\n")[0]}\nPUT 4.=4:\n+            port=5432):\n`,
+		});
+
+		expect(await Bun.file(file).text()).toBe(
+			"import os\n\ndef connect(host,\n            port=5432):\n    return (host, port)\n",
+		);
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 	});
 
 	it("keeps the cut last row of a cross-line match wider than the column cap unseen", async () => {
 		// About 850 bytes across 14 lines: past the 512-byte column cap, so grep shows a window ending mid-line.
 		const lines = ["head", ...Array.from({ length: 12 }, (_, i) => `    x${i} = ${"y".repeat(60)}`), "end"];
 		const source = `${lines.join("\n")}\n`;
+<<<<<<< HEAD
 		const file = await write("block.txt", source);
 		const output = await grep("head\\n(.*\\n)*end", "block.txt");
 		const rows = numberedRows(output);
+=======
+		await Bun.write(file, source);
+
+		const grep = textOutput(
+			await new ContentSearch(session).execute("grep", { pattern: "head\\n(.*\\n)*end", path: "block.txt" }),
+		);
+		const rows = grep.split("\n").filter(row => /^[ *]\d+:/.test(row));
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 		expect(rows[0]).toBe("*1:head [col 1]");
 		expect(rows.at(-1)).toEndWith("...");
 		const cutLine = rowLine(rows.at(-1));
@@ -126,6 +153,32 @@ describe("grep → edit seen-line guard", () => {
 		expect(await Bun.file(file).text()).toBe(`${lines.join("\n")}\n`);
 	});
 
+<<<<<<< HEAD
+=======
+	it("keeps continuation rows outside the selected line range hidden and unseen", async () => {
+		const session = createSession(cwd);
+		const file = path.join(cwd, "conf.py");
+		const source = "import os\n\ndef connect(host,\n            port):\n    return (host, port)\n";
+		await Bun.write(file, source);
+
+		// The match starts on line 3 but continues onto line 4, which the selector excludes.
+		const grep = textOutput(
+			await new ContentSearch(session).execute("grep", {
+				pattern: "def connect\\(host,\\n\\s+port\\)",
+				path: "conf.py:3-3",
+			}),
+		);
+		expect(grep).toContain("*3:def connect(host,");
+		expect(grep).not.toContain("port):");
+
+		const rejected = await new EditTool(session, "hashline").execute("edit", {
+			input: `${grep.split("\n")[0]}\nPUT 4.=4:\n+            port=5432):\n`,
+		});
+		expect(textOutput(rejected)).toContain("never displayed");
+		expect(await Bun.file(file).text()).toBe(source);
+	});
+
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 	it("keeps rows the output byte cap drops unseen", async () => {
 		// 200 two-line matches of ~380 bytes, kept apart by `--` so native grep reports them separately: past the
 		// 50 KiB output cap, so grep drops the tail.
@@ -135,9 +188,19 @@ describe("grep → edit seen-line guard", () => {
 			"--",
 		]).flat();
 		const source = `${lines.join("\n")}\n`;
+<<<<<<< HEAD
 		const file = await write("pairs.txt", source);
 		const output = await grep("a\\d+ = x+\\n  b\\d+", "pairs.txt");
 		const lastShown = rowLine(numberedRows(output).at(-1));
+=======
+		await Bun.write(file, source);
+
+		const grep = textOutput(
+			await new ContentSearch(session).execute("grep", { pattern: "a\\d+ = x+\\n  b\\d+", path: "pairs.txt" }),
+		);
+		const rows = grep.split("\n").filter(row => /^[ *]\d+:/.test(row));
+		const lastShown = Number(/\d+/.exec(rows.at(-1) ?? "")?.[0]);
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 		expect(lastShown).toBeGreaterThan(2);
 		expect(lastShown).toBeLessThanOrEqual(lines.length - 3);
 		// The three lines after the last shown row cover a first row, a continuation row, and a `--` context row.

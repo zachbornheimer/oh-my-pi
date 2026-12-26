@@ -669,11 +669,20 @@ it.each<["allow_always" | "reject_always", "new" | "switch"]>([
 });
 
 it("setActiveToolsByName normalizes legacy tool names", async () => {
+<<<<<<< HEAD
 	await createSession([makeFakeTool("find")]);
+=======
+	const findTool = makeFakeTool("find");
+	session = await createSession([findTool]);
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 
 	await session!.setActiveToolsByName(["Search", "glob", "grep", "find"]);
 
+<<<<<<< HEAD
 	expect(session!.getActiveToolNames().toSorted()).toEqual(["find"]);
+=======
+	expect(session.getActiveToolNames()).toEqual(["find"]);
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 });
 
 // Steering supersedes an open permission dialog (ACP `_session/steering`)

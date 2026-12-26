@@ -4,17 +4,32 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import { removeWithRetries } from "@oh-my-pi/pi-utils";
+<<<<<<< HEAD
 import { GrepTool } from "../../src/tools/grep";
 import { toolSession } from "../helpers/ucodingagen7";
+=======
+import { ContentSearch } from "../../src/tools/jfind/content-search";
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 
 describe("grep `!glob` exclusions", () => {
 	let cwd: string;
-	let tool: GrepTool;
+	let tool: ContentSearch;
 
 	beforeEach(async () => {
 		cwd = await fs.mkdtemp(path.join(os.tmpdir(), "pi-grep-exclude-"));
+<<<<<<< HEAD
 		const session: ToolSession = toolSession(cwd, { getSessionSpawns: () => "*" });
 		tool = new GrepTool(session);
+=======
+		const session: ToolSession = {
+			cwd,
+			hasUI: false,
+			getSessionFile: () => null,
+			getSessionSpawns: () => "*",
+			settings: Settings.isolated(),
+		};
+		tool = new ContentSearch(session);
+>>>>>>> edbca2c2b2b1c8bc00c2e45f0f95429b40d3d6bb
 		for (const name of [
 			"src/app.ts",
 			"src/app.test.ts",
