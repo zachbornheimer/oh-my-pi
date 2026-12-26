@@ -27,6 +27,7 @@ import type { ExecOptions } from "../../exec/exec";
 import { execCommand } from "../../exec/exec";
 import { getCodingAgentApi } from "../host-api";
 import type { SendUserMessageOptions } from "../../session/agent-session";
+import { interjectionToCustomMessage, type SessionInterjection } from "../../session/interjection";
 import type { CustomMessagePayload } from "../../session/messages";
 import type { FileDeleteFallbackHandler, FileWriteFallbackHandler } from "../../tools/file-write-fallback";
 import { isFilesystemSourcePath } from "../../tools/path-utils";
@@ -276,7 +277,7 @@ class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 	constructor(
 		private readonly extension: Extension,
 		private readonly runtime: IExtensionRuntime,
-	private readonly cwd: string,
+		private readonly cwd: string,
 		public readonly events: EventBus,
 		private readonly sourceSnapshot?: LoadedSourceProvenanceSnapshot,
 	) {
@@ -435,6 +436,11 @@ class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 		this.runtime.sendMessage(message, options);
 	}
 
+	interject<T = unknown>(interjection: SessionInterjection<T>): void {
+		const { message, options } = interjectionToCustomMessage(interjection);
+		this.runtime.sendMessage(message, options);
+	}
+
 	sendUserMessage(content: string | (TextContent | ImageContent)[], options?: SendUserMessageOptions): Promise<void> {
 		return this.runtime.sendUserMessage(content, options);
 	}
@@ -556,10 +562,7 @@ async function runExtensionFactory(
 export async function importExtensionModule(extensionPath: string, cwd: string): Promise<PreparedExtension> {
 	const resolvedPath = resolvePath(extensionPath, cwd);
 	try {
-		const loaded = await withHostGuard(
-			() => loadLegacyPiModuleWithSourceSnapshot(resolvedPath),
-			resolvedPath,
-		);
+		const loaded = await withHostGuard(() => loadLegacyPiModuleWithSourceSnapshot(resolvedPath), resolvedPath);
 		const module = loaded.module as LoadedExtensionModule;
 		const factory = getExtensionFactory(module);
 
