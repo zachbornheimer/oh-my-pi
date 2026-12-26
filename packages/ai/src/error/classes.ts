@@ -319,6 +319,14 @@ export class CodexWhitespaceToolCallLoopError extends Error {
 	}
 }
 
+/** A Codex tool call's input stopped making progress (whitespace flood or repeating lines); the call is unusable. */
+export class CodexDegenerateToolCallError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "CodexDegenerateToolCallError";
+	}
+}
+
 export class CodexProviderStreamError extends Error {
 	readonly retryable: boolean;
 
