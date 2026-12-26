@@ -457,7 +457,6 @@ function structuredContentAlreadyInText(structured: unknown, content: MCPContent
 	);
 }
 
-
 /** Build a CustomToolResult from a callTool response. */
 async function buildResult(
 	result: MCPToolCallResult,
