@@ -19,7 +19,55 @@ import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-sessi
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import type { FileWriteFallbackRequest } from "@oh-my-pi/pi-coding-agent/tools/file-write-fallback";
 import { removeSyncWithRetries, Snowflake } from "@oh-my-pi/pi-utils";
+<<<<<<< HEAD
 import { bareSessionOptions, initializeRunnerForTest } from "./helpers/sdk-bare-session";
+=======
+
+/**
+ * Drives `ExtensionRunner.initialize` with no-op stubs, mirroring what a mode
+ * controller (interactive/RPC/ACP/print/subagent) does after
+ * `createAgentSession` returns. Without this, `registerFileWriteFallback`
+ * handlers never install: `ExtensionRunner` binds them to a live `ctx` inside
+ * `initialize`, not at extension-load time.
+ */
+function initializeRunnerForTest(runner: ExtensionRunner | undefined): void {
+	if (!runner) return;
+	const actions: ExtensionActions = {
+		sendMessage: () => {},
+		sendUserMessage: async () => {},
+		appendEntry: () => {},
+		setLabel: () => {},
+		getActiveTools: () => [],
+		getAllTools: () => [],
+		setActiveTools: async () => {},
+		getCommands: () => [],
+		setModel: async () => false,
+		getThinkingLevel: () => undefined,
+		setThinkingLevel: () => {},
+		getSessionName: () => undefined,
+		setSessionName: async () => {},
+	};
+	const contextActions: ExtensionContextActions = {
+		getModel: () => undefined,
+		isIdle: () => true,
+		abort: () => {},
+		hasPendingMessages: () => false,
+		shutdown: () => {},
+		getContextUsage: () => undefined,
+		compact: async () => {},
+		shake: () => Promise.reject(new Error("Unexpected shake")),
+		getSystemPrompt: () => [],
+	};
+	runner.initialize(actions, contextActions);
+}
+
+function resultText(result: { content: Array<{ type: string; text?: string }> }): string {
+	return result.content
+		.filter((b): b is { type: "text"; text: string } => b.type === "text" && typeof b.text === "string")
+		.map(b => b.text)
+		.join("\n");
+}
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 
 const HASHLINE_HEADER_LINE = /^\[([^#\r\n]+)#([0-9A-F]{4})\]$/;
 

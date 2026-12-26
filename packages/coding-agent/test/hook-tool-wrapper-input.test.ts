@@ -154,8 +154,127 @@ describe("HookToolWrapper", () => {
 			callHook({ input: { command: "echo revised" }, additionalContext: "must not leak" }),
 			callHook({ block: true, reason: "nope" }),
 		]);
+<<<<<<< HEAD
 		await expect(result).rejects.toThrow("nope");
 		expect(executed).toEqual([]);
 		expect(delivered).toEqual([]);
 	});
+=======
+		const delivered: string[] = [];
+
+		const result = await new HookToolWrapper(makeSecretTool(true), runner).execute(
+			"call-chained-error",
+			{ command: "cat" } as never,
+			undefined,
+			undefined,
+			{
+				addAdditionalContext: (context: string) => {
+					delivered.push(context);
+				},
+			} as unknown as AgentToolContext,
+		);
+
+		expect(result.isError).toBe(true);
+		expect(JSON.stringify(result)).not.toContain("sk-SECRET");
+		expect(delivered).toEqual(["redaction note\n\ninspect the failure"]);
+	});
+
+	it("rethrows the original error and delivers chained context when the tool throws", async () => {
+		const runner = makeRunner([
+			redactHook(),
+			makeHook(() => ({ additionalContext: "inspect the failure" }), "tool_result"),
+		]);
+		const throwingTool = {
+			...makeRecordingTool([]),
+			execute: async () => {
+				throw new Error("command failed");
+			},
+		} as AgentTool;
+		const delivered: string[] = [];
+
+		await expect(
+			new HookToolWrapper(throwingTool, runner).execute(
+				"call-chained-throw",
+				{ command: "cat" } as never,
+				undefined,
+				undefined,
+				{
+					addAdditionalContext: (context: string) => {
+						delivered.push(context);
+					},
+				} as unknown as AgentToolContext,
+			),
+		).rejects.toThrow("command failed");
+		expect(delivered).toEqual(["redaction note\n\ninspect the failure"]);
+	});
+
+	it("discards replacement input and collected context when a later hook blocks", async () => {
+		const executed: unknown[] = [];
+		const runner = makeRunner([
+			makeHook(() => ({ additionalContext: "must not leak" })),
+			makeHook(() => ({ block: true, reason: "nope", input: { command: "echo revised" } })),
+		]);
+		const wrapped = new HookToolWrapper(makeRecordingTool(executed), runner);
+		const delivered: string[] = [];
+
+		const result = await wrapped.execute("call-2", { command: "echo original" } as never, undefined, undefined, {
+			addAdditionalContext: (context: string) => {
+				delivered.push(context);
+			},
+		} as unknown as AgentToolContext);
+		expect(result.isError).toBe(true);
+		expect(result.content).toEqual([{ type: "text", text: "nope" }]);
+		expect(executed).toEqual([]);
+		expect(delivered).toEqual([]);
+	});
+
+	it("executes with the original input when the hook returns no replacement", async () => {
+		const executed: unknown[] = [];
+		const runner = makeRunner(makeHook(() => undefined));
+		const wrapped = new HookToolWrapper(makeRecordingTool(executed), runner);
+
+		await wrapped.execute("call-3", { command: "echo original" } as never);
+
+		expect(executed).toEqual([{ command: "echo original" }]);
+	});
+
+	it("returns an error result naming the refused MCP route instead of throwing", async () => {
+		const executed: unknown[] = [];
+		const runner = makeRunner(makeHook(() => ({ block: true, reason: "off-topic" })));
+		const mcpTool = {
+			...makeRecordingTool(executed),
+			mcpServerName: "capability",
+			mcpToolName: "run_command",
+		} as AgentTool;
+		const wrapped = new HookToolWrapper(mcpTool, runner);
+
+		const result = await wrapped.execute("call-blocked", { command: "echo nope" } as never);
+
+		expect(result.isError).toBe(true);
+		expect(result.content).toEqual([{ type: "text", text: "off-topic" }]);
+		expect(result.details).toMatchObject({
+			serverName: "capability",
+			mcpToolName: "run_command",
+			isError: true,
+			blocked: true,
+			blockReason: "off-topic",
+		});
+		expect(executed).toEqual([]);
+	});
+
+	it("marks a blocked call without an MCP route as blocked without inventing one", async () => {
+		const runner = makeRunner(makeHook(() => ({ block: true })));
+		const wrapped = new HookToolWrapper(makeRecordingTool([]), runner);
+
+		const result = await wrapped.execute("call-blocked-bare", {} as never);
+
+		expect(result.isError).toBe(true);
+		expect(result.content).toEqual([{ type: "text", text: "Tool execution was blocked by a hook" }]);
+		expect(result.details).toEqual({
+			isError: true,
+			blocked: true,
+			blockReason: "Tool execution was blocked by a hook",
+		});
+	});
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 });

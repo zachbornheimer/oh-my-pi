@@ -391,7 +391,30 @@ describe("/fork terminal placement", () => {
 			blocked.expectNothingLaunched();
 		}
 
+<<<<<<< HEAD
 		const forked = createContext({ argv: ["--plan", "--model", "old-provider/model-a", "prompt"] });
+=======
+	it("forks a session its storage backend holds even when no local file exists at its path", async () => {
+		const remoteSession = path.join(tempDirectory, "held-by-the-backend.jsonl");
+		const { controller, ctx, launchTerminal } = createContext({ sessionFile: remoteSession });
+		await controller.handleForkCommand("pane");
+		expect(ctx.showError).not.toHaveBeenCalled();
+		expect(launchTerminal.mock.calls[0]?.[0].command.at(-1)).toBe(path.resolve(remoteSession));
+	});
+	it("preserves boolean --plan across terminal forks while still blocking a following --api-key", async () => {
+		const secret = "do-not-include-this-key";
+		const blocked = createContext({
+			argv: ["--plan", "--api-key", secret, "prompt"],
+		});
+		await blocked.controller.handleForkCommand("pane");
+		expect(blocked.showError.mock.calls[0]?.[0]).toContain("--api-key");
+		expect(blocked.showError.mock.calls[0]?.[0]).not.toContain(secret);
+		expect(blocked.launchTerminal).not.toHaveBeenCalled();
+
+		const forked = createContext({
+			argv: ["--plan", "--model", "old-provider/model-a", "prompt"],
+		});
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 		await forked.controller.handleForkCommand("pane");
 		const extracted = extractProfileFlags(forked.launched().app);
 		expect(extracted.profile).toBe("active-profile");

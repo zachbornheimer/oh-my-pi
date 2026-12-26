@@ -371,6 +371,7 @@ describe("AgentSession memory backend lifecycle", () => {
 		const current = createSession(builtinMemoryTools(tempDir.path()));
 		const hindsightTools = expect.arrayContaining(["recall", "retain", "reflect", "learn"]);
 		await current.applyMemoryBackend();
+<<<<<<< HEAD
 		expect(current.getActiveToolNames()).toEqual(hindsightTools);
 
 		for (const [apiUrl, cwd] of [
@@ -390,6 +391,27 @@ describe("AgentSession memory backend lifecycle", () => {
 				expect(current.getActiveToolNames()).toEqual(["read"]);
 			}
 		}
+=======
+		expect(current.getActiveToolNames()).toEqual(
+			expect.arrayContaining(["recall", "retain", "reflect", "autolearn_learn"]),
+		);
+
+		cfgHindsightApiUrl.override(settings, "");
+		await settings.reloadForCwd(path.join(tempDir.path(), "destination"));
+		await rebindMemoryBackendForCwd(current);
+
+		expect(current.getHindsightSessionState()).toBeUndefined();
+		expect(current.getAllToolNames()).toEqual(["read"]);
+		expect(current.getActiveToolNames()).toEqual(["read"]);
+
+		cfgHindsightApiUrl.override(settings, apiUrl);
+		await settings.reloadForCwd(path.join(tempDir.path(), "source"));
+		await rebindMemoryBackendForCwd(current);
+		expect(current.getHindsightSessionState()).toBeDefined();
+		expect(current.getActiveToolNames()).toEqual(
+			expect.arrayContaining(["recall", "retain", "reflect", "autolearn_learn"]),
+		);
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 	});
 
 	it("applies memory settings edited mid-session before the next prompt", async () => {

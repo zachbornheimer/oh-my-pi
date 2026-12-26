@@ -1086,7 +1086,41 @@ describe("createAgentSession defaultInactive tool activation", () => {
 		expect(promptText(restricted)).not.toContain("private-server");
 		expect(promptText(restricted)).not.toContain("MCP Server Instructions");
 
+<<<<<<< HEAD
 		const normal = await open({
+=======
+		try {
+			await initializeExtensions(restricted, {
+				reportSendError: vi.fn(),
+				reportRuntimeError: vi.fn(),
+			});
+			expect(restricted.getAllToolNames()).toEqual(["read", "lsp", "yield"]);
+			expect(restricted.getActiveToolNames()).toEqual(["read", "lsp", "yield"]);
+			for (const name of [
+				"generate_image",
+				"tts",
+				"recall",
+				"retain",
+				"reflect",
+				"autolearn_learn",
+				"autolearn_manage_skill",
+				"default_active_tool",
+				"default_inactive_tool",
+				"sdk_custom_tool",
+				"restricted_late_extension_tool",
+			]) {
+				expect(restricted.getToolByName(name)).toBeUndefined();
+			}
+			expect(restricted.getToolCommandEntries()).toEqual([]);
+			expect(restricted.systemPrompt.join("\n")).not.toContain("private-server");
+			expect(restricted.systemPrompt.join("\n")).not.toContain("MCP Server Instructions");
+		} finally {
+			await restricted.dispose();
+		}
+
+		const { session: normal } = await createAgentSession({
+			...baseOptions(normalDir),
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 			settings: configuredSettings(),
 			extensions: [toolActivationExtension],
 			customTools: [sdkCustomTool],
@@ -1094,6 +1128,7 @@ describe("createAgentSession defaultInactive tool activation", () => {
 			requireYieldTool: true,
 			restrictToolNames: false,
 		});
+<<<<<<< HEAD
 		// Without bash, ambient custom and extension capabilities present top-level.
 		expect(normal.getActiveToolNames()).toEqual(
 			expect.arrayContaining([
@@ -1110,6 +1145,43 @@ describe("createAgentSession defaultInactive tool activation", () => {
 		expect(normal.getActiveToolNames()).not.toContain("write");
 		expect(normal.getToolCommandEntries()).toEqual([]);
 		expect(normal.getAllToolNames()).toEqual(expect.arrayContaining(["recall", "retain", "reflect"]));
+=======
+
+		try {
+			const activeToolNames = normal.getActiveToolNames();
+			expect(activeToolNames).toEqual(
+				expect.arrayContaining([
+					"read",
+					"yield",
+					"generate_image",
+					"autolearn_learn",
+					"autolearn_manage_skill",
+					"tts",
+					"default_active_tool",
+					"sdk_custom_tool",
+				]),
+			);
+			// Without bash, ambient custom and extension capabilities present
+			// top-level rather than mounting as commands.
+			expect(activeToolNames).not.toContain("write");
+			expect(normal.getToolCommandEntries()).toEqual([]);
+			expect(normal.getAllToolNames()).toEqual(
+				expect.arrayContaining([
+					"generate_image",
+					"read",
+					"yield",
+					"tts",
+					"default_active_tool",
+					"sdk_custom_tool",
+					"recall",
+					"retain",
+					"reflect",
+				]),
+			);
+		} finally {
+			await normal.dispose();
+		}
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 	});
 
 	it("permits only explicitly named SDK custom tools when a restricted caller opts in", async () => {

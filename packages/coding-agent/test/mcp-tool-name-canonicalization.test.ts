@@ -83,7 +83,12 @@ describe("resolveMCPToolAlias", () => {
 		(names: readonly string[]) =>
 		(candidate: string): { name: string } | undefined =>
 			names.includes(candidate) ? { name: candidate } : undefined;
+<<<<<<< HEAD
 	const captureTools = ["learn", "manage_skill"];
+=======
+	// What the isolated auto-learn capture agent advertises.
+	const captureTools = ["autolearn_learn", "autolearn_manage_skill"];
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 
 	it("resolves only through the lookup it is given", () => {
 		expect(resolveMCPToolAlias("mcp__seedpatch-client__bank", over(["read", bank]))?.name).toBe(bank);
@@ -92,6 +97,10 @@ describe("resolveMCPToolAlias", () => {
 
 	it("never resolves a non-MCP name even when that tool is advertised", () => {
 		expect(resolveMCPToolAlias("read", over(["read", bank]))).toBeUndefined();
+<<<<<<< HEAD
+=======
+		expect(resolveMCPToolAlias("autolearn_learn", over(captureTools))).toBeUndefined();
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 	});
 
 	it("leaves an exactly-advertised name to the caller's own exact match", () => {

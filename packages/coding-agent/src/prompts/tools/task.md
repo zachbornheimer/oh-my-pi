@@ -18,14 +18,25 @@ Run one agent synchronously.
 {% if structured or hasStructuredAgents %}
 
 # Results
+<<<<<<< HEAD
 {{ "`outputSchema`" if structured else "STRUCTURED agents'" }} parsed payload, even invalid: agent://<id> (field /<field>, nested /reports/0/data); invalid preview inline.
 {% endif %}
+=======
+
+{{#if structured}}`outputSchema`{{else}}STRUCTURED agents'{{/if}} parsed payload, even invalid: agent://<id> (field /<field>, nested /reports/0/data); invalid preview inline.
+{{/ifAny}}
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 
 {{asyncGuidance}}
 {% endif %}
 
 # Inputs
+<<<<<<< HEAD
 - `agent`: most specific{% if batchEnabled %}, inside each `tasks[]` item, NEVER at the top level{% endif %}.
+=======
+
+- `agent`: most specific{{#if batchEnabled}}, inside each `tasks[]` item, NEVER at the top level{{/if}}.
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
   - Omit only for the default (`{{defaultAgent}}`); NEVER name it.
 {% if scoutAvailable %}
   - Read-only research MUST use `scout` only when files unknown.
@@ -88,6 +99,7 @@ Run one agent synchronously.
 {% endif %}
 {% endif %}
 
+<<<<<<< HEAD
 Shared edits need one integration owner; give each task its files{% if not batchEnabled %} and interfaces{% endif %}.
 Tasks NEVER run full builds or whole test suites mid-flight; you run those once at the join. A check scoped to the task's own files that finishes in seconds is fine.
 
@@ -96,3 +108,14 @@ Tasks NEVER run full builds or whole test suites mid-flight; you run those once 
 {% else %}{% if hasModelMentions %}`m<N>` = user-tagged model (`<model agent="m<N>" name="…"/>`), not specialist; spawn only when user names it.
 {% endif %}{% for agent in agents %}- `{{ agent.name }}`{% if agent.readOnly %} (read-only, no edits){% endif %}{% if agent.tools %} (tools: {{ agent.tools | join(", ") }}){% endif %}{% if agent.blocking %} (BLOCKING; inline result){% endif %}{% if agent.structured %} (STRUCTURED; schema result){% endif %}: {{ agent.description }}
 {% endfor %}{% endif %}
+=======
+{{#if seanceGuidance}}{{seanceGuidance}}{{/if}}Shared edits need one integration owner; give each task its files{{#unless batchEnabled}} and interfaces{{/unless}}.
+Every task MUST skip build/lint/tests/formatters mid-flight; run once afterward.
+
+# Available Agents
+
+{{#if spawningDisabled}}Agent spawning is currently disabled.
+{{else}}{{#if hasModelMentions}}`m<N>` = user-tagged model (`<model agent="m<N>" name="…"/>`), not specialist; spawn only when user names it.
+{{/if}}{{#list agents join=""}}- `{{name}}`{{#if readOnly}} (read-only, no edits){{/if}}{{#if blocking}} (BLOCKING; inline result){{/if}}{{#if structured}} (STRUCTURED; schema result){{/if}}: {{description}}
+{{/list}}{{/if}}
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6

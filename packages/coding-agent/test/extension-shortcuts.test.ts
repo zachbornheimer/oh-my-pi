@@ -44,9 +44,48 @@ async function loadRunner(
 			),
 		);
 	}
+<<<<<<< HEAD
 	const sessionManager = SessionManager.inMemory();
 	const runner = new ExtensionRunner(extensions, runtime, process.cwd(), sessionManager, {} as ModelRegistry);
 	runner.initialize(noopExtensionActions(), { ...noopContextActions(), keybindings });
+=======
+	const runner = new ExtensionRunner(
+		extensions,
+		runtime,
+		process.cwd(),
+		SessionManager.inMemory(),
+		{} as ModelRegistry,
+	);
+	runner.initialize(
+		{
+			sendMessage: noop,
+			sendUserMessage: async () => {},
+			appendEntry: noop,
+			setLabel: noop,
+			getActiveTools: () => [],
+			getAllTools: () => [],
+			setActiveTools: async () => {},
+			getCommands: () => [],
+			setModel: async () => false,
+			getThinkingLevel: () => undefined,
+			setThinkingLevel: noop,
+			getSessionName: () => undefined,
+			setSessionName: async () => {},
+		},
+		{
+			getModel: () => undefined,
+			isIdle: () => true,
+			abort: noop,
+			hasPendingMessages: () => false,
+			shutdown: noop,
+			getContextUsage: () => undefined,
+			compact: async () => {},
+			shake: async () => ({ mode: "elide", toolResultsDropped: 0, blocksDropped: 0, tokensFreed: 0 }),
+			getSystemPrompt: () => [],
+			keybindings,
+		},
+	);
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 	return { runner, apis };
 }
 

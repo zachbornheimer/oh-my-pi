@@ -60,6 +60,11 @@ import { unwrapHashlineHeaderPath } from "./hashline-header-path";
 import { outputMeta } from "./output-meta";
 import { hasColumnTruncationClause, isColumnTruncationNotice } from "./output-meta-format";
 import { formatPathRelativeToCwd, probeLiteralPathExists, resolveToCwd, specialFileKind } from "./path-utils";
+<<<<<<< HEAD
+=======
+import { parseLineRangeChunk } from "@oh-my-pi/pi-tui/tools/line-ranges";
+import { splitPathAndSel } from "@oh-my-pi/pi-tui/tools/read";
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 import { enforcePlanModeWrite, resolvePlanPath } from "./plan-mode-guard";
 import { decodeUtf8Text } from "./read-format";
 import { routeReadThroughBridge } from "./read-summary";
@@ -100,6 +105,7 @@ function assertWriteTargetAddressable(target: string, router: InternalUrlRouter)
  * Refuse an empty write to a missing target ending in a read-tool selector (`src/foo.tsx:1-260:raw`,
  * issue #4618): a mis-dispatched read. Non-empty content is the escape hatch for such a filename.
  */
+<<<<<<< HEAD
 async function assertNotEmptySelectorWrite(
 	target: string,
 	content: string,
@@ -108,6 +114,29 @@ async function assertNotEmptySelectorWrite(
 	if (content.length > 0) return;
 	const sel = splitPathAndSel(target).sel;
 	if (sel === undefined || !(await isMissing())) return;
+=======
+function readSelectorForEmptyWrite(target: string, content: string): string | undefined {
+	if (content.length > 0) return undefined;
+	return splitPathAndSel(target).sel;
+}
+
+/**
+ * True when the read selector peeled from a write target begins with a
+ * line-range chunk (`:393`, `:390-394`). ZYS-9089: a worker issued `write`
+ * calls whose targets were `<existing file>:<line range>`; each created a
+ * literal stray file named `file.ts:393` and reported success, so five
+ * patches never landed while the worker committed believing they had. Only a
+ * range-led selector carries that intent — `:raw`/`:conflicts`/`:img` are
+ * display flags a real path could legitimately still end with.
+ */
+function isLineRangeSelector(sel: string | undefined): boolean {
+	if (sel === undefined) return false;
+	const firstListChunk = sel.split(":")[0]!.split(",")[0]!;
+	return parseLineRangeChunk(firstListChunk) !== null;
+}
+
+function throwReadSelectorMisfire(target: string, sel: string): never {
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 	throw new ToolError(
 		`write target '${target}' ends with a read-tool selector ':${sel}' and no such file exists — refusing to create a literal file by that name. ` +
 			`If you meant to read it, use read({ path: "${target}" }). ` +
@@ -131,6 +160,35 @@ async function assertNotReadSelectorMisfire(target: string, content: string, cwd
 		);
 	}
 	await assertNotEmptySelectorWrite(target, content, isMissing);
+}
+
+/**
+ * ZYS-9089 counterpart of {@link assertNotReadSelectorMisfire} for
+ * non-empty writes. A target whose peeled selector is line-range-led and
+ * whose base path names an existing file is a mis-dispatched patch: writing
+ * it would create a stray literal file (`file.ts:393`) while reporting
+ * success. Refuse it, naming `edit` (patch the lines in place) and whole-file
+ * `write` as the two real remedies. `baseExists` decides existence so an
+ * archive-member target can answer from the entry map instead of the
+ * filesystem. A `false` answer (including an ambiguous stat) passes through,
+ * so the escape hatch for a base path that names no real file stays open.
+ */
+async function assertNotExistingBaseSelectorMisfire(
+	target: string,
+	baseExists: (basePath: string) => Promise<boolean> | boolean,
+): Promise<void> {
+	const { path: basePath, sel } = splitPathAndSel(target);
+	if (!isLineRangeSelector(sel)) return;
+	if (sel === undefined || !(await baseExists(basePath))) return;
+	throwExistingBaseSelectorMisfire(target, sel, basePath);
+}
+
+function throwExistingBaseSelectorMisfire(target: string, sel: string, basePath: string): never {
+	throw new ToolError(
+		`write target '${target}' ends with a line-range selector ':${sel}' but '${basePath}' is an existing file — refusing to create a literal file named '${target}'. ` +
+			`To replace lines :${sel} of '${basePath}', use the edit tool. ` +
+			`To replace the whole file, use write({ path: "${basePath}" }) with its full contents.`,
+	);
 }
 
 const writeSchema = type({
@@ -506,6 +564,7 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 						throw new ToolError(errorMessage(error));
 					}
 				}
+<<<<<<< HEAD
 				const writeTarget = `${resolved.archivePath}:${archiveSubPath}`;
 				const existing = entries.get(archiveSubPath);
 				await assertNotEmptySelectorWrite(writeTarget, content, () => existing === undefined);
@@ -513,6 +572,25 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 					existing instanceof Uint8Array ? (decodeUtf8Text(existing) ?? undefined) : undefined,
 				);
 				entries.set(archiveSubPath, content);
+=======
+				const writeTarget = `${resolvedArchivePath.archivePath}:${resolvedArchivePath.archiveSubPath}`;
+				const sel = readSelectorForEmptyWrite(writeTarget, content);
+				if (sel !== undefined && !entries.has(resolvedArchivePath.archiveSubPath)) {
+					throwReadSelectorMisfire(writeTarget, sel);
+				}
+				const archivePrefix = `${resolvedArchivePath.archivePath}:`;
+				await assertNotExistingBaseSelectorMisfire(writeTarget, basePath =>
+					entries.has(basePath.startsWith(archivePrefix) ? basePath.slice(archivePrefix.length) : basePath),
+				);
+				const existingTarget = entries.get(resolvedArchivePath.archiveSubPath);
+				if (existingTarget !== undefined && endsWithReadTruncationNotice(rawContent)) {
+					const existingBytes =
+						existingTarget instanceof Blob ? new Uint8Array(await existingTarget.arrayBuffer()) : existingTarget;
+					const existingText = typeof existingBytes === "string" ? existingBytes : decodeUtf8Text(existingBytes);
+					assertNotShorterReadProjection(writeTarget, rawContent, existingText ?? undefined, content);
+				}
+				entries.set(resolvedArchivePath.archiveSubPath, content);
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 
 				// Publish atomically under the lock; a unique temp path avoids stale leftovers.
 				const tmpPath = `${finalPath}.tmp-${process.pid}-${Bun.randomUUIDv7()}`;
@@ -692,6 +770,10 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 			}
 
 			await assertNotReadSelectorMisfire(path, cleanContent, this.session.cwd);
+			await assertNotExistingBaseSelectorMisfire(
+				path,
+				async basePath => (await probeLiteralPathExists(basePath, this.session.cwd)) === "exists",
+			);
 			await enforcePlanModeWrite(this.session, path, { op: "create", signal });
 			const absolutePath = await resolvePlanPath(this.session, path, signal);
 			// A located URL write keeps its URL identity in progress, results, and the hashline header.

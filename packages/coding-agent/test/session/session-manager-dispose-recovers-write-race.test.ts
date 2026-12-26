@@ -73,9 +73,42 @@ async function raceExitRecord() {
 
 describe("SessionManager seal()+close() recovers a sync-rewrite conflict against a deferred-publish backend", () => {
 	it("dispose's seal-then-close still lands the final message and the exit record", async () => {
+<<<<<<< HEAD
 		const { backend, manager, exitRecordError } = await raceExitRecord();
 		// The bug's own fingerprint: the exit-record rewrite conflicted locally.
 		expect(exitRecordError).toBeInstanceOf(SessionWriteConflictError);
+=======
+		const backend = new FakeIndexedBackend();
+		const storage = new IndexedSessionStorage(backend);
+		await storage.initialize();
+		const manager = SessionManager.create("/cwd", "/sessions/proj", storage);
+		const sessionFile = manager.getSessionFile();
+		if (!sessionFile) throw new Error("expected a session file");
+
+		// The final turn's own message-persist (`appendMessage` ->
+		// `#appendToCurrentSessionFile` -> `#rewriteSynchronously`) materializes
+		// the file through the cold rewrite path and queues its publish.
+		manager.appendMessage(assistantMessage("FINAL MESSAGE"));
+
+		// Exactly `AgentSession#recordSessionExit`'s shape: append the exit
+		// entry, then `flushSync()`, both inside one try/catch, immediately
+		// after -- no await, no third append.
+		let exitRecordError: unknown;
+		try {
+			manager.appendCustomEntry("session_exit", { reason: "dispose" });
+			manager.flushSync();
+		} catch (err) {
+			exitRecordError = err;
+		}
+		// The exit-record rewrite queues behind the unconfirmed publish against
+		// the size the store already holds, so it no longer conflicts locally.
+		expect(exitRecordError).toBeUndefined();
+
+		// Exactly `AgentSession#doDispose`'s own shutdown sequence: seal (which
+		// disables the ordinary mid-life repair path) then close(). No third
+		// append follows -- there is none at dispose.
+		manager.seal();
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 		await manager.close();
 
 		const body = backend.files.get(manager.getSessionFile()!) ?? "";

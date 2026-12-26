@@ -11,6 +11,11 @@ import type { ExtensionFactory } from "@oh-my-pi/pi-coding-agent/extensibility/e
 import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
 import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+<<<<<<< HEAD
+=======
+import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
+import { resetSessionStorageForTesting } from "@oh-my-pi/pi-coding-agent/session/session-storage-env";
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 import { runSubprocess } from "@oh-my-pi/pi-coding-agent/task/executor";
 import { createPersistedSubagentReviverFactory } from "@oh-my-pi/pi-coding-agent/task/persisted-revive";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
@@ -19,7 +24,52 @@ import { quietWorkerSettings, useMockWorkspace } from "../helpers/Ucodingagen10"
 
 const AGENT_ID = "ReviveTools";
 const MOCK_API_SOURCE = "test/revived-subagent-extension-tools";
+<<<<<<< HEAD
 const workspace = useMockWorkspace("@omp-revive-ext-tools-", MOCK_API_SOURCE);
+=======
+const ENV_KEYS = ["HOME", "PI_CODING_AGENT_DIR", "OMP_PROFILE", "PI_PROFILE", "SESSIONS_DB_URL"] as const;
+let savedEnv: Record<string, string | undefined> = {};
+let root: string;
+
+function restoreEnvValue(key: string, value: string | undefined): void {
+	if (value === undefined) {
+		delete process.env[key];
+		delete Bun.env[key];
+		return;
+	}
+	process.env[key] = value;
+	Bun.env[key] = value;
+}
+
+beforeEach(async () => {
+	savedEnv = Object.fromEntries(ENV_KEYS.map(key => [key, process.env[key]]));
+	restoreEnvValue("SESSIONS_DB_URL", undefined);
+	resetSessionStorageForTesting();
+	root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-revive-ext-tools-"));
+	const home = path.join(root, "home");
+	await fs.mkdir(home, { recursive: true });
+	restoreEnvValue("HOME", home);
+	vi.spyOn(os, "homedir").mockReturnValue(home);
+	setAgentDir(path.join(home, ".omp", "agent"));
+	AgentRegistry.resetGlobalForTests();
+	AgentLifecycleManager.resetGlobalForTests();
+	registerMockApi(MOCK_API_SOURCE);
+});
+
+afterEach(async () => {
+	await AgentLifecycleManager.global().dispose();
+	AgentLifecycleManager.resetGlobalForTests();
+	AgentRegistry.resetGlobalForTests();
+	unregisterCustomApis(MOCK_API_SOURCE);
+	vi.restoreAllMocks();
+	for (const key of ENV_KEYS) restoreEnvValue(key, savedEnv[key]);
+	resetSessionStorageForTesting();
+	__resetDirsFromEnvForTests();
+	AgentStorage.close();
+	closeModelCache();
+	await removeWithRetries(root);
+});
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 
 /** Holds the extension's tool discovery open while set, as a slow MCP server start would. */
 let discoveryGate: (() => Promise<void>) | undefined;

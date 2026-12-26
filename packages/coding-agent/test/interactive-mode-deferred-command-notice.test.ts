@@ -79,6 +79,7 @@ describe("InteractiveMode deferred command preview", () => {
 		expect(transcript().match(/Deferred Output/g)).toHaveLength(1);
 	});
 
+<<<<<<< HEAD
 	it("hides the preview on Esc without interrupting the turn and still mounts the output in order at the settle", async () => {
 		const { mode, session } = h;
 		const abort = vi.spyOn(session, "abort").mockResolvedValue(undefined);
@@ -86,6 +87,50 @@ describe("InteractiveMode deferred command preview", () => {
 		showCommandMessage(mode, "MCP reload complete");
 		expect(notice()).toContain("2 command outputs");
 		expect(notice()).toContain("to hide");
+=======
+	it("hides the preview after five seconds but still mounts the panels at the settle", async () => {
+		const { mode, setStreaming } = await createHarness();
+		vi.useFakeTimers();
+		try {
+			setStreaming(true);
+			mode.presentCommandOutput(new Text("mcp reload complete", 1, 0));
+			expect(noticeText(mode)).toContain("mcp reload complete");
+
+			vi.advanceTimersByTime(4_999);
+			expect(noticeText(mode)).toContain("mcp reload complete");
+			vi.advanceTimersByTime(1);
+			expect(noticeText(mode)).toBe("");
+
+			// Hiding the preview must not drop the output: it still lands in the transcript.
+			setStreaming(false);
+			mode.flushPendingCommandOutput();
+			expect(transcriptText(mode)).toContain("mcp reload complete");
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("restarts the five second window when another command is queued", async () => {
+		const { mode, setStreaming } = await createHarness();
+		vi.useFakeTimers();
+		try {
+			setStreaming(true);
+			mode.presentCommandOutput(new Text("first panel", 1, 0));
+			vi.advanceTimersByTime(4_000);
+			mode.presentCommandOutput(new Text("second panel", 1, 0));
+			vi.advanceTimersByTime(4_000);
+
+			expect(noticeText(mode)).toContain("second panel");
+			vi.advanceTimersByTime(1_000);
+			expect(noticeText(mode)).toBe("");
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("shows no preview when the agent is idle, since output mounts immediately", async () => {
+		const { mode } = await createHarness();
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 
 		mode.interruptFromPointer();
 		expect(notice()).toBe("");

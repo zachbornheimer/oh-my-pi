@@ -4,7 +4,6 @@ import { Settings } from "../../src/config/settings";
 import { AgentRegistry } from "../../src/registry/agent-registry";
 import { AgentLifecycleManager } from "../../src/registry/agent-lifecycle";
 import type { AgentSession } from "../../src/session/agent-session";
-import { WaitTool } from "../../src/tools/wait";
 import type { CustomMessage } from "../../src/session/messages";
 import * as executor from "../../src/task/executor";
 import type {
@@ -324,10 +323,19 @@ describe("WorkPool dispatch", () => {
 		const consume = vi.spyOn(manager, "consumeJobResults");
 		const workpool = pool(session, "waiter");
 		workpool.push(["one"]);
+<<<<<<< HEAD
 		expect(manager.getJob("waiter")).toMatchObject({ id: "waiter", label: "waiter" });
 
 		const jobs = (await new WaitTool(session).execute("wait-workpool", {})).details?.jobs;
 		expect(jobs?.map(job => [job.id, job.status])).toEqual([["waiter", "completed"]]);
+=======
+		const poolJob = manager.getJob("waiter");
+		expect(poolJob?.id).toBe("waiter");
+		expect(poolJob?.label).toBe("waiter");
+		// The aggregate job settles under the pool name once its one batch completes.
+		await poolJob?.promise;
+		expect(poolJob?.status).toBe("completed");
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 		expect(workpool.peek().pending).toBe(0);
 		expect(workpool.peek().batches).toHaveLength(1);
 		expect(consume).toHaveBeenCalledWith([workpool.batches[0]!.jobId]);

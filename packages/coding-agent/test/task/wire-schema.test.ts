@@ -52,7 +52,7 @@ describe("task wire schema", () => {
 		expect(taskSchema({ ...payload, ...stale, agent: "scout" })).toEqual({ ...payload, agent: "scout" });
 	});
 
-	it("rejects model arrays for the per-call model field", () => {
+	it("rejects model arrays outside the seance fields", () => {
 		const schema = getTaskSchema({
 			isolationEnabled: false,
 			batchEnabled: false,

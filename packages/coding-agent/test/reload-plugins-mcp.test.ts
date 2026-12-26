@@ -35,6 +35,8 @@ async function reloadPlugins(cwd: string, settingsValues: Record<string, unknown
 		effectiveExtensionRoots: EXTENSION_ROOTS,
 		getEvalPreludes: () => [],
 		getActiveToolNames: () => [],
+		refreshCustomTools: vi.fn(async (_options?: unknown) => undefined),
+		refreshExtensions: vi.fn(async (_options?: unknown) => undefined),
 		refreshMCPTools: vi.fn(async (_tools: unknown) => {}),
 		setMCPPromptCommands: vi.fn((_commands: unknown) => {}),
 	};
@@ -72,12 +74,22 @@ describe("/reload-plugins runtime refresh", () => {
 
 		expect(mcpManager.disconnectAll).toHaveBeenCalledTimes(1);
 		expect(mcpManager.discoverAndConnect).toHaveBeenCalledTimes(1);
+<<<<<<< HEAD
 		expect(session.refreshMCPTools.mock.calls).toEqual([[mcpTools]]);
 		expect(session.setMCPPromptCommands.mock.calls).toEqual([[[]]]);
 		expect(showStatus).toHaveBeenCalledTimes(1);
 		const status = showStatus.mock.calls[0]?.[0];
 		expect(status).toContain("skills, slash commands, task agents, and MCP servers");
 		expect(status).toContain("Extension hooks and tools are unchanged; restart omp");
+=======
+		expect(session.refreshMCPTools).toHaveBeenCalledTimes(1);
+		expect(session.refreshMCPTools).toHaveBeenCalledWith(mcpTools);
+		expect(session.setMCPPromptCommands).toHaveBeenCalledTimes(1);
+		expect(session.setMCPPromptCommands).toHaveBeenCalledWith([]);
+		expect(session.refreshCustomTools).toHaveBeenCalledTimes(1);
+		expect(session.refreshCustomTools).toHaveBeenCalledWith({ retryFailed: true });
+		expect(session.refreshExtensions).toHaveBeenCalledTimes(1);
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 	});
 
 	test("honors mcp.enableProjectConfig=false so opted-out project servers are not started on reload", async () => {

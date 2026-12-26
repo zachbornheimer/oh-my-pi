@@ -1,13 +1,32 @@
+<<<<<<< HEAD
 /** `omp config <command>` handlers; the settings registry (`config/registry.ts`) is the source of truth. */
+=======
+/**
+ * Config CLI command handlers.
+ *
+ * Handles `omp config <command>` subcommands for managing settings.
+ * The settings registry (`config/registry.ts`) is the source of truth for available settings.
+ */
+
+import { theme } from "@oh-my-pi/pi-tui/theme";
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 import { APP_NAME, getAgentDir, isRecord } from "@oh-my-pi/pi-utils";
 import chalk from "@oh-my-pi/pi-utils/chalk";
 import { orderedSettings } from "../config/all-settings";
 import { type AnySetting, lookup } from "../config/registry";
 import { Settings, settings } from "../config/settings";
 import { initXdg } from "./commands/init-xdg";
+<<<<<<< HEAD
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+=======
+import { formatConfigValidationReport, validateConfig } from "./config-validate";
 
-export type ConfigAction = "list" | "get" | "set" | "reset" | "path" | "init-xdg";
+// =============================================================================
+// Types
+// =============================================================================
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
+
+export type ConfigAction = "list" | "get" | "set" | "reset" | "path" | "init-xdg" | "validate";
 
 /** Layer `list --scope` reads as written: the agent dir's `config.yml`, or the project's settings files. */
 export type ConfigScope = "global" | "project";
@@ -20,8 +39,17 @@ export interface ConfigCommandArgs {
 		json?: boolean;
 		/** `list` shows only the keys this layer sets, with the values as written. */
 		scope?: ConfigScope;
+<<<<<<< HEAD
 		/** Extra `config.yml` overlays layered for `get`/`list`; `set`/`reset` always write global config. */
 		config?: string[];
+=======
+		/** `validate` checks these `--config` overlays too. */
+		configFiles?: string[];
+		/** `validate` loads these `-e/--extension` paths as a launch would. */
+		extensionPaths?: string[];
+		/** `validate` mirrors `--no-extensions`: only `extensionPaths` load. */
+		noExtensions?: boolean;
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 	};
 }
 
@@ -48,6 +76,64 @@ function isRedacted(setting: AnySetting, value: unknown): boolean {
 	return setting.isCredential && !!value;
 }
 
+<<<<<<< HEAD
+=======
+// =============================================================================
+// Argument Parser
+// =============================================================================
+
+const VALID_ACTIONS: ConfigAction[] = ["list", "get", "set", "reset", "path", "init-xdg", "validate"];
+
+/**
+ * Parse config subcommand arguments.
+ * Returns undefined if not a config command.
+ */
+export function parseConfigArgs(args: string[]): ConfigCommandArgs | undefined {
+	if (args.length === 0 || args[0] !== "config") {
+		return undefined;
+	}
+
+	if (args.length < 2 || args[1] === "--help" || args[1] === "-h") {
+		return { action: "list", flags: {} };
+	}
+
+	const action = args[1];
+	if (!VALID_ACTIONS.includes(action as ConfigAction)) {
+		console.error(chalk.red(`Unknown config command: ${action}`));
+		console.error(`Valid commands: ${VALID_ACTIONS.join(", ")}`);
+		process.exit(1);
+	}
+
+	const result: ConfigCommandArgs = {
+		action: action as ConfigAction,
+		flags: {},
+	};
+
+	const positionalArgs: string[] = [];
+	for (let i = 2; i < args.length; i++) {
+		const arg = args[i];
+		if (arg === "--json") {
+			result.flags.json = true;
+		} else if (!arg.startsWith("-")) {
+			positionalArgs.push(arg);
+		}
+	}
+
+	if (positionalArgs.length > 0) {
+		result.key = positionalArgs[0];
+	}
+	if (positionalArgs.length > 1) {
+		result.value = positionalArgs.slice(1).join(" ");
+	}
+
+	return result;
+}
+
+// =============================================================================
+// Value Formatting
+// =============================================================================
+
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 function formatValue(value: unknown): string {
 	if (value === undefined || value === null) return chalk.dim("(not set)");
 	if (typeof value === "boolean") return value ? chalk.green("true") : chalk.red("false");
@@ -100,9 +186,26 @@ async function printEntries(entries: [AnySetting, unknown][], json: boolean | un
 }
 
 export async function runConfigCommand(cmd: ConfigCommandArgs): Promise<void> {
+<<<<<<< HEAD
 	if (cmd.flags.scope !== undefined && cmd.action !== "list") fail("--scope applies to `config list` only");
 	const readsEffective = cmd.action === "get" || cmd.action === "list";
 	await Settings.init(readsEffective ? { configFiles: cmd.flags.config } : undefined);
+=======
+	if (cmd.flags.scope !== undefined && cmd.action !== "list") {
+		console.error(chalk.red("--scope applies to `config list` only"));
+		process.exit(1);
+	}
+	if (cmd.action === "validate") {
+		await handleValidate(cmd.flags);
+		return;
+	}
+	const { configFiles, extensionPaths, noExtensions } = cmd.flags;
+	if (configFiles?.length || extensionPaths?.length || noExtensions) {
+		console.error(chalk.red("--config, --extension and --no-extensions apply to `config validate` only"));
+		process.exit(1);
+	}
+	await Settings.init();
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 
 	switch (cmd.action) {
 		case "list":
@@ -127,9 +230,60 @@ export async function runConfigCommand(cmd: ConfigCommandArgs): Promise<void> {
 	}
 }
 
+<<<<<<< HEAD
 async function handleList(json: boolean | undefined): Promise<void> {
 	const entries = orderedSettings().map((setting): [AnySetting, unknown] => [setting, setting.get(settings)]);
 	if (json) return printEntries(entries, json);
+=======
+/** Preflight: prints the report, and exits non-zero when it holds an error. */
+async function handleValidate(flags: ConfigCommandArgs["flags"]): Promise<void> {
+	const report = await validateConfig({
+		cwd: process.cwd(),
+		configFiles: flags.configFiles,
+		extensionPaths: flags.extensionPaths,
+		noExtensions: flags.noExtensions,
+	});
+	await writeStdout(flags.json ? `${JSON.stringify(report, null, 2)}\n` : formatConfigValidationReport(report));
+	if (!report.ok) process.exit(1);
+}
+
+async function writeStdout(text: string): Promise<void> {
+	const pending = Promise.withResolvers<void>();
+	process.stdout.write(text, error => {
+		if (error) {
+			pending.reject(error);
+			return;
+		}
+		pending.resolve();
+	});
+	await pending.promise;
+}
+
+async function handleList(flags: { json?: boolean }): Promise<void> {
+	const defs = orderedSettings().map(toSettingDef);
+
+	if (flags.json) {
+		// A redacted entry omits `value` and says so, rather than substituting a
+		// placeholder string: a consumer cannot tell a stand-in from a real value
+		// and could write it back as the credential.
+		//
+		// Redaction is driven by the value, not by classification alone. Marking an
+		// unset credential as redacted would report every fresh install as having
+		// one configured, which leaks the opposite of what redaction is for. A
+		// configured "" renders as unset, like in the settings panel (credentials
+		// are all strings).
+		const result: Record<string, { value?: unknown; redacted?: true; type: string; description: string }> = {};
+		for (const def of defs) {
+			const value = def.setting.get(settings);
+			result[def.path] =
+				def.setting.isCredential && value
+					? { redacted: true, type: def.type, description: def.description }
+					: { value, type: def.type, description: def.description };
+		}
+		await writeStdout(`${JSON.stringify(result, null, 2)}\n`);
+		return;
+	}
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 
 	console.log(chalk.bold("Settings:\n"));
 	const groups = Map.groupBy(entries, ([setting]) => setting.ui?.tab ?? "internal");
@@ -234,6 +388,53 @@ async function handleReset(key: string | undefined, json: boolean | undefined): 
 		console.log(JSON.stringify(redacted ? { key: setting.id, redacted: true } : { key: setting.id, value }));
 		return;
 	}
+<<<<<<< HEAD
 	const shown = redacted ? REDACTED : formatValue(value);
 	console.log(chalk.green(`${currentTheme().symbols.symbol("status.success")} Reset ${setting.id} to ${shown}`));
+=======
+}
+
+function handlePath(): void {
+	console.log(getAgentDir());
+}
+
+// =============================================================================
+// Help
+// =============================================================================
+
+export function printConfigHelp(): void {
+	console.log(`${chalk.bold(`${APP_NAME} config`)} - Manage settings
+
+${chalk.bold("Commands:")}
+  list               List all settings with current values
+  get <key>          Get a specific setting value
+  set <key> <value>  Set a setting value
+  reset <key>        Remove a setting from config.yml so its default applies
+  path               Print the config directory path
+  init-xdg           Initialize XDG Base Directory structure
+  validate           Preflight: check every settings layer, extension and custom tool a launch would load (exit 1 on any error)
+
+${chalk.bold("Options:")}
+  --json             Output as JSON
+  --scope <scope>    With list: only the keys the global or project layer sets, as written
+  --config <file>    With validate: also check this overlay file (repeatable)
+  -e, --extension <path>  With validate: also load this extension (repeatable)
+  --no-extensions    With validate: skip extension discovery, as at launch
+
+${chalk.bold("Examples:")}
+  ${APP_NAME} config list
+  ${APP_NAME} config get theme
+  ${APP_NAME} config set theme catppuccin-mocha
+  ${APP_NAME} config set compaction.enabled false
+  ${APP_NAME} config set defaultThinkingLevel medium
+  ${APP_NAME} config reset steeringMode
+  ${APP_NAME} config list --json
+  ${APP_NAME} config list --scope global --json
+  ${APP_NAME} config init-xdg
+  ${APP_NAME} config validate --json
+
+${chalk.bold("Boolean Values:")}
+  true, false, yes, no, on, off, 1, 0
+`);
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 }

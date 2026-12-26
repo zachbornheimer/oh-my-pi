@@ -2,6 +2,7 @@ import { type } from "@oh-my-pi/omptype";
 import type { AgentTool, AgentToolResult } from "@oh-my-pi/pi-agent-core";
 import { pluralize, prompt, untilAborted } from "@oh-my-pi/pi-utils";
 import { formatCurrentTime, formatMemories } from "../hindsight/content";
+import { archiveBackend } from "../memory-backend/archive/backend";
 import recallDescription from "../prompts/tools/recall.md" with { type: "text" };
 import type { ToolSession } from ".";
 import { cfgMemoryBackend } from "../memory-backend/settings";
@@ -28,11 +29,19 @@ export class MemoryRecallTool implements AgentTool<typeof memoryRecallSchema> {
 	constructor(private readonly session: ToolSession) {}
 
 	static createIf(session: ToolSession): MemoryRecallTool | null {
+<<<<<<< HEAD
 		return hasRecallBackend(session) ? new MemoryRecallTool(session) : null;
+=======
+		const backend = cfgMemoryBackend.get(session.settings);
+		if (backend !== "hindsight" && backend !== "mnemopi" && backend !== "archive") return null;
+		if (backend === "hindsight" && !isHindsightConfigured(loadHindsightConfig(session.settings))) return null;
+		return new MemoryRecallTool(session);
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 	}
 
 	async execute(_id: string, params: MemoryRecallParams, signal?: AbortSignal): Promise<AgentToolResult> {
 		return untilAborted(signal, async () => {
+<<<<<<< HEAD
 			const found = await this.#recall(params.query);
 			if (!found)
 				return { content: [{ type: "text", text: "No relevant memories found." }], details: {}, useless: true };
@@ -40,6 +49,75 @@ export class MemoryRecallTool implements AgentTool<typeof memoryRecallSchema> {
 			return { content: [{ type: "text", text }], details: {} };
 		});
 	}
+=======
+			const backend = cfgMemoryBackend.get(this.session.settings);
+			if (backend === "archive") {
+				try {
+					const result = await archiveBackend.search?.(
+						{ agentDir: this.session.settings.getAgentDir(), cwd: this.session.cwd },
+						params.query,
+						{ signal },
+					);
+					const items = result?.items ?? [];
+					if (items.length === 0) {
+						return {
+							content: [{ type: "text", text: "No relevant memories found." }],
+							details: {},
+							useless: true,
+						};
+					}
+					const formatted = items
+						.map(item => {
+							const meta = [item.id ? `id:${item.id}` : undefined, item.source, item.timestamp]
+								.filter(Boolean)
+								.join(" · ");
+							return meta ? `- [${meta}] ${item.content}` : `- ${item.content}`;
+						})
+						.join("\n\n");
+					return {
+						content: [
+							{
+								type: "text",
+								text: `Found ${items.length} relevant ${items.length === 1 ? "memory" : "memories"} (as of ${formatCurrentTime()} UTC):\n\n${formatted}`,
+							},
+						],
+						details: {},
+					};
+				} catch (err) {
+					logger.warn("recall failed", { backend: "archive", error: String(err) });
+					throw toError(err);
+				}
+			}
+			if (backend === "mnemopi") {
+				const state = this.session.getMnemopiSessionState?.();
+				if (!state) {
+					throw new Error("Mnemopi backend is not initialised for this session.");
+				}
+				try {
+					const results = await state.recallResultsScoped(params.query);
+					if (results.length === 0) {
+						return {
+							content: [{ type: "text", text: "No relevant memories found." }],
+							details: {},
+							useless: true,
+						};
+					}
+					const formatted = state.formatScopedRecallWithIds(results);
+					return {
+						content: [
+							{
+								type: "text",
+								text: `Found ${results.length} relevant ${results.length === 1 ? "memory" : "memories"} (as of ${formatCurrentTime()} UTC):\n\n${formatted}`,
+							},
+						],
+						details: {},
+					};
+				} catch (err) {
+					logger.warn("recall failed", { backend: "mnemopi", bank: state.config.bank, error: String(err) });
+					throw toError(err);
+				}
+			}
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 
 	/** The backend's matches, formatted; `undefined` when nothing matched. */
 	#recall(query: string): Promise<{ count: number; formatted: string } | undefined> {

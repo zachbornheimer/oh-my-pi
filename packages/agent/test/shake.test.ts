@@ -142,7 +142,45 @@ describe("collectShakeRegions + applyShakeRegion", () => {
 		const text = `intro line\n${block}\noutro line`;
 		const { regions, entries } = collect([assistantText(text)]);
 		expect(regions).toHaveLength(1);
+<<<<<<< HEAD
 		const [region] = regions;
+=======
+		expect(regions[0].entry).toBe(older);
+	});
+
+	test("hard suffix protects useless tool results and fenced blocks without a token window", () => {
+		const older = messageEntry(toolResultMessage("read", "older output ".repeat(100), { useless: true }));
+		const boundary = messageEntry({ role: "user", content: fencedBlock(120), timestamp: 0 });
+		const recent = messageEntry(toolResultMessage("read", "recent output ".repeat(100), { useless: true }));
+		const entries = [older, boundary, recent];
+		const regions = collectShakeRegions(entries, tokenizer, cfg({ protectFromEntryId: boundary.id }));
+		expect(regions.map(region => region.entry)).toEqual([older]);
+	});
+
+	test("an absent hard suffix boundary fails closed instead of eliding history", () => {
+		const entry = messageEntry(toolResultMessage("read", "output ".repeat(100), { useless: true }));
+		expect(collectShakeRegions([entry], tokenizer, cfg({ protectFromEntryId: "missing" }))).toEqual([]);
+	});
+
+	test("minSavings gates the whole batch", () => {
+		const entry = messageEntry(toolResultMessage("bash", "q".repeat(800)));
+		const tokens = tokenizer.countMessage(entry.message);
+		expect(collectShakeRegions([entry], tokenizer, cfg({ minSavings: tokens * 10 }))).toHaveLength(0);
+		expect(collectShakeRegions([entry], tokenizer, cfg({ minSavings: 0 }))).toHaveLength(1);
+	});
+});
+
+describe("collectShakeRegions — fenced / XML blocks", () => {
+	test("detects a large fenced block and applyShakeRegion splices it out", () => {
+		const fence = fencedBlock(120);
+		const text = `intro line\n${fence}\noutro line`;
+		const entry = messageEntry(assistantMessage([{ type: "text", text }]));
+		const regions = collectShakeRegions([entry], tokenizer, cfg());
+
+		expect(regions).toHaveLength(1);
+		const region = regions[0];
+		expect(region.kind).toBe("block");
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 		if (region.kind !== "block") throw new Error("expected block region");
 		expect(text.slice(region.start, region.end)).toBe(block);
 

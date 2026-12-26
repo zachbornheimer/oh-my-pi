@@ -5,14 +5,19 @@ import type { SessionHeader } from "@oh-my-pi/pi-coding-agent/session/session-en
 import { findSessionFiles } from "@oh-my-pi/pi-coding-agent/session/session-listing";
 import { loadEntriesFromFile } from "@oh-my-pi/pi-coding-agent/session/session-loader";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { FileSessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-storage";
 import {
 	lastSessionTransfer,
 	markSessionMoved,
 	packSession,
 	unpackSession,
 } from "@oh-my-pi/pi-coding-agent/session/session-transfer";
+<<<<<<< HEAD
 import { setAgentDir } from "@oh-my-pi/pi-utils";
 import { useTempAgentDir } from "./helpers/session-dirs-3";
+=======
+import { getConfigRootDir, getSessionsDir, setAgentDir } from "@oh-my-pi/pi-utils";
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 import { makeAssistantMessage } from "./session-manager/helpers";
 
 async function userTexts(file: string): Promise<string[]> {
@@ -61,10 +66,21 @@ describe("omp session unpack against a local copy", () => {
 		await markSessionMoved(file, "cloud");
 		const { cloudCwd, result } = await roundTripThroughCloud();
 
+<<<<<<< HEAD
 		expect(result).toMatchObject({ mode: "replaced", id });
 		expect(await findSessionFiles(id)).toEqual([result.sessionFile]);
 		expect(await userTexts(result.sessionFile)).toEqual(["first", "cloud work"]);
 		expect(lastSessionTransfer(await loadEntriesFromFile(result.sessionFile))).toEqual({
+=======
+		const result = await unpackSession(path.join(root, "back.tar"), { cwd: laptopCwd });
+
+		expect(result.mode).toBe("replaced");
+		expect(result.id).toBe(id);
+		expect(await findSessionFiles(id, getSessionsDir(), new FileSessionStorage())).toEqual([result.sessionFile]);
+		const entries = await loadEntriesFromFile(result.sessionFile);
+		expect(userTexts(entries)).toEqual(["first", "cloud work"]);
+		expect(lastSessionTransfer(entries)).toEqual({
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 			kind: "arrived",
 			fromCwd: path.resolve(cloudCwd),
 			cwd: path.resolve(dirs.cwd),

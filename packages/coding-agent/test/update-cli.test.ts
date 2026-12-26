@@ -1,8 +1,14 @@
+<<<<<<< HEAD
 import { afterEach, beforeEach, describe, expect, it, type Mock, spyOn, vi } from "bun:test";
+=======
+import { afterEach, describe, expect, it, type Mock, spyOn, vi } from "bun:test";
+import { spawn as nodeSpawn, spawnSync as nodeSpawnSync, type ChildProcess } from "node:child_process";
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 import * as nodeFs from "node:fs";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
+import type { Readable } from "node:stream";
 import type { BuildAnswer, BuildPatch, Fetch } from "@oh-my-pi/pi-coding-agent/cli/build-service";
 import * as pluginCli from "@oh-my-pi/pi-coding-agent/cli/plugin-cli";
 import * as updateCli from "@oh-my-pi/pi-coding-agent/cli/update-cli";
@@ -12,11 +18,49 @@ import type { CliConfig } from "@oh-my-pi/pi-utils/cli";
 
 const miseBinary = Bun.env.MISE_BIN ?? $which("mise");
 const npmBinary = $which("npm");
+<<<<<<< HEAD
 /** npm before 11.10.0 ignores `min-release-age`; probed from a neutral dir since workspaces abort the query. */
 const npmSupportsReleaseAge = (() => {
 	if (!npmBinary) return false;
 	const probe = Bun.spawnSync([npmBinary, "config", "get", "min-release-age"], { cwd: os.tmpdir(), stderr: "ignore" });
 	return probe.exitCode === 0 && probe.stdout.toString().trim() !== "undefined";
+=======
+
+/** Collect a child process stream as UTF-8 text. */
+function readStream(stream: Readable | null): Promise<string> {
+	if (!stream) return Promise.resolve("");
+	return new Promise((resolve, reject) => {
+		let text = "";
+		stream.setEncoding("utf8");
+		stream.on("data", chunk => {
+			text += chunk;
+		});
+		stream.on("end", () => resolve(text));
+		stream.on("error", reject);
+	});
+}
+
+/** Resolve with a child process's exit code. */
+function waitForExit(proc: ChildProcess): Promise<number> {
+	return new Promise(done => proc.on("exit", code => done(code ?? -1)));
+}
+
+/**
+ * npm before 11.10.0 has no `min-release-age` (npm/cli#8965) and ignores the
+ * env key there, so the gated half of the resolution test below can only fail
+ * on 11.10.0+. Probed synchronously because `it.skipIf` is evaluated while
+ * the module loads.
+ */
+const npmSupportsReleaseAge = (() => {
+	if (!npmBinary) return false;
+	// Run from a neutral directory: inside an npm workspaces checkout the
+	// config query exits with ENOWORKSPACES before it ever reads the key.
+	const probe = nodeSpawnSync(npmBinary, ["config", "get", "min-release-age"], {
+		cwd: os.tmpdir(),
+		stdio: ["ignore", "pipe", "ignore"],
+	});
+	return probe.status === 0 && probe.stdout.toString().trim() !== "undefined";
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 })();
 
 /** Loopback server answering JSON from `route(pathname)`, 404 when it returns undefined. */
@@ -336,6 +380,7 @@ describe("update-cli package manager commands", () => {
 		const legacyBun = updateCli.buildBunInstallArgs("16.3.15", "linux-x64", official, {
 			supportsReleaseAgeOverride: false,
 		});
+<<<<<<< HEAD
 		expect(legacyBun.join(" ")).toBe(
 			`install -g --no-cache ${registry} @oh-my-pi/pi-coding-agent@16.3.15 @oh-my-pi/pi-natives@16.3.15 @oh-my-pi/pi-natives-linux-x64@16.3.15`,
 		);
@@ -351,6 +396,68 @@ describe("update-cli package manager commands", () => {
 		);
 		for (const tag of ["linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64", "win32-x64", "win32-arm64"]) {
 			expect(updateCli.buildBunInstallArgs("15.9.0", tag)).toContain(`@oh-my-pi/pi-natives-${tag}@15.9.0`);
+=======
+		expect(buildMiseForceInstallArgs("15.10.5")).toEqual(["install", "--force", "github:can1357/oh-my-pi@15.10.5"]);
+	});
+
+	it.skipIf(!miseBinary)("overrides per-tool release age during actual mise upgrade resolution", async () => {
+		if (!miseBinary) throw new Error("mise binary unavailable");
+		const root = await makeTempDir();
+		const releases = [
+			{ tag_name: "v2.0.0", draft: false, prerelease: false, created_at: "2026-09-09T00:00:00Z", assets: [] },
+			{ tag_name: "v1.0.0", draft: false, prerelease: false, created_at: "2020-01-01T00:00:00Z", assets: [] },
+		];
+		const server = Bun.serve({
+			hostname: "127.0.0.1",
+			port: 0,
+			fetch(request) {
+				const pathname = new URL(request.url).pathname;
+				if (pathname.endsWith("/releases/latest")) return Response.json(releases[0]);
+				if (pathname.endsWith("/releases")) return Response.json(releases);
+				return new Response("not found", { status: 404 });
+			},
+		});
+		try {
+			await Bun.write(
+				path.join(root, "mise.toml"),
+				`[tools]
+"github:can1357/oh-my-pi" = { version = "1", minimum_release_age = "999y", api_url = "${server.url}" }
+`,
+			);
+			const env = {
+				...process.env,
+				HOME: path.join(root, "home"),
+				MISE_CACHE_DIR: path.join(root, "cache"),
+				MISE_CONFIG_DIR: path.join(root, "config"),
+				MISE_DATA_DIR: path.join(root, "data"),
+				MISE_STATE_DIR: path.join(root, "state"),
+				HTTP_PROXY: "http://127.0.0.1:9",
+				HTTPS_PROXY: "http://127.0.0.1:9",
+				ALL_PROXY: "http://127.0.0.1:9",
+				NO_PROXY: "127.0.0.1,localhost",
+			};
+			const run = async (args: string[]): Promise<string> => {
+				const child = nodeSpawn(miseBinary, ["-C", root, ...args], {
+					env,
+					stdio: ["ignore", "pipe", "pipe"],
+				});
+				const [stdout, stderr, exitCode] = await Promise.all([
+					readStream(child.stdout),
+					readStream(child.stderr),
+					waitForExit(child),
+				]);
+				if (exitCode !== 0) throw new Error(`mise upgrade failed: ${stdout}${stderr}`);
+				return stdout + stderr;
+			};
+
+			const blocked = await run(["upgrade", "github:can1357/oh-my-pi", "--bump", "--dry-run"]);
+			expect(blocked).not.toContain("Would install github:can1357/oh-my-pi@2.0.0");
+
+			const allowed = await run([...buildMiseUpgradeArgs(), "--dry-run"]);
+			expect(allowed).toContain("Would install github:can1357/oh-my-pi@2.0.0");
+		} finally {
+			server.stop(true);
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 		}
 	});
 
@@ -437,6 +544,7 @@ describe("update-cli package manager commands", () => {
 				npm_config_fund: "false",
 				npm_config_update_notifier: "false",
 			};
+<<<<<<< HEAD
 			const argv = [
 				npmBinary!,
 				"install",
@@ -451,6 +559,70 @@ describe("update-cli package manager commands", () => {
 			const allowed = await spawnText(argv, { ...env, ...updateCli.buildNpmUpdateEnv({}) }, root);
 			expect(allowed.exitCode).toBe(0);
 			expect(allowed.out).toMatch(/add(ed)?\s+\S*omp-age-gate-probe\b[^\n]*2\.0\.0/);
+=======
+			const server = Bun.serve({
+				hostname: "127.0.0.1",
+				port: 0,
+				fetch(request) {
+					const pathname = new URL(request.url).pathname;
+					if (pathname.endsWith("/omp-age-gate-probe")) return Response.json(packument);
+					return new Response("not found", { status: 404 });
+				},
+			});
+			try {
+				// The gate lives in an npmrc FILE, not env: the reported bug is
+				// npmrc-sourced, and the fixed overlay beats it via cross-source
+				// precedence (env outranks file). Same-source env would also mask
+				// the before/min-release-age exclusivity abort on npm 11.10-11.14.
+				const home = path.join(root, "home");
+				const prefix = path.join(root, "prefix");
+				await fs.mkdir(home, { recursive: true });
+				await fs.mkdir(npmGlobalLayout(prefix).nodeModulesDir, { recursive: true });
+				await Bun.write(path.join(home, ".npmrc"), "min-release-age=365\n");
+				// Bogus proxies keep a corporate proxy from intercepting the loopback
+				// registry; NO_PROXY exempts 127.0.0.1 so the fake registry stays reachable.
+				const env: Record<string, string> = {
+					PATH: process.env.PATH ?? "",
+					HOME: home,
+					// npm resolves the home npmrc from USERPROFILE and the global
+					// prefix from APPDATA on Windows; pin both inside the sandbox.
+					USERPROFILE: home,
+					npm_config_prefix: prefix,
+					npm_config_cache: path.join(root, "cache"),
+					npm_config_audit: "false",
+					npm_config_fund: "false",
+					npm_config_update_notifier: "false",
+					HTTP_PROXY: "http://127.0.0.1:9",
+					HTTPS_PROXY: "http://127.0.0.1:9",
+					ALL_PROXY: "http://127.0.0.1:9",
+					NO_PROXY: "127.0.0.1,localhost",
+				};
+				const run = async (extraEnv: Record<string, string | undefined>) => {
+					const child = nodeSpawn(
+						npmBinary,
+						["install", "-g", "--dry-run", `--registry=${server.url}`, "omp-age-gate-probe@2.0.0"],
+						{ env: { ...env, ...extraEnv }, cwd: root, stdio: ["ignore", "pipe", "pipe"] },
+					);
+					const [stdout, stderr, exitCode] = await Promise.all([
+						readStream(child.stdout),
+						readStream(child.stderr),
+						waitForExit(child),
+					]);
+					return { out: stdout + stderr, exitCode };
+				};
+
+				const gated = await run({});
+				expect(gated.exitCode).not.toBe(0);
+				expect(gated.out).toMatch(/notarget|No matching version/i);
+
+				const overlay = buildNpmUpdateEnv({});
+				const allowed = await run(overlay);
+				expect(allowed.exitCode).toBe(0);
+				expect(allowed.out).toMatch(/add(ed)?\s+\S*omp-age-gate-probe\b[^\n]*2\.0\.0/);
+			} finally {
+				server.stop(true);
+			}
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 		},
 	);
 });
@@ -808,14 +980,14 @@ describe("update-cli binary replacement", () => {
 	it.skipIf(process.platform !== "darwin")("retains a backup a live process runs until it exits", async () => {
 		const targetPath = path.join(await makeTempDir(), "omp");
 		await fs.copyFile(process.execPath, targetPath);
-		const live = Bun.spawn([targetPath, "-e", "await Bun.sleep(30000)"], { stdout: "ignore", stderr: "ignore" });
+		const live = nodeSpawn(targetPath, ["-e", "await Bun.sleep(30000)"], { stdio: "ignore" });
 		try {
 			// Real-time polling on kernel state (lsof visibility, vnode release) no test clock controls;
 			// the image must be visible or the retention checks pass for the wrong reason.
 			let liveImageVisible = false;
 			for (let i = 0; i < 20 && !liveImageVisible; i++) {
-				const seen = Bun.spawnSync(["/usr/sbin/lsof", "-t", "--", targetPath]);
-				liveImageVisible = seen.exitCode === 0 && seen.stdout.toString().includes(String(live.pid));
+				const seen = nodeSpawnSync("/usr/sbin/lsof", ["-t", "--", targetPath]);
+				liveImageVisible = seen.status === 0 && seen.stdout.toString().includes(String(live.pid));
 				if (!liveImageVisible) await Bun.sleep(100);
 			}
 			expect(liveImageVisible).toBe(true);
@@ -829,7 +1001,13 @@ describe("update-cli binary replacement", () => {
 			expect(await Bun.file(backupPath).exists()).toBe(true);
 
 			live.kill();
+<<<<<<< HEAD
 			await live.exited;
+=======
+			await waitForExit(live);
+
+			// Once the image is gone, the backup is reclaimable.
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 			for (let i = 0; i < 20 && (await Bun.file(backupPath).exists()); i++) {
 				await updateCli.sweepStaleUpdateArtifacts(targetPath);
 				await Bun.sleep(100);
@@ -837,7 +1015,7 @@ describe("update-cli binary replacement", () => {
 			expect(await Bun.file(backupPath).exists()).toBe(false);
 		} finally {
 			live.kill();
-			await live.exited;
+			await waitForExit(live);
 		}
 	});
 });

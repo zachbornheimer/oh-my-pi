@@ -771,10 +771,44 @@ describe("AgentSession TTSR resume gate", () => {
 	});
 
 	it("does not join text across an assistant message boundary while a message_start handler stalls", async () => {
+<<<<<<< HEAD
 		// A Harmony leak makes the loop abort the first response and stream again
 		// inside ONE turn (abort_retry). Each response streams half of the rule's
 		// condition; the retry's half arrives while its message_start handler still
 		// awaits. The buffer reset must run before the awaited fan-out.
+=======
+		// Two assistant responses inside ONE agent turn: a Harmony leak in the first
+		// response makes the loop abort it and stream again without a new turn_start
+		// (agent-loop abort_retry). The first response streams half of a rule's
+		// condition; the retry streams the other half while a message_start
+		// extension handler is still awaiting. The halves must not meet: the
+		// buffer reset runs before the awaited fan-out, and message_update skips it.
+		collapseSchedulerSettleDelays();
+		// A bundled Harmony-mitigation target, so the leak marker takes the
+		// abort_retry path instead of streaming through as ordinary text.
+		const model = getBundledModel("openai-codex", "gpt-5.6-sol")!;
+		const splitRule: Rule = {
+			name: "split-phrase",
+			path: "/tmp/split-phrase.md",
+			content: "Do not say the phrase",
+			condition: ["FORBIDDEN"],
+			scope: ["text"],
+			interruptMode: "always",
+			_source: { provider: "test", providerName: "test", path: "/tmp/split-phrase.md", level: "project" },
+		};
+		const ttsrManager = new TtsrManager({
+			enabled: true,
+			contextMode: "discard",
+			interruptMode: "always",
+			repeatMode: "once",
+			repeatGap: 10,
+		});
+		ttsrManager.addRule(splitRule);
+
+		// `entered` resolves when the retry's message_start handler is running;
+		// `released` lets it finish. The retry's delta is pushed in between, so it
+		// is processed while message_start still awaits its fan-out.
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 		const retryStartEntered = Promise.withResolvers<void>();
 		const retryStartReleased = Promise.withResolvers<void>();
 		const leak = "<|channel|>analysis ";
@@ -825,8 +859,37 @@ describe("AgentSession TTSR resume gate", () => {
 	});
 
 	it("still catches a phrase split across deltas of one message while a turn_start handler stalls", async () => {
+<<<<<<< HEAD
 		// The turn-start reset must also run before the awaited fan-out, or a late
 		// reset wipes deltas already buffered for the current message.
+=======
+		// The mirror image: the turn-start reset must also run before the awaited
+		// fan-out, or a turn_start handler still awaiting as streaming begins lets
+		// the late reset wipe deltas already buffered for the current message.
+		collapseSchedulerSettleDelays();
+		const model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
+		const splitRule: Rule = {
+			name: "split-phrase",
+			path: "/tmp/split-phrase.md",
+			content: "Do not say the phrase",
+			condition: ["FORBIDDEN"],
+			scope: ["text"],
+			interruptMode: "always",
+			_source: { provider: "test", providerName: "test", path: "/tmp/split-phrase.md", level: "project" },
+		};
+		const ttsrManager = new TtsrManager({
+			enabled: true,
+			contextMode: "discard",
+			interruptMode: "always",
+			repeatMode: "once",
+			repeatGap: 10,
+		});
+		ttsrManager.addRule(splitRule);
+
+		// The turn_start handler is held open until the first half has streamed;
+		// the second half is pushed only after the handler has finished, so a
+		// reset misplaced behind the fan-out would wipe the first half in between.
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 		const turnStartEntered = Promise.withResolvers<void>();
 		const turnStartReleased = Promise.withResolvers<void>();
 		const turnStartFinished = Promise.withResolvers<void>();
@@ -981,10 +1044,71 @@ describe("AgentSession TTSR resume gate", () => {
 		const target = path.join(tempDir, "direct-never.ts");
 		const observedResults: string[] = [];
 		const sessionManager = SessionManager.inMemory(tempDir);
+<<<<<<< HEAD
 		const extensionRunner = await realRunner(sessionManager, pi => {
 			pi.on("tool_result", event => {
 				observedResults.push(JSON.stringify(event.content));
 			});
+=======
+		const extensionRunner = new ExtensionRunner(
+			[extension],
+			extensionRuntime,
+			tempDir,
+			sessionManager,
+			sharedModelRegistry,
+		);
+		extensionRunner.initialize(
+			{
+				sendMessage: () => {},
+				sendUserMessage: () => {},
+				appendEntry: () => {},
+				setLabel: () => {},
+				getActiveTools: () => [],
+				getAllTools: () => [],
+				setActiveTools: async () => {},
+				getCommands: () => [],
+				setModel: async () => false,
+				getThinkingLevel: () => undefined,
+				setThinkingLevel: () => {},
+				getSessionName: () => undefined,
+				setSessionName: async () => {},
+			} as never,
+			{
+				getModel: () => undefined,
+				isIdle: () => true,
+				abort: () => {},
+				hasPendingMessages: () => false,
+				shutdown: () => {},
+				getContextUsage: () => undefined,
+				compact: async () => {},
+				shake: () => Promise.reject(new Error("Unexpected shake")),
+				getSystemPrompt: () => [],
+			} as never,
+		);
+		const content = "FORBIDDEN_TOKEN\n";
+		const writeTool: AgentTool<typeof parameters> = {
+			name: "write",
+			label: "Write",
+			description: "Write a file",
+			parameters,
+			matcherDigest: args =>
+				args && typeof args === "object" && "content" in args && typeof args.content === "string"
+					? args.content
+					: undefined,
+			execute: async (_id, args) => {
+				await Bun.write(args.path, args.content);
+				return { content: [{ type: "text", text: "Written" }] };
+			},
+		};
+		const wrappedWrite = new ExtensionToolWrapper(writeTool, extensionRunner);
+		const mock = createMockModel({
+			responses: [
+				{
+					content: [{ type: "toolCall", name: "write", arguments: { path: target, content } }],
+				},
+			],
+			handler: () => ({ content: ["Done"] }),
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 		});
 		const mock = toolThenDone("write", { path: target, content: "FORBIDDEN_TOKEN\n" });
 		const agent = mockAgent(mock, [new ExtensionToolWrapper(writeTool(), extensionRunner)], yoloContext);
