@@ -254,7 +254,7 @@ describe("structured subagent policy", () => {
 			"read-only tools without LSP or IRC in plan mode",
 			{ session: { planMode: true }, call: { enableLsp: true, enableIrc: true } },
 			{
-				effectiveAgent: { tools: ["read", "grep", "glob", "web_search", "ast_grep"], spawns: undefined },
+				effectiveAgent: { tools: ["read", "find", "web_search", "ast_grep"], spawns: undefined },
 				enableLsp: false,
 				enableIrc: false,
 			},
