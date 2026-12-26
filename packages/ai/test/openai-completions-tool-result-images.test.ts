@@ -4,7 +4,7 @@ import { NON_VISION_IMAGE_PLACEHOLDER } from "@oh-my-pi/pi-ai/providers/vision-g
 import type { AssistantMessage, Context, Model, ToolResultMessage, Usage } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import type { ResolvedOpenAICompat } from "@oh-my-pi/pi-catalog/types";
+import { openAICompat } from "./helpers/openai-compat";
 
 const emptyUsage: Usage = {
 	input: 0,
@@ -15,6 +15,7 @@ const emptyUsage: Usage = {
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
+<<<<<<< HEAD
 const compat: ResolvedOpenAICompat = {
 	supportsStore: true,
 	supportsDeveloperRole: true,
@@ -73,6 +74,9 @@ const compat: ResolvedOpenAICompat = {
 	retryWithoutStrictOnGrammarError: false,
 	supportsPromptCacheKey: false,
 };
+=======
+const compat = openAICompat();
+>>>>>>> 5ca5ebd536b74986b7cb07fda173a8374d70d19d
 
 function buildToolResult(toolCallId: string, timestamp: number): ToolResultMessage {
 	return {

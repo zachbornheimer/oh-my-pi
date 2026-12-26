@@ -5,10 +5,21 @@
  * MCP servers, each reached through the MCP host.
  */
 
+export type {
+	MCPAudioContent,
+	MCPContent,
+	MCPImageContent,
+	MCPResourceContent,
+	MCPResourceLinkContent,
+	MCPTextContent,
+	MCPToolDetails,
+} from "@oh-my-pi/pi-tui/tools/mcp";
 // Client
+export * from "./binary-watch";
 export * from "./client";
 // Config
 export * from "./config";
+export * from "./config-hot-reload";
 export * from "./config-writer";
 // JSON-RPC (lightweight HTTP-based MCP calls)
 export * from "./json-rpc";
@@ -29,6 +40,7 @@ export * from "./host/contract";
 export * from "./protocol";
 // Types
 export * from "./types";
+<<<<<<< HEAD
 
 export type {
 	MCPToolDetails,
@@ -39,3 +51,5 @@ export type {
 	MCPResourceLinkContent,
 	MCPContent,
 } from "../tools/details/mcp";
+=======
+>>>>>>> 5ca5ebd536b74986b7cb07fda173a8374d70d19d
