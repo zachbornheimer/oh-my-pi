@@ -56,6 +56,7 @@
 - Historical `/seance` consultations use SQL-only source resolution, restricted read-only forks and cold revival. Source transcripts remain in the shared store; source artifact bytes are read in place and their spill IDs are reserved in consult forks.
 ### Fixed
 
+- Fixed SQL session storage losing lines when one process rewrote a session another had appended to: overwritten and dropped lines are now copied to a `<table>_superseded` history table by database triggers, including writes from older builds.
 - Extension handlers now share a five-minute default from the registered timeout setting, including configured tool-call handlers and invalid-value fallbacks; explicit positive finite overrides still apply.
 
 ### Breaking Changes

@@ -108,6 +108,10 @@ interface DialectQueries {
 	rename: string;
 	/** Move all entry rows from one path to another. */
 	renameEntries: string;
+	/** History table and the triggers that fill it; one transaction, the probed trigger last. */
+	createSuperseded: readonly string[];
+	/** Returns a row once {@link createSuperseded} has been applied. */
+	probeSuperseded: string;
 	/** Warm the synchronous index without transferring full content. */
 	loadIndex: string;
 	/** Read the full content for the async `readText` surface. */
@@ -190,8 +194,73 @@ function detectAdapter(client: SqlSessionStorageClient): SqlSessionStorageAdapte
 	);
 }
 
+/**
+ * `${table}_superseded` receives a copy of every entry line a write is about to overwrite or drop, so
+ * one writer on a session can never destroy another's lines. Database triggers do the copying, which
+ * also covers processes running a build that knows nothing about the table. History follows a renamed
+ * session and is purged with a removed one.
+ */
+function supersededQueries(
+	adapter: SqlSessionStorageAdapter,
+	table: string,
+	entriesTable: string,
+): Pick<DialectQueries, "createSuperseded" | "probeSuperseded"> {
+	const history = `${table}_superseded`;
+	const onRemove = `${table}_hist_rm`;
+	const onRename = `${table}_hist_mv`;
+	const onOverwrite = `${table}_hist_upd`;
+	const onDrop = `${table}_hist_del`;
+	const insert = `INSERT INTO ${history} (path, seq, line, byte_len) SELECT OLD.path, OLD.seq, OLD.line, OLD.byte_len`;
+	// `remove` deletes the metadata row first, so entries dropped with their session are not copied.
+	const sessionSurvives = `EXISTS (SELECT 1 FROM ${table} WHERE path = OLD.path)`;
+	const purge = `DELETE FROM ${history} WHERE path = OLD.path`;
+	const follow = `UPDATE ${history} SET path = NEW.path WHERE path = OLD.path`;
+	if (adapter === "postgres") {
+		const keep = `${table}_hist_keep`;
+		return {
+			createSuperseded: [
+				`CREATE TABLE IF NOT EXISTS ${history} (path TEXT NOT NULL, seq BIGINT NOT NULL, line TEXT NOT NULL, byte_len INTEGER NOT NULL, superseded_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
+				`CREATE INDEX IF NOT EXISTS ${history}_path ON ${history} (path)`,
+				`CREATE OR REPLACE FUNCTION ${onRemove}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${purge}; RETURN NULL; END $$`,
+				`CREATE OR REPLACE FUNCTION ${onRename}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${follow}; RETURN NULL; END $$`,
+				`CREATE OR REPLACE FUNCTION ${keep}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${insert} WHERE ${sessionSurvives}; RETURN NULL; END $$`,
+				`CREATE OR REPLACE TRIGGER ${onRemove} AFTER DELETE ON ${table} FOR EACH ROW EXECUTE FUNCTION ${onRemove}()`,
+				`CREATE OR REPLACE TRIGGER ${onRename} AFTER UPDATE OF path ON ${table} FOR EACH ROW WHEN (OLD.path IS DISTINCT FROM NEW.path) EXECUTE FUNCTION ${onRename}()`,
+				`CREATE OR REPLACE TRIGGER ${onOverwrite} AFTER UPDATE OF line ON ${entriesTable} FOR EACH ROW WHEN (OLD.line IS DISTINCT FROM NEW.line) EXECUTE FUNCTION ${keep}()`,
+				`CREATE OR REPLACE TRIGGER ${onDrop} AFTER DELETE ON ${entriesTable} FOR EACH ROW EXECUTE FUNCTION ${keep}()`,
+			],
+			probeSuperseded: `SELECT 1 AS present FROM pg_trigger WHERE tgrelid = to_regclass('${entriesTable}') AND tgname = lower('${onDrop}')`,
+		};
+	}
+	if (adapter === "mysql") {
+		const trigger = "CREATE TRIGGER IF NOT EXISTS";
+		return {
+			createSuperseded: [
+				`CREATE TABLE IF NOT EXISTS ${history} (path VARCHAR(512) NOT NULL, seq BIGINT NOT NULL, line LONGTEXT NOT NULL, byte_len INT NOT NULL, superseded_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), KEY (path)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`,
+				`${trigger} ${onRemove} AFTER DELETE ON ${table} FOR EACH ROW ${purge}`,
+				`${trigger} ${onRename} AFTER UPDATE ON ${table} FOR EACH ROW ${follow} AND NOT (OLD.path <=> NEW.path)`,
+				`${trigger} ${onOverwrite} AFTER UPDATE ON ${entriesTable} FOR EACH ROW ${insert} FROM DUAL WHERE NOT (OLD.line <=> NEW.line) AND ${sessionSurvives}`,
+				`${trigger} ${onDrop} AFTER DELETE ON ${entriesTable} FOR EACH ROW ${insert} FROM DUAL WHERE ${sessionSurvives}`,
+			],
+			probeSuperseded: `SELECT 1 AS present FROM information_schema.triggers WHERE trigger_schema = DATABASE() AND trigger_name = '${onDrop}'`,
+		};
+	}
+	const trigger = "CREATE TRIGGER IF NOT EXISTS";
+	return {
+		createSuperseded: [
+			`CREATE TABLE IF NOT EXISTS ${history} (path TEXT NOT NULL, seq INTEGER NOT NULL, line TEXT NOT NULL, byte_len INTEGER NOT NULL, superseded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+			`CREATE INDEX IF NOT EXISTS ${history}_path ON ${history} (path)`,
+			`${trigger} ${onRemove} AFTER DELETE ON ${table} BEGIN ${purge}; END`,
+			`${trigger} ${onRename} AFTER UPDATE OF path ON ${table} WHEN OLD.path IS NOT NEW.path BEGIN ${follow}; END`,
+			`${trigger} ${onOverwrite} AFTER UPDATE OF line ON ${entriesTable} WHEN OLD.line IS NOT NEW.line BEGIN ${insert} WHERE ${sessionSurvives}; END`,
+			`${trigger} ${onDrop} AFTER DELETE ON ${entriesTable} BEGIN ${insert} WHERE ${sessionSurvives}; END`,
+		],
+		probeSuperseded: `SELECT 1 AS present FROM sqlite_master WHERE type = 'trigger' AND name = '${onDrop}'`,
+	};
+}
 function buildQueries(adapter: SqlSessionStorageAdapter, table: string, entriesTable: string): DialectQueries {
 	const placeholder = adapter === "postgres" ? (n: number): string => `$${n}` : (_n: number): string => "?";
+	const superseded = supersededQueries(adapter, table, entriesTable);
 
 	if (adapter === "mysql") {
 		const mysqlWindows = (pathCount: number): string =>
@@ -282,6 +351,7 @@ function buildQueries(adapter: SqlSessionStorageAdapter, table: string, entriesT
 			delete: joinSql("DELETE FROM ", table, " WHERE path = ?"),
 			rename: joinSql("UPDATE ", table, " SET path = ?, mtime_ms = ? WHERE path = ?"),
 			renameEntries: joinSql("UPDATE ", entriesTable, " SET path = ? WHERE path = ?"),
+			...superseded,
 			loadIndex: joinSql(
 				"SELECT path, mtime_ms, byte_len + length(content) AS byte_len, title, title_source, title_updated_at FROM ",
 				table,
@@ -563,6 +633,7 @@ function buildQueries(adapter: SqlSessionStorageAdapter, table: string, entriesT
 			" RETURNING path",
 		),
 		renameEntries: joinSql("UPDATE ", entriesTable, " SET path = ", placeholder(1), " WHERE path = ", placeholder(2)),
+		...superseded,
 		loadIndex: joinSql(
 			"SELECT path, mtime_ms, ",
 			totalBytesExpr,
@@ -735,7 +806,13 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 	}
 
 	async init(): Promise<void> {
-		if (!this.#createTable || (await this.#hasSchemaColumns())) return;
+		if (!this.#createTable) return;
+		await this.#initSchema();
+		await this.#initSupersededHistory();
+	}
+
+	async #initSchema(): Promise<void> {
+		if (await this.#hasSchemaColumns()) return;
 		await this.#client.unsafe(this.#q.createTable);
 		await this.#client.unsafe(this.#q.createEntriesTable);
 		// ALTER TABLE takes the table's exclusive lock before it can see the column exists, so on a
@@ -747,6 +824,20 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 			} catch (err) {
 				if (!isDuplicateColumnError(err)) throw err;
 			}
+		}
+	}
+
+	async #initSupersededHistory(): Promise<void> {
+		const installed = (await this.#client.unsafe(this.#q.probeSuperseded)) as unknown[];
+		if (installed.length > 0) return;
+		try {
+			await this.#client.transaction(async transaction => {
+				for (const query of this.#q.createSuperseded) await transaction.unsafe(query);
+			});
+		} catch (error) {
+			// Another process starting at the same moment can win the DDL race.
+			const raced = (await this.#client.unsafe(this.#q.probeSuperseded)) as unknown[];
+			if (raced.length === 0) throw error;
 		}
 	}
 
