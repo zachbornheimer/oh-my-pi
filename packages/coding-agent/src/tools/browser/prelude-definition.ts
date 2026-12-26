@@ -9,7 +9,6 @@ import browserDescription from "../../prompts/tools/browser.md" with { type: "te
 import type { ToolSession } from "../../sdk";
 import { redactUrlForLog } from "../../utils/redact-url";
 import { isActEnabled } from "../act/decide";
-// @ts-expect-error Bun imports this JavaScript source as text instead of evaluating its module shape.
 import browserJavascript from "./prelude.js" with { type: "text" };
 import browserPython from "./prelude.py" with { type: "text" };
 import type { BrowserKind } from "./registry";
