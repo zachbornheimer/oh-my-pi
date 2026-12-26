@@ -18,7 +18,11 @@ interface ToolCallBlock {
 function createSession(inputResult: unknown, calls: ToolCallBlock[]) {
 	let listener: ((event: unknown) => void) | undefined;
 	const emitInput = vi.fn(async () => inputResult);
+<<<<<<< HEAD
 	const prompt = vi.fn(async (_text: string, _options?: unknown) => {
+=======
+	const prompt = vi.fn(async () => {
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 		listener?.({
 			type: "turn_end",
 			message: { role: "assistant", content: calls },
@@ -49,7 +53,10 @@ function createSession(inputResult: unknown, calls: ToolCallBlock[]) {
 		prompt,
 		waitForIdle: async () => {},
 		waitForRunEnd: async () => {},
+<<<<<<< HEAD
 		isRunActive: false,
+=======
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 		disableStopTimeTodoReminders: () => {},
 		prepareForHeadlessAdvisorDrain: () => {},
 		setTextOutputCommitted: () => {},
@@ -80,7 +87,11 @@ describe("print-mode /force through the input hook", () => {
 		const exitCode = await runPrintMode(session, { mode: "text", messages: ["/force checksum hi"] });
 
 		expect(emitInput).toHaveBeenCalledWith("/force checksum hi", undefined, "cli");
+<<<<<<< HEAD
 		expect(prompt.mock.calls.map(call => call[0])).toEqual([REWRITTEN.text]);
+=======
+		expect(prompt).toHaveBeenCalledWith(REWRITTEN.text, { images: undefined });
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 		expect(exitCode).toBe(1);
 		expect(stderr.join("")).toContain("/force checksum: the model did not call it this turn (called: read)");
 	});
@@ -105,6 +116,10 @@ describe("print-mode /force through the input hook", () => {
 		await runPrintMode(session, { mode: "text", initialMessage: "/force checksum hi", messages: [] });
 
 		expect(emitInput).not.toHaveBeenCalled();
+<<<<<<< HEAD
 		expect(prompt.mock.calls.map(call => call[0])).toEqual(["/force checksum hi"]);
+=======
+		expect(prompt).toHaveBeenCalledWith("/force checksum hi", { images: undefined });
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 	});
 });

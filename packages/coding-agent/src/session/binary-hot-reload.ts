@@ -103,6 +103,7 @@ export function resolveWhichOmp(): string | undefined {
 }
 
 /**
+<<<<<<< HEAD
  * Symlink mise writes for the current omp install. The PATH shim stays a
  * symlink to the mise binary; this file is the binary that shim launches.
  */
@@ -122,27 +123,64 @@ export function miseLatestOmpPath(home: string): string {
 /**
  * `realpath` of {@link miseLatestOmpPath}. Undefined when the symlink is
  * missing or the target is not executable — then do not reload.
+=======
+ * The symlinks mise writes for the newest omp install. Installs tagged `build-<stamp>` feed `build-latest`; installs
+ * tagged `<stamp>` alone feed `latest`. Which link is current changed when the tag scheme did, so a launch reads both.
+ */
+export function miseLatestOmpPaths(home: string): string[] {
+	const installs = path.join(home, ".local", "share", "mise", "installs", "github-zachbornheimer-oh-my-pi");
+	return [path.join(installs, "latest", "omp"), path.join(installs, "build-latest", "omp")];
+}
+
+/** The build stamp of an installed omp (`.../build-2026…/omp` and `.../2026…/omp` both give `2026…`), for ordering. */
+function installStamp(installedOmp: string): string {
+	return path.basename(path.dirname(installedOmp)).replace(/^build-/, "");
+}
+
+/**
+ * `realpath` of the newest executable among {@link miseLatestOmpPaths}, ordered by build stamp. Undefined when no
+ * link resolves to an executable — then do not reload.
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
  */
 export function readMiseLatestOmp(
 	home: string = os.homedir(),
 	realpath: (filePath: string) => string = fs.realpathSync,
 	executable: (filePath: string) => boolean = isExecutable,
 ): string | undefined {
+<<<<<<< HEAD
 	try {
 		const resolved = realpath(miseLatestOmpPath(home));
 		return executable(resolved) ? resolved : undefined;
 	} catch {
 		return undefined;
 	}
+=======
+	const installs: string[] = [];
+	for (const link of miseLatestOmpPaths(home)) {
+		try {
+			const target = realpath(link);
+			if (executable(target)) installs.push(target);
+		} catch {
+			// A missing link is not an install; the other link may still name one.
+		}
+	}
+	return installs.sort((a, b) => installStamp(b).localeCompare(installStamp(a)))[0];
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 }
 
 /**
  * `realpath` of the omp a new launch should run.
  *
  * A long-lived shell's PATH often pins an older mise install ahead of the
+<<<<<<< HEAD
  * shim. That pin is not the current version: when `build-latest/omp` exists
  * it wins. `$which("omp")` is only the fallback for an install that is not
  * mise. A mise shim is resolved to `build-latest/omp`. Undefined when neither
+=======
+ * shim. That pin is not the current version: the newest of mise's `latest/omp`
+ * and `build-latest/omp` wins. `$which("omp")` is only the fallback for an
+ * install that is not mise. Undefined when neither names an executable.
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
  * names an executable.
  */
 export function resolveLiveOmpExecutable(): string | undefined {
@@ -165,7 +203,11 @@ export function runningExecutablePath(execPath: string = process.execPath): stri
  * Live omp path for `/restart`, or undefined when this process is not a
  * compiled binary. A bun dev session must keep relaunching bun.
  *
+<<<<<<< HEAD
  * Prefers `build-latest/omp` when the PATH entry realpaths to the mise binary,
+=======
+ * Prefers the newest mise install (see {@link readMiseLatestOmp}) when the PATH entry realpaths to the mise binary,
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
  * otherwise `realpath($which("omp"))`. Falls back to the PATH entry itself
  * when that symlink is missing.
  */

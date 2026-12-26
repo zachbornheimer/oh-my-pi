@@ -12,12 +12,25 @@ import type { Args } from "@oh-my-pi/pi-coding-agent/cli/args";
 import type { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { createSessionManager, SessionResolutionError } from "@oh-my-pi/pi-coding-agent/main";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+<<<<<<< HEAD
 import { resolveSessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-storage-env";
 import type { SqlSessionStorage } from "@oh-my-pi/pi-coding-agent/session/sql-session-storage";
 import { __resetDirsFromEnvForTests, setAgentDir } from "@oh-my-pi/pi-utils";
 import { type DeclaredSessionStore, declareSessionStore } from "./declared-session-store";
 
 const stubSettings = { get: () => undefined } as unknown as Settings;
+=======
+import {
+	resetSessionStorageForTesting,
+	resolveSessionStorage,
+} from "@oh-my-pi/pi-coding-agent/session/session-storage-env";
+import { SqlSessionStorage } from "@oh-my-pi/pi-coding-agent/session/sql-session-storage";
+import { __resetDirsFromEnvForTests, setAgentDir } from "@oh-my-pi/pi-utils";
+import { SQL } from "bun";
+
+const stubSettings = { get: () => undefined } as unknown as Settings;
+const DB_URL_ENV = "SESSIONS_DB_URL";
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 
 function resumeArgs(resume: string, sessionDir?: string): Args {
 	return {
@@ -30,13 +43,20 @@ function resumeArgs(resume: string, sessionDir?: string): Args {
 
 describe("createSessionManager --resume against a stale SQL index", () => {
 	let tempDir: string;
+<<<<<<< HEAD
 	let declared: DeclaredSessionStore;
 	let writer: SqlSessionStorage;
 	let closeWriter: () => Promise<void>;
+=======
+	let previousUrl: string | undefined;
+	let writer: SqlSessionStorage;
+	const writerClients: InstanceType<typeof SQL>[] = [];
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 
 	beforeEach(async () => {
 		tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-sql-resume-"));
 		setAgentDir(path.join(tempDir, "agent"));
+<<<<<<< HEAD
 		declared = declareSessionStore(path.join(tempDir, "sessions.db"));
 		const opened = await declared.openWriter();
 		writer = opened.storage;
@@ -47,6 +67,23 @@ describe("createSessionManager --resume against a stale SQL index", () => {
 		declared.restore();
 		__resetDirsFromEnvForTests();
 		await closeWriter();
+=======
+		previousUrl = process.env[DB_URL_ENV];
+		const dbFile = path.join(tempDir, "sessions.db");
+		process.env[DB_URL_ENV] = `sqlite://${dbFile}`;
+		resetSessionStorageForTesting();
+		const writerClient = new SQL(`sqlite://${dbFile}`);
+		writerClients.push(writerClient);
+		writer = await SqlSessionStorage.create({ client: writerClient });
+	});
+
+	afterEach(async () => {
+		if (previousUrl === undefined) delete process.env[DB_URL_ENV];
+		else process.env[DB_URL_ENV] = previousUrl;
+		resetSessionStorageForTesting();
+		__resetDirsFromEnvForTests();
+		for (const client of writerClients.splice(0)) await client.close().catch(() => undefined);
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 		fs.rmSync(tempDir, { recursive: true, force: true });
 	});
 

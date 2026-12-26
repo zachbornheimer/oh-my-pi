@@ -206,6 +206,12 @@ describe("real CLI exhausted route recovery", () => {
 					);
 					if (requests.length > 1) expect(requests[1]?.messages).toEqual(requests[0]?.messages);
 					if (!scenario.exhausted) expect(stdout).toContain(completionMarker);
+<<<<<<< HEAD
+=======
+					console.log(
+						`${scenario.name}: ${requests.map(request => `loopback/${request.model}`).join(" -> ")}; context preserved; exit ${exitCode}`,
+					);
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 				} finally {
 					clearTimeout(timer);
 					proc.kill();
@@ -232,5 +238,12 @@ test.skipIf(!process.env.OMP_FALLBACK_CONFIG)("configured roles retain distinct 
 	for (const role of Object.keys(config.modelRoles)) {
 		const chain = config.retry.fallbackChains[role] ?? config.retry.fallbackChains.default!;
 		expect(new Set([resolve(config.modelRoles[role]!), ...chain.map(resolve)]).size, role).toBeGreaterThan(1);
+<<<<<<< HEAD
+=======
+		if (["task", "design", "judge"].includes(role))
+			console.log(
+				`${role}: ${[...new Set([resolve(config.modelRoles[role]!), ...chain.map(resolve)])].join(" -> ")}`,
+			);
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 	}
 });

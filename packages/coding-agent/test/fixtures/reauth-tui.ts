@@ -88,15 +88,7 @@ const { session } = await createAgentSession({
 });
 initTheme();
 const term = createModeTerminal({ columns: 140, rows: 32 });
-const mode = new InteractiveMode(
-	session,
-	"reauth-proof",
-	() => {},
-	undefined,
-	undefined,
-	undefined,
-	term.frame,
-);
+const mode = new InteractiveMode(session, "reauth-proof", () => {}, undefined, undefined, undefined, term.frame);
 const evidence: string[] = [];
 const screen = () => term.screen().join("\n");
 const notices = () => renderRows(mode.shell.dock.slot("credentialNotices").view).join("\n");
@@ -122,10 +114,8 @@ try {
 			screen().includes("bob@example.test"),
 	);
 	evidence.push(`AFTER_LOGIN_ALICE\n${screen()}`);
-	if (notices().includes("alice@example.test"))
-		throw new Error("restored account remains pinned");
-	if (!notices().includes("bob@example.test"))
-		throw new Error("unrestored account disappeared");
+	if (notices().includes("alice@example.test")) throw new Error("restored account remains pinned");
+	if (!notices().includes("bob@example.test")) throw new Error("unrestored account disappeared");
 	console.log(
 		"PASS: startup → transcript overflow/terminal resize → healthy fallback → /login controller/broker upload → account-specific clear",
 	);

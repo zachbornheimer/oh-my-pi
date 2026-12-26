@@ -280,12 +280,18 @@ export function createExtensionsHotReloadSubsystem(options: {
 	};
 }
 
+<<<<<<< HEAD
 /**
  * Factory extensions the SDK appends (`<inline-N>`) and per-cwd synthetic sources
  * (`<custom-tools:...>`) have no source file, so a file scan can neither reload nor retire them.
  */
 function isInline(extension: Extension): boolean {
 	return extension.resolvedPath.startsWith("<");
+=======
+/** Factory extensions the SDK appends (`<inline-N>`) have no source file to reload. */
+function isInline(extension: Extension): boolean {
+	return extension.resolvedPath.startsWith("<inline");
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 }
 
 async function exists(filePath: string): Promise<boolean> {

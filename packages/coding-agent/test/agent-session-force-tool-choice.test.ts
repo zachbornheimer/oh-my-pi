@@ -8,6 +8,7 @@ afterEach(() => vi.restoreAllMocks());
 function setup() {
 	const hiddenAuditTool = { ...stubTool("audit_repo_branches"), hidden: true };
 	const tools = [stubTool("bash"), stubTool("write")];
+	const hiddenAuditTool = { ...stubTool("audit_repo_branches"), hidden: true };
 	const sessionManager = SessionManager.inMemory(h.dir.path());
 	const created: CreatedSession = h.create({
 		tools,
@@ -29,7 +30,7 @@ function setup() {
 
 it("forces a specific tool, then none, then clears; rejects non-active tools", () => {
 	const { session } = setup();
-	expect(() => session.setForcedToolChoice("read")).toThrow('Tool "read" is not currently active.');
+	expect(() => session.setForcedToolChoice("read")).toThrow('No tool is registered under the name "read"');
 	session.setForcedToolChoice("write");
 	expect(session.nextToolChoiceDirective()).toEqual({ type: "tool", name: "write" });
 	expect(session.nextToolChoiceDirective()).toBe("none");
@@ -59,6 +60,22 @@ it("drops an unavailable forced choice with the rest of its sequence", async () 
 	expect(session.nextToolChoiceDirective()).toBeUndefined();
 });
 
+it("throws when forcing a non-active tool", () => {
+	const { session } = setup();
+	expect(() => session.setForcedToolChoice("read")).toThrow('Tool "read" is not currently active.');
+});
+
+it("resolves and activates a registered hidden tool when forced (exact or hyphenated)", () => {
+	const { session } = setup();
+	expect(session.getActiveToolNames()).toEqual(["bash", "write"]);
+
+	session.setForcedToolChoice("audit-repo-branches");
+
+	expect(session.getActiveToolNames()).toEqual(["bash", "write", "audit_repo_branches"]);
+	expect(session.nextToolChoiceDirective()).toEqual({ type: "tool", name: "audit_repo_branches" });
+	expect(session.nextToolChoiceDirective()).toBe("none");
+	expect(session.nextToolChoiceDirective()).toBeUndefined();
+});
 it("drops a deferred forced choice when branching", async () => {
 	const { session, sessionManager, mock, deferForcedWrite } = setup();
 	const entryId = sessionManager.appendMessage({

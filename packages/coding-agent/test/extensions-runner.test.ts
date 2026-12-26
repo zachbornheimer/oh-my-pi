@@ -97,6 +97,7 @@ const contextActions = (overrides: Partial<ExtensionContextActions> = {}): Exten
 	shutdown: () => {},
 	getContextUsage: () => undefined,
 	compact: async () => {},
+	shake: () => Promise.reject(new Error("Unexpected shake")),
 	getSystemPrompt: () => [],
 	...overrides,
 });
@@ -790,6 +791,7 @@ describe("ExtensionRunner", () => {
 			turn_id: 0,
 			session_id: "session-123",
 			stop_hook_active: false,
+			awaiting_async_work: false,
 			signal: new AbortController().signal,
 			...overrides,
 		});
@@ -829,7 +831,9 @@ describe("ExtensionRunner", () => {
 		it("attributes blocks to the issuing extension and reports handler errors", async () => {
 			const { runner } = await setup({
 				"stop-a-thrower.ts": ext(`pi.on("session_stop", () => { throw new Error("judge unavailable"); });`),
-				"stop-b-blocker.ts": ext(`pi.on("session_stop", () => ({ decision: "block", reason: "owed", issuer: "/forged", obligation: { id: "o" } }));`),
+				"stop-b-blocker.ts": ext(
+					`pi.on("session_stop", () => ({ decision: "block", reason: "owed", issuer: "/forged", obligation: { id: "o" } }));`,
+				),
 			});
 			const runs: Array<{ issuer: string; error?: string }> = [];
 			const result = await runner.emitSessionStop(stopEvent(), run => runs.push(run));

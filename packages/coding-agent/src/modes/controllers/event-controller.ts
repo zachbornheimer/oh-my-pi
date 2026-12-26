@@ -1763,6 +1763,10 @@ export class EventController {
 	readonly #credentialNotices = new Map<string, string>();
 	async #handleNotice(event: Extract<AgentSessionEvent, { type: "notice" }>): Promise<void> {
 		const message = event.source ? `${event.source}: ${event.message}` : event.message;
+		if (event.topic !== undefined || (event.clears?.length ?? 0) > 0) {
+			this.ctx.showTopicNotice(event.level, message, event.topic, event.clears);
+			return;
+		}
 		if (event.source === "auth" && event.persistentKey !== undefined) {
 			this.#credentialNotices.delete(event.persistentKey);
 			if (event.message) this.#credentialNotices.set(event.persistentKey, event.message);
@@ -1772,9 +1776,8 @@ export class EventController {
 				const messages = [...this.#credentialNotices.values()];
 				slot.set(() =>
 					jsx("col", {
-						children: () => messages.map(message =>
-							jsx(AnsiText, { text: currentTheme().fg("warning", message), padX: 1 }),
-						),
+						children: () =>
+							messages.map(message => jsx(AnsiText, { text: currentTheme().fg("warning", message), padX: 1 })),
 					}),
 				);
 			}

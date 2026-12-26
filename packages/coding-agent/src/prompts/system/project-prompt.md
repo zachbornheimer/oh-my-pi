@@ -8,10 +8,14 @@
 
 {% if contextFiles %}
 <repo-rules>
-MUST follow these context files for all tasks:
+MUST follow these context files for the work each file governs, named by its `governs` attribute:
+
+- `governs="all work"` — standing instructions, binding on every task.
+- `governs="<directory>"` — project rules for work inside that directory tree; deeper files override their ancestors where trees overlap. Work outside that tree is NOT governed by the file, so NEVER treat it as binding for a task targeting another path.
+- a file with no `governs` attribute — binding on every task.
 {% for context_file in contextFiles %}
-<file path="{{ context_file.path }}">
-{{context_file.content}}
+<file path="{{ context_file.path }}"{% if context_file.governs %} governs="{{ context_file.governs }}"{% endif %}>
+{{ context_file.content }}
 </file>
 {% endfor %}
 </repo-rules>

@@ -177,7 +177,11 @@ describe("custom tools hot reload", () => {
 		const { session, notices } = await startSession();
 		const topics: Array<string | undefined> = [];
 		session.subscribe((event: AgentSessionEvent) => {
+<<<<<<< HEAD
 			if (event.type === "notice" && event.source === "tools") topics.push((event as { topic?: string }).topic);
+=======
+			if (event.type === "notice" && event.source === "tools") topics.push(event.topic);
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 		});
 		const brokenFile = path.join(toolsDir, "mends.ts");
 		fs.writeFileSync(brokenFile, "throw new Error('mends at import');");

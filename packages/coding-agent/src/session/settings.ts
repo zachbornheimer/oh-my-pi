@@ -1,6 +1,8 @@
 import * as path from "node:path";
 import { isRecord } from "@oh-my-pi/pi-utils";
 import { combine, effect, register, type ScopeLike, type Setting, type SettingValueOf } from "../config/registry";
+import { CAPABILITY_SERVER_NAME, CAPABILITY_WAIT_TOOL_NAME } from "../discovery/capability-server";
+import { createMCPToolName } from "../mcp/tool-name";
 import {
 	buildServiceTierByFamily,
 	SERVICE_TIER_ANTHROPIC_OPTIONS,
@@ -38,7 +40,13 @@ import { AUTO_THINKING, getConfiguredThinkingLevelMetadata, getThinkingLevelMeta
 const EMPTY_NUMBER_RECORD: Record<string, number> = {};
 const EMPTY_STRING_ARRAYS_RECORD: Record<string, string[]> = {};
 const EMPTY_STRING_RECORD: Record<string, string> = {};
-const DEFAULT_TOOL_CALL_LOOP_EXEMPT_TOOLS: string[] = ["wait", "vibe_wait"];
+// The loop guard sees tool calls under the name the model emitted — MCP tools
+// mint as `mcp__<server>__<tool>` (createMCPToolName) — so the exemption keys on
+// the minted capability wait, not the removed built-in `wait`.
+const DEFAULT_TOOL_CALL_LOOP_EXEMPT_TOOLS: string[] = [
+	createMCPToolName(CAPABILITY_SERVER_NAME, CAPABILITY_WAIT_TOOL_NAME),
+	"vibe_wait",
+];
 
 /** Scope of the resume picker's current-folder list. */
 export const cfgSessionWorktreeScope = register({
@@ -1790,6 +1798,7 @@ export const cfgSessionWarnCost = register({
 	validate: validateCostThreshold("session.warnCost"),
 });
 
+<<<<<<< HEAD
 /** The whole `hotReload` block, read together (the coordinator polls several switches). */
 export function hotReloadSettings(settings: Parameters<typeof cfgHotReloadEnabled.get>[0]) {
 	return {
@@ -1802,6 +1811,14 @@ export function hotReloadSettings(settings: Parameters<typeof cfgHotReloadEnable
 		binary: cfgHotReloadBinary.get(settings),
 	};
 }/** Master switch for live session hot-reload across all subsystems (`hotReload.enabled`). */
+=======
+/**
+ * Idle re-exec onto the latest omp inside herdr or tmux. Default on; a plain
+ * terminal never auto-restarts even when this is on. `/restart` still picks up
+ * the new binary either way.
+ */
+/** Master switch for live session hot-reload across all subsystems (`hotReload.enabled`). */
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 export const cfgHotReloadEnabled = register({
 	id: "hotReload.enabled",
 	type: "boolean",
@@ -1898,7 +1915,10 @@ export const cfgHotReloadBinary = register({
 	},
 });
 
+<<<<<<< HEAD
 /** Session-tree spend (USD) at which omp stops sending model requests; `--max-cost` overrides it for one run. */
+=======
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 /** Session-tree spend (USD) at which omp stops sending model requests; `--max-cost` overrides it for one run. */
 export const cfgSessionMaxCost = register({
 	id: "session.maxCost",

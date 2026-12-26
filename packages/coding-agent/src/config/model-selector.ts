@@ -78,7 +78,11 @@ export function parseModelString(
 		thinkingLevel ??= suffix.level;
 		remainingId = suffix.base;
 	}
+<<<<<<< HEAD
 	return thinkingLevel ? { provider, id: remainingId, thinkingLevel } : { provider, id: remainingId };
+=======
+	return thinkingLevel ? { provider, id: remainingId, thinkingLevel } : { provider, id };
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 }
 
 export function formatModelSelectorValue(selector: string, thinkingLevel: ConfiguredThinkingLevel | undefined): string {

@@ -80,8 +80,10 @@ import { invalidateGithubCacheForBashCommand, invalidateGithubCacheForBashResult
 import { serviceLogs, startService, type ServiceReady } from "../launch/services";
 import { brokerJobOwner, spawnBrokerJob } from "./job-owner";
 import { O2CTL_COMMAND, runO2ctlCommand } from "../launch/o2ctl-command";
-import { formatArtifactErrorNotice } from "./output-meta-format";
-import { formatOutputNotice } from "./output-meta-format";
+import { findHintVisible } from "./jfind";
+import { brokerJobOwner, spawnBrokerJob, waitBrokerJob } from "./job-owner";
+import { PARKED_TOOL_CALL_CUSTOM_TYPE } from "../session/exit-diagnostics";
+import { formatArtifactErrorNotice, formatOutputNotice } from "./output-meta-format";
 import { outputMeta, resolveInlineByteCapBudget } from "./output-meta";
 import { resolveShellDirectory } from "./path-utils";
 import {
@@ -113,6 +115,7 @@ import {
 	cfgBashAllowCompoundCommands,
 	cfgBashAutoBackgroundEnabled,
 	cfgBashAutoBackgroundThresholdMs,
+	cfgBashParkEnabled,
 	cfgBashDirenv,
 	cfgBashDirenvLoadTimeoutMs,
 	cfgBashGitGuard,
@@ -2122,6 +2125,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 					command,
 					cwd: commandCwd,
 					pty: pty ?? true,
+					detached: rawDetached === true,
 					ready,
 					notify: notifySource,
 					env: { ...seed.env, ...sessionEnv },
@@ -2222,6 +2226,48 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			invokedCommand === undefined,
 		);
 
+		// Broker-owned foreground calls survive process parking; normal sessions keep their existing executor.
+		const foregroundOwner =
+			Bun.env.OMP_TERMINAL_PARK_MARKER && cfgBashParkEnabled.get(this.session.settings)
+				? brokerJobOwner(Bun.env)
+				: undefined;
+		if (foregroundOwner && sessionId && !pty && !bridgeTerminalAvailable && virtualCwd === undefined) {
+			const start = performance.now();
+			const preflight = await applyDirenvPreflight(command, commandCwd, {
+				callerEnv: sessionEnv,
+				signal,
+				timeoutMs: cfgBashDirenvLoadTimeoutMs.get(this.session.settings),
+				callerTimeoutMs: timeoutMs,
+				direnvSetting: cfgBashDirenv.get(this.session.settings),
+			});
+			const job = await spawnBrokerJob(foregroundOwner, {
+				sessionId,
+				toolCallId,
+				command: preflight.command,
+				cwd: commandCwd,
+				env: preflight.env ?? sessionEnv,
+				signal,
+			});
+			this.session.sessionManager?.appendCustomEntry(PARKED_TOOL_CALL_CUSTOM_TYPE, {
+				toolCallId,
+				toolName: "bash",
+				jobId: job.dir,
+			});
+			const result = await waitBrokerJob(foregroundOwner, sessionId, toolCallId, job.dir, {
+				signal,
+				timeoutMs,
+				onOutput: output => onUpdate?.({ content: [{ type: "text", text: output }], details: {} }),
+			});
+			if (result.cancelled) throw new ToolAbortError(`${result.output}\n[interrupted]`);
+			return this.#buildCompletedResult(result, timeoutSec, {
+				command,
+				cwd: commandCwd,
+				requestedTimeoutSec,
+				notices: pendingNotices,
+				wallTimeMs: performance.now() - start,
+				toolCallId,
+			});
+		}
 		const autoBgManager = this.session.asyncJobManager;
 		// At the running-job cap, fall through to direct foreground execution
 		// instead of failing every bash call until a slot frees up.

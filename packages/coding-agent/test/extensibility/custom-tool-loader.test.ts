@@ -4,8 +4,13 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { toolWireSchema } from "@oh-my-pi/pi-ai/utils/schema";
 import { validateToolArguments } from "@oh-my-pi/pi-ai/utils/validation";
+<<<<<<< HEAD
 import { loadCustomTools, type ToolPathWithSource } from "../../src/extensibility/custom-tools";
 import type { CustomToolsLoadResult } from "../../src/extensibility/custom-tools/types";
+=======
+import { loadCustomTools } from "../../src/extensibility/custom-tools/loader";
+import type { CustomToolsLoadResult, ToolPathWithSource } from "../../src/extensibility/custom-tools/types";
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 import { loadLegacyPiModule } from "../../src/extensibility/plugins/legacy-pi-compat";
 
 let tempRoot: string | undefined;

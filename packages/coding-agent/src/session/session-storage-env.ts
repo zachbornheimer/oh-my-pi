@@ -7,6 +7,14 @@
  * uses a single warmed index and publish queue. Tests and SDK callers can opt
  * into embedded storage by explicitly declaring a SQLite URL.
  *
+<<<<<<< HEAD
+=======
+ * `OMP_SESSION_PATH_PREFIX_ALIAS` (`"<localPrefix>=<storagePrefix>"`) rewrites
+ * that store's row keys between this machine's home prefix and the canonical
+ * one, so a machine mirroring the same layout under a different absolute root
+ * shares rows; unset changes nothing.
+ *
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
  * A declared store that cannot be reached is an error, not a downgrade: a
  * machine that meant to share its sessions with every other arm must not keep
  * writing them to its own disk where nothing else can read them. Resolution
@@ -14,6 +22,10 @@
  * instead of handing back a `FileSessionStorage`.
  */
 import { SQL } from "bun";
+<<<<<<< HEAD
+=======
+import { parseSessionPathPrefixAlias } from "./session-path-alias";
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 import type { SessionStorage } from "./session-storage";
 import { SqlSessionStorage } from "./sql-session-storage";
 
@@ -21,6 +33,16 @@ import { SqlSessionStorage } from "./sql-session-storage";
 export const SESSIONS_DB_URL_ENV = "SESSIONS_DB_URL";
 /** Overrides the SQL session table name (default: `omp_session_files`). */
 const SESSIONS_DB_TABLE_ENV = "SESSIONS_DB_TABLE";
+<<<<<<< HEAD
+=======
+/**
+ * `"<localPrefix>=<storagePrefix>"` (first `=` separates the sides), e.g.
+ * `/home/<user>=/Users/<user>`: a machine mirroring the canonical
+ * machine's directory layout under a different home prefix reads and writes
+ * the same SQL session rows. Only read when `SESSIONS_DB_URL` is set.
+ */
+const SESSION_PATH_PREFIX_ALIAS_ENV = "OMP_SESSION_PATH_PREFIX_ALIAS";
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 
 /**
  * Waits between connection attempts of one {@link resolveSessionStorage} call.
@@ -120,7 +142,10 @@ function redactCredentials(url: string, reason: string): string {
 }
 
 let sqlStorage: Promise<SqlSessionStorage> | undefined;
+<<<<<<< HEAD
 let resolvedStorage: SqlSessionStorage | undefined;
+=======
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 let sleep: (ms: number) => Promise<void> = ms => Bun.sleep(ms);
 
 /**
@@ -151,6 +176,7 @@ export function resolveSessionStorage(): Promise<SessionStorage> {
 	if (sqlStorage) return sqlStorage;
 	const creation = createSqlSessionStorage(url);
 	sqlStorage = creation;
+<<<<<<< HEAD
 	creation.then(
 		storage => {
 			if (sqlStorage === creation) resolvedStorage = storage;
@@ -178,6 +204,19 @@ export function requireResolvedSessionStorage(): SessionStorage {
 
 async function createSqlSessionStorage(url: string): Promise<SqlSessionStorage> {
 	const table = process.env[SESSIONS_DB_TABLE_ENV]?.trim() || undefined;
+=======
+	creation.catch(() => {
+		if (sqlStorage === creation) sqlStorage = undefined;
+	});
+	return creation;
+}
+
+async function createSqlSessionStorage(url: string): Promise<SqlSessionStorage> {
+	const table = process.env[SESSIONS_DB_TABLE_ENV]?.trim() || undefined;
+	// Parsed before the client exists so a malformed alias fails every caller
+	// with the same error instead of keying rows under the wrong prefix.
+	const pathAlias = parseSessionPathPrefixAlias(process.env[SESSION_PATH_PREFIX_ALIAS_ENV]);
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 	for (let attempt = 0; ; attempt++) {
 		let client: SQL;
 		try {
@@ -186,7 +225,11 @@ async function createSqlSessionStorage(url: string): Promise<SqlSessionStorage> 
 			throw new SessionStoreUnreachableError(SESSIONS_DB_URL_ENV, url, error);
 		}
 		try {
+<<<<<<< HEAD
 			return await SqlSessionStorage.create({ client, table });
+=======
+			return await SqlSessionStorage.create({ client, table, pathAlias });
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 		} catch (error) {
 			// A failed client never serves a caller; release its pool.
 			await client.close().catch(() => undefined);
@@ -197,6 +240,7 @@ async function createSqlSessionStorage(url: string): Promise<SqlSessionStorage> 
 	}
 }
 
+<<<<<<< HEAD
 /**
  * Test seam: make `storage` the process-wide store for both {@link resolveSessionStorage} and
  * {@link requireResolvedSessionStorage}. Only test preloads call this, to pin a file-backed store for suites
@@ -211,5 +255,10 @@ export function setSessionStorageForTesting(storage: SessionStorage): void {
 export function resetSessionStorageForTesting(options?: { sleep?: (ms: number) => Promise<void> }): void {
 	sqlStorage = undefined;
 	resolvedStorage = undefined;
+=======
+/** Reset cached process-wide storage for tests; `sleep` replaces the real backoff wait. */
+export function resetSessionStorageForTesting(options?: { sleep?: (ms: number) => Promise<void> }): void {
+	sqlStorage = undefined;
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 	sleep = options?.sleep ?? (ms => Bun.sleep(ms));
 }

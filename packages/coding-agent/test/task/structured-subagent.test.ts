@@ -13,7 +13,12 @@ const ROUTING_TASK_ID = "at-carry-routing-fixture";
 beforeEach(() => {
 	vi.spyOn(ataskRestoreModule, "recordAtaskTaskRestore").mockResolvedValue(undefined);
 	vi.spyOn(ataskModule, "runAtaskTask").mockImplementation(async (options, body) =>
-		body(options.task, options.cwd, options.taskId ?? ROUTING_TASK_ID, options.signal ?? new AbortController().signal),
+		body(
+			options.task,
+			options.cwd,
+			options.taskId ?? ROUTING_TASK_ID,
+			options.signal ?? new AbortController().signal,
+		),
 	);
 });
 import { beforeEach, afterEach, describe, expect, it, vi } from "bun:test";
@@ -122,7 +127,7 @@ function request(overrides: Request = {}): StructuredSubagentRequest {
 }
 
 function result(): SingleResult {
-	return { ataskId: ROUTING_TASK_ID,
+	return {
 		index: 0,
 		id: "Worker",
 		agent: "worker",

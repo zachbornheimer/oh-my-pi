@@ -3,16 +3,17 @@ import { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
 import type { ExtensionEvent } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/types";
-import type { AgentEndEvent } from "@oh-my-pi/pi-coding-agent/extensibility/shared-events";
+import type { AgentEndEvent, SessionStopEventResult } from "@oh-my-pi/pi-coding-agent/extensibility/shared-events";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { TodoTool } from "@oh-my-pi/pi-coding-agent/tools";
+import type { CustomMessage } from "@oh-my-pi/pi-coding-agent/session/messages";
 import { assistantMessage, emitTurnEnd, useSessionHarness } from "./helpers/agent-session-8";
 
 /**
- * A background async job owned by this agent re-wakes the run when its result is delivered, so a
- * text-only stop with such a job in flight pauses the run instead of ending it. Both stop-time passes —
- * the todo reminder (`#checkTodoCompletion`) and the `session_stop` hook (`#emitSessionStopEvent`) —
- * must stay silent until the job completes and its delivery drains. Jobs of other agents do not defer.
+ * Owned async jobs defer todo reminders, but every visible settle runs session_stop.
+ * A pause carries awaiting_async_work and is judged without scheduling a hidden
+ * continuation that would race async-result delivery. The terminal settle runs the
+ * hook again and schedules any block reason exactly once.
  *
  * Negative assertions rely on `waitForIdle()`: the `agent_end` handler and anything it schedules
  * register as tracked post-prompt tasks before their first await, so once it resolves the settle has
@@ -21,7 +22,15 @@ import { assistantMessage, emitTurnEnd, useSessionHarness } from "./helpers/agen
 describe("AgentSession todo reminder async-job deferral", () => {
 	const harness = useSessionHarness();
 	let manager: AsyncJobManager;
-	const gates: Array<PromiseWithResolvers<string>> = [];
+	let extensionRunner: ExtensionRunner;
+	let extensionEnds: AgentEndEvent[];
+	let gates: Array<PromiseWithResolvers<string>>;
+	let reminderAttempts: number[];
+	/** `yielded` of every `agent_pause`. */
+	let pauses: boolean[];
+	let agentEnds: number;
+	/** Result the session_stop mock returns; undefined means "no hook feedback". */
+	let sessionStopResult: SessionStopEventResult | undefined;
 
 	afterEach(async () => {
 		for (const gate of gates.splice(0)) gate.resolve("done");
@@ -31,14 +40,16 @@ describe("AgentSession todo reminder async-job deferral", () => {
 
 	function setup(withTodos: boolean) {
 		manager = new AsyncJobManager({});
-		const extensionEnds: AgentEndEvent[] = [];
-		const extensionRunner = {
+		gates = [];
+		extensionEnds = [];
+		sessionStopResult = undefined;
+		extensionRunner = {
 			emit: vi.fn(async (event: ExtensionEvent) => {
 				if (event.type === "agent_end") extensionEnds.push(event);
 			}),
 			emitBeforeAgentStart: vi.fn().mockResolvedValue(undefined),
 			hasHandlers: vi.fn((eventType: string) => eventType === "session_stop"),
-			emitSessionStop: vi.fn().mockResolvedValue(undefined),
+			emitSessionStop: vi.fn(async () => sessionStopResult),
 		} as unknown as ExtensionRunner;
 		const settings = { "todo.enabled": true, "todo.reminders": true, "todo.remindersMax": 3 };
 		const sessionManager = SessionManager.inMemory(harness.cwd);
@@ -132,16 +143,50 @@ describe("AgentSession todo reminder async-job deferral", () => {
 		expect(t.extensionEnds[0]).not.toHaveProperty("awaitingAsyncWork");
 	});
 
-	it("defers session_stop while an owned job runs, then invokes it once after the delivery drains", async () => {
-		// No todos: the stop reaches the session_stop pass directly, and only the async-wake gate can defer it.
+	it("runs the session_stop hook pass with awaiting_async_work while an owned async job is running", async () => {
 		const t = setup(false);
-		const drain = t.startJob("Main");
-
-		await t.stop();
-		expect(t.extensionRunner.emitSessionStop).not.toHaveBeenCalled();
-
-		await drain();
+		t.startJob("Main");
 		await t.stop();
 		expect(t.extensionRunner.emitSessionStop).toHaveBeenCalledTimes(1);
+		expect(t.extensionRunner.emitSessionStop).toHaveBeenCalledWith(
+			expect.objectContaining({ awaiting_async_work: true }),
+		);
+		expect(t.extensionEnds).toEqual([expect.objectContaining({ willContinue: true, awaitingAsyncWork: true })]);
+	});
+
+	it("re-runs the session_stop pass at the settle after the owned job drains", async () => {
+		const t = setup(false);
+		const drain = t.startJob("Main");
+		await t.stop();
+		expect(t.extensionRunner.emitSessionStop).toHaveBeenCalledTimes(1);
+		expect(t.extensionRunner.emitSessionStop).toHaveBeenCalledWith(
+			expect.objectContaining({ awaiting_async_work: true }),
+		);
+		await drain();
+		await t.stop();
+		expect(t.extensionRunner.emitSessionStop).toHaveBeenCalledTimes(2);
+		expect(t.extensionRunner.emitSessionStop).toHaveBeenLastCalledWith(
+			expect.objectContaining({ awaiting_async_work: false }),
+		);
+	});
+
+	it("delivers a session_stop block exactly once and never races the async delivery", async () => {
+		const t = setup(false);
+		sessionStopResult = { decision: "block", reason: "finish the plan" };
+		const promptSpy = vi.spyOn(t.session.agent, "prompt").mockResolvedValue(undefined as never);
+		const drain = t.startJob("Main");
+		await t.stop();
+		expect(t.extensionRunner.emitSessionStop).toHaveBeenCalledTimes(1);
+		expect(promptSpy).not.toHaveBeenCalled();
+		await drain();
+		await t.stop();
+		expect(t.extensionRunner.emitSessionStop).toHaveBeenCalledTimes(2);
+		expect(promptSpy).toHaveBeenCalledTimes(1);
+		const prompted = promptSpy.mock.calls.flatMap(call => (Array.isArray(call[0]) ? call[0] : [call[0]]));
+		const continuations = prompted.filter(
+			message => message.role === "custom" && (message as CustomMessage).customType === "session-stop-continuation",
+		);
+		expect(continuations).toHaveLength(1);
+		expect((continuations[0] as CustomMessage).content).toContain("finish the plan");
 	});
 });

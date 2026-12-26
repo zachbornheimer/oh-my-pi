@@ -121,6 +121,11 @@ export interface HotReloadCoordinatorOptions {
 	) => void;
 	/** Poll period. Default 2000 ms. */
 	pollIntervalMs?: number;
+<<<<<<< HEAD
+=======
+	/** Called after a subsystem's `reload()` succeeds, with its id. `manual` is true for `reloadNow`. */
+	onReloaded?: (id: string, manual: boolean) => void;
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 }
 
 interface SubsystemSlot {
@@ -309,7 +314,11 @@ export class HotReloadCoordinator {
 		return this.#serialized(async () => {
 			for (const slot of this.#slots.values()) {
 				if (filter && !filter.has(slot.subsystem.id)) continue;
+<<<<<<< HEAD
 				await this.#executeSlot(slot);
+=======
+				await this.#executeSlot(slot, true);
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 				if (slot.subsystem.signature && this.#isEnabled(slot.subsystem)) {
 					slot.signature = await slot.subsystem.signature();
 				}
@@ -368,11 +377,19 @@ export class HotReloadCoordinator {
 		}
 	}
 
+<<<<<<< HEAD
 	async #executeSlot(slot: SubsystemSlot): Promise<void> {
+=======
+	async #executeSlot(slot: SubsystemSlot, manual = false): Promise<void> {
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 		const { subsystem } = slot;
 		const source = subsystem.source ?? subsystem.id;
 		try {
 			const summary = await subsystem.reload();
+<<<<<<< HEAD
+=======
+			this.#options.onReloaded?.(subsystem.id, manual);
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 			if (summary !== undefined && subsystem.describe) {
 				const notice = subsystem.describe(summary);
 				if (notice) {

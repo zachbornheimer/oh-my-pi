@@ -1138,6 +1138,10 @@ export interface NoticeEvent {
 	level: NotifyType;
 	message: string;
 	source?: string;
+	/** A UI that keeps notices on screen shows only the latest of a topic. */
+	topic?: string;
+	/** Topics this notice makes stale; a UI retracts those blocks. */
+	clears?: string[];
 	/** Retained UI notice identity; an empty message clears only this key. Replayed when a mode subscribes. */
 	persistentKey?: string;
 }

@@ -5,7 +5,11 @@ import {
 	createBinaryHotReloadSubsystem,
 	decideBinaryReload,
 	executableWhichWouldLaunch,
+<<<<<<< HEAD
 	miseLatestOmpPath,
+=======
+	miseLatestOmpPaths,
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 	readMiseLatestOmp,
 } from "../../src/session/binary-hot-reload";
 import { HotReloadCoordinator } from "../../src/session/hot-reload";
@@ -90,6 +94,7 @@ describe("hot-reload-omp-binary", () => {
 		expect(executableWhichWouldLaunch("/usr/local/bin/omp", running)).toBe(running);
 	});
 
+<<<<<<< HEAD
 	it("reads the mise build-latest symlink and does not reload when it is missing", () => {
 		const home = "/Users/me";
 		const install = "/Users/me/.local/share/mise/installs/github-zachbornheimer-oh-my-pi/build-new/omp";
@@ -126,6 +131,48 @@ describe("hot-reload-omp-binary", () => {
 				() => true,
 			),
 		).toBeUndefined();
+=======
+	const home = "/Users/me";
+	const installs = "/Users/me/.local/share/mise/installs/github-zachbornheimer-oh-my-pi";
+	const resolveWith = (targets: Record<string, string>, executable: (filePath: string) => boolean = () => true) =>
+		readMiseLatestOmp(
+			home,
+			filePath => {
+				const target = targets[filePath];
+				if (target === undefined) throw new Error("missing");
+				return target;
+			},
+			executable,
+		);
+	const stampedBuild = `${installs}/20261125213518-ad9206d-e5718a3/omp`;
+	const oldBuildPrefixed = `${installs}/build-20261124171500-8829553-resumefix/omp`;
+
+	it("reads both mise install links", () => {
+		expect(miseLatestOmpPaths(home)).toEqual([`${installs}/latest/omp`, `${installs}/build-latest/omp`]);
+	});
+
+	it("launches the newest install when build-latest still names an older one", () => {
+		expect(
+			resolveWith({ [`${installs}/latest/omp`]: stampedBuild, [`${installs}/build-latest/omp`]: oldBuildPrefixed }),
+		).toBe(stampedBuild);
+	});
+
+	it("launches the build-prefixed install when it is the newer one", () => {
+		const newerPrefixed = `${installs}/build-20261126010101-abc1234-def5678/omp`;
+		expect(
+			resolveWith({ [`${installs}/latest/omp`]: stampedBuild, [`${installs}/build-latest/omp`]: newerPrefixed }),
+		).toBe(newerPrefixed);
+	});
+
+	it("skips a newer install that is not executable", () => {
+		const targets = { [`${installs}/latest/omp`]: stampedBuild, [`${installs}/build-latest/omp`]: oldBuildPrefixed };
+		expect(resolveWith(targets, filePath => filePath !== stampedBuild)).toBe(oldBuildPrefixed);
+	});
+
+	it("uses the only link that resolves, and does not reload when none does", () => {
+		expect(resolveWith({ [`${installs}/build-latest/omp`]: oldBuildPrefixed })).toBe(oldBuildPrefixed);
+		expect(resolveWith({})).toBeUndefined();
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 		expect(
 			decideBinaryReload({
 				runningPath: running,
@@ -228,11 +275,19 @@ describe("hot-reload-omp-binary", () => {
 		expect(resolveOmpRemoteTarget({ OMP_REMOTE: "0" })).toBeUndefined();
 		expect(resolveOmpRemoteTarget({ OMP_REMOTE: "false" })).toBeUndefined();
 		expect(resolveOmpRemoteTarget({ OMP_REMOTE: "1", OMP_REMOTE_ACTIVE: "1" })).toBeUndefined();
+<<<<<<< HEAD
 		expect(resolveOmpRemoteTarget({ OMP_REMOTE: "1" })?.host).toBe(DEFAULT_OMP_REMOTE_HOST);
 		expect(resolveOmpRemoteTarget({ OMP_REMOTE: "true", OMP_REMOTE_HOST: "fleet.example" })?.host).toBe(
 			"fleet.example",
 		);
 		expect(resolveOmpRemoteTarget({ OMP_REMOTE: "auto" })?.host).toBe(DEFAULT_OMP_REMOTE_HOST);
+=======
+		expect(resolveOmpRemoteTarget({ OMP_REMOTE: "1" }, "darwin")?.host).toBe(DEFAULT_OMP_REMOTE_HOST);
+		expect(resolveOmpRemoteTarget({ OMP_REMOTE: "true", OMP_REMOTE_HOST: "fleet.example" }, "darwin")?.host).toBe(
+			"fleet.example",
+		);
+		expect(resolveOmpRemoteTarget({ OMP_REMOTE: "auto" }, "darwin")?.host).toBe(DEFAULT_OMP_REMOTE_HOST);
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 		expect(resolveOmpRemoteTarget({ OMP_REMOTE: "box.example" })?.host).toBe("box.example");
 		expect(resolveOmpRemoteTarget({ OMP_REMOTE: "1" }, "linux")).toBeUndefined();
 	});

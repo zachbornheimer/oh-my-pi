@@ -442,7 +442,10 @@ export function fillParkedToolResults(
 	}
 	return results;
 }
+<<<<<<< HEAD
 
+=======
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 function isToolCallContent(value: unknown): value is ToolCallContent {
 	if (!isObject(value)) return false;
 	return value.type === "toolCall" && (typeof value.name === "string" || typeof value.id === "string");

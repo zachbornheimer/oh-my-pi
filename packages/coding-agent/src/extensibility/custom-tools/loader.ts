@@ -139,9 +139,15 @@ async function loadTool(
 	}
 
 	try {
+<<<<<<< HEAD
 		// Each session calls the factory with its own API regardless of `reload`.
 		const module = (await logger.time("module", () =>
 			withHostGuard(() => loadLegacyPiModule(resolvedPath, { reload })),
+=======
+		// Each session calls the factory with its own API; refresh opts into module reload.
+		const module = (await logger.time("module", () =>
+			withHostGuard(() => loadLegacyPiModule(resolvedPath, { reload }), resolvedPath),
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 		)) as {
 			default?: unknown;
 		};
@@ -151,7 +157,9 @@ async function loadTool(
 			return { tools: [], errors: [{ path: toolPath, error: "Tool must export a default function", source }] };
 		}
 
-		const toolResult: unknown = await logger.time("factory", () => withHostGuard(async () => factory(sharedApi)));
+		const toolResult: unknown = await logger.time("factory", () =>
+			withHostGuard(async () => factory(sharedApi), resolvedPath),
+		);
 		const toolsArray = Array.isArray(toolResult) ? toolResult : [toolResult];
 
 		const loadedTools: LoadedCustomTool[] = [];
@@ -332,6 +340,7 @@ export class CustomToolLoader {
 		const resolvedPath = resolvePath(toolPath, this.#sharedApi.cwd);
 		// Sampled before the import so an edit landing mid-import is seen as a change next time.
 		const signature = await moduleSignature(resolvedPath);
+<<<<<<< HEAD
 		const result = await logger.time(
 			`customTool:${logger.timingPath(toolPath, this.#sharedApi.cwd)}`,
 			loadTool,
@@ -341,6 +350,9 @@ export class CustomToolLoader {
 			reload,
 			source,
 		);
+=======
+		const result = await loadTool(toolPath, this.#sharedApi.cwd, this.#sharedApi, reload, source);
+>>>>>>> 5532d40c6141e783199aef4ac0666fe1f3b5b45f
 		const errors = [...result.errors];
 		const tools: LoadedCustomTool[] = [];
 		for (const loaded of result.tools) {
