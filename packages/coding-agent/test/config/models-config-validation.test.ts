@@ -40,6 +40,35 @@ describe("validateProviderConfiguration (models-config auth)", () => {
 	});
 });
 
+describe("ModelsConfigSchema OpenRouter routing overrides", () => {
+	const routing = (openRouterRouting: Record<string, unknown>) => ({
+		providers: {
+			openrouter: {
+				models: [{ id: "z-ai/glm-5.3", api: "openai-completions", compat: { openRouterRouting } }],
+			},
+		},
+	});
+
+	test("rejects an unknown openRouterRouting.sort instead of forwarding it to OpenRouter", () => {
+		// OpenRouter accepts only "price", "throughput" and "latency". An unrecognized value
+		// would leave default routing in place while the operator believes the model is floored.
+		expect(schemaErrors(routing({ sort: "cheapest" }))).toEqual([
+			expect.stringMatching(/^providers\.openrouter\.models\.0\.compat\.openRouterRouting\.sort: /),
+		]);
+	});
+
+	test("keeps a documented sort next to an explicit order list", () => {
+		const checked = ModelsConfigSchema(routing({ sort: "price", order: ["inference-net", "wafer"] }));
+		if (checked instanceof OmpErrors) {
+			throw new Error(`expected the schema to accept sort: ${checked.map(error => error.problem).join("; ")}`);
+		}
+		expect(checked.providers?.openrouter?.models?.[0]?.compat?.openRouterRouting).toEqual({
+			sort: "price",
+			order: ["inference-net", "wafer"],
+		});
+	});
+});
+
 describe("ModelsConfigSchema compat overrides", () => {
 	const compatConfig = (api: string, at: "provider" | "model", compat: Record<string, unknown>) =>
 		providerWith(at === "provider" ? { api, compat, models: [{ id: "m" }] } : { models: [{ id: "m", api, compat }] });
