@@ -523,17 +523,7 @@ function buildQueries(adapter: SqlSessionStorageAdapter, table: string, entriesT
 						for (let i = 0; i < count; i++) {
 							const base = i * 4;
 							tuples.push(
-								joinSql(
-									"($",
-									String(base + 1),
-									", $",
-									String(base + 2),
-									", $",
-									String(base + 3),
-									", $",
-									String(base + 4),
-									")",
-								),
+								joinSql("($", String(base + 1), ", $", String(base + 2), ", $", String(base + 3), ", $", String(base + 4), ")"),
 							);
 						}
 						return joinSql(
@@ -833,7 +823,9 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 
 	async readSlices(path: string, prefixBytes: number, suffixBytes: number): Promise<[string, string]> {
 		const values =
-			this.#adapter === "mysql" ? [prefixBytes, suffixBytes, suffixBytes, path] : [prefixBytes, suffixBytes, path];
+			this.#adapter === "mysql"
+				? [prefixBytes, suffixBytes, suffixBytes, path]
+				: [prefixBytes, suffixBytes, path];
 		const rows = (await this.#client.unsafe(this.#q.readSlices, values)) as SliceRow[];
 		const row = rows[0];
 		if (!row) throw enoent(path);
@@ -876,7 +868,13 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 
 		const result =
 			expectedSize === null
-				? await this.#client.unsafe(this.#q.insertIfMissing, [path, mtimeMs, totalBytes, nextSeq, ...titleValues])
+				? await this.#client.unsafe(this.#q.insertIfMissing, [
+						path,
+						mtimeMs,
+						totalBytes,
+						nextSeq,
+						...titleValues,
+					])
 				: await this.#client.unsafe(this.#q.replaceIfSize, [
 						mtimeMs,
 						totalBytes,

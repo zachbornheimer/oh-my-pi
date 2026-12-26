@@ -159,12 +159,9 @@ describe("AgentSession.restoreInterruptedTurn (omp --restore)", () => {
 			recordedAt: "2026-11-14T00:00:00.000Z",
 			pendingToolCalls: [{ toolCallId: "call_parked", toolName: "probe" }],
 		});
-		const { session, mock } = open(
-			model,
-			sessionManager,
-			[probeTool(executed)],
-			[{ content: ["build finished"], stopReason: "stop" }],
-		);
+		const { session, mock } = open(model, sessionManager, [probeTool(executed)], [
+			{ content: ["build finished"], stopReason: "stop" },
+		]);
 
 		// Parked, not interrupted: nothing to continue while the job is still running.
 		await expect(session.restoreInterruptedTurn()).resolves.toBe(false);

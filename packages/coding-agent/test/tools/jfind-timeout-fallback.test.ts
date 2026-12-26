@@ -25,17 +25,14 @@ describe("find deadline literal fallback", () => {
 	}));
 
 	function findTool(realGrep = false): FindTool {
-		return new FindTool(
-			{
-				cwd: dir,
-				hasUI: false,
-				getSessionFile: () => null,
-				getSessionSpawns: () => "*",
-				settings: Settings.isolated({ "find.enabled": "on" }),
-				modelRegistry: new ModelRegistry(createInMemoryAuthStorage()),
-			},
-			realGrep ? undefined : literalGrep,
-		);
+		return new FindTool({
+			cwd: dir,
+			hasUI: false,
+			getSessionFile: () => null,
+			getSessionSpawns: () => "*",
+			settings: Settings.isolated({ "find.enabled": "on" }),
+			modelRegistry: new ModelRegistry(createInMemoryAuthStorage()),
+		}, realGrep ? undefined : literalGrep);
 	}
 
 	beforeEach(async () => {
@@ -70,7 +67,7 @@ describe("find deadline literal fallback", () => {
 			grep_keywords: ["token.refresh()"],
 			path: "scope",
 		});
-		const text = result.content.map(part => (part.type === "text" ? part.text : "")).join("\n");
+		const text = result.content.map(part => part.type === "text" ? part.text : "").join("\n");
 		expect(result.isError).not.toBe(true);
 		expect(text).toContain("find timed out; showing literal matches for: token.refresh()");
 		expect(text).toContain("scope/target.ts:1");
@@ -95,7 +92,7 @@ describe("find deadline literal fallback", () => {
 	it("returns the timeout cause and grep/glob guidance without keywords", async () => {
 		expireDeadline();
 		const result = await findTool().execute("x", { query: "token refresh", grep_keywords: [] });
-		const text = result.content.map(part => (part.type === "text" ? part.text : "")).join("\n");
+		const text = result.content.map(part => part.type === "text" ? part.text : "").join("\n");
 		expect(result.isError).not.toBe(true);
 		expect(text).toContain("find timed out");
 		expect(text).toContain("grep/glob");
@@ -108,16 +105,12 @@ describe("find deadline literal fallback", () => {
 			caller.abort();
 			throw new Error("request aborted");
 		});
-		const result = await findTool().execute(
-			"x",
-			{
-				query: "token refresh",
-				grep_keywords: ["token.refresh()"],
-				path: "scope",
-			},
-			caller.signal,
-		);
-		const text = result.content.map(part => (part.type === "text" ? part.text : "")).join("\n");
+		const result = await findTool().execute("x", {
+			query: "token refresh",
+			grep_keywords: ["token.refresh()"],
+			path: "scope",
+		}, caller.signal);
+		const text = result.content.map(part => part.type === "text" ? part.text : "").join("\n");
 		expect(result.isError).not.toBe(true);
 		expect(text).toContain("find aborted; showing literal matches for: token.refresh()");
 		expect(text).toContain("scope/target.ts:1");
@@ -131,15 +124,11 @@ describe("find deadline literal fallback", () => {
 			deadline.abort();
 			throw new Error("request aborted");
 		});
-		const result = await findTool().execute(
-			"x",
-			{
-				query: "token refresh",
-				grep_keywords: [],
-			},
-			caller.signal,
-		);
-		const text = result.content.map(part => (part.type === "text" ? part.text : "")).join("\n");
+		const result = await findTool().execute("x", {
+			query: "token refresh",
+			grep_keywords: [],
+		}, caller.signal);
+		const text = result.content.map(part => part.type === "text" ? part.text : "").join("\n");
 		expect(result.isError).not.toBe(true);
 		expect(text).toContain("find aborted");
 		expect(text).toContain("grep/glob");

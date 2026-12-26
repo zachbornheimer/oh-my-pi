@@ -77,8 +77,8 @@ export const BUILTIN_TOOL_HELP: Record<BuiltinToolName, BuiltinToolHelp> = {
 	recall: { summary: "Search long-term memory", defaultState: "off" },
 	reflect: { summary: "Synthesize an answer from long-term memory", defaultState: "off" },
 	memory_edit: { summary: "Edit or forget long-term memories", defaultState: "off" },
-	autolearn_learn: { summary: "Capture reusable lessons in long-term memory", defaultState: "off" },
-	autolearn_manage_skill: { summary: "Create, update, or delete managed skills", defaultState: "off" },
+	learn: { summary: "Capture reusable lessons in long-term memory", defaultState: "off" },
+	manage_skill: { summary: "Create, update, or delete managed skills", defaultState: "off" },
 	security_scan: { summary: "Run security scans", defaultState: "off" },
 };
 

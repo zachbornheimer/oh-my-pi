@@ -12,7 +12,6 @@ import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-sessi
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { CURRENT_SESSION_VERSION } from "@oh-my-pi/pi-coding-agent/session/session-entries";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { resetSessionStorageForTesting } from "@oh-my-pi/pi-coding-agent/session/session-storage-env";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { IrcBus } from "@oh-my-pi/pi-coding-agent/irc/bus";
@@ -91,11 +90,7 @@ async function waitForWake(session: AgentSession, eventBus: EventBus, id: string
 	await session.waitForIdle();
 }
 
-let originalSessionsDbUrl: string | undefined;
 beforeEach(() => {
-	originalSessionsDbUrl = process.env.SESSIONS_DB_URL;
-	delete process.env.SESSIONS_DB_URL;
-	resetSessionStorageForTesting();
 	AgentLifecycleManager.resetGlobalForTests();
 	AgentRegistry.resetGlobalForTests();
 	IrcBus.resetGlobalForTests();
@@ -107,9 +102,6 @@ afterEach(() => {
 	IrcBus.resetGlobalForTests();
 	unregisterCustomApis(MOCK_API_SOURCE);
 	vi.restoreAllMocks();
-	if (originalSessionsDbUrl === undefined) delete process.env.SESSIONS_DB_URL;
-	else process.env.SESSIONS_DB_URL = originalSessionsDbUrl;
-	resetSessionStorageForTesting();
 });
 
 describe("seance artifact lifecycle", () => {
@@ -192,7 +184,6 @@ describe("seance artifact lifecycle", () => {
 				getApiKey: async () => "test-key",
 				modelOverride: [`${mock.model.provider}/${mock.model.id}`],
 				preparedSession: preparedSession(sourceFile, "host-session"),
-				outputSchema: { type: "object", properties: { answer: { type: "string" } }, required: ["answer"] },
 				artifactsDir,
 				enableIrc: true,
 				enableLsp: false,
@@ -200,7 +191,7 @@ describe("seance artifact lifecycle", () => {
 				parentAgentId: "Main",
 				eventBus,
 			});
-			expect(result.exitCode, result.output).toBe(0);
+			expect(result.exitCode).toBe(0);
 
 			const publishedPath = path.join(artifactsDir, `${AGENT_ID}.md`);
 			expect(result.outputPath).toBe(publishedPath);
@@ -317,6 +308,7 @@ describe("seance artifact lifecycle", () => {
 				enableLsp: false,
 				enableMCP: false,
 				parentAgentId: "Main",
+				structured: false,
 				eventBus,
 			});
 			expect(result.exitCode).toBe(0);
@@ -485,13 +477,12 @@ describe("seance artifact lifecycle", () => {
 					getApiKey: async () => "test-key",
 					modelOverride: [`${mock.model.provider}/${mock.model.id}`],
 					preparedSession: preparedSession(sourceFile, "host"),
-					outputSchema: { type: "object", properties: { answer: { type: "string" } }, required: ["answer"] },
 					artifactsDir,
 					enableLsp: false,
 					enableMCP: false,
 					parentAgentId: "Main",
 				});
-				expect(result.exitCode, result.output).toBe(0);
+				expect(result.exitCode).toBe(0);
 			}
 
 			const files = await Array.fromAsync(new Bun.Glob("**/*").scan({ cwd: artifactsDir }), file =>
@@ -499,10 +490,8 @@ describe("seance artifact lifecycle", () => {
 			);
 			expect(files.toSorted()).toEqual([
 				"0.read.log",
-				"SeanceRepeatOne.json",
 				"SeanceRepeatOne.jsonl",
 				"SeanceRepeatOne.md",
-				"SeanceRepeatTwo.json",
 				"SeanceRepeatTwo.jsonl",
 				"SeanceRepeatTwo.md",
 			]);

@@ -196,10 +196,7 @@ export class TtsrCoordinator {
 		const toolCall = { ...ctx.toolCall, arguments: ctx.args };
 		const matchContext = this.#inspector.matchContext(toolCall, 0);
 		const matches = await this.#checkAstStream(matchContext, toolCall);
-		if (
-			matches.length > 0 &&
-			this.#handleMatches(matches, matchContext, ctx.assistantMessage.timestamp, "complete")
-		) {
+		if (matches.length > 0 && this.#handleMatches(matches, matchContext, ctx.assistantMessage.timestamp, "complete")) {
 			// Generation already ended: stop the tool turn before TTSR recovery retries it.
 			const reason = this.#formatAbortReason(matches);
 			ctx.assistantMessage.stopReason = "aborted";
@@ -379,9 +376,7 @@ export class TtsrCoordinator {
 	 */
 	#getInjectionContent(
 		template: string,
-	):
-		| { content: string; rules: Rule[]; matched: Record<string, string>; unit: Record<string, TtsrJudgedUnit> }
-		| undefined {
+	): { content: string; rules: Rule[]; matched: Record<string, string>; unit: Record<string, TtsrJudgedUnit> } | undefined {
 		if (this.#pendingInjections.length === 0) return undefined;
 		const rules = this.#pendingInjections;
 		const matched = this.#pendingExcerpts;
@@ -661,9 +656,7 @@ export class TtsrCoordinator {
 					name: rule.name,
 					path: this.#displayRulePath(rule.path),
 					subject: output.subject,
-					unit: escapeHarnessTags(
-						describeJudgedUnit(this.#judgedUnit(output.context, messageTimestamp, "complete")),
-					),
+					unit: escapeHarnessTags(describeJudgedUnit(this.#judgedUnit(output.context, messageTimestamp, "complete"))),
 					content: rule.content,
 				}),
 			)

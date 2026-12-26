@@ -24,7 +24,7 @@ import { MemorySessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-
 import {
 	resetSessionStorageForTesting,
 	resolveSessionStorage,
-	sqlPoolOptions,
+	SQL_POOL_OPTIONS,
 } from "@oh-my-pi/pi-coding-agent/session/session-storage-env";
 import { serializeTitleSlot } from "@oh-my-pi/pi-coding-agent/session/session-title-slot";
 import { SqlSessionStorage, type SqlSessionStorageClient } from "@oh-my-pi/pi-coding-agent/session/sql-session-storage";
@@ -339,11 +339,9 @@ describe("SqlSessionStorage (SQLite backend)", () => {
 		expect(await storage.readText("/sessions/p/renamed.jsonl")).toBe("payload\n");
 		expect(storage.statSync("/sessions/p/renamed.jsonl").mtimeMs).toBe(originalMtime);
 
-		const entryRows = (await client.unsafe(`SELECT path, seq, line FROM omp_session_files_entries`)) as Array<{
-			path: string;
-			seq: number;
-			line: string;
-		}>;
+		const entryRows = (await client.unsafe(
+			`SELECT path, seq, line FROM omp_session_files_entries`,
+		)) as Array<{ path: string; seq: number; line: string }>;
 		expect(entryRows).toEqual([{ path: "/sessions/p/renamed.jsonl", seq: 1, line: "payload\n" }]);
 		await client.end();
 	});
@@ -356,11 +354,9 @@ describe("SqlSessionStorage (SQLite backend)", () => {
 		await storage.rename("/sessions/p/a.jsonl", "/sessions/p/b.jsonl");
 		expect(storage.existsSync("/sessions/p/a.jsonl")).toBe(false);
 		expect(await storage.readText("/sessions/p/b.jsonl")).toBe("from-a\n");
-		const entryRows = (await client.unsafe(`SELECT path, seq, line FROM omp_session_files_entries`)) as Array<{
-			path: string;
-			seq: number;
-			line: string;
-		}>;
+		const entryRows = (await client.unsafe(
+			`SELECT path, seq, line FROM omp_session_files_entries`,
+		)) as Array<{ path: string; seq: number; line: string }>;
 		expect(entryRows).toEqual([{ path: "/sessions/p/b.jsonl", seq: 1, line: "from-a\n" }]);
 		await client.end();
 	});
@@ -410,11 +406,9 @@ describe("SqlSessionStorage (SQLite backend)", () => {
 		await expect(storage.rename(source, destination)).rejects.toMatchObject({ code: "ENOENT" });
 
 		expect(await storage.readText(destination)).toBe("destination\n");
-		const entryRows = (await client.unsafe(`SELECT path, seq, line FROM omp_session_files_entries`)) as Array<{
-			path: string;
-			seq: number;
-			line: string;
-		}>;
+		const entryRows = (await client.unsafe(
+			`SELECT path, seq, line FROM omp_session_files_entries`,
+		)) as Array<{ path: string; seq: number; line: string }>;
 		expect(entryRows).toEqual([{ path: destination, seq: 1, line: "destination\n" }]);
 		await client.end();
 	});
@@ -715,10 +709,16 @@ describe("SqlSessionStorage (dialect-specific SQL)", () => {
 		expect(loadIndex?.sql).toContain("byte_len");
 		expect(loadIndex?.sql).not.toMatch(/SELECT\s+path,\s*content\b/i);
 
-		const replace = queries.find(
-			q => q.sql.includes("ON DUPLICATE KEY UPDATE") && q.sql.includes("title_updated_at"),
-		);
-		expect(replace?.values?.slice(0, 7)).toEqual(["/s/replace.jsonl", expect.any(Number), 5, 2, null, null, null]);
+		const replace = queries.find(q => q.sql.includes("ON DUPLICATE KEY UPDATE") && q.sql.includes("title_updated_at"));
+		expect(replace?.values?.slice(0, 7)).toEqual([
+			"/s/replace.jsonl",
+			expect.any(Number),
+			5,
+			2,
+			null,
+			null,
+			null,
+		]);
 
 		const appendEntry = queries.find(q => q.sql.startsWith("INSERT INTO omp_session_files_entries (path, seq"));
 		expect(appendEntry).toBeDefined();
@@ -790,8 +790,7 @@ function sessionRecord(id: string, timestamp: string, extra: Record<string, unkn
 
 describe("SQL pool bounds", () => {
 	it("caps the shared client at two connections that close after 5 idle seconds", () => {
-		expect(sqlPoolOptions("postgres://localhost/fixture")).toEqual({ max: 2, idleTimeout: 5, connectionTimeout: 15 });
-		expect(sqlPoolOptions("sqlite://:memory:")).toEqual({});
+		expect(SQL_POOL_OPTIONS).toEqual({ max: 2, idleTimeout: 5, connectionTimeout: 15 });
 	});
 });
 

@@ -177,13 +177,11 @@ export class FindTool implements AgentTool<typeof findSchema, FindToolDetails> {
 				return `${rel}:${match.lineNumber}  ${match.line}`;
 			});
 			return toolResult<FindToolDetails>()
-				.text(
-					[
-						`${cause}; showing literal matches for: ${fallbackKeywords.join(", ")} (not semantically judged).`,
-						...(rows.length > 0 ? rows : ["No literal keyword hits."]),
-						...(literal.limitReached ? ["Literal keyword hits truncated at 200 matches."] : []),
-					].join("\n"),
-				)
+				.text([
+					`${cause}; showing literal matches for: ${fallbackKeywords.join(", ")} (not semantically judged).`,
+					...(rows.length > 0 ? rows : ["No literal keyword hits."]),
+					...(literal.limitReached ? ["Literal keyword hits truncated at 200 matches."] : []),
+				].join("\n"))
 				.done();
 		}
 		const elapsedMs = performance.now() - started;

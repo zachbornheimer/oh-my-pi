@@ -48,8 +48,12 @@ describe("parseSessionPathPrefixAlias", () => {
 
 	it("rewrites caller paths to storage keys and back", () => {
 		const alias = aliasOrThrow(VPS_ALIAS);
-		expect(alias.storageKey("/home/alice/Developer/app/s.jsonl")).toBe("/Users/alice/Developer/app/s.jsonl");
-		expect(alias.localPath("/Users/alice/Developer/app/s.jsonl")).toBe("/home/alice/Developer/app/s.jsonl");
+		expect(alias.storageKey("/home/alice/Developer/app/s.jsonl")).toBe(
+			"/Users/alice/Developer/app/s.jsonl",
+		);
+		expect(alias.localPath("/Users/alice/Developer/app/s.jsonl")).toBe(
+			"/home/alice/Developer/app/s.jsonl",
+		);
 		expect(alias.localPath(alias.storageKey("/home/alice/Developer/app/s.jsonl"))).toBe(
 			"/home/alice/Developer/app/s.jsonl",
 		);
