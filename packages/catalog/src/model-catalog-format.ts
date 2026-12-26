@@ -1,5 +1,10 @@
 import type { Api, Model } from "./types";
-import { isRecord } from "./utils";
+
+// Local copy of pi-utils' isRecord: this module must load without installed packages
+// so scripts/merge-model-catalog.ts can run as a git merge driver in a bare clone.
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return !!value && typeof value === "object" && !Array.isArray(value);
+}
 
 // References are distinguished from JSON scalar values by their one-element array.
 // -1 represents an explicitly present undefined value.
