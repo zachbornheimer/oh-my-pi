@@ -308,6 +308,13 @@ describe("restored native task authority", () => {
 			expect(register).toHaveBeenCalledTimes(1);
 			expect(followUp).toHaveBeenCalledTimes(1);
 			expect(manager!.getJob(WORKER_ID)!.status).toBe("completed");
+			// The resumed parent gets the same per-worker receipt a live spawn would deliver.
+			expect(manager!.getJob(WORKER_ID)!.verification).toEqual({
+				backend: "atask",
+				status: "verified",
+				executionCwd: options.cwd,
+				taskId: expect.any(String),
+			});
 			expect(await readAtaskTaskState(options)).toMatchObject({ phase: "complete" });
 		},
 		TEST_TIMEOUT_MS,

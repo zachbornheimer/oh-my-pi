@@ -9,7 +9,7 @@
  * a run that advanced before adoption is not rendered as pending.
  */
 import type { AgentToolResult, AgentToolUpdateCallback } from "@oh-my-pi/pi-agent-core";
-import type { TaskToolDetails } from "./task-details";
+import type { TaskToolDetails, TaskVerification } from "./task-details";
 import { TextTap } from "../job-widgets/text-tap";
 import { TOOLS_SOURCE_ID } from "../job-widgets/types";
 import { TOOLS_SOURCE_LABEL } from "./widget-inputs";
@@ -34,6 +34,8 @@ export interface SpawnRunBody {
 	onArtifactsRetained: (cleanup: () => Promise<void>) => void;
 	/** The run's {@link SpawnRun.tools} tap. */
 	tools: TextTap;
+	/** Publish the lifecycle's current verification receipt for this worker. */
+	onVerification: (receipt: TaskVerification) => void;
 }
 
 /** Launch-time identity an adopter checks: the pre-claimed agent id and whether the run is job-detached. */
@@ -47,6 +49,7 @@ export interface SpawnRunOwner {
 	signal?: AbortSignal;
 	onUpdate?: AgentToolUpdateCallback<TaskToolDetails>;
 	onArtifactsRetained?: (cleanup: () => Promise<void>) => void;
+	onVerification?: (receipt: TaskVerification) => void;
 }
 
 export class SpawnRun {
@@ -56,6 +59,10 @@ export class SpawnRun {
 	#onArtifactsRetained: ((cleanup: () => Promise<void>) => void) | undefined;
 	#retainedCleanup: (() => Promise<void>) | undefined;
 	#discarded = false;
+	#admitted = false;
+	#verification: TaskVerification | undefined;
+	#onVerification: ((receipt: TaskVerification) => void) | undefined;
+	readonly #receipt = Promise.withResolvers<void>();
 	/**
 	 * The subagent's finished tool calls with their results, as the `tools`
 	 * source of its job widget; closed once the run settles.
@@ -73,7 +80,10 @@ export class SpawnRun {
 		readonly identity: SpawnIdentity,
 	) {
 		const invokedAt = Date.now();
-		this.started = permit.acquire(this.#controller.signal).then(() => ({ invokedAt, acquiredAt: Date.now() }));
+		this.started = permit.acquire(this.#controller.signal).then(() => {
+			this.#admitted = true;
+			return { invokedAt, acquiredAt: Date.now() };
+		});
 		this.result = this.started.then(async timing => {
 			try {
 				return await body({
@@ -89,6 +99,11 @@ export class SpawnRun {
 						else this.#retainedCleanup = cleanup;
 					},
 					tools: this.tools,
+					onVerification: receipt => {
+						this.#verification = receipt;
+						this.#receipt.resolve();
+						this.#onVerification?.(receipt);
+					},
 				});
 			} finally {
 				permit.release();
@@ -97,8 +112,21 @@ export class SpawnRun {
 		// Close the tap once the run settles. The rejection handler also keeps an
 		// unadopted run quiet: owners await `result` only after adoption, and a
 		// discarded run is never awaited.
-		const closeTools = () => this.tools.close();
-		void this.result.then(closeTools, closeTools);
+		const settled = () => {
+			this.tools.close();
+			this.#receipt.resolve();
+		};
+		void this.result.then(settled, settled);
+	}
+
+	/** Whether the run has held a permit; a run still queued for one has no lifecycle receipt to wait for. */
+	get admitted(): boolean {
+		return this.#admitted;
+	}
+
+	/** Resolves at the first verification receipt, or when the run settles without one. */
+	get receipt(): Promise<void> {
+		return this.#receipt.promise;
 	}
 
 	/** Bind the adopting owner: its abort cancels the run, and buffered progress/artifacts flush to it. */
@@ -113,6 +141,8 @@ export class SpawnRun {
 			const detach = () => signal.removeEventListener("abort", onAbort);
 			void this.result.then(detach, detach);
 		}
+		this.#onVerification = owner.onVerification;
+		if (this.#verification) owner.onVerification?.(this.#verification);
 		this.#onUpdate = owner.onUpdate;
 		if (this.#lastUpdate) void owner.onUpdate?.(this.#lastUpdate);
 		this.#onArtifactsRetained = owner.onArtifactsRetained;

@@ -23,7 +23,7 @@ import type {
 	ToolSpeculationPolicy,
 } from "@oh-my-pi/pi-agent-core";
 import type { Usage } from "@oh-my-pi/pi-ai";
-import { $env, isRecord, logger, prompt } from "@oh-my-pi/pi-utils";
+import { $env, isRecord, logger, prompt, untilAborted } from "@oh-my-pi/pi-utils";
 import type { ToolSession } from "..";
 import type { EffectiveExtensionRoots } from "../capability/types";
 import type { Settings } from "../config/settings";
@@ -44,7 +44,14 @@ import { isScoutSpawnable, type ResolvedSpawnPolicy, resolveSpawnPolicy } from "
 import { isBundledSeance, seanceTaskGuidance, seanceTaskSchemaFields, validateSeanceParams } from "./seance";
 import { SEANCE_AGENT_NAME } from "./seance-policy";
 import { type AgentDefinition, canSpawnAtDepth, getTaskSchema, type TaskToolSchemaInstance } from "./types";
-import type { AgentProgress, SingleResult, TaskItem, TaskParams, TaskToolDetails } from "./task-details";
+import type {
+	AgentProgress,
+	SingleResult,
+	TaskItem,
+	TaskParams,
+	TaskToolDetails,
+	TaskVerification,
+} from "./task-details";
 import { AsyncJobError, type AsyncJobManagerApi } from "../async";
 import { hasResolvableTranscript } from "../internal-urls/registry-helpers";
 import { type DiscoveryResult, discoverAgents, getAgentDiscoverySources } from "./discovery";
@@ -90,6 +97,7 @@ import {
 	readAtaskTaskState,
 	readAtaskTaskStatus,
 	type RunAtaskTaskOptions,
+	taskVerification,
 } from "./atask";
 import { recordAtaskTaskRestore } from "./atask-restore";
 import { type NativeTaskSpec, type NativeTaskResult } from "../tools";
@@ -1092,6 +1100,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 					spawn.detached ? run.onArtifactsRetained : undefined,
 					run.tools,
 					onWakeJob,
+					run.onVerification,
 				),
 			{ agentId, detached: spawn.detached },
 		);
@@ -1616,6 +1625,9 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 					ircEnabled,
 					buildDetails: buildAsyncDetails,
 					onUpdate,
+					onLaunch: run => {
+						spawn.run = run;
+					},
 				});
 				if (started.length === 0) primaryJobId = jobId;
 				started.push({ agentId: spawn.agentId, jobId });
@@ -1632,6 +1644,28 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 			}
 		}
 
+		// The caller arms each worker's acceptance checks from this call's result, so every detached worker
+		// carries its receipt before the call returns. A run holding a permit reports it once its lifecycle
+		// claims; a queued run cannot until a permit frees, so it reports the basis it will be admitted on.
+		await Bun.sleep(0); // lets free permits be granted
+		const admitted = new Set(asyncSpawns.filter(spawn => spawn.run?.admitted));
+		await untilAborted(signal, () => Promise.all(Array.from(admitted, spawn => spawn.run!.receipt)));
+		for (const spawn of asyncSpawns) {
+			if (spawn.progress.verification) continue;
+			const { cwd, ataskId } = spawnParamsFor(params, spawn.item, defaultAgent);
+			const { status } = spawn.progress;
+			// Canonical like a lifecycle receipt; an unresolvable cwd fails that worker's spawn, not this call.
+			const executionCwd = await resolveTaskExecutionCwd(cwd, this.session.cwd).catch(() =>
+				path.resolve(this.session.cwd, cwd ?? "."),
+			);
+			spawn.progress.verification = {
+				backend: "atask",
+				// An admitted run without a receipt settled before its lifecycle accepted it.
+				status: admitted.has(spawn) || status === "failed" || status === "aborted" ? "blocked" : "running",
+				executionCwd,
+				taskId: ataskId,
+			};
+		}
 		if (started.length === 0 && syncSpawns.length === 0) {
 			return {
 				content: [
@@ -1829,6 +1863,8 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 		buildDetails: () => TaskToolDetails;
 		onUpdate?: AgentToolUpdateCallback<TaskToolDetails>;
 		onSettled?: (failed: boolean) => void;
+		/** Receives the run once the job holds it, before the job awaits its permit. */
+		onLaunch?: (run: SpawnRun) => void;
 	}): string {
 		const {
 			manager,
@@ -1841,6 +1877,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 			buildDetails,
 			onUpdate,
 			onSettled,
+			onLaunch,
 		} = options;
 		// A queued job launches (or adopts) its run when it starts; until then
 		// its widget has no tool tap to read.
@@ -1940,7 +1977,13 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 						if (job) job.retainedArtifactsCleanup = cleanup;
 						else void cleanup();
 					},
+					onVerification: receipt => {
+						progress.verification = receipt;
+						const job = manager.getJob(jobId);
+						if (job) job.verification = receipt;
+					},
 				});
+				onLaunch?.(activeRun);
 				// An acquire-time abort and a post-acquire abort take the same
 				// path: the progress status has to settle even when the spawn
 				// never reached the executor, otherwise the batch aggregate state
@@ -1949,6 +1992,9 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 					() => true,
 					() => false,
 				);
+				// An adopted run replays its receipt on attach, before the manager lists this job.
+				const job = manager.getJob(jobId);
+				if (job) job.verification = progress.verification;
 				if (!permitHeld || runSignal.aborted) {
 					progress.status = "aborted";
 					settle(true);
@@ -2215,6 +2261,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 		onArtifactsRetained?: (cleanup: () => Promise<void>) => void,
 		tools?: TextTap,
 		onWakeJob?: (update: WakeJobUpdate) => void,
+		onVerification?: (receipt: TaskVerification) => void,
 	): Promise<AgentToolResult<TaskToolDetails>> {
 		const startTime = Date.now();
 		const assignment = spawnAssignment(params);
@@ -2224,7 +2271,11 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 			const sessionId =
 				this.session.sessionManager?.getSessionId?.() ?? this.session.getSessionFile() ?? "ephemeral";
 			const host = toolCallId.startsWith("host:") ? this.#hostTasks.get(toolCallId.slice(5)) : undefined;
-			let verification: TaskToolDetails["verification"];
+			let verification: TaskVerification | undefined;
+			const publishVerification = (receipt: TaskVerification): void => {
+				verification = receipt;
+				onVerification?.(receipt);
+			};
 			const declaration: Pick<RunAtaskTaskOptions, "checks" | "proof" | "regression"> = host
 				? declaredAtaskChecks(host.spec)
 				: { proof: params.proof, regression: params.regression };
@@ -2242,12 +2293,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 				taskId: params.ataskId,
 				recoverStaleOwner: host?.recoverStaleOwner,
 				onVerification: state => {
-					verification = {
-						backend: state.backend,
-						status: state.status,
-						taskId: state.taskId,
-						executionCwd: state.executionCwd,
-					};
+					publishVerification(taskVerification(state));
 					if (!host) return;
 					host.result.backend = state.backend;
 					host.result.executionCwd = state.executionCwd;
@@ -2263,17 +2309,25 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 			);
 			const callerClaim = host ? undefined : await this.#callerClaim(params, signal);
 			if (callerClaim || consult)
-				verification = {
+				publishVerification({
 					backend: "atask",
 					status: "running",
 					executionCwd: lifecycleOptions.cwd,
 					taskId: callerClaim?.taskId,
-				};
+				});
 			const execution = await runTaskOrSessionConsult(
 				consult,
 				lifecycleOptions,
 				async (verifiedAssignment, workspace, taskId, workerSignal) => {
 					if (host && !taskId.startsWith("local-")) host.result.taskId = taskId;
+					// A worker never runs without a receipt, and the detached call is waiting on it.
+					if (!verification)
+						publishVerification({
+							backend: "atask",
+							status: "running",
+							executionCwd: lifecycleOptions.cwd,
+							taskId,
+						});
 					const child = await runStructuredSubagent({
 						session: workspace === this.session.cwd ? this.session : { ...this.session, cwd: workspace },
 						invocationKind: "task",

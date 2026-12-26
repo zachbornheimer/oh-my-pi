@@ -16,10 +16,16 @@ beforeEach(() => {
 // task.maxConcurrency spawn semaphore. Param validation lives in task-schema.test.ts.
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "bun:test";
 import * as fs from "node:fs/promises";
+import * as os from "node:os";
+import * as path from "node:path";
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import { snapshotJobs } from "@oh-my-pi/pi-coding-agent/async/job-control";
 import { type AsyncJob, AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async/job-manager";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import {
+	type AsyncResultEntry,
+	buildAsyncResultBatchMessage,
+} from "@oh-my-pi/pi-coding-agent/session/async-job-delivery";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { IrcBus } from "@oh-my-pi/pi-coding-agent/irc/bus";
 import { createAgentsHubDeps } from "@oh-my-pi/pi-coding-agent/modes/agents-hub-deps";
@@ -30,7 +36,12 @@ import * as discoveryModule from "@oh-my-pi/pi-coding-agent/task/discovery";
 import * as executorModule from "@oh-my-pi/pi-coding-agent/task/executor";
 import * as isolationRunner from "@oh-my-pi/pi-coding-agent/task/isolation-runner";
 import { cfgTaskAgentModelOverrides, cfgTaskMaxConcurrency } from "@oh-my-pi/pi-coding-agent/task/settings";
-import type { AgentProgress, SingleResult, TaskParams } from "@oh-my-pi/pi-coding-agent/task/task-details";
+import type {
+	AgentProgress,
+	SingleResult,
+	TaskParams,
+	TaskVerification,
+} from "@oh-my-pi/pi-coding-agent/task/task-details";
 import type { AgentDefinition } from "@oh-my-pi/pi-coding-agent/task/types";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import { WaitTool } from "@oh-my-pi/pi-coding-agent/tools/wait";
@@ -143,7 +154,7 @@ describe("task spawn routing", () => {
 	async function setup(
 		settings: Record<string, unknown> = {},
 		extra: Partial<ToolSession> = {},
-		managerOptions: { retentionMs?: number; retainedArtifactsCleanupGraceMs?: number } = {},
+		managerOptions: Partial<ConstructorParameters<typeof AsyncJobManager>[0]> = {},
 	) {
 		const manager = new AsyncJobManager({ onJobComplete: () => {}, ...managerOptions });
 		managers.push(manager);
@@ -674,6 +685,110 @@ describe("task spawn routing", () => {
 		expect(runs.started.sort()).toEqual(names);
 		for (const name of names) runs.release(name);
 		await Promise.all(jobs.map(job => job.promise));
+	});
+
+	it("delivers each detached worker's own receipt with the call result and its completion", async () => {
+		// The suite stubs the lifecycle; receipts must come from the real one.
+		vi.spyOn(ataskModule, "runAtaskTask").mockRestore();
+		const root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-receipt-"));
+		const saved = new Map(
+			["ATASK_BIN", "ATASK_SESSION", "ATASK_DB", "ATASK_DB_URL", "OMP_ATASK_STATE_DIR"].map(key => [
+				key,
+				process.env[key],
+			]),
+		);
+		try {
+			// Real CLI subprocess boundary: claims succeed except for `at-refused`; `show` outside a claim fails.
+			const binary = path.join(root, "atask");
+			await Bun.write(
+				binary,
+				`#!${process.execPath}
+const args = process.argv.slice(2).filter(arg => arg !== '--json');
+const [command, id] = args;
+const task = { id, status: 'ready', proof: { preset: 'run', subject: 'true' }, regression: { preset: 'run', subject: 'true' } };
+const done = Bun.file(process.cwd() + '/done');
+let result;
+if (command === 'show' && id) result = { ...task, status: (await done.exists()) ? 'complete' : 'ready' };
+if (command === 'claim' && id === 'renew') result = {};
+else if (command === 'claim' && id !== 'at-refused') result = { task, token: 'token', workspace: process.cwd() };
+if (command === 'verify') {
+ await Bun.write(done, '');
+ result = { task_id: (await Bun.file(process.cwd() + '/claimed').text()), passed: true, completed: true, status: 'complete' };
+}
+if (command === 'claim' && id !== 'renew' && result) await Bun.write(process.cwd() + '/claimed', id);
+console.log(JSON.stringify(result ? { ok: true, result } : { ok: false, error: { message: 'claim refused' } }));
+if (!result) process.exitCode = 1;
+`,
+			);
+			await fs.chmod(binary, 0o700);
+			process.env.ATASK_BIN = binary;
+			process.env.OMP_ATASK_STATE_DIR = root;
+			process.env.ATASK_DB = path.join(root, "isolated.db");
+			delete process.env.ATASK_DB_URL;
+			delete process.env.ATASK_SESSION;
+
+			const names = ["Alpha", "Beta", "Refused", "Queued"];
+			const cwds = names.map(name => path.join(root, name));
+			await Promise.all(cwds.map(cwd => fs.mkdir(cwd)));
+			const canonical = await Promise.all(cwds.map(cwd => fs.realpath(cwd)));
+			const ids = ["at-alpha", "at-beta", "at-refused", "at-queued"];
+			const runs = mockGatedRuns();
+			// Alpha and Beta keep their permits; Refused takes and returns the third, which leaves Queued waiting.
+			// The host's own delivery sink: it hands each settled job to the `async-result` builder.
+			const delivered = new Map<string, AsyncResultEntry>();
+			const { manager, tool } = await setup(
+				{ "task.batch": true, "task.maxConcurrency": 2 },
+				{},
+				{
+					onJobComplete: (jobId, result, job) => {
+						delivered.set(jobId, { jobId, result, job, durationMs: 1, epoch: 0 });
+					},
+				},
+			);
+			const spawnBatch = (indices: number[]) =>
+				tool.execute(`tc-receipt-${indices.join("")}`, {
+					context: "Receipts.",
+					tasks: indices.map(index => ({
+						name: names[index]!,
+						task: `Work ${names[index]}.`,
+						cwd: cwds[index],
+						ataskId: ids[index],
+					})),
+				} as unknown as TaskParams);
+			const receipt = (index: number, status: TaskVerification["status"]): TaskVerification => ({
+				backend: "atask",
+				status,
+				executionCwd: canonical[index]!,
+				taskId: ids[index],
+			});
+
+			const refused = await spawnBatch([2]);
+			expect(refused.details?.progress?.map(progress => progress.verification)).toEqual([receipt(2, "blocked")]);
+
+			const accepted = await spawnBatch([0, 1, 3]);
+			expect(accepted.details?.progress?.map(progress => progress.verification)).toEqual([
+				receipt(0, "running"),
+				receipt(1, "running"),
+				receipt(3, "running"),
+			]);
+
+			for (const name of names) runs.release(name);
+			await Promise.all(names.map(name => manager.getJob(name)!.promise));
+			await pollUntil(() => delivered.size === names.length);
+			const message = buildAsyncResultBatchMessage(names.map(name => delivered.get(name)!));
+			expect(message?.details?.jobs.map(job => job.verification)).toEqual([
+				receipt(0, "verified"),
+				receipt(1, "verified"),
+				receipt(2, "blocked"),
+				receipt(3, "verified"),
+			]);
+		} finally {
+			for (const [key, value] of saved) {
+				if (value === undefined) delete process.env[key];
+				else process.env[key] = value;
+			}
+			await fs.rm(root, { recursive: true, force: true });
+		}
 	});
 
 	it("applies a lowered maxConcurrency to work already queued in the semaphore", async () => {

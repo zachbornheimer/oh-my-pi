@@ -13,7 +13,7 @@ import { prompt } from "@oh-my-pi/pi-utils";
 import type { AsyncJob, AsyncJobType } from "../async";
 import asyncResultTemplate from "../prompts/tools/async-result.md" with { type: "text" };
 import tanResultTemplate from "../prompts/system/tan-result.md" with { type: "text" };
-import type { StructuredSubagentOutput } from "../task/task-details";
+import type { StructuredSubagentOutput, TaskVerification } from "../task/task-details";
 import { escapeHarnessTags } from "./harness-tags";
 import {
 	type CustomMessage,
@@ -70,6 +70,8 @@ type AsyncResultJobDetails = {
 	meta?: OutputMeta;
 	/** Full structured payload (source/mode/status/data/error), when the job used an output schema. */
 	schema?: StructuredSubagentOutput;
+	/** A task worker's own execution-context receipt; never a batch aggregate. */
+	verification?: TaskVerification;
 };
 
 export type AsyncResultDetails = {
@@ -212,6 +214,7 @@ export function buildAsyncResultBatchMessage(entries: AsyncResultEntry[]): Custo
 			agentId: entry.job?.agentId,
 			label: entry.job?.label,
 			intent: entry.job?.intent,
+			verification: entry.job?.verification,
 			exitCode: typeof exitCode === "number" ? exitCode : undefined,
 			headerLabel: headerLabel ? escapeHarnessTags(headerLabel) : undefined,
 			namedByCommand: command !== undefined,
@@ -239,6 +242,7 @@ export function buildAsyncResultBatchMessage(entries: AsyncResultEntry[]): Custo
 			durationMs: job.durationMs,
 			...(job.meta ? { meta: job.meta } : {}),
 			...(job.structured ? { schema: job.structured } : {}),
+			...(job.verification ? { verification: job.verification } : {}),
 		})),
 	};
 	const text = prompt.render(asyncResultTemplate, {
