@@ -21,7 +21,7 @@ import { renderBlock } from "@oh-my-pi/pi-tui/term/render";
 import { memoryTerminal } from "@oh-my-pi/pi-tui/testing/memory-terminal";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import { formatBytes, getProjectDir, logger, TempDir } from "@oh-my-pi/pi-utils";
-import { VERSION } from "@oh-my-pi/pi-utils/dirs";
+import { VERSION_LABEL } from "@oh-my-pi/pi-utils/dirs";
 import { ModelRegistry } from "../config/model-registry";
 import { Settings } from "../config/settings";
 import { cfgBashReapBackground } from "../exec/settings";
@@ -112,10 +112,21 @@ export async function runRenderCommand(args: RenderCommandArgs): Promise<number>
 			settings,
 			modelRegistry,
 		});
+<<<<<<< HEAD
 		const terminal = memoryTerminal({ columns: width, rows: height });
 		const frame = new AppFrame({ version: VERSION, shape: "band", quiet: true });
 		await frame.start({ resizeScrollback: "rebuild", native: false, driver: terminal.options });
 		mode = new InteractiveMode(session, VERSION, undefined, undefined, undefined, undefined, frame);
+=======
+		const terminal = new SinkTerminal(width, height);
+		const scheduler = new DrainScheduler();
+		const composer = new Composer({
+			terminal,
+			tuiOptions: { renderScheduler: scheduler },
+			preferences: { quiet: true },
+		});
+		mode = new InteractiveMode(session, VERSION_LABEL, undefined, undefined, undefined, undefined, composer);
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 		await mode.init({ suppressWelcomeIntro: true });
 
 		// Replay: transcript context build + block construction (the phase

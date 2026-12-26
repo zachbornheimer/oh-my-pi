@@ -54,6 +54,17 @@ export function extractInternalUrlContext(textBeforeCursor: string): InternalUrl
 	return { scheme, query: parts[2] ?? "", token };
 }
 
+<<<<<<< HEAD:packages/coding-agent/src/internal-urls/completion.ts
+=======
+/** Caller binding shared by tool execution and prompt completion. */
+export interface InternalUrlCallerContext {
+	cwd?: string;
+	sessionFile?: string;
+	sessionId?: string;
+	seanceSourceArtifactsDir?: string;
+}
+
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6:packages/tui/src/prompt/internal-url-autocomplete.ts
 /**
  * Suggestions for the internal-url token ending at the cursor, or `null` when
  * the text is not such a token or no candidate matches the typed query.

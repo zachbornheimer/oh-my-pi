@@ -133,12 +133,27 @@ describe("collectShakeRegions — tool results", () => {
 		expect(regions[0].entry).toBe(older);
 	});
 
+<<<<<<< HEAD
 	test("skips tool results no larger than the recovery placeholder", () => {
 		const tiny = messageEntry(toolResultMessage("bash", "ok"));
 		const large = messageEntry(toolResultMessage("bash", "x".repeat(400)));
 		const regions = collectShakeRegions([tiny, large], tokenizer, cfg());
 		expect(regions).toHaveLength(1);
 		expect(regions[0].entry).toBe(large);
+=======
+	test("hard suffix protects useless tool results and fenced blocks without a token window", () => {
+		const older = messageEntry(toolResultMessage("read", "older output ".repeat(100), { useless: true }));
+		const boundary = messageEntry({ role: "user", content: fencedBlock(120), timestamp: 0 });
+		const recent = messageEntry(toolResultMessage("read", "recent output ".repeat(100), { useless: true }));
+		const entries = [older, boundary, recent];
+		const regions = collectShakeRegions(entries, tokenizer, cfg({ protectFromEntryId: boundary.id }));
+		expect(regions.map(region => region.entry)).toEqual([older]);
+	});
+
+	test("an absent hard suffix boundary fails closed instead of eliding history", () => {
+		const entry = messageEntry(toolResultMessage("read", "output ".repeat(100), { useless: true }));
+		expect(collectShakeRegions([entry], tokenizer, cfg({ protectFromEntryId: "missing" }))).toEqual([]);
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 	});
 
 	test("minSavings gates the whole batch", () => {

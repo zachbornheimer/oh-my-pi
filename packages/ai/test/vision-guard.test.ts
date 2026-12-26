@@ -10,7 +10,7 @@ import {
 import { NON_VISION_IMAGE_PLACEHOLDER } from "@oh-my-pi/pi-ai/providers/vision-guard";
 import type { Api, AssistantMessage, Context, Model, ModelSpec, ToolResultMessage, Usage } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
-import type { ResolvedOpenAICompat } from "@oh-my-pi/pi-catalog/types";
+import { openAICompat } from "./helpers/openai-compat";
 
 const emptyUsage: Usage = {
 	input: 0,
@@ -21,6 +21,7 @@ const emptyUsage: Usage = {
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
+<<<<<<< HEAD:packages/ai/test/vision-guard.test.ts
 const compat: ResolvedOpenAICompat = {
 	supportsStore: true,
 	supportsDeveloperRole: true,
@@ -79,6 +80,9 @@ const compat: ResolvedOpenAICompat = {
 	retryWithoutStrictOnGrammarError: false,
 	supportsPromptCacheKey: false,
 };
+=======
+const compat = openAICompat();
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6:packages/ai/test/issue-967-vision-guard.test.ts
 
 function makeModel<TApi extends Api>(api: TApi, provider: Model["provider"]): Model<TApi> {
 	return buildModel({

@@ -1,3 +1,4 @@
+import { extensionErrorTopic } from "../../session/notice-topics";
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 import { createRoot, effect, type JSXNode, onCleanup, type Signal, signal, type UiNode } from "@oh-my-pi/pi-tui";
 import { bubblePaste, pathTo } from "@oh-my-pi/pi-tui/dispatch";
@@ -30,9 +31,13 @@ import type {
 	TerminalInputHandler,
 } from "../../extensibility/extensions";
 import { getSessionSlashCommands } from "../../extensibility/extensions/get-commands-handler";
+<<<<<<< HEAD
 import { extensionLinkClicksAvailable } from "../../extensibility/extensions/link-clicks";
 import type { ExtensionHostUIContext } from "../../extensibility/extensions/runner";
 import type { ExtensionUiHost } from "../../extensibility/extensions/render-types";
+=======
+import { normalizeExtensionShakeCall } from "../../session/shake-types";
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 import { cfgExtensionAssistantTextRenderers } from "../../extensibility/settings";
 import type { ComposerOwner, InteractiveModeContext, InteractiveSelectorDialogOptions } from "../../modes/types";
 import { normalizeCustomMessagePayload, USER_INTERRUPT_LABEL } from "../../session/messages";
@@ -360,6 +365,7 @@ export class ExtensionUiController {
 			isIdle: () => !this.ctx.session.isStreaming,
 			abort: () => this.ctx.session.abort({ reason: USER_INTERRUPT_LABEL }),
 			hasPendingMessages: () => this.ctx.session.queuedMessageCount > 0,
+			hasBackgroundWork: () => this.ctx.session.wakeSources !== undefined,
 			shutdown: () => this.ctx.requestShutdown(),
 			restart: () => this.ctx.requestRestart(),
 			resolvePlanReview: (reviewId, choice, input) => this.ctx.resolvePlanReview(reviewId, choice, input),
@@ -369,6 +375,10 @@ export class ExtensionUiController {
 			keybindings: this.ctx.keybindings,
 			getContextUsage: () => this.ctx.session.getContextUsage(),
 			compact: instructionsOrOptions => this.#compactSession(instructionsOrOptions),
+			shake: (modeOrOptions, options) => {
+				const normalized = normalizeExtensionShakeCall(modeOrOptions, options);
+				return this.ctx.session.shake(normalized.mode, normalized.options);
+			},
 			getSystemPrompt: () => this.ctx.session.systemPrompt,
 			runEphemeralTurn: args => this.ctx.session.runEphemeralTurn(args),
 			startLive: options => this.ctx.startRemoteLive(options),
@@ -497,6 +507,7 @@ export class ExtensionUiController {
 			this.ctx.hud.widgets.set(key, content, placement, owner);
 			return;
 		}
+<<<<<<< HEAD
 		const factory = content as Exclude<ExtensionWidgetContent, readonly string[] | undefined>;
 		this.ctx.hud.widgets.set(
 			key,
@@ -505,6 +516,190 @@ export class ExtensionUiController {
 				return extensionOutput(factory(this.#uiHost(revision), extensionTheme(currentTheme())), {
 					revision,
 					onError: error => this.#reportRenderError(`widget "${key}"`, error),
+=======
+
+		const target = placement === "belowEditor" ? this.#hookWidgetsBelow : this.#hookWidgetsAbove;
+		target.set(key, this.#createHookWidget(content));
+		this.#rebuildHookWidgets();
+	}
+
+	#removeHookWidget(widgets: Map<string, ExtensionUiComponent>, key: string): void {
+		const existing = widgets.get(key);
+		existing?.dispose?.();
+		widgets.delete(key);
+	}
+
+	#createHookWidget(content: ExtensionWidgetContent): ExtensionUiComponent {
+		if (Array.isArray(content)) {
+			const container = new Container();
+			for (const line of content.slice(0, MAX_WIDGET_LINES)) {
+				container.addChild(new Text(line, 1, 0));
+			}
+			if (content.length > MAX_WIDGET_LINES) {
+				container.addChild(new Text(theme.fg("muted", "... (widget truncated)"), 1, 0));
+			}
+			return container;
+		}
+		if (content === undefined) {
+			throw new Error("Widget content missing");
+		}
+		return content(this.ctx.ui, theme);
+	}
+
+	#rebuildHookWidgets(): void {
+		// The margin above the editor is the top gap, or a plain spacer over hook
+		// widgets; either way it stays in the one billed root, so installing a
+		// widget never moves that row out of the retirement baseline.
+		this.ctx.editorTopGapContainer.clear();
+		this.ctx.editorTopGapContainer.addChild(
+			this.#hookWidgetsAbove.size === 0 ? new EditorTopGap(() => this.ctx.statusRowOccupied) : new Spacer(1),
+		);
+		this.#renderHookWidgetContainer(this.ctx.hookWidgetContainerAbove, this.#hookWidgetsAbove);
+		this.#renderHookWidgetContainer(this.ctx.hookWidgetContainerBelow, this.#hookWidgetsBelow);
+		this.ctx.ui.requestRender();
+	}
+
+	#renderHookWidgetContainer(container: Container, widgets: Map<string, ExtensionUiComponent>): void {
+		container.clear();
+		for (const widget of widgets.values()) {
+			container.addChild(widget);
+		}
+	}
+
+	initializeHookRunner(uiContext: ExtensionUIContext, _hasUI: boolean): void {
+		const extensionRunner = this.ctx.session.extensionRunner;
+		if (!extensionRunner) {
+			return;
+		}
+
+		const actions: ExtensionActions = {
+			sendMessage: this.#sendExtensionMessage,
+			sendUserMessage: this.#sendExtensionUserMessage,
+			appendEntry: (customType, data) => {
+				this.ctx.sessionManager.appendCustomEntry(customType, data);
+			},
+			setLabel: (targetId, label) => {
+				this.ctx.sessionManager.appendLabelChange(targetId, label);
+			},
+			getActiveTools: () => this.ctx.session.getEnabledToolNames(),
+			getAllTools: () => this.ctx.session.getAllToolInfos(),
+			setActiveTools: toolNames => this.ctx.session.setActiveToolsByName(toolNames),
+			setModel: async model => {
+				const key = await this.ctx.session.modelRegistry.getApiKey(model);
+				if (!key) return false;
+				await this.ctx.session.setModel(model);
+				return true;
+			},
+			getThinkingLevel: () => this.ctx.session.thinkingLevel,
+			setThinkingLevel: (level, persist) => this.ctx.session.setThinkingLevel(level, persist),
+			getServiceTiers: () => this.ctx.session.serviceTierByFamily,
+			setServiceTier: (family, tier) => this.ctx.session.setServiceTierFamily(family, tier),
+			getCommands: () => getSessionSlashCommands(this.ctx.session),
+			getSessionName: () => this.ctx.sessionManager.getSessionName(),
+			setSessionName: name => this.#updateSessionName(name),
+		};
+		const contextActions: ExtensionContextActions = {
+			getModel: () => this.ctx.session.model,
+			isIdle: () => !this.ctx.session.isStreaming,
+			abort: () => this.ctx.session.abort({ reason: USER_INTERRUPT_LABEL }),
+			hasPendingMessages: () => this.ctx.session.queuedMessageCount > 0,
+			hasBackgroundWork: () => this.ctx.session.wakeSources !== undefined,
+			shutdown: () => this.ctx.requestShutdown(),
+			resolvePlanReview: (reviewId, choice, input) => this.ctx.resolvePlanReview(reviewId, choice, input),
+			getPendingPlanReview: () => this.ctx.getPendingPlanReview(),
+			openPlanReview: () => this.ctx.openPlanReview({ fromExtension: true }),
+			sessionModes: this.ctx.sessionModes,
+			keybindings: this.ctx.keybindings,
+			getContextUsage: () => this.ctx.session.getContextUsage(),
+			compact: instructionsOrOptions => this.#compactSession(instructionsOrOptions),
+			shake: (modeOrOptions, options) => {
+				const normalized = normalizeExtensionShakeCall(modeOrOptions, options);
+				return this.ctx.session.shake(normalized.mode, normalized.options);
+			},
+			getSystemPrompt: () => this.ctx.session.systemPrompt,
+			runEphemeralTurn: args => this.ctx.session.runEphemeralTurn(args),
+			startLive: options => this.ctx.startRemoteLive(options),
+		};
+		const commandActions: ExtensionCommandContextActions = {
+			getContextUsage: () => this.ctx.session.getContextUsage(),
+			waitForIdle: () => this.ctx.session.agent.waitForIdle(),
+			reload: async () => {
+				await this.ctx.session.reload();
+				await this.ctx.renderInitialMessages({ clearTerminalHistory: true });
+				await this.ctx.reloadTodos();
+				this.ctx.showStatus("Reloaded session");
+			},
+			newSession: async options => {
+				await this.ctx.prepareSessionSwitch();
+				this.ctx.clearTransientSessionUi();
+
+				// Create new session
+				this.clearExtensionTerminalInputListeners();
+				this.clearHookWidgets();
+				const success = await this.ctx.session.newSession({ parentSession: options?.parentSession });
+				if (!success) {
+					return { cancelled: true };
+				}
+
+				// Call setup callback if provided
+				if (options?.setup) {
+					await options.setup(this.ctx.sessionManager);
+				}
+
+				// Clear UI state
+				this.ctx.clearTransientSessionUi();
+				this.ctx.resetTranscript();
+
+				this.ctx.present([
+					new Spacer(1),
+					new Text(`${theme.fg("accent", `${theme.status.success} New session started`)}`, 1, 1),
+				]);
+				await this.ctx.reloadTodos();
+				this.ctx.ui.requestRender(true, { clearScrollback: true });
+
+				return { cancelled: false };
+			},
+			branch: async entryId => {
+				await this.ctx.prepareSessionSwitch();
+				const result = await this.ctx.session.branch(entryId);
+				if (result.cancelled) {
+					return { cancelled: true };
+				}
+
+				// Update UI
+				await this.ctx.renderInitialMessages({ clearTerminalHistory: true });
+				await this.ctx.reloadTodos();
+				this.ctx.editor.setDraft(result.selectedText, result.selectedImages);
+				this.ctx.showStatus("Branched to new session");
+
+				return { cancelled: false };
+			},
+			navigateTree: async (targetId, options) => {
+				const result = await this.ctx.session.navigateTree(targetId, { summarize: options?.summarize });
+				if (result.cancelled) {
+					return { cancelled: true };
+				}
+
+				// Update UI
+				await this.ctx.renderInitialMessages({ clearTerminalHistory: true });
+				await this.ctx.reloadTodos();
+				if (result.editorText && !this.ctx.editor.getText().trim()) {
+					this.ctx.editor.setDraft(result.editorText, result.editorImages);
+				}
+				this.ctx.showStatus("Navigated to selected point");
+
+				return { cancelled: false };
+			},
+			compact: async instructionsOrOptions => this.#handleInteractiveCompact(instructionsOrOptions),
+			switchSession: async sessionPath => {
+				await this.ctx.prepareSessionSwitch();
+				this.clearHookWidgets();
+				let modelFallbackWarning: string | undefined;
+				const result = await this.ctx.session.switchSession(sessionPath, {
+					onModelFallback: warning => {
+						modelFallbackWarning = warning;
+					},
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 				});
 			},
 			placement,
@@ -1721,8 +1916,16 @@ export class ExtensionUiController {
 	}
 
 	showExtensionError(extensionPath: string, error: string): void {
+<<<<<<< HEAD
 		const text = currentTheme().fg("error", `Extension "${extensionPath}" error: ${error}`);
 		this.ctx.present(() => AnsiText({ text, padX: 1 }));
+=======
+		const errorText = new Text(`Extension "${extensionPath}" error: ${error}`, 1, 0).setStyleFn(t =>
+			theme.fg("error", t),
+		);
+		// One block per extension: a reload that touches it retracts the line (see `extensionErrorTopic`).
+		this.ctx.presentTopic(extensionErrorTopic(extensionPath), errorText);
+>>>>>>> 482b7fa291a7c599d72be364e871fc0c7e8a55e6
 	}
 	async #handleInteractiveCompact(instructionsOrOptions: string | CompactOptions | undefined): Promise<void> {
 		await this.ctx.executeCompaction(instructionsOrOptions, false);
