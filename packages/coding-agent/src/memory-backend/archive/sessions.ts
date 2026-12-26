@@ -182,6 +182,8 @@ export interface SessionRecall {
 	/** How far back the lexical arm looked, in ISO form; the cosine arm is unbounded. */
 	lexicalSince?: string;
 	scope: MemoryScope;
+	/** Set when no `query` was given and the most recent sessions in the window were listed instead. */
+	recent?: boolean;
 	degraded?: boolean;
 	reason?: string;
 }
@@ -225,6 +227,64 @@ interface Row {
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** No query: newest sessions first, honoring the same filters as a query search without running either arm. */
+async function listRecentSessions(
+	request: SessionRecallRequest,
+	deps: SessionRecallDeps,
+	context: { limit: number; lexicalSince: string; scope: MemoryScope },
+): Promise<SessionRecall> {
+	const { limit, lexicalSince, scope } = context;
+	const reason = "no query (recent sessions listed)";
+	const arms = { lexical: { used: false, count: 0, reason }, vector: { used: false, count: 0, reason } };
+	const filters: Filters = {
+		...(request.repository === undefined ? {} : { repository: request.repository }),
+		...(request.scope === undefined ? {} : { scope: request.scope }),
+		...(request.asOf === undefined ? {} : { asOf: request.asOf }),
+	};
+	const [, upper, repository, , chunkScope] = boundFilters(filters);
+	let rows: Row[];
+	try {
+		rows = await deps.client.query<Row>(RECENT_SQL, [upper, repository, lexicalSince, chunkScope, limit]);
+	} catch (error) {
+		return {
+			query: "",
+			sessions: [],
+			memories: [],
+			arms,
+			lexicalSince,
+			scope,
+			recent: true,
+			degraded: true,
+			reason: messageOf(error),
+		};
+	}
+	const sessions: SessionHit[] = rows.slice(0, limit).map(row => {
+		const info = describeTranscript(row);
+		return {
+			...(info.id ? { id: info.id } : {}),
+			harness: row.source,
+			...(info.project ? { project: info.project } : {}),
+			...(row.repository ? { repository: row.repository } : {}),
+			path: row.session_path,
+			...(info.startedAt ? { startedAt: info.startedAt } : {}),
+			lastMatchAt: instantOf(row.occurred_at),
+			score: 1,
+			snippets: [{ at: instantOf(row.occurred_at), text: snippetOf(row.body, []) }],
+			resume: resumeLine(row.source, info.id, row.session_path),
+		};
+	});
+	return {
+		query: "",
+		sessions,
+		memories: [],
+		arms,
+		lexicalSince,
+		scope,
+		recent: true,
+		...(sessions.length === 0 ? { reason: "no archived sessions in this window" } : {}),
+	};
+}
 const instantOf = (value: Date | string): string => new Date(value).toISOString();
 const UUID_TAIL = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
 const FILE_STAMP = /(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z_/;
@@ -398,6 +458,21 @@ const LOOKUP_SQL = [
 	"order by session_path, chunk_index limit 400",
 ].join(" ");
 
+/** The most recent chunk of each session in the window, newest session first. */
+const RECENT_SQL = [
+	"/* recent sessions */",
+	"select id, session_path, source, repository, scope, kind, occurred_at, chunk_index, body, origin_session from (",
+	"select id, session_path, source, repository, scope, kind, occurred_at, chunk_index, body, origin_session,",
+	"row_number() over (partition by session_path order by occurred_at desc, chunk_index desc) as rn",
+	"from public.memory_chunks",
+	"where kind = 'chunk'",
+	"and occurred_at <= $1::timestamptz",
+	"and ($2::text is null or repository = $2)",
+	"and occurred_at >= $3::timestamptz",
+	"and ($4::text is null or scope = $4)",
+	") recent where rn = 1 order by occurred_at desc limit $5",
+].join(" ");
+
 /** The instants and repository every arm binds: the validity instant, the as-of upper bound, the repository. */
 function boundFilters(
 	filters: Filters,
@@ -484,7 +559,7 @@ async function within<T>(work: Promise<T>, ms: number, label: string, signal?: A
 	}
 }
 
-/** Sessions and memories closest to the query. Never throws for a missing key, a refused embedding or an unreachable store. */
+/** Sessions and memories closest to the query. With an empty query, lists the most recent sessions in the window instead of searching. Never throws for a missing key, a refused embedding or an unreachable store. */
 export async function recallSessions(request: SessionRecallRequest, deps: SessionRecallDeps): Promise<SessionRecall> {
 	const query = request.query.trim();
 	const scope = inferMemoryScope(request.context?.cwd ?? "", request.context?.repository ?? request.repository);
@@ -497,7 +572,6 @@ export async function recallSessions(request: SessionRecallRequest, deps: Sessio
 		degraded: true,
 		reason,
 	});
-	if (query === "") return empty("empty query");
 	const now = deps.now?.() ?? new Date();
 	const limit = Math.min(request.limit ?? SESSION_DEFAULT_LIMIT, SESSION_MAX_LIMIT);
 	const chunkPool = Math.max(limit * 3, SESSION_ARM_DEPTH);
@@ -507,6 +581,7 @@ export async function recallSessions(request: SessionRecallRequest, deps: Sessio
 		new Date(
 			(request.asOf ? Date.parse(request.asOf) : now.getTime()) - SESSION_LEXICAL_WINDOW_DAYS * 86_400_000,
 		).toISOString();
+	if (query === "") return listRecentSessions(request, deps, { limit, lexicalSince, scope });
 	const terms = lexicalTerms(query, request.keywords);
 	const base: Filters = {
 		...(request.repository === undefined ? {} : { repository: request.repository }),
@@ -769,13 +844,24 @@ export async function lookupSession(
 export function formatSessionRecall(result: SessionRecall): string {
 	const out: string[] = [];
 	const since = result.lexicalSince?.slice(0, 10);
+	const recent = result.recent === true;
 	const lexical = result.arms.lexical.used ? `lexical since ${since}` : `lexical off (${result.arms.lexical.reason})`;
 	const vector = result.arms.vector.used ? "semantic all time" : `semantic off (${result.arms.vector.reason})`;
 	if (result.degraded) {
-		out.push(`session search unavailable for "${result.query}": ${result.reason}. This is not evidence of absence.`);
+		out.push(
+			recent
+				? `recent sessions unavailable: ${result.reason}. This is not evidence of absence.`
+				: `session search unavailable for "${result.query}": ${result.reason}. This is not evidence of absence.`,
+		);
 		return out.join("\n");
 	}
 	if (result.sessions.length === 0 && result.memories.length === 0) {
+		if (recent) {
+			out.push(`no recent sessions since ${since} (scope ${result.scope})`);
+			if (result.reason) out.push(result.reason);
+			out.push(`Pass \`since\` (e.g. "90d") to widen the window, or give \`query\` to search by concept.`);
+			return out.join("\n");
+		}
 		out.push(`no sessions for "${result.query}" (${lexical}; ${vector})`);
 		if (result.reason) out.push(result.reason);
 		if (result.arms.lexical.used)
@@ -784,12 +870,17 @@ export function formatSessionRecall(result: SessionRecall): string {
 			);
 		return out.join("\n");
 	}
-	out.push(`${result.sessions.length} session(s) for "${result.query}" (${lexical}; ${vector}), best first`);
+	out.push(
+		recent
+			? `${result.sessions.length} most recent session(s) since ${since} (scope ${result.scope}), newest first`
+			: `${result.sessions.length} session(s) for "${result.query}" (${lexical}; ${vector}), best first`,
+	);
 	for (const [index, hit] of result.sessions.entries()) {
 		const started = hit.startedAt ?? hit.lastMatchAt;
+		const score = recent ? "" : `  score ${hit.score.toFixed(4)}`;
 		out.push(
 			"",
-			`${index + 1}. ${hit.harness}:${hit.id ?? "?"}  ${started.slice(0, 16).replace("T", " ")}  ${hit.project ?? hit.repository ?? ""}  score ${hit.score.toFixed(4)}`,
+			`${index + 1}. ${hit.harness}:${hit.id ?? "?"}  ${started.slice(0, 16).replace("T", " ")}  ${hit.project ?? hit.repository ?? ""}${score}`,
 			`   ${hit.resume}`,
 		);
 		for (const snippet of hit.snippets) out.push(`   ${snippet.at.slice(0, 10)}  ${snippet.text}`);
@@ -802,7 +893,7 @@ export function formatSessionRecall(result: SessionRecall): string {
 			);
 		}
 	}
-	if (!result.arms.lexical.used || !result.arms.vector.used)
+	if (!recent && (!result.arms.lexical.used || !result.arms.vector.used))
 		out.push("", "partial: one arm did not run; sessions it would have found may be missing.");
 	return out.join("\n");
 }
