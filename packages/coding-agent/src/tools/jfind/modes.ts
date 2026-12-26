@@ -45,7 +45,7 @@ const MODE_PURPOSE: Record<FindMode, string> = {
 	content: "`pattern` (+ `glob`, `path`, `case`, `gitignore`, `skip`): exact regex over file contents",
 	names: "`glob` or `path` alone (+ `hidden`, `gitignore`, `limit`): exact file and directory names, also lists a directory",
 	sessions:
-		"`sessions: true` + `query` (+ `grep_keywords`, `since`, `repository`, `scope`, `as_of`, `limit`): past agent sessions by concept; `session` (an id or id prefix) alone looks one session up",
+		"`sessions: true` (+ `query`, `grep_keywords`, `since`, `repository`, `scope`, `as_of`, `limit`): past agent sessions by concept; without `query`, lists the most recent sessions in the window; `session` (an id or id prefix) alone looks one session up",
 };
 const present = (value: unknown): boolean =>
 	value !== undefined && value !== null && (typeof value !== "string" || value.trim() !== "");
@@ -69,10 +69,6 @@ export function resolveFindCall(params: FindToolInput): { mode: FindMode; notes:
 	if (mode === "semantic" && !present(params.query))
 		throw new ToolError(
 			"`find` needs a `query`, `pattern`, `glob` or `path`. " + Object.values(MODE_PURPOSE).join("\n"),
-		);
-	if (mode === "sessions" && !present(params.session) && !present(params.query))
-		throw new ToolError(
-			"Session search needs a `query` (what the session was about) or a `session` id. " + MODE_PURPOSE.sessions,
 		);
 	const notes: string[] = [];
 	for (const key of Object.keys(params) as Array<keyof FindToolInput>) {

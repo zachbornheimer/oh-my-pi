@@ -50,6 +50,7 @@ function fakeClient(rows: {
 	lexical?: FakeRow[];
 	vector?: FakeRow[];
 	lookup?: FakeRow[];
+	recent?: FakeRow[];
 	history?: { id: string; superseded_at: string }[];
 }): { client: ArchiveClient; seen: { text: string; values: readonly unknown[] }[] } {
 	const seen: { text: string; values: readonly unknown[] }[] = [];
@@ -67,6 +68,7 @@ function fakeClient(rows: {
 				const facts = text.includes("kind = 'fact'");
 				return (rows.vector ?? []).filter(r => (r.kind === "fact") === facts) as T[];
 			}
+			if (text.includes("recent sessions")) return (rows.recent ?? []) as T[];
 			if (text.includes("session_path like")) return (rows.lookup ?? []) as T[];
 			throw new Error(`unexpected query: ${text.slice(0, 80)}`);
 		},
@@ -169,6 +171,36 @@ describe("recallSessions", () => {
 		expect(top.snippets[0]!.text).toContain("mise");
 		expect(result.arms.lexical.used && result.arms.vector.used).toBe(true);
 		expect(formatSessionRecall(result)).toContain(`omp:${SESSION_A}`);
+	});
+
+	it("lists the most recent sessions when no query is given, newest first", async () => {
+		const newer = row({
+			id: "r2",
+			occurred_at: "2026-12-23T15:10:00Z",
+			chunk_index: 4,
+			body: "[role: assistant] latest work on the release",
+		});
+		const older = row({
+			id: "r1",
+			session_path: OMP_PATH(SESSION_B, "2026-12-23T14-20-31-686Z"),
+			occurred_at: "2026-12-23T14:20:00Z",
+			body: "[role: user] earlier session",
+		});
+		const { client, seen } = fakeClient({ recent: [newer, older] });
+		const result = await recallSessions(
+			{ query: "", scope: "personal", since: "2026-12-20T00:00:00.000Z", limit: 5 },
+			deps(client),
+		);
+		expect(result.recent).toBe(true);
+		expect(result.degraded).toBeUndefined();
+		expect(result.sessions.map(s => s.id)).toEqual([SESSION_A, SESSION_B]);
+		expect(result.sessions[0]?.resume).toBe(`omp --resume ${SESSION_A}`);
+		expect(result.arms.lexical.used).toBe(false);
+		const sql = seen.find(q => q.text.includes("recent sessions"));
+		expect(sql?.values).toEqual(["infinity", null, "2026-12-20T00:00:00.000Z", "personal", 5]);
+		const text = formatSessionRecall(result);
+		expect(text).toContain("2 most recent session(s) since 2026-12-20");
+		expect(text).not.toContain('for ""');
 	});
 
 	it("looks back 14 days lexically unless since is given, and says so", async () => {
@@ -352,12 +384,15 @@ describe("lookupSession", () => {
 });
 
 describe("find mode inference", () => {
-	it("routes session intent to sessions mode and rejects an empty session search", () => {
+	it("accepts sessions: true without query as recent sessions and keeps query search intact", () => {
 		expect(inferFindMode({ sessions: true, query: "mise dot slow" })).toBe("sessions");
+		expect(inferFindMode({ sessions: true })).toBe("sessions");
 		expect(inferFindMode({ session: "01a2a358" })).toBe("sessions");
 		expect(resolveFindCall({ sessions: true, query: "mise", scope: "sah" }).notes).toEqual([]);
+		expect(resolveFindCall({ sessions: true }).mode).toBe("sessions");
+		expect(resolveFindCall({ sessions: true, since: "2m", scope: "personal" }).notes).toEqual([]);
 		expect(inferFindMode({ query: "mise dot slow" })).toBe("semantic");
-		expect(() => resolveFindCall({ sessions: true })).toThrow("Session search needs");
+		expect(() => resolveFindCall({})).toThrow("`query`");
 	});
 
 	it("reports arguments that do not apply to session search", () => {
