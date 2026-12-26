@@ -468,10 +468,10 @@ describe("AgentSession TTSR interjections", () => {
 					stream.push({ type: "start", partial: msg("") });
 					void retryStartEntered.promise.then(() => {
 						stream.push({ type: "text_delta", contentIndex: 0, delta: "DEN", partial: msg("DEN") });
-						setTimeout(() => {
+						queueMicrotask(() => {
 							retryStartReleased.resolve();
 							stream.push({ type: "done", reason: "stop", message: msg("DEN") });
-						}, 10);
+						});
 					});
 				},
 			],
@@ -513,7 +513,7 @@ describe("AgentSession TTSR interjections", () => {
 				void turnStartEntered.promise.then(() => {
 					stream.push({ type: "start", partial: msg("") });
 					stream.push({ type: "text_delta", contentIndex: 0, delta: "FORBID", partial: msg("FORBID") });
-					setTimeout(() => turnStartReleased.resolve(), 10);
+					queueMicrotask(() => turnStartReleased.resolve());
 					void turnStartFinished.promise.then(() => {
 						stream.push({ type: "text_delta", contentIndex: 0, delta: "DEN", partial: msg("FORBIDDEN") });
 						stream.push({ type: "done", reason: "stop", message: msg("FORBIDDEN") });

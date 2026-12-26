@@ -56,7 +56,8 @@ function harness(frontmatter: string) {
 		} as unknown as SessionManager,
 		emitSessionEvent: vi.fn(async () => undefined),
 		schedulePostPromptTask: () => undefined,
-		deliverRuleInterjection: (message: AgentMessage) => {
+		deliverRuleInterjection: (message: AgentMessage, channel: string) => {
+			if (channel === "followUp") return queued.push(message);
 			interjections.push(message);
 			messages.push(message);
 			if (message.role === "custom") coordinator.markInjectedFromDetails(message.details);

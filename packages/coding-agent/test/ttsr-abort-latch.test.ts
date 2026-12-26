@@ -98,7 +98,6 @@ function completingText(text: string): ScriptedTurn {
 		stream.push({ type: "done", reason: "stop", message });
 	};
 }
-
 const rulePath = "/tmp/no-unwrap.md";
 const testRule: Rule = {
 	name: "no-unwrap",

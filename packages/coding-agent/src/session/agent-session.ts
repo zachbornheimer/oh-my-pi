@@ -198,6 +198,7 @@ import {
 	sessionModelDiscoveryProviders,
 	withUpstreamPinOf,
 } from "../config/model-resolver";
+import { interjectionToCustomMessage, type SessionInterjection } from "./interjection";
 import { expandPromptTemplate, type PromptTemplate } from "../config/prompt-templates";
 import {
 	type FastServiceTier,
@@ -3695,7 +3696,19 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			promptGeneration: () => this.#promptGeneration,
 			ruleJudge: () => this.ruleJudge(),
 			deliverRuleWarning: (content, ruleNames) => this.#deliverRuleWarning(content, ruleNames),
-			deliverRuleInterjection: message => this.#deliverRuleInterjection(message),
+			deliverRuleInterjection: (message, deliverAs) => {
+				if (message.role !== "custom") return;
+				this.inject(
+					{
+						prompt: message.content,
+						customType: message.customType,
+						display: false,
+						details: message.details,
+						deliverAs,
+					},
+					() => this.#ttsr.releaseDeferredReservationFromDetails(message.details),
+				);
+			},
 			sessionGeneration: () => this.#sessionGeneration,
 		};
 		this.#ttsr = new TtsrCoordinator(ttsrHost, config.ttsrManager);
@@ -3883,15 +3896,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				}
 			},
 			sendHiddenMessage: async message => {
-				await this.sendCustomMessage(
-					{
-						customType: message.customType,
-						content: message.content,
-						display: false,
-						attribution: "agent",
-					},
-					{ deliverAs: message.deliverAs },
-				);
+				await this.inject({
+					customType: message.customType,
+					prompt: message.content,
+					display: false,
+					deliverAs: message.deliverAs,
+				});
 			},
 		});
 		this.#cancelExitRecorder = postmortem.register(`agent-session:${this.sessionManager.getSessionId()}`, reason => {
@@ -5542,24 +5552,15 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 */
 	async #deliverRuleWarning(content: string, ruleNames: string[]): Promise<void> {
 		if (this.#isDisposed) return;
-		await this.sendCustomMessage(
-			{ customType: "ttsr-injection", content, display: false, details: { rules: ruleNames }, attribution: "agent" },
-			{ deliverAs: "aside" },
-		);
+		await this.inject({
+			customType: "ttsr-injection",
+			deliverAs: "aside",
+			display: false,
+			prompt: content,
+			details: { rules: ruleNames },
+		});
 	}
 
-	/** Queues a rule interjection for the next step boundary without aborting the turn. */
-	#deliverRuleInterjection(message: AgentMessage): void {
-		if (message.role !== "custom") return;
-		const release = () => this.#ttsr.releaseDeferredReservationFromDetails(message.details);
-		if (this.#isDisposed) {
-			release();
-			return;
-		}
-		Object.defineProperty(message, ASIDE_MESSAGE_DISCARD, { value: release });
-		this.#irc.queueAside([message]);
-		this.#resumeStrandedIrcAsides();
-	}
 
 	async #formatAsyncResultForFollowUp(result: string, meta?: OutputMeta): Promise<string> {
 		if (result.length <= ASYNC_INLINE_RESULT_MAX_CHARS) {
@@ -6579,7 +6580,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				this.#pendingAbortErrorId = undefined;
 			}
 		}
-
 		const interruptedThinkingMessage =
 			event.type === "message_end" && event.message.role === "assistant"
 				? this.#demoteInterruptedThinkingOnUserInterrupt(event.message as AssistantMessage)
@@ -6854,22 +6854,20 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 						"Fix the todo payload and call todo again before continuing.",
 						"</system-reminder>",
 					].join("\n");
-					await this.sendCustomMessage(
-						{
-							customType: "todo-error-reminder",
-							content: reminderText,
-							display: false,
-							details: {
-								toolName,
-								errorText: failureReason,
-								attemptedArgs,
-								attemptedOp:
-									(details && stringProperty(details, "op")) ??
-									(attemptedArgs && stringProperty(attemptedArgs, "op")),
-							},
+					await this.inject({
+						customType: "todo-error-reminder",
+						display: false,
+						prompt: reminderText,
+						deliverAs: "nextTurn",
+						details: {
+							toolName,
+							errorText: failureReason,
+							attemptedArgs,
+							attemptedOp:
+								(details && stringProperty(details, "op")) ??
+								(attemptedArgs && stringProperty(attemptedArgs, "op")),
 						},
-						{ deliverAs: "nextTurn" },
-					);
+					});
 				}
 				if (semanticResult?.toolName === "checkpoint") {
 					// Backfill the checkpoint entry id now that the toolResult entry is
@@ -11496,15 +11494,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	async sendPlanModeContext(options?: { deliverAs?: "steer" | "followUp" | "nextTurn" | "aside" }): Promise<void> {
 		const message = await this.#buildPlanModeMessage();
 		if (!message) return;
-		await this.sendCustomMessage(
-			{
-				customType: message.customType,
-				content: message.content,
-				display: message.display,
-				details: message.details,
-			},
-			options ? { deliverAs: options.deliverAs } : undefined,
-		);
+		await this.inject({
+			customType: message.customType,
+			prompt: message.content,
+			display: message.display,
+			details: message.details,
+			deliverAs: options?.deliverAs,
+		});
 	}
 
 	async sendGoalModeContext(options?: { deliverAs?: "steer" | "followUp" | "nextTurn" | "aside" }): Promise<void> {
@@ -11521,16 +11517,14 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		options: { deliverAs?: "steer" | "followUp" | "nextTurn" | "aside" } | undefined,
 	): Promise<void> {
 		if (!message) return;
-		await this.sendCustomMessage(
-			{
-				customType: message.customType,
-				content: message.content,
-				display: message.display,
-				details: message.details,
-				attribution: message.attribution,
-			},
-			options ? { deliverAs: options.deliverAs } : undefined,
-		);
+		await this.inject({
+			customType: message.customType,
+			prompt: message.content,
+			display: message.display,
+			details: message.details,
+			attribution: message.attribution,
+			deliverAs: options?.deliverAs,
+		});
 	}
 
 	resolveRoleModel(role: string): Model | undefined {
@@ -14562,7 +14556,37 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			acceptTerminalEmptyStop?: boolean;
 		},
 	): Promise<boolean> {
-		return this.#admitSubmission(() => this.#sendCustomMessage(message, options));
+		const { content, ...payload } = normalizeCustomMessagePayload<T>(message);
+		return this.inject({ ...payload, prompt: content, ...options });
+	}
+
+	/** Inject a message without turning harness guidance into a user prompt. */
+	inject<T = unknown>(
+		input: SessionInterjection<T> & { acceptTerminalEmptyStop?: boolean },
+		onDiscard?: () => void,
+	): Promise<boolean> {
+		const { message, options } = interjectionToCustomMessage(input);
+		// Stream rules must enter the queue before the message_end listener yields. A dropped
+		// aside releases its repeat reservation; only persisted delivery commits it.
+		if (onDiscard) {
+			if (this.#isDisposed) onDiscard();
+			else {
+				const row: CustomMessage<T> = { ...message, role: "custom", timestamp: Date.now() };
+				if (options.deliverAs === "followUp") this.agent.followUp(row);
+				else {
+					Object.defineProperty(row, ASIDE_MESSAGE_DISCARD, { value: onDiscard });
+					this.#irc.queueAside([row]);
+					this.#resumeStrandedIrcAsides();
+				}
+			}
+			return Promise.resolve(false);
+		}
+		return this.#admitSubmission(() =>
+			this.#sendCustomMessage(
+				message,
+				input.acceptTerminalEmptyStop ? { ...options, acceptTerminalEmptyStop: true } : options,
+			),
+		);
 	}
 
 	/** Append a custom message to the agent context and persist it as a session entry. */
@@ -17110,14 +17134,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				message => message.role === "custom" && message.customType === "skillful-notice",
 			);
 			if (hasReadableSkills && !alreadyAnnounced) {
-				await this.sendCustomMessage(
-					{
-						customType: "skillful-notice",
-						content: prompt.render(skillfulNoticePrompt, { skills: renderedSkills }),
-						display: false,
-					},
-					{ deliverAs: "nextTurn" },
-				);
+				await this.inject({
+					customType: "skillful-notice",
+					display: false,
+					prompt: prompt.render(skillfulNoticePrompt, { skills: renderedSkills }),
+					deliverAs: "nextTurn",
+				});
 			}
 		}
 	}

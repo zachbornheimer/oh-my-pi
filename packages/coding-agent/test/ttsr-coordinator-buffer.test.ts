@@ -38,7 +38,7 @@ interface CoordinatorHostBundle {
 	replaceMessages: Mock<(messages: AgentMessage[]) => void>;
 	waitForIdle: Mock<() => Promise<void>>;
 	schedulePostPromptTask: Mock<(task: (signal: AbortSignal) => Promise<void>, options?: { delayMs?: number }) => void>;
-	deliverRuleInterjection: Mock<(message: AgentMessage) => void>;
+	deliverRuleInterjection: Mock<(message: AgentMessage, channel: "aside" | "followUp") => void>;
 }
 
 function makeHost(tools: readonly TtsrTool[] = []): CoordinatorHostBundle {
@@ -54,7 +54,7 @@ function makeHost(tools: readonly TtsrTool[] = []): CoordinatorHostBundle {
 	const schedulePostPromptTask = vi.fn(
 		(_task: (signal: AbortSignal) => Promise<void>, _options?: { delayMs?: number }) => undefined,
 	);
-	const deliverRuleInterjection = vi.fn((_message: AgentMessage) => undefined);
+	const deliverRuleInterjection = vi.fn((_message: AgentMessage, _channel: "aside" | "followUp") => undefined);
 	const scheduleAgentContinue = vi.fn(
 		(_options: Parameters<TtsrCoordinatorHost["scheduleAgentContinue"]>[0]) => undefined,
 	);
@@ -77,7 +77,8 @@ function makeHost(tools: readonly TtsrTool[] = []): CoordinatorHostBundle {
 		emitSessionEvent,
 		schedulePostPromptTask,
 		scheduleAgentContinue,
-		deliverRuleInterjection,
+		deliverRuleInterjection: (message: AgentMessage, channel: string) =>
+			channel === "aside" ? deliverRuleInterjection(message) : followUp(message),
 		promptGeneration: () => 0,
 	} as unknown as TtsrCoordinatorHost;
 	return {
@@ -93,7 +94,6 @@ function makeHost(tools: readonly TtsrTool[] = []): CoordinatorHostBundle {
 		deliverRuleInterjection,
 	};
 }
-
 function assistantMessage(content: unknown[] = []): AgentMessage {
 	return { role: "assistant", content, timestamp: Date.now() } as AgentMessage;
 }
@@ -503,7 +503,7 @@ describe("TTSR stream buffers", () => {
 	}
 
 	it("leaves a rule carried by a prose interjection out of the tool reminder of the same message", async () => {
-		const { host } = makeHost();
+		const { host, deliverRuleInterjection } = makeHost();
 		const manager = new TtsrManager({
 			enabled: true,
 			contextMode: "discard",
@@ -535,11 +535,10 @@ describe("TTSR stream buffers", () => {
 
 		coordinator.onAssistantMessageEnd({ ...message, stopReason: "toolUse" } as AssistantMessage);
 		expect(host.agent.abort).not.toHaveBeenCalled();
-		expect(host.deliverRuleInterjection).toHaveBeenCalledTimes(1);
+		expect(deliverRuleInterjection).toHaveBeenCalledTimes(1);
 		// The prose interjection owns this rule; the tool must not deliver it again.
 		expect(coordinator.afterToolCall({ toolCall } as AfterToolCallContext)).toBeUndefined();
 	});
-
 	// A `length` stop abandons its calls; a `toolUse` call the loop skips never reaches afterToolCall.
 	for (const stopReason of ["length", "toolUse"] as const) {
 		it(`releases the claim of a tool call that never delivered its reminder (${stopReason})`, async () => {

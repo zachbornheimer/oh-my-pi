@@ -105,7 +105,6 @@ const mockAgent = (mock: MockModel, tools: AgentState["tools"] = [], extra = {})
 	makeAgent(mock.stream, tools, MODEL, extra);
 
 type Turn = (stream: AssistantMessageEventStream, signal: AbortSignal | undefined, context: Context) => void;
-
 /** Agent whose Nth model request plays `turns[N]` (the last turn repeats). */
 function scriptedAgent(
 	turns: Turn[],

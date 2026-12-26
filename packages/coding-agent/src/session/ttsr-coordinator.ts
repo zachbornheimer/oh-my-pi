@@ -87,7 +87,7 @@ export interface TtsrCoordinatorHost {
 	/** Delivers a judged-rule warning without interrupting the run. */
 	deliverRuleWarning(content: string, ruleNames: string[]): Promise<void>;
 	/** Queues a rule interjection for the next step boundary without aborting the turn. */
-	deliverRuleInterjection(message: AgentMessage): void;
+	deliverRuleInterjection(message: AgentMessage, channel: "aside" | "followUp"): void;
 	/** Changes when the session is replaced; verdicts from an older generation are dropped. */
 	sessionGeneration(): number;
 }
@@ -325,7 +325,6 @@ export class TtsrCoordinator {
 			if (matches.length > 0) this.#handleMatches(matches, context);
 		}
 	}
-
 	/**
 	 * Waits (bounded) for in-flight judged-rule checks. The session runs this
 	 * before the agent yields, so warnings about the final output join the run
@@ -636,8 +635,7 @@ export class TtsrCoordinator {
 			timestamp: Date.now(),
 		};
 		try {
-			if (interjects) this.#host.deliverRuleInterjection(delivery);
-			else this.#host.agent.followUp(delivery);
+			this.#host.deliverRuleInterjection(delivery, interjects ? "aside" : "followUp");
 		} catch (error) {
 			this.#releaseDeferredReservation(deliveryId, ruleNames);
 			throw error;
