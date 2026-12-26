@@ -33,12 +33,12 @@ bun examples/sdk/01-minimal.ts
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import {
-	AuthStorage,
-	createAgentSession,
-	createTools,
-	discoverAuthStorage,
-	ModelRegistry,
-	SessionManager,
+ AuthStorage,
+ createAgentSession,
+ createTools,
+ discoverAuthStorage,
+ ModelRegistry,
+ SessionManager,
 } from "@oh-my-pi/pi-coding-agent";
 
 // Auth and models setup
@@ -51,32 +51,32 @@ const { session: minimalSession } = await createAgentSession({ authStorage, mode
 // Custom model
 const model = getBundledModel("anthropic", "claude-opus-4-5");
 const { session: customModelSession } = await createAgentSession({
-	model,
-	thinkingLevel: ThinkingLevel.High,
-	authStorage,
-	modelRegistry,
+ model,
+ thinkingLevel: ThinkingLevel.High,
+ authStorage,
+ modelRegistry,
 });
 
 // Modify prompt
 const { session: promptSession } = await createAgentSession({
-	systemPrompt: defaultPrompt => [...defaultPrompt, "Be concise."],
-	authStorage,
-	modelRegistry,
+ systemPrompt: defaultPrompt => [...defaultPrompt, "Be concise."],
+ authStorage,
+ modelRegistry,
 });
 
 // Restrict the session to the listed read-only tools
 const { session: readOnlySession } = await createAgentSession({
-	toolNames: ["read", "grep", "glob"],
-	restrictToolNames: true,
-	authStorage,
-	modelRegistry,
+ toolNames: ["read", "grep", "glob"],
+ restrictToolNames: true,
+ authStorage,
+ modelRegistry,
 });
 
 // In-memory
 const { session: inMemorySession } = await createAgentSession({
-	sessionManager: SessionManager.inMemory(),
-	authStorage,
-	modelRegistry,
+ sessionManager: SessionManager.inMemory(),
+ authStorage,
+ modelRegistry,
 });
 
 // Full control
@@ -85,23 +85,23 @@ customAuth.keys.setRuntime("anthropic", Bun.env.MY_KEY!);
 const customRegistry = new ModelRegistry(customAuth, "/my/app/models.yml");
 
 const { session: controlledSession } = await createAgentSession({
-	model,
-	authStorage: customAuth,
-	modelRegistry: customRegistry,
-	systemPrompt: ["You are helpful."],
-	toolNames: ["read", "bash"],
-	extensions: [pi => pi.on("session_start", () => console.log("session started"))],
-	skills: [],
-	contextFiles: [],
-	slashCommands: [],
-	sessionManager: SessionManager.inMemory(),
+ model,
+ authStorage: customAuth,
+ modelRegistry: customRegistry,
+ systemPrompt: ["You are helpful."],
+ toolNames: ["read", "bash"],
+ extensions: [pi => pi.on("session_start", () => console.log("session started"))],
+ skills: [],
+ contextFiles: [],
+ slashCommands: [],
+ sessionManager: SessionManager.inMemory(),
 });
 
 // Run prompts
 minimalSession.subscribe(event => {
-	if (event.type === "message_update" && event.assistantMessageEvent.type === "text_delta") {
-		process.stdout.write(event.assistantMessageEvent.delta);
-	}
+ if (event.type === "message_update" && event.assistantMessageEvent.type === "text_delta") {
+  process.stdout.write(event.assistantMessageEvent.delta);
+ }
 });
 await minimalSession.prompt("Hello");
 ```
@@ -121,7 +121,7 @@ const tools = await createTools(toolSession, ["ast_edit"]); // resolve is includ
 const resolveTool = tools.find(t => t.name === "resolve")!;
 
 await resolveTool.execute("call-1", {
-	reason: "Preview matches expected replacements",
+ reason: "Preview matches expected replacements",
 });
 ```
 
@@ -152,21 +152,21 @@ await resolveTool.execute("call-1", {
 
 ```typescript
 session.subscribe(event => {
-	switch (event.type) {
-		case "message_update":
-			if (event.assistantMessageEvent.type === "text_delta") {
-				process.stdout.write(event.assistantMessageEvent.delta);
-			}
-			break;
-		case "tool_execution_start":
-			console.log(`Tool: ${event.toolName}`);
-			break;
-		case "tool_execution_end":
-			console.log(`Result: ${event.result}`);
-			break;
-		case "agent_end":
-			console.log("Done");
-			break;
-	}
+ switch (event.type) {
+  case "message_update":
+   if (event.assistantMessageEvent.type === "text_delta") {
+    process.stdout.write(event.assistantMessageEvent.delta);
+   }
+   break;
+  case "tool_execution_start":
+   console.log(`Tool: ${event.toolName}`);
+   break;
+  case "tool_execution_end":
+   console.log(`Result: ${event.result}`);
+   break;
+  case "agent_end":
+   console.log("Done");
+   break;
+ }
 });
 ```

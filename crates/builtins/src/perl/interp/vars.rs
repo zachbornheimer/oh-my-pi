@@ -1660,7 +1660,7 @@ impl Interp<'_> {
 		match &e.kind {
 			// A block's value as an lvalue (`${ ...; $x }`): its last statement's container.
 			ExprKind::Block(block, false) if matches!(block.stmts.last(), Some(Stmt { kind: StmtKind::Expr(_), .. })) => {
-				return self.scoped_async(async move |this| { 
+				return self.scoped_async(async move |this| {
 					let Some((last, before)) = block.stmts.split_last() else { return Err(this.die_msg("Can't modify do block")); };
 					for stmt in before { this.run_statement(stmt, Cx::Void).await?; }
 					let StmtKind::Expr(e) = &last.kind else { return Err(this.die_msg("Can't modify do block")); };

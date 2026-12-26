@@ -33,10 +33,10 @@ final. On each frame the backend paints the regions and hands the driver a
 
 ```ts
 interface FramePlan {
-	readonly history?: { readonly id: number; readonly rows: readonly string[]; readonly kind?: "append" | "replay" };
-	readonly viewport: readonly string[];
-	readonly cursor: { readonly row: number; readonly col: number } | null;
-	readonly fullscreen?: readonly string[];
+ readonly history?: { readonly id: number; readonly rows: readonly string[]; readonly kind?: "append" | "replay" };
+ readonly viewport: readonly string[];
+ readonly cursor: { readonly row: number; readonly col: number } | null;
+ readonly fullscreen?: readonly string[];
 }
 ```
 

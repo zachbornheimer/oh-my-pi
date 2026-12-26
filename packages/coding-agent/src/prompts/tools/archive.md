@@ -64,6 +64,7 @@ await archive.transcript(hits[0]["id"])                                  # overv
 await archive.transcript(hits[0]["id"], turns=[5, 7], budget=20000)      # zoom into turns 5–7
 await archive.transcript(hits[0]["id"], turns=-1, detail={"call": "full", "result": "normal"})
 ```
+
 </examples>
 
 <critical>

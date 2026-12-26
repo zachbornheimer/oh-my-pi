@@ -22,9 +22,11 @@ MUST follow these context files for all tasks:
 Some directories may have rules; deeper rules override higher ones.
 Before changes in these directories, MUST read:
 {% for context_path in agentsMdSearch.files %}
+
 - {{ context_path }}
 {% endfor %}
 </dir-context>
+
 {% endif %}
 
 {% if contextFiles or agentsMdSearch.files %}
@@ -47,9 +49,11 @@ Some entries elided to shorten tree — use `{{toolRefs.glob}}`/`{{toolRefs.read
 {% endset %}
 Additional workspace directories. This CURRENT workspace state supersedes workspace changes mentioned earlier in the conversation. {% if pathTools %}Use absolute paths under these roots to {{ pathTools }}. {% endif %}Manage with `/add-dir` and `/remove-dir`; `/dirs` lists them.
 {% for workspace_root in additionalWorkspaceRoots %}
+
 - {{ workspace_root }}
 {% endfor %}
 </workspace-roots>
+
 {% endif %}
 {% if activeRepoContext %}
 {{activeRepoContext}}

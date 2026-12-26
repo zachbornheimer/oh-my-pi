@@ -61,24 +61,24 @@ See [docs/custom-tools.md](../../../../docs/custom-tools.md) for full documentat
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
 
 const factory: CustomToolFactory = pi => ({
-	name: "my_tool",
-	label: "My Tool",
-	description: "Tool description for LLM",
-	parameters: pi.zod.object({
-		action: pi.zod.enum(["list", "add"]),
-	}),
+ name: "my_tool",
+ label: "My Tool",
+ description: "Tool description for LLM",
+ parameters: pi.zod.object({
+  action: pi.zod.enum(["list", "add"]),
+ }),
 
-	// Called on session start/switch/branch/clear
-	onSession(event) {
-		// Reconstruct state from event.entries
-	},
+ // Called on session start/switch/branch/clear
+ onSession(event) {
+  // Reconstruct state from event.entries
+ },
 
-	async execute(toolCallId, params) {
-		return {
-			content: [{ type: "text", text: "Result" }],
-			details: {/* for rendering and state reconstruction */},
-		};
-	},
+ async execute(toolCallId, params) {
+  return {
+   content: [{ type: "text", text: "Result" }],
+   details: {/* for rendering and state reconstruction */},
+  };
+ },
 });
 
 export default factory;
@@ -108,6 +108,6 @@ renderResult(result, { expanded, isPartial }, theme) {
 const z = pi.zod;
 
 parameters: z.object({
-	action: z.enum(["list", "add"]),
+ action: z.enum(["list", "add"]),
 });
 ```

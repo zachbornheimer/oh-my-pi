@@ -154,11 +154,11 @@ labeling action. `getAllTools()` returns tool schemas and source metadata, while
 
 ```ts
 pi.register({
-	on: "stop",
-	questions: [{ file: "questions/outcome.md" }],
-	async hook({ event, ctx, answers, signal }) {
-		return reviewed(event) ? { decision: "allow" } : { decision: "block", message: "Review the change first." };
-	},
+ on: "stop",
+ questions: [{ file: "questions/outcome.md" }],
+ async hook({ event, ctx, answers, signal }) {
+  return reviewed(event) ? { decision: "allow" } : { decision: "block", message: "Review the change first." };
+ },
 });
 ```
 
@@ -167,6 +167,7 @@ pi.register({
 - **Failure is never permission.** A throw, a missing or malformed return, an unanswered question, and a hook that has not answered within 5 minutes all block as unavailable. An extension that fails to load keeps a blocking gate.
 - **What a block does.** A main session stays incomplete: print and RPC modes report that completion was not accepted. A subagent returns a failed task result in place of its answer.
 - **Not a tool.** A gate never enters the model's tool list.
+
 ### Keyboard shortcuts
 
 Register shortcuts in the extension factory; omp binds them before `session_start`, so a later registration applies on the next start.
@@ -289,11 +290,11 @@ These overrides last only while the registration is active. Unregistering the pr
 
 ```ts
 pi.registerProvider("openai-codex", {
-	credentials: {
-		list: async () => [{ key: "team.json", credential: { access, expires, email, accountId } }],
-		fetch: async key => readLogin(key), // current tokens, or null once the login is gone
-		pollMs: 60_000,
-	},
+ credentials: {
+  list: async () => [{ key: "team.json", credential: { access, expires, email, accountId } }],
+  fetch: async key => readLogin(key), // current tokens, or null once the login is gone
+  pollMs: 60_000,
+ },
 });
 ```
 
@@ -560,13 +561,13 @@ Use `history` only for detached prior side-turn messages; it is cloned with `str
 
 ```ts
 const jobId = ctx.startAsyncJob?.(
-	"remote build",
-	async ({ signal, isShutdown, reportProgress }) => {
-		const build = await queue.submit(target, { signal });
-		for await (const line of build.log()) await reportProgress(line);
-		return await build.summary();
-	},
-	{ intent: "Build the release on the build farm" },
+ "remote build",
+ async ({ signal, isShutdown, reportProgress }) => {
+  const build = await queue.submit(target, { signal });
+  for await (const line of build.log()) await reportProgress(line);
+  return await build.summary();
+ },
+ { intent: "Build the release on the build farm" },
 );
 ```
 
@@ -578,22 +579,22 @@ const jobId = ctx.startAsyncJob?.(
 
 ```ts
 const { id } = await ctx.startAgent!(
-	{
-		name: "RemoteReviewer",
-		agent: "reviewer",
-		description: "Review PR 42 on the review farm",
-		task: "Review PR 42",
-		model: "remote/review-model",
-		onMessage: ({ from, text }) => farm.steer(runId, `${from}: ${text}`),
-	},
-	async ({ signal, isShutdown, append, setActivity }) => {
-		const run = await farm.start(runId, { signal });
-		for await (const event of run.events()) {
-			if (event.message) append(event.message); // user, assistant and tool-result messages
-			if (event.activity) setActivity(event.activity);
-		}
-		return await run.report();
-	},
+ {
+  name: "RemoteReviewer",
+  agent: "reviewer",
+  description: "Review PR 42 on the review farm",
+  task: "Review PR 42",
+  model: "remote/review-model",
+  onMessage: ({ from, text }) => farm.steer(runId, `${from}: ${text}`),
+ },
+ async ({ signal, isShutdown, append, setActivity }) => {
+  const run = await farm.start(runId, { signal });
+  for await (const event of run.events()) {
+   if (event.message) append(event.message); // user, assistant and tool-result messages
+   if (event.activity) setActivity(event.activity);
+  }
+  return await run.report();
+ },
 );
 ```
 
@@ -1557,23 +1558,23 @@ The built-in shapes in `packages/coding-agent/src/ui/styles/composer/shapes.ts` 
 
 ```ts
 pi.on("session_start", (_event, ctx) => {
-	const composer = ctx.ui.composer;
-	if (!composer) return;
-	// Keys reach handlers before the composer's own bindings; true takes the key. The handler gets the
-	// draft it edits: text(), cursor(), replaceRange(from, to, insert), setCursor(offset), one undo step.
-	composer.addKeyHandler((key, draft) => {
-		if (key.id !== "ctrl+u") return false;
-		draft.replaceRange(0, draft.cursor(), "");
-		return true;
-	});
-	// Style ranges of the draft (span style tokens), re-run on every edit.
-	composer.addDecorator(text =>
-		[...text.matchAll(/#\w+/g)].map(match => ({ from: match.index, to: match.index + match[0].length, s: "accent" })),
-	);
-	// Rewrite what is sent; undefined cancels the submission and keeps the draft.
-	composer.setSubmitTransform(text => text.trim() || undefined);
-	// Draw with a registered shape; undefined restores the user's choice.
-	composer.setShape("acme-dock");
+ const composer = ctx.ui.composer;
+ if (!composer) return;
+ // Keys reach handlers before the composer's own bindings; true takes the key. The handler gets the
+ // draft it edits: text(), cursor(), replaceRange(from, to, insert), setCursor(offset), one undo step.
+ composer.addKeyHandler((key, draft) => {
+  if (key.id !== "ctrl+u") return false;
+  draft.replaceRange(0, draft.cursor(), "");
+  return true;
+ });
+ // Style ranges of the draft (span style tokens), re-run on every edit.
+ composer.addDecorator(text =>
+  [...text.matchAll(/#\w+/g)].map(match => ({ from: match.index, to: match.index + match[0].length, s: "accent" })),
+ );
+ // Rewrite what is sent; undefined cancels the submission and keeps the draft.
+ composer.setSubmitTransform(text => text.trim() || undefined);
+ // Draw with a registered shape; undefined restores the user's choice.
+ composer.setShape("acme-dock");
 });
 ```
 
@@ -1584,7 +1585,7 @@ The composer's Vim state, the same inputs the built-in `vim` status-line segment
 ```ts
 const composer = ctx.ui.composer;
 const show = (state: ExtensionComposerVimState) =>
-	ctx.ui.setStatus("vim", state.mode === null ? undefined : `${state.mode.toUpperCase()} ${state.pending}`);
+ ctx.ui.setStatus("vim", state.mode === null ? undefined : `${state.mode.toUpperCase()} ${state.pending}`);
 // { mode: "insert" | "normal" | "visual" | "visual-line" | "replace" | null, pending: "2d", selectedLines: 0 }
 if (composer) show(composer.vimState());
 // Called on every change of mode, pending command (`2d`, `"a`) or Visual selection height (not for

@@ -35,9 +35,9 @@ Sessions without `read` already inline the full documentation and receive no sep
 
 ```js
 const tab = await browser.open({
-	name: "main",
-	url: "https://example.com",
-	wait_until: "load",
+ name: "main",
+ url: "https://example.com",
+ wait_until: "load",
 });
 
 const observation = await tab.observe();
@@ -45,8 +45,8 @@ await tab.id(observation.elements[0].id).click();
 const title = await tab.title();
 
 const length = await tab.run(async ({ tab }, suffix) => ((await tab.title()) + suffix).length, {
-	args: ["!"],
-	timeout: 30,
+ args: ["!"],
+ timeout: 30,
 });
 
 await tab.close();
@@ -115,7 +115,7 @@ On Chromium-backed tabs, a successful hidden/detached wait can return `null` ins
 
 Chromium snapshot-ref waits check the live element, not just whether the ref remains in the last snapshot: a hidden element is still attached, and a removed element satisfies hidden/detached.
 
-Selectors accept CSS and Puppeteer `aria/…`, `text/…`, `xpath/…`, `pierce/…`, plus `label/…`, `placeholder/…`, `testid/…`, `alt/…`, `title/…`, and `role/<role>[name="…"]` query handlers. Add ` exact` inside the role name filter for exact matching; names match case-insensitively either way. On Chromium-backed tabs `role/` asks Chrome's accessibility tree for each element's role and name, so it accepts Chrome's own roles such as `DescriptionList`, finds a table Chrome classes as a layout table as `role/table` too, reaches into open shadow roots, and skips hidden and `aria-hidden` elements. On Tern it uses the kit's own rules, which also reach open shadow roots (a Tern with native DOM reads, below, asks the engine's accessibility roles and names instead), and every role and name its `observe()` reports for an element selects that element again (text-only `StaticText` entries have no `role/` selector, on either backend). Playwright-only pseudos such as `:has-text()` and `:visible` are rejected. For `<select>`, use `tab.select(selector, ...choices)` or `handle.select(...choices)`, not `fill`: choices mix strings (exact value, then label), `{label: "full text"}`, `{value: "exact value"}`, or `{index: 0}`; labels match exactly or full option text with whitespace collapsed and trimmed.
+Selectors accept CSS and Puppeteer `aria/…`, `text/…`, `xpath/…`, `pierce/…`, plus `label/…`, `placeholder/…`, `testid/…`, `alt/…`, `title/…`, and `role/<role>[name="…"]` query handlers. Add `exact` inside the role name filter for exact matching; names match case-insensitively either way. On Chromium-backed tabs `role/` asks Chrome's accessibility tree for each element's role and name, so it accepts Chrome's own roles such as `DescriptionList`, finds a table Chrome classes as a layout table as `role/table` too, reaches into open shadow roots, and skips hidden and `aria-hidden` elements. On Tern it uses the kit's own rules, which also reach open shadow roots (a Tern with native DOM reads, below, asks the engine's accessibility roles and names instead), and every role and name its `observe()` reports for an element selects that element again (text-only `StaticText` entries have no `role/` selector, on either backend). Playwright-only pseudos such as `:has-text()` and `:visible` are rejected. For `<select>`, use `tab.select(selector, ...choices)` or `handle.select(...choices)`, not `fill`: choices mix strings (exact value, then label), `{label: "full text"}`, `{value: "exact value"}`, or `{index: 0}`; labels match exactly or full option text with whitespace collapsed and trimmed.
 
 `observe()` lists interactive elements and assigns numeric ids consumed by `tab.id`; `includeAll: true` adds non-interactive accessibility nodes, and `viewportOnly: true` keeps only elements intersecting the viewport (ignored on cmux). In JavaScript Eval, printing a `tab.observe()` result, or leaving it as a cell's last value, shows every element on its own line (`[id] role states "name" value=…`), its states before the name and value, so the output's column cap cuts the text first; `.elements` keeps the data for code. `ariaSnapshot()` assigns `[ref=eN]` ids consumed by `tab.ref`; `diff: true` returns a revisioned full, unchanged, or delta object. Navigation and re-rendering invalidate handles; re-observe and act in the same Eval cell.
 
@@ -131,7 +131,7 @@ A run accepts either a serialized function or a JavaScript function-body string,
 
 ```js
 const hrefs = await tab.run(async ({ page }) => {
-	return await page.$$eval("a", links => links.map(link => link.href));
+ return await page.$$eval("a", links => links.map(link => link.href));
 });
 
 const title = await tab.run("return await tab.title();", { timeout: 10 });

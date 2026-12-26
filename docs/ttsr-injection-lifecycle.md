@@ -30,13 +30,13 @@ const ttsrSettings = cfgTtsr.get(settings);
 // Live source: enable/repeat/interrupt/context changes apply on the next check.
 const ttsrManager = new TtsrManager(() => cfgTtsr.get(settings));
 const rulesResult =
-	options.rules !== undefined
-		? { items: options.rules, warnings: undefined }
-		: await loadCapability<Rule>(ruleCapability.id, { cwd, agentDir });
+ options.rules !== undefined
+  ? { items: options.rules, warnings: undefined }
+  : await loadCapability<Rule>(ruleCapability.id, { cwd, agentDir });
 const { rulebookRules, alwaysApplyRules } = bucketRules(rulesResult.items, ttsrManager, {
-	builtinRules: ttsrSettings.builtinRules,
-	disabledRules: ttsrSettings.disabledRules,
-	agentName: resolvedAgentName,
+ builtinRules: ttsrSettings.builtinRules,
+ disabledRules: ttsrSettings.disabledRules,
+ agentName: resolvedAgentName,
 });
 ```
 
