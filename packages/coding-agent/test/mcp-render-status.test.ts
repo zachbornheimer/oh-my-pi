@@ -34,9 +34,9 @@ function makeConnection(): MCPServerConnection {
 	};
 }
 
-function makeDefinition(): MCPToolDefinition {
+function makeDefinition(name = "search_events"): MCPToolDefinition {
 	return {
-		name: "search_events",
+		name,
 		description: "Search Sentry events",
 		inputSchema: {
 			type: "object",

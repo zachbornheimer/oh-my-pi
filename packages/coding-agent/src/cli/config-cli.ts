@@ -5,6 +5,7 @@
  * The settings registry (`config/registry.ts`) is the source of truth for available settings.
  */
 
+import { theme } from "@oh-my-pi/pi-tui/theme";
 import { APP_NAME, getAgentDir, isRecord } from "@oh-my-pi/pi-utils";
 import chalk from "@oh-my-pi/pi-utils/chalk";
 import { orderedSettings } from "../config/all-settings";
@@ -12,12 +13,13 @@ import { type AnySetting, lookup } from "../config/registry";
 import { Settings, settings } from "../config/settings";
 import { initXdg } from "./commands/init-xdg";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import { formatConfigValidationReport, validateConfig } from "./config-validate";
 
 // =============================================================================
 // Types
 // =============================================================================
 
-export type ConfigAction = "list" | "get" | "set" | "reset" | "path" | "init-xdg";
+export type ConfigAction = "list" | "get" | "set" | "reset" | "path" | "init-xdg" | "validate";
 
 /** Layer `list --scope` reads as written: the agent dir's `config.yml`, or the project's settings files. */
 export type ConfigScope = "global" | "project";
@@ -32,6 +34,12 @@ export interface ConfigCommandArgs {
 		scope?: ConfigScope;
 		/** Extra `config.yml` overlays layered for `get`/`list`; `set`/`reset` always write global config. */
 		config?: string[];
+		/** `validate` checks these `--config` overlays too. */
+		configFiles?: string[];
+		/** `validate` loads these `-e/--extension` paths as a launch would. */
+		extensionPaths?: string[];
+		/** `validate` mirrors `--no-extensions`: only `extensionPaths` load. */
+		noExtensions?: boolean;
 	};
 }
 // =============================================================================
@@ -64,6 +72,57 @@ function toSettingDef(setting: AnySetting): CliSettingDef {
 function findSettingDef(path: string): CliSettingDef | undefined {
 	const setting = lookup(path);
 	return setting ? toSettingDef(setting) : undefined;
+}
+
+// =============================================================================
+// Argument Parser
+// =============================================================================
+
+const VALID_ACTIONS: ConfigAction[] = ["list", "get", "set", "reset", "path", "init-xdg", "validate"];
+
+/**
+ * Parse config subcommand arguments.
+ * Returns undefined if not a config command.
+ */
+export function parseConfigArgs(args: string[]): ConfigCommandArgs | undefined {
+	if (args.length === 0 || args[0] !== "config") {
+		return undefined;
+	}
+
+	if (args.length < 2 || args[1] === "--help" || args[1] === "-h") {
+		return { action: "list", flags: {} };
+	}
+
+	const action = args[1];
+	if (!VALID_ACTIONS.includes(action as ConfigAction)) {
+		console.error(chalk.red(`Unknown config command: ${action}`));
+		console.error(`Valid commands: ${VALID_ACTIONS.join(", ")}`);
+		process.exit(1);
+	}
+
+	const result: ConfigCommandArgs = {
+		action: action as ConfigAction,
+		flags: {},
+	};
+
+	const positionalArgs: string[] = [];
+	for (let i = 2; i < args.length; i++) {
+		const arg = args[i];
+		if (arg === "--json") {
+			result.flags.json = true;
+		} else if (!arg.startsWith("-")) {
+			positionalArgs.push(arg);
+		}
+	}
+
+	if (positionalArgs.length > 0) {
+		result.key = positionalArgs[0];
+	}
+	if (positionalArgs.length > 1) {
+		result.value = positionalArgs.slice(1).join(" ");
+	}
+
+	return result;
 }
 
 // =============================================================================
@@ -121,6 +180,15 @@ export async function runConfigCommand(cmd: ConfigCommandArgs): Promise<void> {
 		console.error(chalk.red("--scope applies to `config list` only"));
 		process.exit(1);
 	}
+	if (cmd.action === "validate") {
+		await handleValidate(cmd.flags);
+		return;
+	}
+	const { extensionPaths, noExtensions } = cmd.flags;
+	if (extensionPaths?.length || noExtensions) {
+		console.error(chalk.red("--extension and --no-extensions apply to `config validate` only"));
+		process.exit(1);
+	}
 	const readsEffective = cmd.action === "get" || cmd.action === "list";
 	await Settings.init(readsEffective ? { configFiles: cmd.flags.config } : undefined);
 
@@ -145,6 +213,18 @@ export async function runConfigCommand(cmd: ConfigCommandArgs): Promise<void> {
 			await initXdg();
 			break;
 	}
+}
+
+/** Preflight: prints the report, and exits non-zero when it holds an error. */
+async function handleValidate(flags: ConfigCommandArgs["flags"]): Promise<void> {
+	const report = await validateConfig({
+		cwd: process.cwd(),
+		configFiles: flags.configFiles,
+		extensionPaths: flags.extensionPaths,
+		noExtensions: flags.noExtensions,
+	});
+	await writeStdout(flags.json ? `${JSON.stringify(report, null, 2)}\n` : formatConfigValidationReport(report));
+	if (!report.ok) process.exit(1);
 }
 
 async function writeStdout(text: string): Promise<void> {
@@ -396,4 +476,44 @@ async function handleReset(key: string | undefined, flags: { json?: boolean }): 
 
 function handlePath(): void {
 	console.log(getAgentDir());
+}
+
+// =============================================================================
+// Help
+// =============================================================================
+
+export function printConfigHelp(): void {
+	console.log(`${chalk.bold(`${APP_NAME} config`)} - Manage settings
+
+${chalk.bold("Commands:")}
+  list               List all settings with current values
+  get <key>          Get a specific setting value
+  set <key> <value>  Set a setting value
+  reset <key>        Remove a setting from config.yml so its default applies
+  path               Print the config directory path
+  init-xdg           Initialize XDG Base Directory structure
+  validate           Preflight: check every settings layer, extension and custom tool a launch would load (exit 1 on any error)
+
+${chalk.bold("Options:")}
+  --json             Output as JSON
+  --scope <scope>    With list: only the keys the global or project layer sets, as written
+  --config <file>    With validate: also check this overlay file (repeatable)
+  -e, --extension <path>  With validate: also load this extension (repeatable)
+  --no-extensions    With validate: skip extension discovery, as at launch
+
+${chalk.bold("Examples:")}
+  ${APP_NAME} config list
+  ${APP_NAME} config get theme
+  ${APP_NAME} config set theme catppuccin-mocha
+  ${APP_NAME} config set compaction.enabled false
+  ${APP_NAME} config set defaultThinkingLevel medium
+  ${APP_NAME} config reset steeringMode
+  ${APP_NAME} config list --json
+  ${APP_NAME} config list --scope global --json
+  ${APP_NAME} config init-xdg
+  ${APP_NAME} config validate --json
+
+${chalk.bold("Boolean Values:")}
+  true, false, yes, no, on, off, 1, 0
+`);
 }
