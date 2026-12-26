@@ -24,9 +24,12 @@ import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
 import { clampThinkingLevelForModel, getSupportedEfforts } from "@oh-my-pi/pi-catalog/model-thinking";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import type { ResolvedOpenAICompat } from "@oh-my-pi/pi-catalog/types";
 import { serializeAlibabaTokenPlanCredential } from "@oh-my-pi/pi-catalog/wire/alibaba-token-plan";
+<<<<<<< HEAD
 import { minimaxTokenPlanOpenAIModel } from "./helpers";
+=======
+import { openAICompat } from "./helpers/openai-compat";
+>>>>>>> 5ca5ebd536b74986b7cb07fda173a8374d70d19d
 
 const gpt4oMiniSpec: ModelSpec<"openai-completions"> = (() => {
 	const {
@@ -178,6 +181,7 @@ describe("openai-completions compatibility", () => {
 			...gpt4oMiniSpec,
 			api: "openai-completions",
 		} as ModelSpec<"openai-completions">);
+<<<<<<< HEAD
 		const compat = {
 			supportsStore: true,
 			supportsDeveloperRole: true,
@@ -236,6 +240,9 @@ describe("openai-completions compatibility", () => {
 			foldUserAfterToolResult: false,
 			splitToolCalls: false,
 		} satisfies ResolvedOpenAICompat;
+=======
+		const compat = openAICompat();
+>>>>>>> 5ca5ebd536b74986b7cb07fda173a8374d70d19d
 		const assistantMessage: AssistantMessage = {
 			role: "assistant",
 			content: [
