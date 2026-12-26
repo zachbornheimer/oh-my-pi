@@ -527,6 +527,8 @@ import { cfgTtsr } from "./export/ttsr-settings";
 import {
 	cfgDisabledProviders,
 	cfgEnabledModels,
+	cfgModelProviderMirrors,
+	cfgModelProviderOrder,
 	cfgModelRoles,
 	type SessionModelPreset,
 } from "./config/model-settings";
@@ -4019,6 +4021,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 							]),
 							getModelRole: role => settings.getModelRole(role),
 							modelLookup: modelRegistry,
+								providerOrder: cfgModelProviderOrder.get(settings),
+								mirrorProviders: cfgModelProviderMirrors.get(settings),
 						};
 						const originalSelector = resolved.configuredPatterns[0];
 						const availableOriginal = parseModelPattern(originalSelector, availableModels, matchPreferences);
@@ -4313,6 +4317,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 					chains,
 					getModelRole: role => settings.getModelRole(role),
 					modelLookup: modelRegistry,
+					providerOrder: cfgModelProviderOrder.get(settings),
+					mirrorProviders: cfgModelProviderMirrors.get(settings),
 				};
 				const parsedOriginal = parseModelString(originalSelector, {
 					allowMaxSuffix: true,
