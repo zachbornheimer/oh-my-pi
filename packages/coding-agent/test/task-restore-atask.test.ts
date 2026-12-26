@@ -1,3 +1,4 @@
+import { $ } from "bun";
 import { afterEach, beforeEach, describe, expect, setSystemTime, test, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
@@ -105,6 +106,14 @@ afterEach(async () => {
 	await fs.rm(directory, { recursive: true, force: true });
 });
 
+test("restore refuses a different execution cwd under the same native identity", async () => {
+	const options = lifecycleOptions("restore-cwd");
+	await recordAtaskTaskRestore(options);
+	await expect(recordAtaskTaskRestore({ ...options, cwd: path.join(directory, "other") })).rejects.toThrow(
+		"restore checks changed",
+	);
+	expect((await readAtaskTaskRestore(options))?.cwd).toBe(directory);
+});
 function lifecycleOptions(sessionId: string): RunAtaskTaskOptions {
 	return {
 		sessionId,
@@ -135,18 +144,13 @@ await runAtaskTask(options, async () => { process.exit(0); });
 throw new Error('interrupted owner never reached its worker');
 `,
 	);
-	const owner = Bun.spawn([process.execPath, script], {
-		cwd: directory,
-		env: { ...process.env },
-		stdout: "pipe",
-		stderr: "pipe",
-	});
-	const [stdout, stderr, exitCode] = await Promise.all([
-		new Response(owner.stdout).text(),
-		new Response(owner.stderr).text(),
-		owner.exited,
-	]);
-	if (exitCode !== 0) throw new Error(`Interrupted owner failed for ${options.nativeId}: ${stdout}\n${stderr}`);
+	const owner = await $`bun interrupted-owner.ts`
+		.cwd(directory)
+		.env({ ...process.env })
+		.quiet()
+		.nothrow();
+	if (owner.exitCode !== 0)
+		throw new Error(`Interrupted owner failed for ${options.nativeId}: ${owner.stdout}\n${owner.stderr}`);
 	expect(await readAtaskTaskState(options)).toMatchObject({ phase: "running", nativeId: WORKER_ID });
 }
 
@@ -300,6 +304,13 @@ describe("restored native task authority", () => {
 			expect(register).toHaveBeenCalledTimes(1);
 			expect(followUp).toHaveBeenCalledTimes(1);
 			expect(manager!.getJob(WORKER_ID)!.status).toBe("completed");
+			// The resumed parent gets the same per-worker receipt a live spawn would deliver.
+			expect(manager!.getJob(WORKER_ID)!.verification).toEqual({
+				backend: "atask",
+				status: "verified",
+				executionCwd: options.cwd,
+				taskId: expect.any(String),
+			});
 			expect(await readAtaskTaskState(options)).toMatchObject({ phase: "complete" });
 		},
 		TEST_TIMEOUT_MS,
