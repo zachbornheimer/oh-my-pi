@@ -582,6 +582,150 @@ function resolveTodoParams(raw: unknown, hasExistingPhases: boolean): TodoOpEntr
 	return `Invalid todo arguments: ${direct.summary}`;
 }
 
+// A todo entry written from a review or summary must not land until that source
+// has been opened in the current turn.
+const SOURCE_KEYWORD_PATTERN = /\b(review|summary|transcript|findings?)\b/gi;
+const SOURCE_URL_PATTERN = /\b[a-z][a-z0-9+.-]*:\/\/[^\s)\]'"`,;]+/gi;
+const SOURCE_PATH_PATTERN = /(?:~|\/|(?:[A-Za-z0-9_.-]+\/)+)[A-Za-z0-9_.\-/]+\.(?:md|txt|json|jsonl|ya?ml|log)\b/g;
+const TRANSCRIPT_TOOL_NAMES = new Set([
+	"get_transcript",
+	"get_recent_turns",
+	"ask_transcript",
+	"create_session_handoff_doc",
+]);
+
+interface OpenedSource {
+	name: string;
+	argsText: string;
+	targetPath?: string;
+}
+
+function newTodoEntryContents(entry: TodoOpEntryValue): string[] {
+	if (entry.op === "init") {
+		if (entry.list?.length) return entry.list.flatMap(listEntry => listEntry.items);
+		return entry.items ?? [];
+	}
+	if (entry.op === "append") return entry.items ?? [];
+	return [];
+}
+
+function extractSourceKeywords(text: string): Set<string> {
+	const keywords = new Set<string>();
+	for (const match of text.matchAll(new RegExp(SOURCE_KEYWORD_PATTERN.source, "gi"))) {
+		const keyword = match[1]?.toLowerCase().replace(/s$/, "");
+		if (keyword) keywords.add(keyword);
+	}
+	return keywords;
+}
+
+function extractExplicitSources(text: string): string[] {
+	const sources = new Set<string>();
+	for (const pattern of [SOURCE_URL_PATTERN, SOURCE_PATH_PATTERN]) {
+		for (const match of text.matchAll(new RegExp(pattern.source, "g"))) {
+			const source = match[0]?.replace(/[.,;:]+$/, "");
+			if (source) sources.add(source);
+		}
+	}
+	return [...sources];
+}
+
+function messageText(message: unknown): string {
+	if (!isRecord(message)) return "";
+	if (typeof message.content === "string") return message.content;
+	if (!Array.isArray(message.content)) return "";
+	return message.content
+		.filter(part => isRecord(part) && part.type === "text" && typeof part.text === "string")
+		.map(part => (part as { text: string }).text)
+		.join("\n");
+}
+
+function currentTurnOpenings(session: ToolSession): { promptText: string; openings: OpenedSource[] } {
+	const entries = (session.sessionManager?.getBranch?.() ?? []) as readonly unknown[];
+	let userIndex = -1;
+	let promptText = "";
+	for (let i = entries.length - 1; i >= 0; i--) {
+		const entry = entries[i];
+		if (!isRecord(entry) || entry.type !== "message") continue;
+		const message = entry.message;
+		if (isRecord(message) && message.role === "user") {
+			userIndex = i;
+			promptText = messageText(message);
+			break;
+		}
+	}
+	const calls = new Map<string, OpenedSource>();
+	const resultErrors = new Map<string, boolean>();
+	for (let i = userIndex + 1; i < entries.length; i++) {
+		const entry = entries[i];
+		if (!isRecord(entry) || entry.type !== "message") continue;
+		const message = entry.message;
+		if (!isRecord(message)) continue;
+		if (message.role === "assistant" && Array.isArray(message.content)) {
+			for (const block of message.content) {
+				if (!isRecord(block) || block.type !== "toolCall") continue;
+				const id = typeof block.id === "string" ? block.id : undefined;
+				const name =
+					typeof block.name === "string" ? block.name : typeof block.toolName === "string" ? block.toolName : "";
+				if (!id || !name) continue;
+				const args = isRecord(block.arguments) ? block.arguments : {};
+				const targetPath = [args.path, args.url, args.file_path, args.filePath].find(
+					(value): value is string => typeof value === "string",
+				);
+				let argsText = "";
+				try {
+					argsText = JSON.stringify(args);
+				} catch {
+					argsText = "";
+				}
+				calls.set(id, { name, argsText, targetPath });
+			}
+		} else if (message.role === "toolResult") {
+			if (typeof message.toolCallId === "string") resultErrors.set(message.toolCallId, message.isError === true);
+		}
+	}
+	const openings: OpenedSource[] = [];
+	for (const [id, opening] of calls) {
+		if (resultErrors.get(id) === true) continue;
+		openings.push(opening);
+	}
+	return { promptText, openings };
+}
+
+function openingResolvesTo(opening: OpenedSource, source: string, cwd: string): boolean {
+	if (opening.argsText.includes(source)) return true;
+	const pathLike = opening.targetPath && resolveToCwd(normalizePathLikeInput(opening.targetPath), cwd);
+	if (pathLike && source.startsWith("/") && pathLike === source) return true;
+	return false;
+}
+
+function openingMatchesKeyword(opening: OpenedSource, keyword: string): boolean {
+	const haystack = `${opening.name} ${opening.argsText} ${opening.targetPath ?? ""}`;
+	const stem = keyword.replace(/s$/, "");
+	if (new RegExp(`\\b${stem}s?\\b`, "i").test(haystack)) return true;
+	if (TRANSCRIPT_TOOL_NAMES.has(opening.name.toLowerCase())) return true;
+	return keyword === "transcript" && haystack.includes("session://");
+}
+
+function checkTodoSourceRead(session: ToolSession, entry: TodoOpEntryValue): string | undefined {
+	const contents = newTodoEntryContents(entry);
+	if (contents.length === 0) return undefined;
+	const { promptText, openings } = currentTurnOpenings(session);
+	const combined = [promptText, ...contents].join("\n");
+	const explicitSources = extractExplicitSources(contents.join("\n"));
+	const keywords = extractSourceKeywords(combined);
+	const missingSources = explicitSources.filter(
+		source => !openings.some(opening => openingResolvesTo(opening, source, session.cwd)),
+	);
+	const missingKeyword =
+		keywords.size > 0 &&
+		!openings.some(opening => [...keywords].some(keyword => openingMatchesKeyword(opening, keyword)));
+	if (missingSources.length === 0 && !missingKeyword) return undefined;
+	const missing: string[] = [];
+	if (missingSources.length > 0) missing.push(missingSources.map(source => `\`${source}\``).join(", "));
+	if (missingKeyword) missing.push([...keywords].map(keyword => `\`${keyword}\``).join(" or "));
+	return `Todo entries cite ${missing.join(" and ")} but no matching source was read in this turn. Read the review or summary (or fetch the transcript) first, then retry.`;
+}
+
 function applyParams(phases: TodoPhase[], params: TodoOpEntryValue): { phases: TodoPhase[]; errors: string[] } {
 	const errors: string[] = [];
 	const next = applyEntry(phases, params, errors);
@@ -828,6 +972,14 @@ export class TodoTool implements AgentTool<typeof todoSchema, TodoToolDetails>, 
 		}
 		const entry = resolved;
 		const op = entry.op;
+		const sourceReadError = checkTodoSourceRead(this.session, entry);
+		if (sourceReadError) {
+			return {
+				content: [{ type: "text", text: formatSummary(previousPhases, [sourceReadError], false) }],
+				details: { phases: previousPhases, storage },
+				isError: true,
+			};
+		}
 		// Pure-view calls are reads: no normalization, no state write.
 		const readOnly = op === "view";
 		const { phases: updated, errors } = readOnly

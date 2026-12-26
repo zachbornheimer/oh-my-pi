@@ -51,6 +51,60 @@ function setup(initial: TodoPhase[] = []) {
 	return { session, tool, run };
 }
 
+function messageEntry(message: unknown) {
+	return {
+		type: "message" as const,
+		id: `entry-${Math.random()}`,
+		parentId: null,
+		timestamp: new Date().toISOString(),
+		message,
+	};
+}
+
+function userMessage(text: string) {
+	return messageEntry({ role: "user", content: [{ type: "text", text }], timestamp: 0 });
+}
+
+function readCallAndResult(id: string, path: string, isError = false) {
+	return [
+		messageEntry({
+			role: "assistant",
+			content: [{ type: "toolCall", id, name: "read", arguments: { path } }],
+			timestamp: 0,
+		}),
+		messageEntry({
+			role: "toolResult",
+			toolCallId: id,
+			toolName: "read",
+			content: [{ type: "text", text: isError ? "ENOENT" : "# Summary" }],
+			isError,
+			timestamp: 0,
+		}),
+	];
+}
+
+function setupWithBranch(entries: unknown[]) {
+	let phases: TodoPhase[] = [];
+	const session: ToolSession = {
+		cwd: "/tmp/test",
+		hasUI: false,
+		getSessionFile: () => null,
+		getSessionSpawns: () => "*",
+		settings: Settings.isolated(),
+		getTodoPhases: () => phases,
+		setTodoPhases: next => {
+			phases = next;
+		},
+		sessionManager: {
+			getBranch: () => entries,
+			getEntries: () => entries,
+		} as never,
+	};
+	const tool = new TodoTool(session);
+	const run = (args: Record<string, unknown>) => tool.execute("call", args as never);
+	return { session, tool, run };
+}
+
 /** A tool whose list was initialized from `{ phase: items }`. */
 async function init(list: Record<string, string[]>) {
 	const ctx = setup();
@@ -568,5 +622,43 @@ describe("todo card sanitization", () => {
 		const rendered = render();
 		for (const bytes of forbidden) expect(rendered).not.toContain(bytes);
 		for (const fragment of readable) expect(Bun.stripANSI(rendered)).toContain(fragment);
+	});
+});
+
+describe("TodoTool source-read gate", () => {
+	it("rejects todo entries citing a review or summary before that source is read in the turn", async () => {
+		const { run, session } = setupWithBranch([
+			userMessage("Review the entire session transcript summary and update the todo list accordingly."),
+		]);
+		const result = await run({ op: "init", items: ["Summary finding: merge committed and pushed"] });
+		expect(result.isError).toBe(true);
+		expect(text(result)).toContain("read");
+		expect(session.getTodoPhases?.()).toEqual([]);
+	});
+
+	it("accepts todo entries whose source was read earlier in the turn", async () => {
+		const { run } = setupWithBranch([
+			userMessage("Review the entire session transcript summary and update the todo list accordingly."),
+			...readCallAndResult("call-read", "/tmp/session-summary.md"),
+		]);
+		const result = await run({ op: "init", items: ["Summary finding: merge committed and pushed"] });
+		expect(result.isError).toBeUndefined();
+		expect(statuses(result)).toEqual(["in_progress"]);
+	});
+
+	it("does not count a failed read as opening the source", async () => {
+		const { run } = setupWithBranch([
+			userMessage("Review the session summary and update the todo list accordingly."),
+			...readCallAndResult("call-read", "/tmp/session-summary.md", true),
+		]);
+		const result = await run({ op: "init", items: ["Summary finding: merge committed and pushed"] });
+		expect(result.isError).toBe(true);
+	});
+
+	it("leaves todo writes without a source reference unchanged", async () => {
+		const { run } = setupWithBranch([userMessage("Update the todo list for the parser fix.")]);
+		const result = await run({ op: "init", items: ["Patch parser", "Run parser tests"] });
+		expect(result.isError).toBeUndefined();
+		expect(statuses(result)).toEqual(["in_progress", "pending"]);
 	});
 });

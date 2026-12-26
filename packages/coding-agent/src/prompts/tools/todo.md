@@ -7,3 +7,4 @@ Params: `op` plus `list`, `items`, `task`, `phase` only (no `tasks` field). Exam
 `append` requires `items`; omitted `phase` uses the in-progress task's phase, else the first pending task's phase, else the last phase, else a new `Tasks` phase. Supply `phase` to target another phase; an empty name is invalid.
 Before work, init for 3+ steps, requested task sets, or new instructions. MUST list EVERY user item separately (phased/numbered/bulleted/N); NEVER omit or remember leftovers.
 After successful mutation: no active means earliest pending starts (phase order); multiple active means only earliest stays. Done out of order may rewind pointer but NEVER reopen completed. Mark done immediately; follow phase order.
+Entries that cite a review, summary, transcript, or findings (or a source named in the request) are rejected until that source has been read in this turn; read it first, then write the entries.
