@@ -364,15 +364,12 @@ export class LiveSessionController {
 		this.#activeDelegationId = event.item.id;
 		this.#refreshAudioPhase();
 		void this.#session
-			.sendCustomMessage(
-				{
-					customType: LIVE_DELEGATION_MESSAGE_TYPE,
-					content: request,
-					display: true,
-					attribution: "agent",
-				},
-				{ triggerTurn: true },
-			)
+			.interject({
+				customType: LIVE_DELEGATION_MESSAGE_TYPE,
+				prompt: request,
+				display: true,
+				triggerTurn: true,
+			})
 			.catch(cause => this.#reportFailure(toError(cause)));
 	}
 
