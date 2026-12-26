@@ -7,22 +7,17 @@ const TIMESTAMP = "2026-06-01T00:00:00.000Z";
 
 async function runDetails(temp: TempDir, ...args: string[]): Promise<{ code: number; out: string; err: string }> {
 	const home = temp.join("home");
-	const proc = Bun.spawn([process.execPath, cliEntry, "--no-title", "--no-lsp", "--no-extensions", ...args], {
-		cwd: temp.path(),
-		env: {
-			PATH: Bun.env.PATH,
-			HOME: home,
-			USERPROFILE: home,
-			TMPDIR: Bun.env.TMPDIR,
-			NO_COLOR: "1",
-			PI_TEST_RUNTIME: "1",
-		},
-		stdin: "ignore",
-		stdout: "pipe",
-		stderr: "pipe",
-	});
-	const [out, err, code] = await Promise.all([proc.stdout.text(), proc.stderr.text(), proc.exited]);
-	return { code, out, err };
+	const env = {
+		PATH: Bun.env.PATH,
+		HOME: home,
+		USERPROFILE: home,
+		TMPDIR: Bun.env.TMPDIR,
+		NO_COLOR: "1",
+		PI_TEST_RUNTIME: "1",
+	};
+	const flags = ["--no-title", "--no-lsp", "--no-extensions", ...args];
+	const result = await Bun.$`${process.execPath} ${cliEntry} ${flags}`.cwd(temp.path()).env(env).quiet().nothrow();
+	return { code: result.exitCode, out: result.stdout.toString(), err: result.stderr.toString() };
 }
 
 async function writeSession(file: string, cwd: string, lastStopReason: "stop" | "toolUse"): Promise<void> {
