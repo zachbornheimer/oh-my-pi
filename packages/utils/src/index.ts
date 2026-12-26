@@ -48,6 +48,7 @@ export * from "./terminal-output-guard";
 export * from "./tls-fetch";
 export * from "./type-guards";
 export * from "./version";
+export * from "./video";
 export * from "./which";
 export * from "./yaml-config";
 
