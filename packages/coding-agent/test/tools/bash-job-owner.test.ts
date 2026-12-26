@@ -17,8 +17,6 @@ function toolSession(cwd: string, sessionId: string | undefined): ToolSession {
 		getSessionFile: () => null,
 		settings: Settings.isolated({
 			"launch.enabled": true,
-			"async.enabled": false,
-			"bash.autoBackground.enabled": false,
 			"bashInterceptor.enabled": false,
 			"worktree.clone": false,
 			shellPath: "/bin/sh",

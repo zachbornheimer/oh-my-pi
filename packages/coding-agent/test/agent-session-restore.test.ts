@@ -208,7 +208,9 @@ describe("AgentSession.restoreInterruptedTurn (omp --restore)", () => {
 		const sessionManager = SessionManager.inMemory();
 		sessionManager.appendMessage({ role: "user", content: "run the long build", timestamp: Date.now() });
 		sessionManager.appendMessage(
-			assistantMessage(model, [{ type: "toolCall", id: "call_parked", name: "probe", arguments: { value: "build" } }]),
+			assistantMessage(model, [
+				{ type: "toolCall", id: "call_parked", name: "probe", arguments: { value: "build" } },
+			]),
 		);
 		sessionManager.appendCustomEntry(PARKED_TOOL_CALL_CUSTOM_TYPE, {
 			toolCallId: "call_parked",
@@ -221,9 +223,11 @@ describe("AgentSession.restoreInterruptedTurn (omp --restore)", () => {
 			recordedAt: "2026-11-14T00:00:00.000Z",
 			pendingToolCalls: [{ toolCallId: "call_parked", toolName: "probe" }],
 		});
-		const { session, mock } = open(sessionManager, [probeTool(executed)], [
-			{ content: ["build finished"], stopReason: "stop" },
-		]);
+		const { session, mock } = open(
+			sessionManager,
+			[probeTool(v => executed.push(v))],
+			[{ content: ["build finished"], stopReason: "stop" }],
+		);
 
 		// Parked, not interrupted: nothing to continue while the job is still running.
 		await expect(session.restoreInterruptedTurn()).resolves.toBe(false);

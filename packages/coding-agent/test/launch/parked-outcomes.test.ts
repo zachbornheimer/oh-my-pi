@@ -1,36 +1,54 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
-import * as daemonClient from "@oh-my-pi/pi-coding-agent/launch/client";
+import * as daemonClient from "@oh-my-pi/pi-coding-agent/daemon/client";
+import type { DaemonClient, DaemonOp, DaemonResult, UnitSnapshot } from "@oh-my-pi/pi-coding-agent/daemon/protocol";
 import { settledParkedOutcomes } from "@oh-my-pi/pi-coding-agent/launch/parked-outcomes";
-import type { DaemonOperation, DaemonRpcResult } from "@oh-my-pi/pi-coding-agent/launch/protocol";
-import type { DaemonSnapshot } from "@oh-my-pi/pi-tui/tools/daemon";
 
-function daemon(name: string, fields: Partial<DaemonSnapshot>): DaemonSnapshot {
-	return { name, state: "exited", ...fields } as DaemonSnapshot;
+function daemon(name: string, fields: Partial<UnitSnapshot> = {}): UnitSnapshot {
+	const now = Date.now();
+	return {
+		id: `${name}-id`,
+		kind: "proc",
+		scope: { kind: "project", dir: "/tmp/parked" },
+		key: name,
+		label: name,
+		generation: `${name}-gen`,
+		state: "exited",
+		pids: [],
+		createdAt: now,
+		startedAt: now,
+		restartCount: 0,
+		outputBytes: 0,
+		leases: 0,
+		policy: { hold: "detached", idleMs: 0, onIdle: "stop", restart: "no", survive: "detached" },
+		supervised: false,
+		...fields,
+	};
 }
 
-/** A broker listing `daemons` whose logs are `logs[name]`; records every operation it is sent. */
-function fakeBroker(daemons: DaemonSnapshot[], logs: Record<string, string>) {
-	const operations: DaemonOperation[] = [];
+/** A broker listing `units` whose logs are `logs[name]`; records every operation it is sent. */
+function fakeBroker(units: UnitSnapshot[], logs: Record<string, string>) {
+	const operations: DaemonOp[] = [];
 	const client = {
-		projectDir: "/tmp/parked",
-		request: async (operation: DaemonOperation): Promise<DaemonRpcResult> => {
+		welcome: {},
+		request: async (operation: DaemonOp): Promise<DaemonResult<DaemonOp["op"]>> => {
 			operations.push(operation);
-			if (operation.op === "list") return { op: "list", daemons };
+			if (operation.op === "list") return { units } as DaemonResult<"list">;
 			if (operation.op === "logs") {
+				const requestedKey = typeof operation.unit === "string" ? operation.unit : operation.unit.key;
+				const unit = units.find(candidate => candidate.key === requestedKey) ?? daemon("missing");
 				return {
 					op: "logs",
-					name: operation.name,
-					text: logs[operation.name] ?? "",
+					text: logs[unit.key] ?? "",
+					terminalOutput: "",
 					cursor: 0,
-					timedOut: false,
-					state: "exited",
-				};
+					unit,
+				} as DaemonResult<"logs">;
 			}
 			throw new Error(`unexpected ${operation.op}`);
 		},
 		close: () => {},
-	} as unknown as daemonClient.DaemonBrokerClient;
-	vi.spyOn(daemonClient, "daemonClientForProject").mockResolvedValue(client);
+	} as unknown as DaemonClient;
+	vi.spyOn(daemonClient, "daemonClient").mockResolvedValue(client);
 	return operations;
 }
 
@@ -74,7 +92,7 @@ describe("settledParkedOutcomes", () => {
 	});
 
 	it("does not contact the broker when nothing is parked", async () => {
-		const spy = vi.spyOn(daemonClient, "daemonClientForProject");
+		const spy = vi.spyOn(daemonClient, "daemonClient");
 		expect((await settledParkedOutcomes("/tmp/parked", [])).size).toBe(0);
 		expect(spy).not.toHaveBeenCalled();
 	});
