@@ -219,24 +219,48 @@ function supersededQueries(
 	const onContent = `${table}_hist_ct`;
 	const onOverwrite = `${table}_hist_upd`;
 	const onDrop = `${table}_hist_del`;
-	const into = `INSERT INTO ${history} (path, seq, line, byte_len)`;
+	const into = joinSql("INSERT INTO ", history, " (path, seq, line, byte_len)");
 	const entry = "SELECT OLD.path, OLD.seq, OLD.line, OLD.byte_len";
 	// `remove` deletes the metadata row first, so entries dropped with their session are not copied.
-	const lost = `EXISTS (SELECT 1 FROM ${table} WHERE path = OLD.path) AND NOT EXISTS (SELECT 1 FROM ${entriesTable} WHERE path = OLD.path AND seq BETWEEN OLD.seq - ${HISTORY_SHIFT_WINDOW} AND OLD.seq + ${HISTORY_SHIFT_WINDOW} AND line = OLD.line)`;
-	const unsaved = `NOT EXISTS (SELECT 1 FROM ${history} WHERE path = OLD.path AND line = OLD.line)`;
-	const unsavedContent = `NOT EXISTS (SELECT 1 FROM ${history} WHERE path = OLD.path AND line = OLD.content)`;
-	const purge = `DELETE FROM ${history} WHERE path = OLD.path`;
-	const follow = `UPDATE ${history} SET path = NEW.path WHERE path = OLD.path`;
+	const lost = joinSql(
+		"EXISTS (SELECT 1 FROM ",
+		table,
+		" WHERE path = OLD.path) AND NOT EXISTS (SELECT 1 FROM ",
+		entriesTable,
+		" WHERE path = OLD.path AND seq BETWEEN OLD.seq - ",
+		String(HISTORY_SHIFT_WINDOW),
+		" AND OLD.seq + ",
+		String(HISTORY_SHIFT_WINDOW),
+		" AND line = OLD.line)",
+	);
+	const unsavedIn = (column: string): string =>
+		joinSql("NOT EXISTS (SELECT 1 FROM ", history, " WHERE path = OLD.path AND line = OLD.", column, ")");
+	const unsaved = unsavedIn("line");
+	const unsavedContent = unsavedIn("content");
+	const purge = joinSql("DELETE FROM ", history, " WHERE path = OLD.path");
+	const follow = joinSql("UPDATE ", history, " SET path = NEW.path WHERE path = OLD.path");
 	if (adapter === "postgres") {
 		const keep = `${table}_hist_keep`;
 		// Pinned so the functions resolve the tables whatever `search_path` the writing connection has.
 		const fn = "RETURNS trigger LANGUAGE plpgsql SET search_path FROM CURRENT AS";
 		const hashed = (column: string): string =>
-			`NOT EXISTS (SELECT 1 FROM ${history} WHERE path = OLD.path AND md5(line) = md5(OLD.${column}) AND line = OLD.${column})`;
+			joinSql(
+				"NOT EXISTS (SELECT 1 FROM ",
+				history,
+				" WHERE path = OLD.path AND md5(line) = md5(OLD.",
+				column,
+				") AND line = OLD.",
+				column,
+				")",
+			);
 		return {
 			lockSuperseded: `LOCK TABLE ${table}, ${entriesTable} IN SHARE ROW EXCLUSIVE MODE NOWAIT`,
 			createSuperseded: [
-				`CREATE TABLE IF NOT EXISTS ${history} (path TEXT NOT NULL, seq BIGINT NOT NULL, line TEXT NOT NULL, byte_len INTEGER NOT NULL, superseded_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
+				joinSql(
+					"CREATE TABLE IF NOT EXISTS ",
+					history,
+					" (path TEXT NOT NULL, seq BIGINT NOT NULL, line TEXT NOT NULL, byte_len INTEGER NOT NULL, superseded_at TIMESTAMPTZ NOT NULL DEFAULT now())",
+				),
 				`CREATE INDEX IF NOT EXISTS ${history}_line ON ${history} (path, md5(line))`,
 				`CREATE OR REPLACE FUNCTION ${onRemove}() ${fn} $$ BEGIN ${purge}; RETURN NULL; END $$`,
 				`CREATE OR REPLACE FUNCTION ${onRename}() ${fn} $$ BEGIN ${follow}; RETURN NULL; END $$`,
@@ -248,7 +272,13 @@ function supersededQueries(
 				`CREATE OR REPLACE TRIGGER ${onOverwrite} AFTER UPDATE OF line ON ${entriesTable} FOR EACH ROW WHEN (OLD.line IS DISTINCT FROM NEW.line) EXECUTE FUNCTION ${keep}()`,
 				`CREATE OR REPLACE TRIGGER ${onDrop} AFTER DELETE ON ${entriesTable} FOR EACH ROW EXECUTE FUNCTION ${keep}()`,
 			],
-			probeSuperseded: `SELECT 1 AS present FROM pg_trigger WHERE tgrelid = to_regclass('${entriesTable}') AND tgname = lower('${onDrop}')`,
+			probeSuperseded: joinSql(
+				"SELECT 1 AS present FROM pg_trigger WHERE tgrelid = to_regclass('",
+				entriesTable,
+				"') AND tgname = lower('",
+				onDrop,
+				"')",
+			),
 		};
 	}
 	const trigger = "CREATE TRIGGER IF NOT EXISTS";
@@ -257,19 +287,31 @@ function supersededQueries(
 			lockSuperseded: "SET SESSION lock_wait_timeout = 1",
 			unlockSuperseded: "SET SESSION lock_wait_timeout = DEFAULT",
 			createSuperseded: [
-				`CREATE TABLE IF NOT EXISTS ${history} (path VARCHAR(512) NOT NULL, seq BIGINT NOT NULL, line LONGTEXT NOT NULL, byte_len INT NOT NULL, superseded_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), KEY (path, line(200))) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`,
+				joinSql(
+					"CREATE TABLE IF NOT EXISTS ",
+					history,
+					" (path VARCHAR(512) NOT NULL, seq BIGINT NOT NULL, line LONGTEXT NOT NULL, byte_len INT NOT NULL, superseded_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), KEY (path, line(200))) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin",
+				),
 				`${trigger} ${onRemove} AFTER DELETE ON ${table} FOR EACH ROW ${purge}`,
 				`${trigger} ${onRename} AFTER UPDATE ON ${table} FOR EACH ROW ${follow} AND NOT (OLD.path <=> NEW.path)`,
 				`${trigger} ${onContent} AFTER UPDATE ON ${table} FOR EACH ROW ${into} SELECT OLD.path, 0, OLD.content, length(OLD.content) FROM DUAL WHERE OLD.content <> '' AND NOT (left(NEW.content, char_length(OLD.content)) <=> OLD.content) AND ${unsavedContent}`,
 				`${trigger} ${onOverwrite} AFTER UPDATE ON ${entriesTable} FOR EACH ROW ${into} ${entry} FROM DUAL WHERE NOT (OLD.line <=> NEW.line) AND ${lost} AND ${unsaved}`,
 				`${trigger} ${onDrop} AFTER DELETE ON ${entriesTable} FOR EACH ROW ${into} ${entry} FROM DUAL WHERE ${lost} AND ${unsaved}`,
 			],
-			probeSuperseded: `SELECT 1 AS present FROM information_schema.triggers WHERE trigger_schema = DATABASE() AND trigger_name = '${onDrop}'`,
+			probeSuperseded: joinSql(
+				"SELECT 1 AS present FROM information_schema.triggers WHERE trigger_schema = DATABASE() AND trigger_name = '",
+				onDrop,
+				"'",
+			),
 		};
 	}
 	return {
 		createSuperseded: [
-			`CREATE TABLE IF NOT EXISTS ${history} (path TEXT NOT NULL, seq INTEGER NOT NULL, line TEXT NOT NULL, byte_len INTEGER NOT NULL, superseded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+			joinSql(
+				"CREATE TABLE IF NOT EXISTS ",
+				history,
+				" (path TEXT NOT NULL, seq INTEGER NOT NULL, line TEXT NOT NULL, byte_len INTEGER NOT NULL, superseded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+			),
 			`CREATE INDEX IF NOT EXISTS ${history}_line ON ${history} (path, line)`,
 			`${trigger} ${onRemove} AFTER DELETE ON ${table} BEGIN ${purge}; END`,
 			`${trigger} ${onRename} AFTER UPDATE OF path ON ${table} WHEN OLD.path IS NOT NEW.path BEGIN ${follow}; END`,
@@ -277,7 +319,11 @@ function supersededQueries(
 			`${trigger} ${onOverwrite} AFTER UPDATE OF line ON ${entriesTable} WHEN OLD.line IS NOT NEW.line BEGIN ${into} ${entry} WHERE ${lost} AND ${unsaved}; END`,
 			`${trigger} ${onDrop} AFTER DELETE ON ${entriesTable} BEGIN ${into} ${entry} WHERE ${lost} AND ${unsaved}; END`,
 		],
-		probeSuperseded: `SELECT 1 AS present FROM sqlite_master WHERE type = 'trigger' AND name = '${onDrop}'`,
+		probeSuperseded: joinSql(
+			"SELECT 1 AS present FROM sqlite_master WHERE type = 'trigger' AND name = '",
+			onDrop,
+			"'",
+		),
 	};
 }
 function buildQueries(adapter: SqlSessionStorageAdapter, table: string, entriesTable: string): DialectQueries {
