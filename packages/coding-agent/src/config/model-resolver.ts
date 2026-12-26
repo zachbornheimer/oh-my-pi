@@ -1562,8 +1562,7 @@ export function expandFallbackChainRoutes(
 	const mirrorProviders = options?.mirrorProviders ?? [];
 	const mirrors = new Set(mirrorProviders.map(provider => provider.toLocaleLowerCase()));
 	const providerOrder = options?.providerOrder ?? [];
-	const isProvider =
-		options?.isProvider ?? ((provider: string) => pool.some(model => model.provider === provider));
+	const isProvider = options?.isProvider ?? ((provider: string) => pool.some(model => model.provider === provider));
 	const byProvider = new Map<string, Model<Api>[]>();
 	for (const model of pool) {
 		const bucket = byProvider.get(model.provider);
@@ -1571,7 +1570,8 @@ export function expandFallbackChainRoutes(
 		else byProvider.set(model.provider, [model]);
 	}
 	const rank = buildModelProviderPriorityRank(providerOrder);
-	const providers = providerOrder.length > 0 ? [...new Set([...providerOrder, ...mirrorProviders])] : [...byProvider.keys()];
+	const providers =
+		providerOrder.length > 0 ? [...new Set([...providerOrder, ...mirrorProviders])] : [...byProvider.keys()];
 	const ranked: { route: FallbackChainRoute; rank: number; mirror: number; order: number }[] = [];
 	let order = 0;
 	for (const provider of providers) {

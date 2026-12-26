@@ -373,9 +373,9 @@ function appendRetryFallbacks(
 			context: {
 				chains: getRetryFallbackChains(session.settings),
 				getModelRole: (name: string) => session.settings.getModelRole(name),
-					modelLookup: modelRegistry,
-					providerOrder: cfgModelProviderOrder.get(session.settings),
-					mirrorProviders: cfgModelProviderMirrors.get(session.settings),
+				modelLookup: modelRegistry,
+				providerOrder: cfgModelProviderOrder.get(session.settings),
+				mirrorProviders: cfgModelProviderMirrors.get(session.settings),
 			},
 			lookup,
 			settings: session.settings,
