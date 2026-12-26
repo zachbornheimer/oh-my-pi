@@ -105,6 +105,50 @@ describe("parked tool calls in exit diagnostics", () => {
 		expect(fillParkedToolResults(sessionManager.getBranch(), settled)).toEqual([]);
 	});
 
+	it("does not replay an old parked marker when a later turn reuses the same tool-call id", () => {
+		const sessionManager = parkedBranch();
+		const settled = new Map([["job-1", { text: "build ok\n[exit code 0]", isError: false }]]);
+		const results = fillParkedToolResults(sessionManager.getBranch(), settled);
+		for (const result of results) sessionManager.appendMessage(result);
+		sessionManager.appendMessage({
+			role: "user",
+			content: "run it again",
+			timestamp: Date.now(),
+		});
+		sessionManager.appendMessage(pendingAssistant);
+		expect(collectParkedToolCalls(sessionManager.getBranch())).toEqual([]);
+		expect(fillParkedToolResults(sessionManager.getBranch(), settled)).toEqual([]);
+	});
+
+	it("still answers a parked call once when the broker already claimed the settled job", async () => {
+		const directory = await fs.mkdtemp(path.join(os.tmpdir(), "omp-parked-claimed-"));
+		try {
+			await Bun.write(path.join(directory, "done.json"), "{}");
+			await Bun.write(path.join(directory, "exit"), "0\n");
+			await Bun.write(path.join(directory, "output"), "job output\n");
+			const firstClaim = await claimBrokerOutcome(directory);
+			const secondClaim = await claimBrokerOutcome(directory);
+			expect(firstClaim).toBeDefined();
+			expect(secondClaim).toBeDefined();
+
+			const sessionManager = parkedBranch();
+			const firstResume = fillParkedToolResults(
+				sessionManager.getBranch(),
+				new Map([["job-1", firstClaim!]]),
+			);
+			expect(firstResume).toHaveLength(1);
+			for (const result of firstResume) sessionManager.appendMessage(result);
+			expect(
+				fillParkedToolResults(
+					sessionManager.getBranch(),
+					new Map([["job-1", secondClaim!]]),
+				),
+			).toEqual([]);
+		} finally {
+			await fs.rm(directory, { recursive: true, force: true });
+		}
+	});
+
 	it("dispose leaves a parked job running while cancelling an ordinary job in the manager", async () => {
 		const directory = await fs.mkdtemp(path.join(os.tmpdir(), "omp-parked-dispose-"));
 		const saved = new Map<string, string | undefined>();
@@ -269,7 +313,7 @@ describe("parked tool calls in exit diagnostics", () => {
 			})();
 			const jobDir = (marker as { data: { jobId: string; toolCallId: string } }).data.jobId;
 			expect((marker as { data: { toolCallId: string } }).data.toolCallId).toBe("toolu_repro");
-			expect(jobDir).toBe(path.join(directory, "jobs", "sess-interactive", "toolu_repro"));
+			expect(jobDir.startsWith(`${path.join(directory, "jobs", "sess-interactive", "toolu_repro")}.`)).toBe(true);
 			expect(parkBrokerJob("sess-interactive", "toolu_repro")).toBe(true);
 			expect(brokerSessionParked("sess-interactive")).toBe(true);
 

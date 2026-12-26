@@ -231,14 +231,14 @@ describe("AgentSession.restoreInterruptedTurn (omp --restore)", () => {
 
 		// Parked, not interrupted: nothing to continue while the job is still running.
 		await expect(session.restoreInterruptedTurn()).resolves.toBe(false);
-		expect(session.fillParkedToolCalls(new Map())).toBe(0);
+		expect(await session.fillParkedToolCalls(new Map())).toBe(0);
 		expect(session.parkedToolCalls()).toHaveLength(1);
 
 		const settled = new Map([["build-job", { text: "build ok\n[exit code 0]", isError: false }]]);
-		expect(session.fillParkedToolCalls(settled)).toBe(1);
+		expect(await session.fillParkedToolCalls(settled)).toBe(1);
 		expect(session.parkedToolCalls()).toEqual([]);
 		// A second resume cannot answer the same call twice.
-		expect(session.fillParkedToolCalls(settled)).toBe(0);
+		expect(await session.fillParkedToolCalls(settled)).toBe(0);
 
 		await expect(session.restoreInterruptedTurn()).resolves.toBe(true);
 		await session.waitForIdle();

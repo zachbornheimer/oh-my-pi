@@ -144,7 +144,14 @@ export const cfgBashAllowCompoundCommands = register({
 export const cfgBashParkEnabled = register({
 	id: "bash.park.enabled",
 	type: "boolean",
-	default: Boolean(Bun.env.OMP_JOBOWNER && Bun.env.OMP_TERMINAL_PARK_MARKER),
+	default: false,
+	ui: {
+		tab: "shell",
+		group: "Bash",
+		label: "Parkable Foreground Bash",
+		description:
+			"Run foreground bash calls under the broker job owner so an idle session can park mid-call. Off by default: that owner runs each command in a fresh /bin/bash process, which differs from omp's persistent embedded shell (builtins such as o2ctl, exported variables, direnv, and timeout-to-background).",
+	},
 });
 
 export const cfgTerminalParkToolIdleSec = register({

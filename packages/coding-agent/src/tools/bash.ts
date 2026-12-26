@@ -10,6 +10,7 @@ import {
 	WALL_TIME_NOTICE_MIN_MS,
 } from "./details/bash";
 import { persistedShellTrace } from "./shell-viz";
+import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -86,7 +87,8 @@ import { rewriteGitWorktreeAdd } from "./bash-worktree-rewrite";
 import { canUseInteractiveBashPty } from "./bash-pty-selection";
 import { invalidateGithubCacheForBashCommand, invalidateGithubCacheForBashResult } from "./gh-cache-invalidation";
 import { serviceLogs, startService, type ServiceReady } from "../launch/services";
-import { brokerJobOwner, spawnBrokerJob, waitBrokerJob } from "./job-owner";
+import { brokerJobOwner, spawnBrokerJob, waitBrokerJob, writeBrokerJobMeta } from "./job-owner";
+import { settleParkedBashResult } from "./parked-result";
 import { PARKED_TOOL_CALL_CUSTOM_TYPE } from "../session/exit-diagnostics";
 import { O2CTL_COMMAND, o2ctlNamespaces, shellCommandsWithO2ctl } from "../o2ctl";
 import { canLaunchNamed, canManageServices } from "../o2ctl/services";
@@ -2289,13 +2291,25 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 				callerTimeoutMs: timeoutMs,
 				direnvSetting: cfgBashDirenv.get(this.session.settings),
 			});
+			// A provider may reuse a tool-call id on a later turn; the owner's storage key must stay unique so
+			// the new call never adopts an earlier call's finished job directory.
+			const ownerKey = `${toolCallId}.${randomUUID()}`;
 			const job = await spawnBrokerJob(foregroundOwner, {
 				sessionId,
 				toolCallId,
+				key: ownerKey,
 				command: preflight.command,
 				cwd: commandCwd,
 				env: preflight.env ?? sessionEnv,
 				signal,
+			});
+			await writeBrokerJobMeta(job.dir, {
+				command: sanitizeOutput ? sanitizeOutput(preflight.command) : preflight.command,
+				cwd: commandCwd,
+				timeoutSec,
+				requestedTimeoutSec,
+				notices: pendingNotices.map(notice => (sanitizeOutput ? sanitizeOutput(notice) : notice)),
+				startedAt: Date.now(),
 			});
 			this.session.sessionManager?.appendCustomEntry(PARKED_TOOL_CALL_CUSTOM_TYPE, {
 				toolCallId,
@@ -2305,7 +2319,13 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			const result = await waitBrokerJob(foregroundOwner, sessionId, toolCallId, job.dir, {
 				signal,
 				timeoutMs,
-				onOutput: output => onUpdate?.({ content: [{ type: "text", text: output }], details: {} }),
+				ownerKey,
+				onOutput: output => {
+					if (sanitizeOutput) return;
+					onUpdate?.({ content: [{ type: "text", text: output }], details: {} });
+				},
+				settle: (dir, exitCode, cancelled, timedOut) =>
+					settleParkedBashResult(this.session, dir, exitCode, cancelled, timedOut, sanitizeOutput),
 			});
 			return this.#buildCompletedResult(result, timeoutSec, {
 				command,

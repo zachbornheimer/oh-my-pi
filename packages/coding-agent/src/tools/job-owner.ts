@@ -23,6 +23,8 @@ export interface BrokerJobSpawn {
 	sessionId: string;
 	/** The idempotency key: the same call spawned twice is the same job. */
 	toolCallId: string;
+	/** Storage key for this job; defaults to the tool call id. A fresh key per call keeps reused tool-call ids apart. */
+	key?: string;
 	command: string;
 	cwd: string;
 	env: Record<string, string>;
@@ -55,7 +57,7 @@ function ownerEnv(owner: BrokerJobOwner): Record<string, string | undefined> {
  * passes through a shell here, so a command string cannot add arguments to the owner.
  */
 export async function spawnBrokerJob(owner: BrokerJobOwner, job: BrokerJobSpawn): Promise<{ dir: string }> {
-	const result = await ptree.exec([owner.script, "spawn", job.sessionId, job.toolCallId, job.command], {
+	const result = await ptree.exec([owner.script, "spawn", job.sessionId, job.key ?? job.toolCallId, job.command], {
 		cwd: job.cwd,
 		env: { ...ownerEnv(owner), ...job.env },
 		allowNonZero: true,
@@ -77,11 +79,25 @@ export async function spawnBrokerJob(owner: BrokerJobOwner, job: BrokerJobSpawn)
 interface ForegroundJob {
 	sessionId: string;
 	toolCallId: string;
+	/** Storage key the owner knows the job by (unique per invocation, unlike a reused provider call id). */
+	key: string;
 	dir: string;
 	parked: boolean;
 	detach: () => void;
 	release: () => void;
 }
+
+/** What a restored parked bash call needs to rebuild an ordinary-looking result. */
+export interface ParkedJobMeta {
+	command: string;
+	cwd: string;
+	timeoutSec?: number;
+	requestedTimeoutSec?: number;
+	notices?: readonly string[];
+	startedAt?: number;
+}
+
+export const PARKED_JOB_META_FILE = "parked.json";
 
 const foregroundJobs = new Set<ForegroundJob>();
 
@@ -103,6 +119,12 @@ export function parkBrokerJob(sessionId: string, toolCallId: string): boolean {
 	job.parked = true;
 	job.detach();
 	return true;
+}
+
+/** The directory of this session's sole foreground job, when it is the given call. */
+export function parkedBrokerJobDir(sessionId: string, toolCallId: string): string | undefined {
+	const job = parkableBrokerJob(sessionId);
+	return job && job.toolCallId === toolCallId ? job.dir : undefined;
 }
 
 /** Whether this session's sole foreground job has been detached for a park that is now shutting down. */
@@ -130,8 +152,9 @@ async function outputTail(dir: string): Promise<{ output: string; bytes: number 
 }
 
 /**
- * Claim a settled job's result once. The `claimed` file is the exactly-once token: a second claim returns
- * undefined, so two resumes (or a resume racing the broker's wake prompt) answer the call only once.
+ * Read a settled job's result. The `claimed` file records that the broker already offered the result as a
+ * wake prompt, but it is not the transcript's exactly-once token: filling is idempotent on the session
+ * branch, so a job the broker claimed still answers its parked call exactly once on resume.
  */
 export async function claimBrokerOutcome(
 	dir: string,
@@ -140,17 +163,34 @@ export async function claimBrokerOutcome(
 	const { output } = await outputTail(dir);
 	const raw = (await fs.promises.readFile(path.join(dir, "exit"), "utf8")).trim();
 	const interrupted = raw === "130" || raw === "143" || raw === "killed";
+	const exitCode = raw === "killed" ? undefined : Number(raw);
 	try {
 		await (await fs.promises.open(path.join(dir, "claimed"), "wx")).close();
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "EEXIST") return undefined;
-		throw error;
+		if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
 	}
 	return {
 		text: `${output}\n[${interrupted ? "interrupted" : `exit code ${raw}`}]`,
 		isError: raw !== "0",
 		interrupted,
+		dir,
+		...(exitCode !== undefined && Number.isFinite(exitCode) ? { exitCode } : {}),
 	};
+}
+
+/** Record what the resumed process needs to rebuild this call's ordinary bash result. */
+export async function writeBrokerJobMeta(dir: string, meta: ParkedJobMeta): Promise<void> {
+	await fs.promises.writeFile(path.join(dir, PARKED_JOB_META_FILE), JSON.stringify(meta));
+}
+
+/** Read the metadata written at spawn, or undefined when a job predates it or it is unreadable. */
+export async function readBrokerJobMeta(dir: string): Promise<ParkedJobMeta | undefined> {
+	try {
+		const parsed = JSON.parse(await fs.promises.readFile(path.join(dir, PARKED_JOB_META_FILE), "utf8"));
+		return parsed && typeof parsed === "object" ? (parsed as ParkedJobMeta) : undefined;
+	} catch {
+		return undefined;
+	}
 }
 
 /**
@@ -162,7 +202,15 @@ export function waitBrokerJob(
 	sessionId: string,
 	toolCallId: string,
 	dir: string,
-	options: { signal?: AbortSignal; timeoutMs?: number; onOutput?: (text: string) => void } = {},
+	options: {
+		signal?: AbortSignal;
+		timeoutMs?: number;
+		onOutput?: (text: string) => void;
+		/** Storage key the owner knows the job by; defaults to `toolCallId`. */
+		ownerKey?: string;
+		/** Build the settled result from the full job output; the tail-only fallback is used when absent. */
+		settle?: (dir: string, exitCode: number, cancelled: boolean, timedOut: boolean) => Promise<BashResult>;
+	} = {},
 ): Promise<BashResult> {
 	const { promise, resolve, reject } = Promise.withResolvers<BashResult>();
 	let checking = false;
@@ -183,6 +231,7 @@ export function waitBrokerJob(
 	const job: ForegroundJob = {
 		sessionId,
 		toolCallId,
+		key: options.ownerKey ?? toolCallId,
 		dir,
 		parked: false,
 		detach: () => {
@@ -201,7 +250,7 @@ export function waitBrokerJob(
 	const stop = () => {
 		if (job.parked || finished || kill) return;
 		kill = ptree
-			.exec([owner.script, "kill", sessionId, toolCallId], {
+			.exec([owner.script, "kill", sessionId, job.key], {
 				env: ownerEnv(owner),
 				allowNonZero: true,
 			})
@@ -232,11 +281,17 @@ export function waitBrokerJob(
 				if (job.parked) return;
 				finished = true;
 				cleanup();
+				const exitCode = raw === "killed" ? 143 : Number(raw);
+				const cancelled = options.signal?.aborted === true && !timedOut;
+				if (options.settle) {
+					resolve(await options.settle(dir, exitCode, cancelled, timedOut));
+					return;
+				}
 				const lines = tail.output.length ? tail.output.split("\n").length : 0;
 				resolve({
 					output: tail.output,
-					exitCode: raw === "killed" ? 143 : Number(raw),
-					cancelled: options.signal?.aborted === true && !timedOut,
+					exitCode,
+					cancelled,
 					timedOut,
 					truncated: tail.bytes > 64 * 1024,
 					totalBytes: tail.bytes,

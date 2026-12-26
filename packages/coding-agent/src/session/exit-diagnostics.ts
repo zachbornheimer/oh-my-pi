@@ -29,6 +29,12 @@ export interface ParkedToolCall {
 export interface ParkedJobOutcome {
 	text: string;
 	isError: boolean;
+	/** Broker-owned bash job directory; resume rebuilds the ordinary bash result from it. */
+	dir?: string;
+	/** The job's exit code, when it exited normally. */
+	exitCode?: number;
+	/** Whether the job was interrupted or killed before it finished. */
+	interrupted?: boolean;
 }
 
 /**
@@ -451,19 +457,54 @@ function readParkedToolCall(entry: SessionEntry): ParkedToolCall | undefined {
 
 /** Parked calls on a branch that no toolResult has answered yet. */
 export function collectParkedToolCalls(entries: readonly SessionEntry[]): ParkedToolCall[] {
-	const answered = new Set<string>();
-	const parked: ParkedToolCall[] = [];
+	// A provider may reuse a tool-call id on a later turn. Each assistant toolCall starts a fresh
+	// generation for that id, so an older generation's parked marker or result cannot shadow it.
+	interface Generation {
+		parked?: ParkedToolCall;
+		done: boolean;
+	}
+	const generations = new Map<string, Generation>();
+	const orphans: ParkedToolCall[] = [];
+	const answeredOrphans = new Set<string>();
 	for (const entry of entries) {
 		if (entry.type === "message") {
-			if (entry.message.role === "toolResult" && typeof entry.message.toolCallId === "string") {
-				answered.add(entry.message.toolCallId);
+			const message = entry.message;
+			if (message.role === "assistant") {
+				for (const part of message.content) {
+					if (part.type === "toolCall" && typeof part.id === "string") {
+						generations.set(part.id, { done: false });
+					}
+				}
+				continue;
+			}
+			if (message.role === "toolResult" && typeof message.toolCallId === "string") {
+				const generation = generations.get(message.toolCallId);
+				if (generation) {
+					generation.parked = undefined;
+					generation.done = true;
+				} else {
+					answeredOrphans.add(message.toolCallId);
+				}
 			}
 			continue;
 		}
 		const call = readParkedToolCall(entry);
-		if (call) parked.push(call);
+		if (!call) continue;
+		const generation = generations.get(call.toolCallId);
+		if (generation) {
+			if (!generation.done) generation.parked = call;
+		} else if (!orphans.some(orphan => orphan.toolCallId === call.toolCallId)) {
+			orphans.push(call);
+		}
 	}
-	return parked.filter(call => !answered.has(call.toolCallId));
+	const parked: ParkedToolCall[] = [];
+	for (const generation of generations.values()) {
+		if (generation.parked && !generation.done) parked.push(generation.parked);
+	}
+	for (const orphan of orphans) {
+		if (!answeredOrphans.has(orphan.toolCallId)) parked.push(orphan);
+	}
+	return parked;
 }
 
 /** Whether every tool call on this assistant tail is parked and still unanswered. */

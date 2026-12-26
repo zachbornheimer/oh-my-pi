@@ -2738,12 +2738,17 @@ export class InteractiveMode implements InteractiveModeContext {
 
 		this.#eventController.subscribeToAgent();
 
-		void this.session
-			.restoreForegroundPark()
+		const restoring = this.session.restoreForegroundPark();
+		if (this.session.isStreaming) this.ensureWorkingRow();
+		void restoring
 			.then(restored => {
 				if (restored) void this.renderInitialMessages();
+				if (!this.session.isStreaming) this.clearWorking("turn");
 			})
-			.catch(error => this.showError(`Parked tool restore failed: ${String(error)}`));
+			.catch(error => {
+				this.clearWorking("turn");
+				this.showError(`Parked tool restore failed: ${String(error)}`);
+			});
 
 		this.#syncJobWidgetsListener();
 		this.#eventBusUnsubscribers.push(() => {

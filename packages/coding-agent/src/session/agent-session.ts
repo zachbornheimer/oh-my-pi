@@ -374,6 +374,7 @@ import {
 	parkBrokerJob,
 } from "../tools/job-owner";
 import type { TodoApplyOutcome, TodoPhase } from "../tools/details/todo";
+import { buildParkedBashOutcome } from "../tools/parked-result";
 import { ToolError } from "../tools/tool-errors";
 import { currentThreadId, isMainThread } from "../thread/identity";
 import { isRegisteredLocalSession, registerLocalSession } from "../thread/session-directory";
@@ -516,7 +517,6 @@ import {
 	collectPendingToolCalls,
 	createInterruptedToolResults,
 	createInterruptedTurnAbortMessage,
-	fillParkedToolResults,
 	hasRestorableTurn,
 	INTERRUPTED_TURN_ERROR,
 	type ContinuingSubagents,
@@ -9561,7 +9561,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 	/** Whether agent is currently streaming a response */
 	get isStreaming(): boolean {
-		return this.agent.state.isStreaming || this.#promptInFlightCount > 0;
+		return this.agent.state.isStreaming || this.#promptInFlightCount > 0 || this.#foregroundRestoreActive;
 	}
 
 	/** Transcript epoch: advances on `/clear` and `/new`, never when resuming an existing session. */
@@ -15382,6 +15382,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.#abortAutolearnCapture();
 			for (const controller of this.#usagePreflightAbortControllers) controller.abort();
 			for (const controller of this.#commandAbortControllers) controller.abort(options?.reason);
+			// A resumed parked call is waiting on an external job, not on the agent loop: Esc must cancel it too.
+			this.#foregroundRestoreAbort?.abort(options?.reason);
 			this.#recovery.abortRetry();
 			this.#promptGeneration++;
 			// Cancel any awaited pre-dispatch setup (e.g. Hindsight auto-recall) so the
@@ -15405,7 +15407,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			const computerControlRevocation = revokeComputerControlForOwner(this.#eval.getKernelOwnerId());
 			const postPromptDrain = this.#cancelPostPromptTasks(options?.reason);
 			this.agent.abort(options?.reason, { detachTools: options?.detachTools });
-			await Promise.all([postPromptDrain, computerControlRevocation]);
+			await Promise.all([postPromptDrain, computerControlRevocation, this.#foregroundRestoreDone]);
 			await this.agent.waitForIdle();
 			this.#persistToolResultsEndedWhileDisconnected();
 			// agent_end maintenance can enqueue a retry after the first cancellation.
@@ -17088,20 +17090,40 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * fills its persisted call exactly once. An interrupted job also closes the turn with an aborted
 	 * assistant message, since its `toolResult` is an error with no model answer to go on.
 	 */
-	async restoreForegroundPark(): Promise<boolean> {
+	restoreForegroundPark(): Promise<boolean> {
 		const owner = brokerJobOwner(Bun.env);
-		if (!owner || !Bun.env.OMP_TERMINAL_PARK_MARKER) return false;
+		if (!owner || !Bun.env.OMP_TERMINAL_PARK_MARKER) return Promise.resolve(false);
 		const calls = this.parkedToolCalls().filter(call => call.jobId.startsWith("/"));
-		if (calls.length === 0) return false;
+		if (calls.length === 0) return Promise.resolve(false);
 		const controller = new AbortController();
 		this.#foregroundRestoreAbort = controller;
+		this.#foregroundRestoreActive = true;
+		this.#foregroundRestoreDone = this.#runRestoreForegroundPark(owner, calls, controller);
+		return this.#foregroundRestoreDone;
+	}
+
+	async #runRestoreForegroundPark(
+		owner: NonNullable<ReturnType<typeof brokerJobOwner>>,
+		calls: readonly ParkedToolCall[],
+		controller: AbortController,
+	): Promise<boolean> {
+		// The job is running, so the session is working: prompts queue behind it and Esc aborts the wait.
+		this.#emitRunState("running");
+		let cancelled = false;
 		try {
 			for (const call of calls) {
-				await waitBrokerJob(owner, this.sessionId, call.toolCallId, call.jobId, { signal: controller.signal });
+				const waitResult = await waitBrokerJob(owner, this.sessionId, call.toolCallId, call.jobId, {
+					signal: controller.signal,
+					ownerKey: path.basename(call.jobId),
+				});
+				if (waitResult.cancelled) cancelled = true;
 				const outcome = await claimBrokerOutcome(call.jobId);
 				if (!outcome) continue;
-				this.fillParkedToolCalls(new Map([[call.jobId, outcome]]));
-				if (!outcome.interrupted) continue;
+				// fillParkedToolCalls refuses while streaming; the restored wait itself is not a model turn.
+				this.#foregroundRestoreActive = false;
+				await this.fillParkedToolCalls(new Map([[call.jobId, outcome]]));
+				this.#foregroundRestoreActive = true;
+				if (!outcome.interrupted && !cancelled) continue;
 				const previous = this.sessionManager
 					.getBranch()
 					.findLast(entry => entry.type === "message" && entry.message.role === "assistant");
@@ -17133,16 +17155,27 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				}
 				return true;
 			}
-			if (calls.every(call => !this.parkedToolCalls().some(parked => parked.toolCallId === call.toolCallId))) {
+			if (
+				!cancelled &&
+				!controller.signal.aborted &&
+				calls.every(call => !this.parkedToolCalls().some(parked => parked.toolCallId === call.toolCallId))
+			) {
 				this.#scheduleAgentContinue({ source: "foreground-park-resume" });
 			}
 			return true;
 		} finally {
 			this.#foregroundRestoreAbort = undefined;
+			this.#foregroundRestoreDone = undefined;
+			if (this.#foregroundRestoreActive) {
+				this.#foregroundRestoreActive = false;
+				this.#emitRunState("idle");
+			}
 		}
 	}
 
 	#foregroundRestoreAbort?: AbortController;
+	#foregroundRestoreActive = false;
+	#foregroundRestoreDone?: Promise<boolean>;
 
 	/** The sole pending broker-owned foreground call, when a terminal extension may detach it. */
 	parkableTool(): { toolCallId: string; idleSec: number } | undefined {
@@ -17168,9 +17201,31 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 *
 	 * @returns how many results were appended.
 	 */
-	fillParkedToolCalls(settled: ReadonlyMap<string, ParkedJobOutcome>): number {
+	async fillParkedToolCalls(settled: ReadonlyMap<string, ParkedJobOutcome>): Promise<number> {
 		if (this.isStreaming) return 0;
-		const results = fillParkedToolResults(this.sessionManager.getBranch(), settled);
+		const calls = collectParkedToolCalls(this.sessionManager.getBranch());
+		const obfuscator = this.#obfuscator;
+		const results: ToolResultMessage[] = [];
+		for (const call of calls) {
+			const recorded = settled.get(call.jobId);
+			if (!recorded) continue;
+			const outcome =
+				call.toolName === "bash" && call.jobId.startsWith("/")
+					? await buildParkedBashOutcome(
+							this as unknown as ToolSession,
+							recorded,
+							obfuscator ? text => obfuscator.withOutputRedaction(() => obfuscator.obfuscate(text)) : undefined,
+						)
+					: recorded;
+			results.push({
+				role: "toolResult",
+				toolCallId: call.toolCallId,
+				toolName: call.toolName,
+				content: [{ type: "text", text: outcome.text }],
+				isError: outcome.isError,
+				timestamp: Date.now(),
+			});
+		}
 		for (const result of results) this.sessionManager.appendMessage(result);
 		if (results.length > 0) this.replaceMessagesFromSessionContext(this.buildDisplaySessionContext().messages);
 		return results.length;
