@@ -10,6 +10,7 @@ import type { ToolSession } from "../../sdk";
 import { redactUrlForLog } from "../../utils/redact-url";
 import { isActEnabled } from "../act/decide";
 import { withPreludeArguments } from "../prelude-arguments";
+// `*/prelude.js` is declared as a text module in `types/assets/index.d.ts`.
 import browserJavascript from "./prelude.js" with { type: "text" };
 import browserPython from "./prelude.py" with { type: "text" };
 import type { BrowserKind } from "./registry";
