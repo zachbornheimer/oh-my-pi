@@ -84,7 +84,17 @@ import {
 	cfgTaskStructured,
 	perCallModelEnabled,
 } from "./settings";
+<<<<<<< HEAD
 import { declaredAtaskChecks, readAtaskTaskState, type RunAtaskTaskOptions } from "./atask";
+=======
+import {
+	declaredAtaskChecks,
+	readAtaskTaskState,
+	readAtaskTaskStatus,
+	runAtaskTask,
+	type RunAtaskTaskOptions,
+} from "./atask";
+>>>>>>> a5bb0ab711c32f68500c7b0f5af829c9dddb2176
 import { recordAtaskTaskRestore } from "./atask-restore";
 import { type NativeTaskSpec, type NativeTaskResult } from "../tools";
 import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
@@ -1187,6 +1197,16 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 							blocker: error instanceof Error ? error.message : String(error),
 						};
 					}
+				}
+			}
+			if (existing.result.status === "blocked" && options.refresh === false && existing.result.taskId) {
+				// A blocked result is cached below the board: another process (or the writer itself) may have completed the
+				// task since. Reading the board costs one CLI call and never re-runs the proof, so a stale failure drops.
+				const cached = await readAtaskTaskState({ sessionId, key }).catch(() => undefined);
+				const board = await readAtaskTaskStatus(existing.result.taskId, this.session.cwd, cached?.project);
+				if (board?.status === "complete") {
+					existing.result = { ...existing.result, status: "completed", taskId: board.taskId };
+					return existing.result;
 				}
 			}
 			if (existing.result.status === "running" || options.refresh === false) return existing.result;
