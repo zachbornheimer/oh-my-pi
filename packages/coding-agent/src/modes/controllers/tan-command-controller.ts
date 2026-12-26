@@ -418,16 +418,14 @@ export class TanCommandController {
 		// persists and paints it without starting a turn. Harness-authored (agent
 		// attribution): no editable queue chip, and an interrupt records it instead of
 		// restoring the raw notice into the editor.
-		await session.sendCustomMessage(
-			{
-				customType: BACKGROUND_TAN_DISPATCH_MESSAGE_TYPE,
-				content,
-				display: true,
-				attribution: "agent",
-				details: { jobId, work: trimmedWork, sessionFile: cloneFile },
-			},
-			{ triggerTurn: false, deliverAs: "steer" },
-		);
+		await session.interject({
+			customType: BACKGROUND_TAN_DISPATCH_MESSAGE_TYPE,
+			prompt: content,
+			display: true,
+			details: { jobId, work: trimmedWork, sessionFile: cloneFile },
+			triggerTurn: false,
+			deliverAs: "steer",
+		});
 		this.ctx.showStatus(`Dispatched background tan ${jobId}`);
 		return true;
 	}

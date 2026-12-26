@@ -99,6 +99,7 @@ import type { NativeToolView } from "@oh-my-pi/pi-tui/tools/renderer";
 import type { AsyncJobSnapshot, SendUserMessageOptions } from "../../session/agent-session";
 import type { EphemeralTurnOptions, EphemeralTurnResult } from "../../session/agent-session-types";
 import type { CompactMode } from "../../session/compact-modes";
+import type { SessionInterjection } from "../../session/interjection";
 import type { CustomMessagePayload } from "../../session/messages";
 import type { ReadonlySessionManager, SessionManager } from "../../session/session-manager";
 import type { BashToolInput, FindToolInput, ReadToolInput, WriteToolInput } from "../../tools";
@@ -1988,7 +1989,7 @@ export interface ExtensionAPI {
 	on(event: "ttsr_triggered", handler: ExtensionHandler<TtsrTriggeredEvent>): void;
 	on(event: "todo_reminder", handler: ExtensionHandler<TodoReminderEvent>): void;
 	on(event: "goal_updated", handler: ExtensionHandler<GoalUpdatedEvent>): void;
-/** Esc cancelled a submission before its turn started; fires after the composer was restored. */
+	/** Esc cancelled a submission before its turn started; fires after the composer was restored. */
 	on(event: "turn_cancelled", handler: ExtensionHandler<TurnCancelledEvent>): void;
 	on(event: "credential_disabled", handler: ExtensionHandler<CredentialDisabledEvent>): void;
 	on(event: "input", handler: ExtensionHandler<InputEvent, InputEventResult>): void;
@@ -2200,6 +2201,15 @@ export interface ExtensionAPI {
 		message: CustomMessagePayload<T>,
 		options?: { triggerTurn?: boolean; deliverAs?: "steer" | "followUp" | "nextTurn" | "aside" },
 	): void;
+
+	/**
+	 * Put text in front of the agent: the one call for autogoal steers, memory and context
+	 * reminders, and anything else harness-authored. Equivalent to `sendMessage` with a hidden,
+	 * agent-attributed row: `prompt` is what the agent reads. Choose `deliverAs` (`aside` joins the
+	 * next step boundary, `nextTurn` never starts a turn) and set `display`/`attribution` only for
+	 * rows the user should see or own.
+	 */
+	interject<T = unknown>(interjection: SessionInterjection<T>): void;
 
 	/** Send a user prompt: idle starts a turn; streaming queues as steer unless deliverAs is set.
 	 *  `deliverAs: "aside"` injects at the next step boundary without interrupting the in-flight tool
