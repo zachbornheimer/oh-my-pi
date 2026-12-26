@@ -1,0 +1,4 @@
+{
+  "excludes": ["**/*"],
+  "plugins": ["npm:@dprint/typescript@0.96.1"]
+}
