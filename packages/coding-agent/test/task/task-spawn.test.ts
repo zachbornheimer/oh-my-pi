@@ -193,6 +193,8 @@ describe("task spawn routing", () => {
 		AgentLifecycleManager.resetGlobalForTests();
 		IrcBus.resetGlobalForTests();
 		useAgent({});
+		// Each spawn waits for its claim; never probe the machine's own atask for a caller claim.
+		vi.spyOn(ataskModule, "callerAtaskClaim").mockResolvedValue(undefined);
 	});
 
 	afterEach(async () => {
@@ -688,8 +690,9 @@ describe("task spawn routing", () => {
 	});
 
 	it("delivers each detached worker's own receipt with the call result and its completion", async () => {
-		// The suite stubs the lifecycle; receipts must come from the real one.
+		// The suite stubs the lifecycle and caller claim; receipts must come from the real ones.
 		vi.spyOn(ataskModule, "runAtaskTask").mockRestore();
+		vi.spyOn(ataskModule, "callerAtaskClaim").mockRestore();
 		const root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-receipt-"));
 		const saved = new Map(
 			["ATASK_BIN", "ATASK_SESSION", "ATASK_DB", "ATASK_DB_URL", "OMP_ATASK_STATE_DIR"].map(key => [
