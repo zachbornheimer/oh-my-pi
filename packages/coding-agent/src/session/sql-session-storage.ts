@@ -1,3 +1,4 @@
+import { logger, toError } from "@oh-my-pi/pi-utils";
 import {
 	IndexedSessionStorage,
 	type SessionStorageBackend,
@@ -110,6 +111,10 @@ interface DialectQueries {
 	renameEntries: string;
 	/** History table and the triggers that fill it; one transaction, the probed trigger last. */
 	createSuperseded: readonly string[];
+	/** Runs first in that transaction, so installation gives up instead of queueing writers behind itself. */
+	lockSuperseded?: string;
+	/** Undoes session state set by {@link lockSuperseded}. */
+	unlockSuperseded?: string;
 	/** Returns a row once {@link createSuperseded} has been applied. */
 	probeSuperseded: string;
 	/** Warm the synchronous index without transferring full content. */
@@ -148,6 +153,9 @@ interface SliceRow {
 const READ_PREFIX_CHUNK = 256;
 /** Entry rows bound per multi-row `INSERT ... ON CONFLICT (path, seq)` batch during full writes. */
 const WRITE_ENTRIES_BATCH = 200;
+/** A dropped entry line found this close by moved rather than vanished, and is not copied to history. */
+const HISTORY_SHIFT_WINDOW = 16;
+const HISTORY_INSTALL_ATTEMPTS = 8;
 
 interface PrefixRow {
 	path: string;
@@ -195,65 +203,79 @@ function detectAdapter(client: SqlSessionStorageClient): SqlSessionStorageAdapte
 }
 
 /**
- * `${table}_superseded` receives a copy of every entry line a write is about to overwrite or drop, so
- * one writer on a session can never destroy another's lines. Database triggers do the copying, which
- * also covers processes running a build that knows nothing about the table. History follows a renamed
- * session and is purged with a removed one.
+ * `${table}_superseded` receives a copy of every line a write is about to destroy, so one writer on a
+ * session can never lose another's lines. Database triggers do the copying, which also covers processes
+ * running a build that knows nothing about the table. A line is stored once per session, a line that
+ * only shifted position is skipped, history follows a renamed session and is purged with a removed one.
  */
 function supersededQueries(
 	adapter: SqlSessionStorageAdapter,
 	table: string,
 	entriesTable: string,
-): Pick<DialectQueries, "createSuperseded" | "probeSuperseded"> {
+): Pick<DialectQueries, "createSuperseded" | "lockSuperseded" | "unlockSuperseded" | "probeSuperseded"> {
 	const history = `${table}_superseded`;
 	const onRemove = `${table}_hist_rm`;
 	const onRename = `${table}_hist_mv`;
+	const onContent = `${table}_hist_ct`;
 	const onOverwrite = `${table}_hist_upd`;
 	const onDrop = `${table}_hist_del`;
-	const insert = `INSERT INTO ${history} (path, seq, line, byte_len) SELECT OLD.path, OLD.seq, OLD.line, OLD.byte_len`;
+	const into = `INSERT INTO ${history} (path, seq, line, byte_len)`;
+	const entry = "SELECT OLD.path, OLD.seq, OLD.line, OLD.byte_len";
 	// `remove` deletes the metadata row first, so entries dropped with their session are not copied.
-	const sessionSurvives = `EXISTS (SELECT 1 FROM ${table} WHERE path = OLD.path)`;
+	const lost = `EXISTS (SELECT 1 FROM ${table} WHERE path = OLD.path) AND NOT EXISTS (SELECT 1 FROM ${entriesTable} WHERE path = OLD.path AND seq BETWEEN OLD.seq - ${HISTORY_SHIFT_WINDOW} AND OLD.seq + ${HISTORY_SHIFT_WINDOW} AND line = OLD.line)`;
+	const unsaved = `NOT EXISTS (SELECT 1 FROM ${history} WHERE path = OLD.path AND line = OLD.line)`;
+	const unsavedContent = `NOT EXISTS (SELECT 1 FROM ${history} WHERE path = OLD.path AND line = OLD.content)`;
 	const purge = `DELETE FROM ${history} WHERE path = OLD.path`;
 	const follow = `UPDATE ${history} SET path = NEW.path WHERE path = OLD.path`;
 	if (adapter === "postgres") {
 		const keep = `${table}_hist_keep`;
+		// Pinned so the functions resolve the tables whatever `search_path` the writing connection has.
+		const fn = "RETURNS trigger LANGUAGE plpgsql SET search_path FROM CURRENT AS";
+		const hashed = (column: string): string =>
+			`NOT EXISTS (SELECT 1 FROM ${history} WHERE path = OLD.path AND md5(line) = md5(OLD.${column}) AND line = OLD.${column})`;
 		return {
+			lockSuperseded: `LOCK TABLE ${table}, ${entriesTable} IN SHARE ROW EXCLUSIVE MODE NOWAIT`,
 			createSuperseded: [
 				`CREATE TABLE IF NOT EXISTS ${history} (path TEXT NOT NULL, seq BIGINT NOT NULL, line TEXT NOT NULL, byte_len INTEGER NOT NULL, superseded_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
-				`CREATE INDEX IF NOT EXISTS ${history}_path ON ${history} (path)`,
-				`CREATE OR REPLACE FUNCTION ${onRemove}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${purge}; RETURN NULL; END $$`,
-				`CREATE OR REPLACE FUNCTION ${onRename}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${follow}; RETURN NULL; END $$`,
-				`CREATE OR REPLACE FUNCTION ${keep}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${insert} WHERE ${sessionSurvives}; RETURN NULL; END $$`,
+				`CREATE INDEX IF NOT EXISTS ${history}_line ON ${history} (path, md5(line))`,
+				`CREATE OR REPLACE FUNCTION ${onRemove}() ${fn} $$ BEGIN ${purge}; RETURN NULL; END $$`,
+				`CREATE OR REPLACE FUNCTION ${onRename}() ${fn} $$ BEGIN ${follow}; RETURN NULL; END $$`,
+				`CREATE OR REPLACE FUNCTION ${onContent}() ${fn} $$ BEGIN ${into} SELECT OLD.path, 0, OLD.content, octet_length(OLD.content) WHERE ${hashed("content")}; RETURN NULL; END $$`,
+				`CREATE OR REPLACE FUNCTION ${keep}() ${fn} $$ BEGIN ${into} ${entry} WHERE ${lost} AND ${hashed("line")}; RETURN NULL; END $$`,
 				`CREATE OR REPLACE TRIGGER ${onRemove} AFTER DELETE ON ${table} FOR EACH ROW EXECUTE FUNCTION ${onRemove}()`,
 				`CREATE OR REPLACE TRIGGER ${onRename} AFTER UPDATE OF path ON ${table} FOR EACH ROW WHEN (OLD.path IS DISTINCT FROM NEW.path) EXECUTE FUNCTION ${onRename}()`,
+				`CREATE OR REPLACE TRIGGER ${onContent} AFTER UPDATE OF content ON ${table} FOR EACH ROW WHEN (OLD.content <> '' AND NOT starts_with(NEW.content, OLD.content)) EXECUTE FUNCTION ${onContent}()`,
 				`CREATE OR REPLACE TRIGGER ${onOverwrite} AFTER UPDATE OF line ON ${entriesTable} FOR EACH ROW WHEN (OLD.line IS DISTINCT FROM NEW.line) EXECUTE FUNCTION ${keep}()`,
 				`CREATE OR REPLACE TRIGGER ${onDrop} AFTER DELETE ON ${entriesTable} FOR EACH ROW EXECUTE FUNCTION ${keep}()`,
 			],
 			probeSuperseded: `SELECT 1 AS present FROM pg_trigger WHERE tgrelid = to_regclass('${entriesTable}') AND tgname = lower('${onDrop}')`,
 		};
 	}
+	const trigger = "CREATE TRIGGER IF NOT EXISTS";
 	if (adapter === "mysql") {
-		const trigger = "CREATE TRIGGER IF NOT EXISTS";
 		return {
+			lockSuperseded: "SET SESSION lock_wait_timeout = 1",
+			unlockSuperseded: "SET SESSION lock_wait_timeout = DEFAULT",
 			createSuperseded: [
-				`CREATE TABLE IF NOT EXISTS ${history} (path VARCHAR(512) NOT NULL, seq BIGINT NOT NULL, line LONGTEXT NOT NULL, byte_len INT NOT NULL, superseded_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), KEY (path)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`,
+				`CREATE TABLE IF NOT EXISTS ${history} (path VARCHAR(512) NOT NULL, seq BIGINT NOT NULL, line LONGTEXT NOT NULL, byte_len INT NOT NULL, superseded_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), KEY (path, line(200))) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`,
 				`${trigger} ${onRemove} AFTER DELETE ON ${table} FOR EACH ROW ${purge}`,
 				`${trigger} ${onRename} AFTER UPDATE ON ${table} FOR EACH ROW ${follow} AND NOT (OLD.path <=> NEW.path)`,
-				`${trigger} ${onOverwrite} AFTER UPDATE ON ${entriesTable} FOR EACH ROW ${insert} FROM DUAL WHERE NOT (OLD.line <=> NEW.line) AND ${sessionSurvives}`,
-				`${trigger} ${onDrop} AFTER DELETE ON ${entriesTable} FOR EACH ROW ${insert} FROM DUAL WHERE ${sessionSurvives}`,
+				`${trigger} ${onContent} AFTER UPDATE ON ${table} FOR EACH ROW ${into} SELECT OLD.path, 0, OLD.content, length(OLD.content) FROM DUAL WHERE OLD.content <> '' AND NOT (left(NEW.content, char_length(OLD.content)) <=> OLD.content) AND ${unsavedContent}`,
+				`${trigger} ${onOverwrite} AFTER UPDATE ON ${entriesTable} FOR EACH ROW ${into} ${entry} FROM DUAL WHERE NOT (OLD.line <=> NEW.line) AND ${lost} AND ${unsaved}`,
+				`${trigger} ${onDrop} AFTER DELETE ON ${entriesTable} FOR EACH ROW ${into} ${entry} FROM DUAL WHERE ${lost} AND ${unsaved}`,
 			],
 			probeSuperseded: `SELECT 1 AS present FROM information_schema.triggers WHERE trigger_schema = DATABASE() AND trigger_name = '${onDrop}'`,
 		};
 	}
-	const trigger = "CREATE TRIGGER IF NOT EXISTS";
 	return {
 		createSuperseded: [
 			`CREATE TABLE IF NOT EXISTS ${history} (path TEXT NOT NULL, seq INTEGER NOT NULL, line TEXT NOT NULL, byte_len INTEGER NOT NULL, superseded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
-			`CREATE INDEX IF NOT EXISTS ${history}_path ON ${history} (path)`,
+			`CREATE INDEX IF NOT EXISTS ${history}_line ON ${history} (path, line)`,
 			`${trigger} ${onRemove} AFTER DELETE ON ${table} BEGIN ${purge}; END`,
 			`${trigger} ${onRename} AFTER UPDATE OF path ON ${table} WHEN OLD.path IS NOT NEW.path BEGIN ${follow}; END`,
-			`${trigger} ${onOverwrite} AFTER UPDATE OF line ON ${entriesTable} WHEN OLD.line IS NOT NEW.line BEGIN ${insert} WHERE ${sessionSurvives}; END`,
-			`${trigger} ${onDrop} AFTER DELETE ON ${entriesTable} BEGIN ${insert} WHERE ${sessionSurvives}; END`,
+			`${trigger} ${onContent} AFTER UPDATE OF content ON ${table} WHEN OLD.content <> '' AND substr(NEW.content, 1, length(OLD.content)) IS NOT OLD.content BEGIN ${into} SELECT OLD.path, 0, OLD.content, length(cast(OLD.content AS blob)) WHERE ${unsavedContent}; END`,
+			`${trigger} ${onOverwrite} AFTER UPDATE OF line ON ${entriesTable} WHEN OLD.line IS NOT NEW.line BEGIN ${into} ${entry} WHERE ${lost} AND ${unsaved}; END`,
+			`${trigger} ${onDrop} AFTER DELETE ON ${entriesTable} BEGIN ${into} ${entry} WHERE ${lost} AND ${unsaved}; END`,
 		],
 		probeSuperseded: `SELECT 1 AS present FROM sqlite_master WHERE type = 'trigger' AND name = '${onDrop}'`,
 	};
@@ -827,17 +849,33 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 		}
 	}
 
+	/**
+	 * History is a safety net, never a startup requirement: a store that is busy, or a role without DDL
+	 * rights, starts without it and a later start installs it.
+	 */
 	async #initSupersededHistory(): Promise<void> {
-		const installed = (await this.#client.unsafe(this.#q.probeSuperseded)) as unknown[];
-		if (installed.length > 0) return;
-		try {
-			await this.#client.transaction(async transaction => {
-				for (const query of this.#q.createSuperseded) await transaction.unsafe(query);
-			});
-		} catch (error) {
-			// Another process starting at the same moment can win the DDL race.
-			const raced = (await this.#client.unsafe(this.#q.probeSuperseded)) as unknown[];
-			if (raced.length === 0) throw error;
+		for (let attempt = 1; ; attempt++) {
+			const installed = (await this.#client.unsafe(this.#q.probeSuperseded)) as unknown[];
+			if (installed.length > 0) return;
+			try {
+				await this.#client.transaction(async transaction => {
+					if (this.#q.lockSuperseded) await transaction.unsafe(this.#q.lockSuperseded);
+					try {
+						for (const query of this.#q.createSuperseded) await transaction.unsafe(query);
+					} finally {
+						if (this.#q.unlockSuperseded) await transaction.unsafe(this.#q.unlockSuperseded);
+					}
+				});
+				return;
+			} catch (error) {
+				if (attempt === HISTORY_INSTALL_ATTEMPTS) {
+					logger.warn("SQL session history not installed; overwritten lines are not kept", {
+						error: toError(error).message,
+					});
+					return;
+				}
+				await Bun.sleep(attempt * 50);
+			}
 		}
 	}
 
