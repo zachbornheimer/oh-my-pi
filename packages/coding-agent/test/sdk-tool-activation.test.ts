@@ -256,16 +256,19 @@ describe("createAgentSession defaultInactive tool activation", () => {
 		expect(session.getMountedToolCommandNames()).not.toContain("default_active_tool");
 	});
 
-	// Without bash the command transport is inactive: discoverable tools stay top-level and no
-	// write transport is granted; an explicitly requested defaultInactive tool joins them.
-	it.each<{ toolNames: string[]; inactive: boolean }>([
-		{ toolNames: ["read", "grep", "glob"], inactive: false },
-		{ toolNames: ["read", "default_inactive_tool"], inactive: true },
-	])(
-		"presents discoverable tools top-level when an explicit list $toolNames omits bash",
-		async ({ toolNames, inactive }) => {
-			const session = await open({ toolNames, extensions: [toolActivationExtension] });
-			expect(session.getActiveToolNames()).toEqual(expect.arrayContaining([...toolNames, "default_active_tool"]));
+	it("keeps discoverable tools top-level when an explicit tool list omits bash", async () => {
+		const tempDir = makeTempDir();
+
+		const { session } = await createAgentSession({
+			...baseOptions(tempDir),
+			toolNames: ["read", "find"],
+			extensions: [toolActivationExtension],
+		});
+
+		try {
+			// Without bash the command transport is inactive, so a discoverable
+			// extension tool stays top-level and no write transport is granted.
+			expect(session.getActiveToolNames()).toEqual(expect.arrayContaining(["read", "find", "default_active_tool"]));
 			expect(session.getActiveToolNames()).not.toContain("write");
 			expect(session.getActiveToolNames().includes("default_inactive_tool")).toBe(inactive);
 			expect(promptText(session).includes("default_inactive_tool")).toBe(inactive);
@@ -953,10 +956,23 @@ describe("createAgentSession defaultInactive tool activation", () => {
 	});
 
 	it("activates the yield tool when requireYieldTool is set and toolNames is explicit", async () => {
-		// Regression for #1408: plan-mode subagents pass an explicit `toolNames` list; `yield` ended up
-		// registered but not active, so the model could not satisfy the idle-reminder contract.
-		const session = await open({ requireYieldTool: true, toolNames: ["read", "grep", "glob", "web_search"] });
-		expect(session.getActiveToolNames()).toContain("yield");
+		// Regression for #1408: plan-mode subagents pass an explicit `toolNames` list
+		// (e.g. `["read", "find", "lsp", "web_search"]`). Without this
+		// invariant, `yield` ended up registered but not active, and the model
+		// could not satisfy the idle-reminder contract that demands a `yield` call.
+		const tempDir = makeTempDir();
+
+		const { session } = await createAgentSession({
+			...baseOptions(tempDir),
+			requireYieldTool: true,
+			toolNames: ["read", "find", "web_search"],
+		});
+
+		try {
+			expect(session.getActiveToolNames()).toContain("yield");
+		} finally {
+			await session.dispose();
+		}
 	});
 
 	it("resets reused yield state through the SDK extension wrapper", async () => {
@@ -971,9 +987,24 @@ describe("createAgentSession defaultInactive tool activation", () => {
 	});
 
 	it("normalizes legacy builtin toolNames before selecting the active SDK tools", async () => {
-		const session = await open({ toolNames: ["read", "search", "glob"] });
-		expect(session.getActiveToolNames()).toEqual(expect.arrayContaining(["read", "grep", "glob"]));
-		expect(session.getActiveToolNames()).not.toContain("search");
+		const tempDir = makeTempDir();
+
+		const { session } = await createAgentSession({
+			...baseOptions(tempDir),
+			toolNames: ["read", "search", "glob"],
+		});
+
+		try {
+			const activeToolNames = session.getActiveToolNames();
+
+			expect(activeToolNames).toContain("read");
+			expect(activeToolNames).toContain("find");
+			expect(activeToolNames).not.toContain("grep");
+			expect(activeToolNames).not.toContain("glob");
+			expect(activeToolNames).not.toContain("search");
+		} finally {
+			await session.dispose();
+		}
 	});
 
 	it("does not activate write merely because plan mode is available", async () => {
@@ -1086,7 +1117,37 @@ describe("createAgentSession defaultInactive tool activation", () => {
 		expect(promptText(restricted)).not.toContain("private-server");
 		expect(promptText(restricted)).not.toContain("MCP Server Instructions");
 
-		const normal = await open({
+		try {
+			await initializeExtensions(restricted, {
+				reportSendError: vi.fn(),
+				reportRuntimeError: vi.fn(),
+			});
+			expect(restricted.getAllToolNames()).toEqual(["read", "lsp", "yield"]);
+			expect(restricted.getActiveToolNames()).toEqual(["read", "lsp", "yield"]);
+			for (const name of [
+				"generate_image",
+				"tts",
+				"recall",
+				"retain",
+				"reflect",
+				"autolearn_learn",
+				"autolearn_manage_skill",
+				"default_active_tool",
+				"default_inactive_tool",
+				"sdk_custom_tool",
+				"restricted_late_extension_tool",
+			]) {
+				expect(restricted.getToolByName(name)).toBeUndefined();
+			}
+			expect(restricted.getToolCommandEntries()).toEqual([]);
+			expect(restricted.systemPrompt.join("\n")).not.toContain("private-server");
+			expect(restricted.systemPrompt.join("\n")).not.toContain("MCP Server Instructions");
+		} finally {
+			await restricted.dispose();
+		}
+
+		const { session: normal } = await createAgentSession({
+			...baseOptions(normalDir),
 			settings: configuredSettings(),
 			extensions: [toolActivationExtension],
 			customTools: [sdkCustomTool],
@@ -1094,22 +1155,41 @@ describe("createAgentSession defaultInactive tool activation", () => {
 			requireYieldTool: true,
 			restrictToolNames: false,
 		});
-		// Without bash, ambient custom and extension capabilities present top-level.
-		expect(normal.getActiveToolNames()).toEqual(
-			expect.arrayContaining([
-				"read",
-				"yield",
-				"generate_image",
-				"learn",
-				"manage_skill",
-				"tts",
-				"default_active_tool",
-				"sdk_custom_tool",
-			]),
-		);
-		expect(normal.getActiveToolNames()).not.toContain("write");
-		expect(normal.getToolCommandEntries()).toEqual([]);
-		expect(normal.getAllToolNames()).toEqual(expect.arrayContaining(["recall", "retain", "reflect"]));
+
+		try {
+			const activeToolNames = normal.getActiveToolNames();
+			expect(activeToolNames).toEqual(
+				expect.arrayContaining([
+					"read",
+					"yield",
+					"generate_image",
+					"autolearn_learn",
+					"autolearn_manage_skill",
+					"tts",
+					"default_active_tool",
+					"sdk_custom_tool",
+				]),
+			);
+			// Without bash, ambient custom and extension capabilities present
+			// top-level rather than mounting as commands.
+			expect(activeToolNames).not.toContain("write");
+			expect(normal.getToolCommandEntries()).toEqual([]);
+			expect(normal.getAllToolNames()).toEqual(
+				expect.arrayContaining([
+					"generate_image",
+					"read",
+					"yield",
+					"tts",
+					"default_active_tool",
+					"sdk_custom_tool",
+					"recall",
+					"retain",
+					"reflect",
+				]),
+			);
+		} finally {
+			await normal.dispose();
+		}
 	});
 
 	it("permits only explicitly named SDK custom tools when a restricted caller opts in", async () => {

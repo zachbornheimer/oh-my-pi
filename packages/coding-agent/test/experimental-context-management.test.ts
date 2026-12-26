@@ -26,7 +26,7 @@ import { mnemopiBackend } from "@oh-my-pi/pi-coding-agent/mnemopi/backend";
 import type { Tool, ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import { ContextNotesTool, NewContextTool } from "@oh-my-pi/pi-coding-agent/tools/context-notes";
 import { BUILTIN_TOOL_NAMES } from "@oh-my-pi/pi-coding-agent/tools/builtin-names";
-import { GrepTool } from "@oh-my-pi/pi-coding-agent/tools/grep";
+import { FindTool } from "@oh-my-pi/pi-coding-agent/tools";
 import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
 import { createInMemoryAuthStorage } from "./helpers/agent-session-setup";
 
@@ -147,9 +147,12 @@ describe("experimental context management", () => {
 			sessionManager: manager,
 			settings,
 		};
-		const readTool = new ReadTool(toolSession);
-		const contextNotes = new ContextNotesTool(toolSession);
-		const tools: Tool[] = [readTool, new GrepTool(toolSession), contextNotes, new NewContextTool(toolSession)];
+		const tools: Tool[] = [
+			new ReadTool(toolSession),
+			new FindTool(toolSession),
+			new ContextNotesTool(toolSession),
+			new NewContextTool(toolSession),
+		];
 		const agent = new Agent({
 			initialState: { model, systemPrompt: options.systemPrompt ?? ["test"], tools, messages },
 			getApiKey: () => "test-key",
@@ -374,10 +377,45 @@ describe("experimental context management", () => {
 	});
 
 	it("keeps exact earlier requirements and the latest notebook through three real rollover boundaries", async () => {
-		const initialRequest = "preserve the release-blocking migration";
-		const latest = "Latest durable notebook: retry only after migration backup.";
-		const first = [user(initialRequest), assistant("first result"), user("second task"), assistant("second result")];
-		const { session, manager, agent, readTool, contextNotes } = setup({ messages: first });
+		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		if (!model) throw new Error("Expected bundled model");
+		const manager = SessionManager.inMemory();
+		const first = [
+			user("earliest requirement: preserve the release-blocking migration."),
+			assistant("first result"),
+			user("second task"),
+			assistant("second result"),
+		];
+		for (const message of first) manager.appendMessage(message);
+		const settings = Settings.isolated({
+			"compaction.experimentalContextManagement": true,
+			"compaction.keepRecentTokens": 1,
+		});
+		const toolSession: ToolSession = {
+			cwd: process.cwd(),
+			hasUI: false,
+			getSessionFile: () => null,
+			getSessionId: () => manager.getSessionId(),
+			getSessionSpawns: () => "*",
+			sessionManager: manager,
+			settings,
+		};
+		const notesTool = new ContextNotesTool(toolSession);
+		const readTool = new ReadTool(toolSession);
+		const tools: Tool[] = [readTool, new FindTool(toolSession), notesTool, new NewContextTool(toolSession)];
+		const toolRegistry = new Map<string, AgentTool>(tools.map(tool => [tool.name, tool]));
+		const agent = new Agent({
+			initialState: { model, systemPrompt: ["test"], tools, messages: first },
+		});
+		session = new AgentSession({
+			agent,
+			sessionManager: manager,
+			settings,
+			modelRegistry,
+			toolRegistry,
+			builtInToolNames: BUILTIN_TOOL_NAMES,
+		});
+
 		await session.compact();
 		await contextNotes.execute("note-first", { text: "First rollover notebook." });
 		for (const [turn, text] of [
@@ -411,7 +449,33 @@ describe("experimental context management", () => {
 	});
 
 	it("consumes a new context request only after every tool result in its batch is journaled", async () => {
-		let observedContext = "";
+		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		if (!model) throw new Error("Expected bundled model");
+		const manager = SessionManager.inMemory();
+		const seed = [
+			user("first task"),
+			assistant("first result ".repeat(512)),
+			user("second task"),
+			assistant("second result"),
+		];
+		for (const message of seed) manager.appendMessage(message);
+		const settings = Settings.isolated({
+			"compaction.experimentalContextManagement": true,
+			"compaction.keepRecentTokens": 512,
+		});
+		const toolSession: ToolSession = {
+			cwd: process.cwd(),
+			hasUI: false,
+			getSessionFile: () => null,
+			getSessionId: () => manager.getSessionId(),
+			getSessionSpawns: () => "*",
+			sessionManager: manager,
+			settings,
+		};
+		const contextNotes = new ContextNotesTool(toolSession);
+		const newContext = new NewContextTool(toolSession);
+		const tools: Tool[] = [new ReadTool(toolSession), new FindTool(toolSession), contextNotes, newContext];
+		const observedContexts: string[] = [];
 		let providerCalls = 0;
 		const { session, manager } = setup({
 			overrides: { "compaction.keepRecentTokens": 512 },
@@ -461,23 +525,111 @@ describe("experimental context management", () => {
 		expect(observedContext).toContain("Notebook saved with the request.");
 	});
 
-	it.each([true, false])("explicit rollover with Auto-Compact disabled (requested=%s)", async requested => {
-		let calls = 0;
-		const { session, manager } = setup({
-			overrides: { "compaction.enabled": false, "compaction.keepRecentTokens": 512 },
-			convertToLlm,
-			streamFn: () =>
-				++calls === 1 && requested
-					? response([{ type: "toolCall", id: "rollover-one", name: "new_context", arguments: {} }], "toolUse")
-					: response([{ type: "text", text: "Rollover acknowledged." }], "stop"),
+	async function createExplicitRolloverSession(settingsOverrides: Record<string, unknown>, withRolloverCall: boolean) {
+		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		if (!model) throw new Error("Expected bundled model");
+		const manager = SessionManager.inMemory();
+		const history = [
+			user("old task"),
+			assistant("old result ".repeat(512)),
+			user("middle task"),
+			assistant("middle result ".repeat(64)),
+		];
+		for (const message of history) manager.appendMessage(message);
+		const settings = Settings.isolated({
+			"compaction.experimentalContextManagement": true,
+			"compaction.keepRecentTokens": 512,
+			...settingsOverrides,
 		});
-		await session.prompt("Ship the audit; keep the interface stable.");
-		await session.waitForIdle();
-		expect(calls).toBe(requested ? 2 : 1);
-		expect(boundaries(manager).map(entry => entry.details)).toEqual(
-			requested ? [{ kind: "experimental-context-rollover", version: 1 }] : [],
-		);
+		const toolSession: ToolSession = {
+			cwd: process.cwd(),
+			hasUI: false,
+			getSessionFile: () => null,
+			getSessionId: () => manager.getSessionId(),
+			getSessionSpawns: () => "*",
+			sessionManager: manager,
+			settings,
+		};
+		const tools: Tool[] = [
+			new ReadTool(toolSession),
+			new FindTool(toolSession),
+			new ContextNotesTool(toolSession),
+			new NewContextTool(toolSession),
+		];
+		let providerCalls = 0;
+		const agent = new Agent({
+			getApiKey: () => "test-key",
+			initialState: { model, systemPrompt: ["test"], tools, messages: history },
+			convertToLlm,
+			streamFn: (_model, _context) => {
+				providerCalls++;
+				const reason = providerCalls === 1 && withRolloverCall ? "toolUse" : "stop";
+				const message = assistant("Rollover acknowledged.");
+				message.stopReason = reason;
+				if (reason === "toolUse") {
+					message.content = [{ type: "toolCall", id: "rollover-one", name: "new_context", arguments: {} }];
+				}
+				const stream = new AssistantMessageEventStream();
+				queueMicrotask(() => {
+					stream.push({ type: "start", partial: message });
+					stream.push({ type: "done", reason, message });
+				});
+				return stream;
+			},
+		});
+		const rolloverSession = new AgentSession({
+			agent,
+			sessionManager: manager,
+			settings,
+			modelRegistry,
+			toolRegistry: new Map(tools.map(tool => [tool.name, tool])),
+			builtInToolNames: BUILTIN_TOOL_NAMES,
+		});
+		return { rolloverSession, manager, agent, providerCalls: () => providerCalls };
+	}
+
+	it("commits an explicit rollover with Auto-Compact disabled and stays inert without a request", async () => {
+		const first = await createExplicitRolloverSession({ "compaction.enabled": false }, true);
+		session = first.rolloverSession;
+		const request = "Ship the audit; keep the interface stable.";
+		await first.rolloverSession.prompt(request);
+		await first.rolloverSession.waitForIdle();
+		expect(first.providerCalls()).toBe(2);
+		const boundaries = first.manager
+			.getEntries()
+			.filter((entry): entry is CompactionEntry => entry.type === "compaction");
+		expect(boundaries).toHaveLength(1);
+		expect(boundaries[0]?.details).toEqual({ kind: "experimental-context-rollover", version: 1 });
+
+		await first.rolloverSession.dispose();
+		session = undefined;
+		const second = await createExplicitRolloverSession({ "compaction.enabled": false }, false);
+		session = second.rolloverSession;
+		await second.rolloverSession.prompt("Continue without rolling over.");
+		await second.rolloverSession.waitForIdle();
+		expect(second.providerCalls()).toBe(1);
+		expect(second.manager.getEntries().filter(entry => entry.type === "compaction")).toHaveLength(0);
 	});
+
+	function createRolloverTools(manager: SessionManager, settings: Settings) {
+		const toolSession: ToolSession = {
+			cwd: process.cwd(),
+			hasUI: false,
+			getSessionFile: () => null,
+			getSessionId: () => manager.getSessionId(),
+			getSessionSpawns: () => "*",
+			sessionManager: manager,
+			settings,
+		};
+		const contextNotes = new ContextNotesTool(toolSession);
+		const tools: Tool[] = [
+			new ReadTool(toolSession),
+			new FindTool(toolSession),
+			contextNotes,
+			new NewContextTool(toolSession),
+		];
+		return { tools, contextNotes };
+	}
 
 	it("retains a user-invoked skill prompt across rollover instead of an older ordinary request", async () => {
 		const seed = [

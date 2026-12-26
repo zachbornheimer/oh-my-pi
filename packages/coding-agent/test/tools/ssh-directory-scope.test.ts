@@ -10,15 +10,21 @@ import { InternalUrlRouter } from "../../src/internal-urls/router";
 import { joinUrlPath } from "../../src/internal-urls/url-filesystem";
 import * as fileTransfer from "../../src/ssh/file-transfer";
 import type { ToolSession } from "../../src/tools";
-import { GrepTool } from "../../src/tools/grep";
+import { ContentSearch } from "../../src/tools/jfind/content-search";
 import { fakeSshTransport } from "../helpers/fake-ssh-transport";
-import { resultText as textOf, toolSession } from "../helpers/ucodingagen7";
+
+function textOf(result: { content: Array<{ type: string; text?: string }> }): string {
+	return result.content
+		.filter(part => part.type === "text")
+		.map(part => part.text ?? "")
+		.join("\n");
+}
 
 // The fake remote is the local filesystem behind a POSIX shell.
 describe.skipIf(process.platform === "win32")("grep ssh:// directory scopes", () => {
 	let fixture: string;
 	let root: string;
-	let tool: GrepTool;
+	let tool: ContentSearch;
 	const unusual = "line\nbreak #?%.txt";
 
 	beforeEach(async () => {
@@ -41,11 +47,14 @@ describe.skipIf(process.platform === "win32")("grep ssh:// directory scopes", ()
 		} as CapabilityResult<unknown>);
 		fakeSshTransport(() => fixture);
 		InternalUrlRouter.resetForTests();
-		const session: ToolSession = toolSession(fixture, {
+		const session: ToolSession = {
+			cwd: fixture,
+			hasUI: false,
+			getSessionFile: () => null,
 			getSessionSpawns: () => "*",
 			settings: Settings.isolated({ "grep.contextBefore": 0, "grep.contextAfter": 0 }),
-		});
-		tool = new GrepTool(session);
+		};
+		tool = new ContentSearch(session);
 	});
 
 	afterEach(async () => {

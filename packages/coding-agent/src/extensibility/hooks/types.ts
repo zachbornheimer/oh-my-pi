@@ -1,28 +1,22 @@
-import type { ExtensionRender, ExtensionTheme, ExtensionUiHost, HookMessageRenderer } from "../extensions/render-types";
-export type {
-	ExtensionRender,
-	ExtensionRows,
-	ExtensionTheme,
-	ExtensionUiHost,
-	HookMessageRenderer,
-	HookMessageRenderOptions,
-} from "../extensions/render-types";
+import { type HookMessageRenderer } from "@oh-my-pi/pi-tui/chat/extension-types";
+export { type HookMessageRenderOptions, type HookMessageRenderer } from "@oh-my-pi/pi-tui/chat/extension-types";
 import type { type as ArkType } from "@oh-my-pi/omptype";
 import type * as TypeBox from "@oh-my-pi/omptype/typebox";
 import type * as zod from "@oh-my-pi/omptype/zod";
 import type { ImageContent, Message, Model, TextContent } from "@oh-my-pi/pi-ai";
+import type { Component, TUI } from "@oh-my-pi/pi-tui";
 import type { logger as PiLogger } from "@oh-my-pi/pi-utils";
-import type { KeybindingsManager } from "../../config/keybindings/keybindings";
+import type { KeybindingsManager } from "@oh-my-pi/pi-tui/app-keybindings";
 import type { ModelRegistry } from "../../config/model-registry";
-import type { EditToolDetails } from "../../tools/details/edit";
+import type { EditToolDetails } from "@oh-my-pi/pi-tui/tools/edit";
 import type { ExecOptions, ExecResult } from "../../exec/exec";
 import type * as PiCodingAgent from "../../index";
+import type { Theme } from "@oh-my-pi/pi-tui/theme";
 import type { CustomMessagePayload } from "../../session/messages";
 import type { ReadonlySessionManager, SessionManager } from "../../session/session-manager";
-import type { BashToolDetails } from "../../tools/details/bash";
-import type { GlobToolDetails } from "../../tools/details/glob";
-import type { GrepToolDetails } from "../../tools/details/grep";
-import type { ReadToolDetails } from "../../tools/details/read";
+import type { BashToolDetails } from "@oh-my-pi/pi-tui/tools/bash";
+import type { FindAnyDetails } from "@oh-my-pi/pi-tui/tools/find";
+import type { ReadToolDetails } from "@oh-my-pi/pi-tui/tools/read";
 import type {
 	AgentEndEvent,
 	AgentStartEvent,
@@ -107,9 +101,8 @@ export interface HookUIContext {
 	setStatus(key: string, text: string | undefined): void;
 
 	/**
-	 * Show a custom view with keyboard focus: pi-tui nodes (one root node, which takes focus) or a
-	 * rows object (`{ render(width), handleInput?(data) }`).
-	 * The factory receives the UI host, theme, keybindings, and a done() callback to close the view.
+	 * Show a custom component with keyboard focus.
+	 * The factory receives TUI, theme, keybindings, and a done() callback to close the component.
 	 * Matches the interactive controller call shape (same arity as ExtensionUIContext.custom).
 	 * Can be async for fire-and-forget work (don't await the work, just start it).
 	 *
@@ -118,25 +111,27 @@ export interface HookUIContext {
 	 *
 	 * @example
 	 * // Sync factory
-	 * const result = await ctx.ui.custom((ui, theme, keybindings, done) => (
-	 *   <col onKey={key => (key.id === "escape" ? (done(undefined), true) : false)}>
-	 *     <text spans={[{ t: "Press Esc to close", s: "muted" }]} />
-	 *   </col>
-	 * ));
+	 * const result = await ctx.ui.custom((tui, theme, keybindings, done) => {
+	 *   const component = new MyComponent(tui, theme);
+	 *   component.onFinish = (value) => done(value);
+	 *   return component;
+	 * });
 	 *
 	 * // Async factory with fire-and-forget work
-	 * const result = await ctx.ui.custom(async (ui, theme, keybindings, done) => {
-	 *   doWork().then(done); // Don't await - fire and forget
-	 *   return { render: width => [theme.fg("muted", "Working...")] };
+	 * const result = await ctx.ui.custom(async (tui, theme, keybindings, done) => {
+	 *   const loader = new CancellableLoader(tui, theme.fg("accent"), theme.fg("muted"), "Working...");
+	 *   loader.onAbort = () => done(null);
+	 *   doWork(loader.signal).then(done);  // Don't await - fire and forget
+	 *   return loader;
 	 * });
 	 */
 	custom<T>(
 		factory: (
-			ui: ExtensionUiHost,
-			theme: ExtensionTheme,
+			tui: TUI,
+			theme: Theme,
 			keybindings: KeybindingsManager,
 			done: (result: T) => void,
-		) => ExtensionRender | Promise<ExtensionRender>,
+		) => (Component & { dispose?(): void }) | Promise<Component & { dispose?(): void }>,
 	): Promise<T>;
 
 	/**
@@ -171,7 +166,7 @@ export interface HookUIContext {
 	/**
 	 * Get the current theme for styling custom components.
 	 */
-	readonly theme: ExtensionTheme;
+	readonly theme: Theme;
 }
 
 /**
@@ -362,16 +357,10 @@ export interface WriteToolResultEvent extends ToolResultEventBase {
 	details: undefined;
 }
 
-/** Tool result event for grep tool */
-export interface GrepToolResultEvent extends ToolResultEventBase {
-	toolName: "grep";
-	details: GrepToolDetails | undefined;
-}
-
-/** Tool result event for glob tool */
-export interface GlobToolResultEvent extends ToolResultEventBase {
-	toolName: "glob";
-	details: GlobToolDetails | undefined;
+/** Tool result event for the find tool (judged, content and name modes) */
+export interface FindToolResultEvent extends ToolResultEventBase {
+	toolName: "find";
+	details: FindAnyDetails | undefined;
 }
 
 /** Tool result event for custom/unknown tools */
@@ -390,8 +379,7 @@ export type ToolResultEvent =
 	| ReadToolResultEvent
 	| EditToolResultEvent
 	| WriteToolResultEvent
-	| GrepToolResultEvent
-	| GlobToolResultEvent
+	| FindToolResultEvent
 	| CustomToolResultEvent;
 
 /**

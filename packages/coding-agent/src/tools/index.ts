@@ -25,8 +25,6 @@ export * from "./file-mutation-queue";
 export * from "./file-write-fallback";
 export * from "./gh";
 export * from "./gl";
-export * from "./glob";
-export * from "./grep";
 export * from "./jfind";
 export type { AgentActivitySnapshot, CoordinationDetails, JobSnapshot } from "./details/wait";
 export * from "./image-gen";

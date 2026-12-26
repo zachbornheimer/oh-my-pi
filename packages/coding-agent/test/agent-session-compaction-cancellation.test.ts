@@ -1,90 +1,170 @@
-import { describe, expect, it, vi } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { scheduler } from "node:timers/promises";
-import { CompactionCancelledError } from "@oh-my-pi/pi-agent-core";
-import { withTimeout } from "@oh-my-pi/pi-utils";
-import { Settings } from "../src/config/settings";
-import { type AsyncResultEntry, buildAsyncResultBatchMessage } from "../src/session/async-job-delivery";
-import { cfgCompactionAutoContinue, cfgCompactionExperimentalContextManagement } from "../src/session/context-settings";
-import { convertToLlm, USER_INTERRUPT_LABEL } from "../src/session/messages";
-import { SessionMaintenance } from "../src/session/session-maintenance";
-import { SessionManager } from "../src/session/session-manager";
-import { ContextNotesTool, GrepTool, NewContextTool, ReadTool, type ToolSession } from "../src/tools";
+import { Agent, CompactionCancelledError } from "@oh-my-pi/pi-agent-core";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import { ExtensionRuntime, loadExtensionFromFactory } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
+import { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/runner";
+import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import {
-	assistantMessage,
-	compactionResult,
-	inlineExtensionRunner,
-	useSessionHarness,
-	userMessage,
-} from "./helpers/agent-session-8";
+	type AsyncResultEntry,
+	buildAsyncResultBatchMessage,
+} from "@oh-my-pi/pi-coding-agent/session/async-job-delivery";
+import { SessionMaintenance } from "@oh-my-pi/pi-coding-agent/session/session-maintenance";
+import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
+import { convertToLlm, USER_INTERRUPT_LABEL } from "@oh-my-pi/pi-coding-agent/session/messages";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import {
+	ContextNotesTool,
+	FindTool,
+	NewContextTool,
+	ReadTool,
+	type Tool,
+	type ToolSession,
+} from "@oh-my-pi/pi-coding-agent/tools";
+import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
+import { TempDir, withTimeout } from "@oh-my-pi/pi-utils";
 
-async function cancellationFrom(promise: Promise<unknown>): Promise<CompactionCancelledError> {
-	try {
-		await promise;
-	} catch (error) {
-		if (error instanceof CompactionCancelledError) return error;
-		throw error;
-	}
-	throw new Error("Expected compaction cancellation");
-}
+import {
+	cfgCompactionAutoContinue,
+	cfgCompactionExperimentalContextManagement,
+} from "@oh-my-pi/pi-coding-agent/session/context-settings";
+
+type HookMode = "extension-veto" | "park";
 
 describe.each([false, true])("AgentSession compaction cancellation source (experimental=%s)", experimental => {
-	const harness = useSessionHarness();
+	let tempDir: TempDir;
+	let authStorage: AuthStorage;
+	let session: AgentSession;
 
-	/** Two-turn session; its compaction hook vetoes or answers "compacted" (gated: resolves `started`, awaits `release`). */
-	async function createSession(hook: "veto" | "gated" | "pass" = "pass") {
-		vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Network access is forbidden"));
-		const started = Promise.withResolvers<void>();
-		const gate = Promise.withResolvers<void>();
-		if (hook !== "gated") gate.resolve();
-		const sessionManager = SessionManager.inMemory(harness.cwd);
-		const usage = { ...assistantMessage().usage, input: 1_000, output: 100, totalTokens: 1_100 };
-		sessionManager.appendMessage(userMessage("first turn"));
-		sessionManager.appendMessage(assistantMessage("first answer", { usage }));
-		sessionManager.appendMessage(userMessage("second turn"));
-		const extensionRunner = await inlineExtensionRunner(harness, sessionManager, pi => {
-			pi.on("session_before_compact", async event => {
-				if (hook === "veto") return { cancel: true };
-				started.resolve();
-				await gate.promise;
-				return { compaction: compactionResult(event.preparation) };
-			});
-		});
-		const settings = {
+	beforeEach(async () => {
+		tempDir = TempDir.createSync("@pi-compaction-cancellation-");
+		vi.spyOn(globalThis, "fetch").mockRejectedValue(
+			new Error("Network access is forbidden in compaction cancellation tests"),
+		);
+		authStorage = await AuthStorage.create(":memory:");
+		authStorage.keys.setRuntime("anthropic", "test-key");
+	});
+
+	afterEach(async () => {
+		await session?.dispose();
+		authStorage.close();
+		tempDir.removeSync();
+		vi.restoreAllMocks();
+	});
+
+	async function createSession(mode: HookMode, entered?: () => void, gate?: Promise<void>): Promise<AgentSession> {
+		const runtime = new ExtensionRuntime();
+		const extension = await loadExtensionFromFactory(
+			pi => {
+				pi.on("session_before_compact", async event => {
+					if (mode === "extension-veto") return { cancel: true };
+					entered?.();
+					await gate;
+					return {
+						compaction: {
+							summary: "compacted",
+							shortSummary: undefined,
+							firstKeptEntryId: event.preparation.firstKeptEntryId,
+							tokensBefore: event.preparation.tokensBefore,
+							details: {},
+						},
+					};
+				});
+			},
+			tempDir.path(),
+			new EventBus(),
+			runtime,
+			"compaction-cancellation-source",
+		);
+		const sessionManager = SessionManager.inMemory(tempDir.path());
+		const modelRegistry = new ModelRegistry(authStorage);
+		const extensionRunner = new ExtensionRunner([extension], runtime, tempDir.path(), sessionManager, modelRegistry);
+		const model = getBundledModel("anthropic", "claude-sonnet-4-5");
+		if (!model) throw new Error("Expected bundled Anthropic model");
+		const settings = Settings.isolated({
 			"compaction.keepRecentTokens": 1,
 			"compaction.experimentalContextManagement": experimental,
-		};
+		});
 		const toolSession: ToolSession = {
-			cwd: harness.cwd,
+			cwd: tempDir.path(),
 			hasUI: false,
-			settings: Settings.isolated(settings),
+			settings,
 			sessionManager,
 			getSessionId: () => sessionManager.getSessionId(),
 			getSessionFile: () => null,
 			getSessionSpawns: () => null,
 		};
-		// Context rollover needs the experiment's full tool set.
-		const toolClasses = experimental ? [ReadTool, GrepTool, ContextNotesTool, NewContextTool] : [];
-		const tools = toolClasses.map(ToolClass => new ToolClass(toolSession));
-		const { session, mock } = harness.create({
-			mock: { responses: [{ content: ["result acknowledged"] }] },
+		const tools: Tool[] = experimental
+			? [
+					new ReadTool(toolSession),
+					new FindTool(toolSession),
+					new ContextNotesTool(toolSession),
+					new NewContextTool(toolSession),
+				]
+			: [];
+		const agent = new Agent({
+			initialState: { model, systemPrompt: ["Test"], tools, messages: [] },
+			convertToLlm,
+		});
+
+		sessionManager.appendMessage({ role: "user", content: "first turn", timestamp: Date.now() });
+		sessionManager.appendMessage({
+			role: "assistant",
+			content: [{ type: "text", text: "first answer" }],
+			api: "anthropic-messages",
+			provider: "anthropic",
+			model: model.id,
+			stopReason: "stop",
+			usage: {
+				input: 1_000,
+				output: 100,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: 1_100,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+			},
+			timestamp: Date.now(),
+		});
+		sessionManager.appendMessage({ role: "user", content: "second turn", timestamp: Date.now() });
+
+		return new AgentSession({
+			agent,
 			sessionManager,
 			settings,
-			tools,
-			agent: { convertToLlm },
-			config: { extensionRunner, builtInToolNames: tools.map(tool => tool.name) },
+			toolRegistry: new Map(tools.map(tool => [tool.name, tool])),
+			builtInToolNames: tools.map(tool => tool.name),
+			modelRegistry,
+			extensionRunner,
 		});
-		return { session, mock, started: started.promise, release: gate.resolve };
+	}
+
+	async function cancellationFrom(promise: Promise<unknown>): Promise<CompactionCancelledError> {
+		try {
+			await promise;
+		} catch (error) {
+			if (error instanceof CompactionCancelledError) return error;
+			throw error;
+		}
+		throw new Error("Expected compaction cancellation");
 	}
 
 	it("leaves extension vetoes unmarked as user interrupts", async () => {
-		const { session } = await createSession("veto");
-		expect((await cancellationFrom(session.compact())).cause).toBeUndefined();
+		session = await createSession("extension-veto");
+
+		const error = await cancellationFrom(session.compact());
+		expect(error.cause).toBeUndefined();
 	});
 
 	it("waits for manual compaction cleanup before starting a replacement prompt", async () => {
-		const { session, started, release } = await createSession("gated");
+		const started = Promise.withResolvers<void>();
+		const gate = Promise.withResolvers<void>();
+		session = await createSession("park", started.resolve, gate.promise);
+
 		const cancellation = cancellationFrom(session.compact());
-		await started;
+		await started.promise;
 		const prompt = vi.spyOn(session, "prompt").mockResolvedValue(true);
 		const abortAndPrompt = session
 			.abort({ reason: USER_INTERRUPT_LABEL })
@@ -94,27 +174,40 @@ describe.each([false, true])("AgentSession compaction cancellation source (exper
 		expect(prompt).not.toHaveBeenCalled();
 		expect(session.isCompacting).toBe(true);
 
-		release();
+		gate.resolve();
 		await abortAndPrompt;
 		expect(session.isCompacting).toBe(false);
 		expect(prompt).toHaveBeenCalledWith("replacement prompt");
-		expect((await cancellation).cause).toBe(USER_INTERRUPT_LABEL);
+
+		const error = await cancellation;
+		expect(error.cause).toBe(USER_INTERRUPT_LABEL);
 	});
 
 	it("blocks an ordinary prompt until manual compaction cleanup resolves", async () => {
-		const { session, started, release } = await createSession("gated");
-		// The turn dispatch seam: prompt() must not reach it while compaction holds the agent subscription.
+		const started = Promise.withResolvers<void>();
+		const gate = Promise.withResolvers<void>();
+		session = await createSession("park", started.resolve, gate.promise);
+
+		// The turn dispatch seam: prompt() must not reach it while compaction holds
+		// the agent subscription disconnected.
 		const agentPrompt = vi.spyOn(session.agent, "prompt").mockImplementation(async () => {});
+
 		const compaction = session.compact();
-		await started;
-		const promptPromise = session.prompt("normal prompt");
+		await started.promise;
+
+		let promptSettled = false;
+		const promptPromise = session.prompt("normal prompt").then(result => {
+			promptSettled = true;
+			return result;
+		});
 
 		await Promise.resolve();
 		await Promise.resolve();
 		expect(session.isCompacting).toBe(true);
 		expect(agentPrompt).not.toHaveBeenCalled();
+		expect(promptSettled).toBe(false);
 
-		release();
+		gate.resolve();
 		await compaction;
 		await promptPromise;
 		expect(agentPrompt).toHaveBeenCalledTimes(1);
@@ -122,19 +215,30 @@ describe.each([false, true])("AgentSession compaction cancellation source (exper
 
 	if (!experimental) {
 		it("delivers an idle async result after manual compaction on the persisted compacted context", async () => {
-			const { session, mock, started, release } = await createSession("gated");
-			session.yieldQueue.register<AsyncResultEntry>("async-result-repro", { build: buildAsyncResultBatchMessage });
+			const entered = Promise.withResolvers<void>();
+			const gate = Promise.withResolvers<void>();
+			session = await createSession("park", entered.resolve, gate.promise);
+			const model = createMockModel({ responses: [{ content: ["result acknowledged"] }] });
+			const requests: string[] = [];
+			session.agent.streamFn = (activeModel, context, options) => {
+				requests.push(JSON.stringify(context));
+				return model.stream(activeModel, context, options);
+			};
+			session.agent.getApiKey = () => "test-key";
+			session.yieldQueue.register<AsyncResultEntry>("async-result-repro", {
+				build: buildAsyncResultBatchMessage,
+			});
 			const originalWait = SessionMaintenance.prototype.waitForContextReplacement;
 			const flushStarted = Promise.withResolvers<void>();
-			vi.spyOn(SessionMaintenance.prototype, "waitForContextReplacement").mockImplementation(function (
-				this: SessionMaintenance,
-			) {
-				flushStarted.resolve();
-				return originalWait.call(this);
-			});
+			vi.spyOn(SessionMaintenance.prototype, "waitForContextReplacement").mockImplementation(
+				function (this: SessionMaintenance) {
+					flushStarted.resolve();
+					return originalWait.call(this);
+				},
+			);
 
 			const compaction = session.compact();
-			await started;
+			await entered.promise;
 			const receipt = session.yieldQueue.enqueueWithReceipt<AsyncResultEntry>("async-result-repro", {
 				jobId: "job-during-compact",
 				result: "JOB_DELIVERY_MARKER",
@@ -142,12 +246,17 @@ describe.each([false, true])("AgentSession compaction cancellation source (exper
 				durationMs: 0,
 				epoch: 0,
 			});
+			let delivered = false;
+			void receipt.then(() => {
+				delivered = true;
+			});
 			try {
 				await withTimeout(flushStarted.promise, 2_000, "Idle flush did not reach the compaction barrier");
 				await scheduler.yield();
-				expect(mock.calls).toHaveLength(0);
+				expect(requests).toHaveLength(0);
+				expect(delivered).toBe(false);
 			} finally {
-				release();
+				gate.resolve();
 				await compaction;
 			}
 			await withTimeout(receipt, 2_000, "Async result was not delivered after compaction");
@@ -159,17 +268,19 @@ describe.each([false, true])("AgentSession compaction cancellation source (exper
 					content: expect.stringContaining("JOB_DELIVERY_MARKER"),
 				}),
 			);
-			expect(mock.calls).toHaveLength(1);
-			const request = JSON.stringify(mock.calls[0]?.context);
-			expect(request).toContain("compacted");
-			expect(request).not.toContain("first turn");
-			expect(request).toContain("JOB_DELIVERY_MARKER");
+			expect(requests).toHaveLength(1);
+			expect(requests[0]).toContain("compacted");
+			expect(requests[0]).not.toContain("first turn");
+			expect(requests[0]).toContain("JOB_DELIVERY_MARKER");
 		});
 	}
 
 	it("resumes the interrupted turn when compaction rejects after the entry is appended", async () => {
-		// Post-append bookkeeping throws, but the entry is committed: the turn the abort cut must still resume.
-		const { session } = await createSession();
+		// The entry lands, then post-append bookkeeping in #commitCompactionEntry
+		// throws. The compaction is committed from the transcript's point of view,
+		// so the turn the abort cut must still resume; otherwise a manual /compact
+		// mid-turn leaves the agent idle exactly as before the fix.
+		session = await createSession("park");
 		cfgCompactionAutoContinue.override(session.settings, true);
 		session.agent.state.isStreaming = true;
 		vi.spyOn(session, "abort").mockImplementation(async () => {
@@ -178,40 +289,49 @@ describe.each([false, true])("AgentSession compaction cancellation source (exper
 		vi.spyOn(session.agent, "replaceMessages").mockImplementationOnce(() => {
 			throw new Error("post-append bookkeeping failed");
 		});
-		const agentPrompt = vi.spyOn(session.agent, "prompt").mockImplementation(async () => {});
+		type Dispatched = { role: string; synthetic?: boolean };
+		const prompted: Dispatched[][] = [];
+		vi.spyOn(session.agent, "prompt").mockImplementation(async message => {
+			prompted.push((Array.isArray(message) ? message : [message]) as Dispatched[]);
+		});
 
 		await expect(session.compact()).rejects.toThrow("post-append bookkeeping failed");
 		expect(session.sessionManager.getEntries().filter(entry => entry.type === "compaction")).toHaveLength(1);
 		await session.waitForIdle();
-		expect(agentPrompt).toHaveBeenCalledTimes(1);
-		expect([agentPrompt.mock.calls[0]?.[0]].flat()).toContainEqual(
-			expect.objectContaining({ role: "developer", synthetic: true }),
-		);
-	});
 
+		expect(prompted).toHaveLength(1);
+		expect(prompted[0]?.some(message => message.role === "developer" && message.synthetic === true)).toBe(true);
+	});
 	if (experimental) {
-		it.each(["branch", "disable"] as const)(
-			"rejects a rollover when %s changes during an awaited hook",
-			async mutation => {
-				const { session, started, release } = await createSession("gated");
+		for (const mutation of ["branch", "disable"] as const) {
+			it(`rejects a rollover when ${mutation} changes during an awaited hook`, async () => {
+				const started = Promise.withResolvers<void>();
+				const gate = Promise.withResolvers<void>();
+				session = await createSession("park", started.resolve, gate.promise);
 				const cancellation = cancellationFrom(session.compact());
-				await started;
-				if (mutation === "branch") session.sessionManager.branch(session.sessionManager.getBranch()[0]!.id);
-				else cfgCompactionExperimentalContextManagement.override(session.settings, false);
-				release();
+				await started.promise;
+				if (mutation === "branch") {
+					const first = session.sessionManager.getBranch()[0];
+					if (!first) throw new Error("Expected seeded history");
+					session.sessionManager.branch(first.id);
+				} else {
+					cfgCompactionExperimentalContextManagement.override(session.settings, false);
+				}
+				gate.resolve();
 				await cancellation;
 				expect(session.sessionManager.getEntries().filter(entry => entry.type === "compaction")).toHaveLength(0);
-			},
-		);
+			});
+		}
 
 		it("retains saved notes when disabling the experiment before legacy compaction", async () => {
-			const { session } = await createSession();
+			session = await createSession("park");
 			session.sessionManager.appendCustomEntry("experimental_context_notes", {
 				version: 1,
 				text: "Preserve the rollback decision.",
 			});
 			cfgCompactionExperimentalContextManagement.override(session.settings, false);
-			expect((await session.compact()).summary).toBe("compacted");
+			const result = await session.compact();
+			expect(result.summary).toBe("compacted");
 			expect(JSON.stringify(session.agent.state.messages)).toContain("Preserve the rollback decision.");
 		});
 	}

@@ -5,16 +5,15 @@
  * contract and the model-facing report.
  */
 import * as path from "node:path";
-import { type } from "@oh-my-pi/omptype";
-import type { AgentTool, AgentToolResult, AgentToolUpdateCallback } from "@oh-my-pi/pi-agent-core";
-import type { FindToolDetails } from "../details/find";
-import { ToolError } from "../tool-errors";
+import type { AgentTool, AgentToolContext, AgentToolResult, AgentToolUpdateCallback } from "@oh-my-pi/pi-agent-core";
+import type { FindAnyDetails, FindToolDetails } from "@oh-my-pi/pi-tui/tools/find";
+import { ToolError } from "@oh-my-pi/pi-tui/tools/tool-errors";
 import { formatBytes, formatDuration, formatNumber } from "@oh-my-pi/pi-utils";
 import { sessionResolveContext } from "../../internal-urls/context";
 import { InternalUrlFilesystem } from "../../internal-urls/url-filesystem";
 import {
+	hasNativeJudge,
 	type JudgeDeps,
-	judgeGateOpen,
 	journalJudgmentUsage,
 	nativeJudgeRejection,
 	resolveJudge,
@@ -34,21 +33,46 @@ import { searchApprovalCacheTargets } from "../search-approval-targets";
 import { cfgFindVerifyModel } from "../settings";
 import { toolResult } from "../tool-result";
 import { type CascadeResult, runCascade } from "./cascade";
+import { ContentSearch, type ContentSearchOptions } from "./content-search";
+import {
+	contentParams,
+	type FindToolInput,
+	findSchema,
+	inferFindMode,
+	nameParams,
+	resolveFindCall,
+	scopeWithGlob,
+} from "./modes";
+import { NameSearch } from "./name-search";
+import { escapeRegex } from "./lexical";
 import { rankedHeat } from "./passages";
 import { resolveSearchRoot } from "./tree";
 
-import { cfgFindEnabled, cfgFindHitThreshold, cfgFindTimeoutMs } from "../settings";
+import { cfgFindEnabled, cfgFindHitThreshold } from "../settings";
+import { grep, GrepOutputMode } from "@oh-my-pi/pi-natives";
 
-const findSchema = type({
-	query: "string",
-	grep_keywords: "string[]",
-	"path?": "string",
-});
-
-export type FindToolInput = typeof findSchema.infer;
+export { type FindToolInput, findSchema };
+export {
+	ContentSearch,
+	type ContentSearchOptions,
+	DEFAULT_FILE_LIMIT,
+	type GrepToolInput,
+	MULTI_FILE_PER_FILE_MATCHES,
+	SINGLE_FILE_MATCHES,
+} from "./content-search";
+export {
+	type GlobOperations,
+	type GlobOperationsOptions,
+	type GlobToolInput,
+	type GlobToolOptions,
+	NameSearch,
+} from "./name-search";
 
 /** Line ranges shown per hit in the model-facing text, strongest first. */
 const RANGES_SHOWN = 3;
+
+/** Wall-clock budget for one `find` call; a stalled judge ends it with the hits verified so far instead of blocking the turn. */
+export const FIND_TIMEOUT_MS = 20_000;
 
 /**
  * Resolve `find.enabled` for a session: `auto` enables `find` only when the
@@ -57,49 +81,84 @@ const RANGES_SHOWN = 3;
  * Gates tool creation and the `find` hints in sibling tool prompts.
  */
 export function isFindEnabled(session: ToolSession): boolean {
-	return judgeGateOpen(
-		cfgFindEnabled.get(session.settings),
-		session.settings,
-		session.modelRegistry,
-		session.getActiveModel?.(),
+	const mode = cfgFindEnabled.get(session.settings);
+	if (mode !== "auto") return mode === "on";
+	return (
+		session.modelRegistry !== undefined &&
+		hasNativeJudge(session.settings, session.modelRegistry, session.getActiveModel?.())
 	);
 }
 
-/**
- * Whether sibling tool descriptions (`grep`, `glob`, `bash`) point at `find`:
- * the prompt-frozen {@link ToolSession.findHintVisible} in a managed session,
- * else the live roster, else the setting.
- */
-export function findHintVisible(session: ToolSession): boolean {
-	return session.findHintVisible ?? session.isToolActive?.("find") ?? isFindEnabled(session);
+/** Construction-time overrides; the Cursor bridge builds a scoped `find` per frame to honor the frame's context width and match cap. */
+export interface FindToolOptions {
+	content?: ContentSearchOptions;
+	literalGrep?: typeof grep;
 }
-
-/** Semantic search tool: describe a behavior, get files and line ranges that implement it. */
-export class FindTool implements AgentTool<typeof findSchema, FindToolDetails> {
+/** Unified search: judged semantic search, exact content search and exact name matching behind one tool; {@link resolveFindCall} picks the engine. */
+export class FindTool implements AgentTool<typeof findSchema, FindAnyDetails> {
 	readonly name = "find";
-	readonly approval = searchPathTier;
-	/** `always-ask-cached` keys: the tree (or file) it searches, as `grep` reports one. */
+	readonly approval = (args: unknown) => {
+		const params = (args ?? {}) as FindToolInput;
+		return searchPathTier({ path: scopeWithGlob(params.path, params.glob) });
+	};
+	/** `always-ask-cached` keys: whatever the engine this call routes to would key. */
 	readonly approvalCacheTargets = (args: unknown): readonly string[] | undefined => {
-		const root = (args as { path?: string } | null | undefined)?.path;
-		return searchApprovalCacheTargets(root ? [root] : [], this.session.cwd, entry => entry);
+		const params = (args ?? {}) as FindToolInput;
+		const mode = inferFindMode(params);
+		if (mode === "content") return this.#content.approvalCacheTargets(contentParams(params));
+		if (mode === "names") return this.#names.approvalCacheTargets(nameParams(params));
+		return searchApprovalCacheTargets(params.path ? [params.path] : [], this.session.cwd, entry => entry);
 	};
 	readonly loadMode = "essential";
 	readonly label = "Find";
-	readonly summary = "Semantic grep: find files and line ranges by describing what they do";
+	readonly summary = "Search files: by description (judged), by regex over contents, or by name/glob";
 	readonly description = findDescription;
 	readonly parameters = findSchema;
 	readonly strict = true;
 
-	constructor(private readonly session: ToolSession) {}
+	readonly #content: ContentSearch;
+	readonly #names: NameSearch;
+	readonly literalGrep: typeof grep;
+
+	constructor(
+		private readonly session: ToolSession,
+		options?: FindToolOptions,
+	) {
+		this.#content = new ContentSearch(session, options?.content);
+		this.literalGrep = options?.literalGrep ?? grep;
+		this.#names = new NameSearch(session, { rootPathAlias: true });
+	}
 
 	async execute(
 		toolCallId: string,
 		params: FindToolInput,
 		signal?: AbortSignal,
-		onUpdate?: AgentToolUpdateCallback<FindToolDetails>,
+		onUpdate?: AgentToolUpdateCallback<FindAnyDetails>,
+		context?: AgentToolContext,
+	): Promise<AgentToolResult<FindAnyDetails>> {
+		const { mode, notes } = resolveFindCall(params);
+		let result: AgentToolResult<FindAnyDetails>;
+		if (mode === "content") {
+			const run = await this.#content.execute(toolCallId, contentParams(params), signal, undefined, context);
+			result = { ...run, details: run.details && { ...run.details, mode } };
+		} else if (mode === "names") {
+			const run = await this.#names.execute(toolCallId, nameParams(params), signal, undefined, context);
+			result = { ...run, details: run.details && { ...run.details, mode } };
+		} else {
+			result = await this.#executeSemantic(toolCallId, params, signal, onUpdate);
+		}
+		return notes.length === 0
+			? result
+			: { ...result, content: [...result.content, { type: "text", text: notes.join("\n") }] };
+	}
+
+	async #executeSemantic(
+		toolCallId: string,
+		params: FindToolInput,
+		signal?: AbortSignal,
+		onUpdate?: AgentToolUpdateCallback<FindAnyDetails>,
 	): Promise<AgentToolResult<FindToolDetails>> {
-		const query = params.query.trim();
-		if (query.length === 0) throw new ToolError("`query` must be a non-empty description");
+		const query = (params.query ?? "").trim();
 		const cwd = this.session.cwd;
 		const rawScopeInput = params.path === undefined ? "" : normalizePathLikeInput(params.path);
 		// Host paths stay native; internal URLs (`local://`, `omp://`, …) are
@@ -117,7 +176,11 @@ export class FindTool implements AgentTool<typeof findSchema, FindToolDetails> {
 		if (!registry) throw new ToolError("find has no model registry to resolve a judge from");
 		const sessionModel = this.session.getActiveModel?.();
 		const rejected = nativeJudgeRejection(this.session.settings, registry, sessionModel);
-		if (rejected) throw new ToolError(`find is disabled for this session: judge ${rejected}. Use grep.`);
+		if (rejected) {
+			throw new ToolError(
+				`find is disabled for this session: judge ${rejected}. \`query\` needs a judge model; use \`pattern\` (regex over contents) or \`glob\` (names), which need none.`,
+			);
+		}
 		const judgeDeps: JudgeDeps = {
 			settings: this.session.settings,
 			registry,
@@ -134,8 +197,7 @@ export class FindTool implements AgentTool<typeof findSchema, FindToolDetails> {
 		const verifyJudge = verifyModel ? resolveJudge({ ...judgeDeps, leadModel: verifyModel }) : undefined;
 		const experiment = this.session.spotlight;
 		const started = performance.now();
-		const timeoutMs = cfgFindTimeoutMs.get(this.session.settings);
-		const deadline = AbortSignal.timeout(timeoutMs);
+		const deadline = AbortSignal.timeout(FIND_TIMEOUT_MS);
 		// The phase the deadline interrupts, named when nothing was verified before it.
 		let phase = "lexical scan";
 		let result: CascadeResult | undefined;
@@ -144,7 +206,7 @@ export class FindTool implements AgentTool<typeof findSchema, FindToolDetails> {
 				root,
 				filesystem,
 				query,
-				extraKeywords: params.grep_keywords,
+				extraKeywords: params.grep_keywords ?? [],
 				judge,
 				verifyJudge,
 				spotlight: experiment ? { client: experiment.client, thinking: experiment.thinking } : undefined,
@@ -159,12 +221,44 @@ export class FindTool implements AgentTool<typeof findSchema, FindToolDetails> {
 				},
 			});
 		} catch (error) {
-			if (!deadline.aborted || signal?.aborted) throw error;
+			// A deadline or a stopped model step both end in a bounded literal search below.
+			if (!deadline.aborted && !signal?.aborted) throw error;
 		}
+		// No cascade result: the deadline fired before one existed, or the model step was stopped.
 		if (!result) {
-			throw new ToolError(
-				`find timed out after ${formatDuration(timeoutMs)} at "${phase}", before any file was judged. Narrow \`path\` to a smaller tree, or use grep.`,
-			);
+			const cause = signal?.aborted ? "find aborted" : `find timed out at "${phase}"`;
+			const fallbackKeywords = (params.grep_keywords ?? []).filter(keyword => keyword.length > 0);
+			if (fallbackKeywords.length === 0) {
+				return toolResult<FindToolDetails>()
+					.text(`${cause}; no grep_keywords supplied. Use find with pattern/glob for a literal search.`)
+					.done();
+			}
+			// A stopped model step must not cancel the bounded literal search.
+			const literal = await this.literalGrep({
+				pattern: fallbackKeywords.map(escapeRegex).join("|"),
+				path: root.path,
+				ignoreCase: true,
+				hidden: false,
+				gitignore: true,
+				mode: GrepOutputMode.Content,
+				maxCount: 200,
+				maxColumns: 160,
+				timeoutMs: 30_000,
+				filesystem: filesystem.shellFilesystem(),
+			});
+			const rows = literal.matches.map(match => {
+				const rel = formatPathRelativeToCwd(resolveSearchResultPath(root.path, match.path), cwd);
+				return `${rel}:${match.lineNumber}  ${match.line}`;
+			});
+			return toolResult<FindToolDetails>()
+				.text(
+					[
+						`${cause}; showing literal matches for: ${fallbackKeywords.join(", ")} (not semantically judged).`,
+						...(rows.length > 0 ? rows : ["No literal keyword hits."]),
+						...(literal.limitReached ? ["Literal keyword hits truncated at 200 matches."] : []),
+					].join("\n"),
+				)
+				.done();
 		}
 		const elapsedMs = performance.now() - started;
 		const { stats, threshold, keywords, coverage, ranking, timeout } = result;
@@ -213,33 +307,28 @@ export class FindTool implements AgentTool<typeof findSchema, FindToolDetails> {
 			coverage === "unavailable" ? nativeJudgeRejection(this.session.settings, registry, sessionModel) : undefined;
 		if (disabled) {
 			out.push(
-				`find is disabled for this session: judge ${disabled}. Nothing was judged for "${query}"${where}; use grep.`,
+				`find is disabled for this session: judge ${disabled}. Nothing was judged for "${query}"${where}; use \`pattern\` (regex over contents) instead, which needs no judge.`,
 			);
 		} else if (coverage === "unavailable") {
 			out.push(
-				`find unavailable for "${query}"${where}: all ${stats.requests} judge requests failed, nothing was judged. This is not evidence of absence; use grep.`,
+				`find unavailable for "${query}"${where}: all ${stats.requests} judge requests failed, nothing was judged. This is not evidence of absence; use \`pattern\` (exact regex, no judge) to search directly.`,
 			);
 		} else if (timeout?.passages === 0) {
 			out.push(
-				`find timed out after ${formatDuration(timeoutMs)} at "${phase}", before any passage was verified. This is not evidence of absence; narrow \`path\`, or use grep.`,
+				`find timed out after ${formatDuration(FIND_TIMEOUT_MS)} at "${phase}", before any passage was verified. This is not evidence of absence; narrow \`path\`, or use \`pattern\` (exact regex, no judge).`,
 			);
 		} else if (stats.listed === 0) {
 			out.push(
-				`no eligible files${where || " in the workspace"}: find skips gitignored, hidden, binary and credential files and build/vendor dirs (dist, build, out, target, node_modules, …). grep with \`gitignore: false\` searches them.`,
+				`no eligible files${where || " in the workspace"}: find skips gitignored, hidden, binary and credential files and build/vendor dirs (dist, build, out, target, node_modules, …). \`pattern\` or \`glob\` with \`gitignore: false\` searches them.`,
 			);
 		} else if (hits.length === 0) {
 			out.push(`no hits for "${query}"${where} (τ ${threshold.toFixed(2)})`);
-			if (stats.filesVerified < stats.listed) {
-				out.push(
-					`not exhaustive: passages were verified in ${stats.filesVerified} of ${stats.listed} eligible files; the others may still match. Narrow \`path\` or use grep.`,
-				);
-			}
 		} else {
 			out.push(`${hits.length} hit(s) for "${query}"${where} (τ ${threshold.toFixed(2)}), strongest first`);
 		}
 		if (timeout && timeout.passages > 0) {
 			out.push(
-				`partial: timed out after ${formatDuration(timeoutMs)} with ${timeout.verified} of ${timeout.passages} passages verified; unverified files may still match. Narrow \`path\` for a complete search.`,
+				`partial: timed out after ${formatDuration(FIND_TIMEOUT_MS)} with ${timeout.verified} of ${timeout.passages} passages verified; unverified files may still match. Narrow \`path\` for a complete search.`,
 			);
 		}
 		if (coverage === "partial" && stats.failed > 0) {
@@ -263,7 +352,7 @@ export class FindTool implements AgentTool<typeof findSchema, FindToolDetails> {
 		const unanswered = stats.unanswered > 0 ? ` · ${stats.unanswered} unanswered` : "";
 		out.push(
 			"",
-			`listed ${stats.listed} · scored ${stats.judged} filenames · read ${stats.filesRead} files (${formatBytes(stats.fileBytes)}) · verified ${stats.windowsJudged} passages · ${stats.requests} requests${unanswered} · ${formatNumber(stats.inputTokens)} tokens · $${stats.cost.toFixed(4)} · ${formatDuration(elapsedMs)} wall / ${formatDuration(stats.apiMs)} api`,
+			`listed ${stats.listed} · judged ${stats.judged} · read ${stats.filesRead} files (${formatBytes(stats.fileBytes)}) · ${stats.requests} requests${unanswered} · ${formatNumber(stats.inputTokens)} tokens · $${stats.cost.toFixed(4)} · ${formatDuration(elapsedMs)} wall / ${formatDuration(stats.apiMs)} api`,
 		);
 		if (stats.failures.length > 0) out.push("failures:", ...stats.failures.map(failure => `  ${failure}`));
 		const builder = toolResult(details).text(out.join("\n"));

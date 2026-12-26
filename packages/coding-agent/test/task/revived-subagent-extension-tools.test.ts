@@ -3,23 +3,72 @@
  * but its turns are agent-initiated (IRC wakes), which skip `before_agent_start`. A tool an extension
  * registers from that hook must still reach the revived session's first request.
  */
-import { expect, it, vi } from "bun:test";
+import { afterEach, beforeEach, expect, it, vi } from "bun:test";
+import * as fs from "node:fs/promises";
+import * as os from "node:os";
+import * as path from "node:path";
 import { type } from "@oh-my-pi/omptype";
-import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
+import { unregisterCustomApis } from "@oh-my-pi/pi-ai/api-registry";
+import { createMockModel, registerMockApi } from "@oh-my-pi/pi-ai/providers/mock";
+import { closeModelCache } from "@oh-my-pi/pi-catalog/model-cache";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { ExtensionFactory } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
 import { AgentLifecycleManager } from "@oh-my-pi/pi-coding-agent/registry/agent-lifecycle";
 import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
+import { AgentStorage } from "@oh-my-pi/pi-coding-agent/session/agent-storage";
+import { resetSessionStorageForTesting } from "@oh-my-pi/pi-coding-agent/session/session-storage-env";
 import { runSubprocess } from "@oh-my-pi/pi-coding-agent/task/executor";
 import { createPersistedSubagentReviverFactory } from "@oh-my-pi/pi-coding-agent/task/persisted-revive";
+import { __resetDirsFromEnvForTests, removeWithRetries, setAgentDir } from "@oh-my-pi/pi-utils";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 import { localSession } from "../helpers/local-session";
-import { quietWorkerSettings, useMockWorkspace } from "../helpers/Ucodingagen10";
 
 const AGENT_ID = "ReviveTools";
 const MOCK_API_SOURCE = "test/revived-subagent-extension-tools";
-const workspace = useMockWorkspace("@omp-revive-ext-tools-", MOCK_API_SOURCE);
+const ENV_KEYS = ["HOME", "PI_CODING_AGENT_DIR", "OMP_PROFILE", "PI_PROFILE", "SESSIONS_DB_URL"] as const;
+let savedEnv: Record<string, string | undefined> = {};
+let root: string;
+
+function restoreEnvValue(key: string, value: string | undefined): void {
+	if (value === undefined) {
+		delete process.env[key];
+		delete Bun.env[key];
+		return;
+	}
+	process.env[key] = value;
+	Bun.env[key] = value;
+}
+
+beforeEach(async () => {
+	savedEnv = Object.fromEntries(ENV_KEYS.map(key => [key, process.env[key]]));
+	restoreEnvValue("SESSIONS_DB_URL", undefined);
+	resetSessionStorageForTesting();
+	root = await fs.mkdtemp(path.join(os.tmpdir(), "omp-revive-ext-tools-"));
+	const home = path.join(root, "home");
+	await fs.mkdir(home, { recursive: true });
+	restoreEnvValue("HOME", home);
+	vi.spyOn(os, "homedir").mockReturnValue(home);
+	setAgentDir(path.join(home, ".omp", "agent"));
+	AgentRegistry.resetGlobalForTests();
+	AgentLifecycleManager.resetGlobalForTests();
+	registerMockApi(MOCK_API_SOURCE);
+});
+
+afterEach(async () => {
+	await AgentLifecycleManager.global().dispose();
+	AgentLifecycleManager.resetGlobalForTests();
+	AgentRegistry.resetGlobalForTests();
+	unregisterCustomApis(MOCK_API_SOURCE);
+	vi.restoreAllMocks();
+	for (const key of ENV_KEYS) restoreEnvValue(key, savedEnv[key]);
+	resetSessionStorageForTesting();
+	__resetDirsFromEnvForTests();
+	AgentStorage.close();
+	closeModelCache();
+	await removeWithRetries(root);
+});
 
 /** Holds the extension's tool discovery open while set, as a slow MCP server start would. */
 let discoveryGate: (() => Promise<void>) | undefined;
@@ -83,8 +132,10 @@ interface RecordedRequest {
 /** Runs `AGENT_ID` to a finished keep-alive state with `registersAtFirstTurn` loaded, then parks it. */
 async function spawnAndPark() {
 	turnStartReasons.length = 0;
-	const cwd = workspace.join("home", "work");
-	const artifactsDir = workspace.join("artifacts");
+	const cwd = path.join(root, "home", "work");
+	const artifactsDir = path.join(root, "artifacts");
+	await fs.mkdir(cwd, { recursive: true });
+	await fs.mkdir(artifactsDir, { recursive: true });
 
 	const authStorage = createInMemoryAuthStorage();
 	authStorage.keys.setRuntime("mock", "test-key");
@@ -109,9 +160,15 @@ async function spawnAndPark() {
 	});
 	const catalogAvailable = modelRegistry.getAvailable.bind(modelRegistry);
 	vi.spyOn(modelRegistry, "getAvailable").mockImplementation(kind => [mock, ...catalogAvailable(kind)]);
-	const settings = quietWorkerSettings({
+	const settings = Settings.isolated({
+		// No TTL timer: the test parks explicitly through the same path the timer takes.
+		"task.agentIdleTtlMs": 0,
 		"async.enabled": false,
+		"compaction.enabled": false,
+		"retry.enabled": false,
 		"todo.enabled": false,
+		"todo.reminders": false,
+		"advisor.enabled": false,
 		modelRoles: { default: "mock/mock-model" },
 	});
 	const preparedExtensions = [
@@ -158,7 +215,7 @@ async function spawnAndPark() {
 				settings,
 				enableLsp: false,
 			})(ref);
-			if (typeof reviver !== "function") throw new Error("Expected a persisted reviver");
+			if (!reviver) throw new Error("Expected a persisted reviver");
 			return localSession(await reviver(ref));
 		},
 		/** Wakes `session` with an IRC message, as a peer would, and returns the wake's first request. */

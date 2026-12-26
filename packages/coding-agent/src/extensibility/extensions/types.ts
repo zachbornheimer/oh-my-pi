@@ -109,11 +109,10 @@ import type { CompactMode } from "../../session/compact-modes";
 import type { SessionGoalsProvider } from "../../session/host-events";
 import type { CustomMessagePayload } from "../../session/messages";
 import type { ReadonlySessionManager, SessionManager } from "../../session/session-manager";
-import type { BashToolInput, GlobToolInput, GrepToolInput, ReadToolInput, WriteToolInput } from "../../tools";
-import type { GlobToolDetails } from "../../tools/details/glob";
-import type { GrepToolDetails } from "../../tools/details/grep";
-import type { ReadToolDetails } from "../../tools/details/read";
-import type { TodoOperation, TodoPhase } from "../../tools/details/todo";
+import type { ExtensionShakeOptions, ShakeMode, ShakeOptions, ShakeResult } from "../../session/shake-types";
+import type { BashToolInput, FindToolInput, ReadToolInput, WriteToolInput } from "../../tools";
+import type { FindAnyDetails } from "@oh-my-pi/pi-tui/tools/find";
+import type { ReadToolDetails } from "@oh-my-pi/pi-tui/tools/read";
 import type { ApprovalMode } from "../../tools/approval";
 import type { BashToolDetails } from "../../tools/details/bash";
 import type { FileDeleteFallbackHandler, FileWriteFallbackHandler } from "../../tools/file-write-fallback";
@@ -168,6 +167,7 @@ export type { KeybindingsManager } from "../../config/keybindings/keybindings";
 export type { AppKeybinding, Keybinding } from "../../config/keybindings/app-keybindings";
 export type { ExecOptions, ExecResult } from "../../exec/exec";
 export type { AgentToolResult, AgentToolUpdateCallback };
+export type { ExtensionShakeOptions, ShakeMode, ShakeOptions, ShakeResult };
 
 // ============================================================================
 // UI Context
@@ -856,6 +856,9 @@ export interface ExtensionContext {
 	cancelAsyncJob(id: string): boolean;
 	/** Compact the session context (interactive mode shows UI). */
 	compact(instructionsOrOptions?: string | CompactOptions): Promise<void>;
+	/** Await artifact-backed elision. Safe in retry_fallback_applied, before the next request. */
+	shake(options?: ShakeOptions): Promise<ShakeResult>;
+	shake(mode: ShakeMode, options?: ShakeOptions): Promise<ShakeResult>;
 	/** Whether UI is available (false in print/RPC mode) */
 	hasUI: boolean;
 	/** Current working directory */
@@ -876,6 +879,16 @@ export interface ExtensionContext {
 	abort(): void;
 	/** Whether there are queued messages waiting */
 	hasPendingMessages(): boolean;
+	/**
+	 * Whether a background job this session owns is still running, or a finished job's result has not been
+	 * delivered yet. Exiting the process cancels those jobs, so an extension that exits on idle must keep
+	 * the process while this is true. A host that cannot say reports true.
+	 */
+	hasBackgroundWork(): boolean;
+	/** The sole pending, broker-owned foreground call, safe to detach on shutdown. */
+	getParkableTool?(): { toolCallId: string; idleSec: number } | undefined;
+	/** Detach that call without cancelling it. Call shutdown() immediately afterward. */
+	parkTool?(toolCallId: string): boolean;
 	/** Gracefully shutdown and exit. */
 	shutdown(): void;
 	/**
@@ -1192,6 +1205,10 @@ export interface ToolInfo {
 	 *  extension tell a read-only MCP call from one that changes things (e.g.
 	 *  to allow only read-only tools in a restricted turn). */
 	mcpReadOnlyHint?: boolean;
+	/** Tool load mode: `essential` tools are always active, `discoverable` ones load on demand. */
+	loadMode?: "essential" | "discoverable";
+	/** True when the tool is hidden from the default inventory. */
+	hidden?: boolean;
 }
 
 // ============================================================================
@@ -1408,6 +1425,28 @@ export interface CredentialDisabledEvent {
 	orgName?: string;
 }
 
+/**
+ * Fired after any extension handler settles, with how long it ran and how it ended. Observers use it to log
+ * hook latency and to react when a handler hits the runner's time limit (`outcome: "timeout"`). Delivered
+ * fire-and-forget after the handled event, so a slow observer never delays the agent. Not fired for this
+ * event's own handlers (no recursion) or for the per-delta streaming events (`message_update`,
+ * `tool_execution_update`), and not for handlers that were aborted.
+ */
+export interface ExtensionHandlerSettledEvent {
+	type: "extension_handler_settled";
+	/** Path of the extension that owns the handler. */
+	extensionPath: string;
+	/** Type of the event the handler was running for (e.g. `session_stop`, `input`). */
+	handledEvent: string;
+	/** Wall-clock milliseconds from handler start until it returned, threw, or the limit expired. */
+	durationMs: number;
+	outcome: "ok" | "error" | "timeout";
+	/** The limit applied to this handler. */
+	timeoutMs: number;
+	/** Error text for `error` and `timeout`, identical to what the extension-error surface shows. */
+	error?: string;
+}
+
 // ============================================================================
 // MCP Events
 // ============================================================================
@@ -1485,12 +1524,12 @@ export interface UserPythonEvent {
 // Input Events
 // ============================================================================
 
-/** Fired when the user submits input (interactive mode only). */
+/** Fired when the user submits input (interactive mode, RPC, and CLI-authored print-mode messages). */
 export interface InputEvent {
 	type: "input";
 	text: string;
 	images?: ImageContent[];
-	source: "interactive" | "rpc" | "extension";
+	source: "interactive" | "rpc" | "extension" | "cli";
 }
 
 // ============================================================================
@@ -1659,14 +1698,9 @@ export interface WriteToolCallEvent extends ToolCallEventBase {
 	input: WriteToolInput;
 }
 
-export interface GrepToolCallEvent extends ToolCallEventBase {
-	toolName: "grep";
-	input: GrepToolInput;
-}
-
-export interface GlobToolCallEvent extends ToolCallEventBase {
-	toolName: "glob";
-	input: GlobToolInput;
+export interface FindToolCallEvent extends ToolCallEventBase {
+	toolName: "find";
+	input: FindToolInput;
 }
 
 export interface CustomToolCallEvent extends ToolCallEventBase {
@@ -1680,8 +1714,7 @@ export type ToolCallEvent =
 	| ReadToolCallEvent
 	| EditToolCallEvent
 	| WriteToolCallEvent
-	| GrepToolCallEvent
-	| GlobToolCallEvent
+	| FindToolCallEvent
 	| CustomToolCallEvent;
 
 interface ToolResultEventBase extends ToolEventIdentity {
@@ -1711,14 +1744,9 @@ export interface WriteToolResultEvent extends ToolResultEventBase {
 	details: undefined;
 }
 
-export interface GrepToolResultEvent extends ToolResultEventBase {
-	toolName: "grep";
-	details: GrepToolDetails | undefined;
-}
-
-export interface GlobToolResultEvent extends ToolResultEventBase {
-	toolName: "glob";
-	details: GlobToolDetails | undefined;
+export interface FindToolResultEvent extends ToolResultEventBase {
+	toolName: "find";
+	details: FindAnyDetails | undefined;
 }
 
 export interface CustomToolResultEvent extends ToolResultEventBase {
@@ -1732,8 +1760,7 @@ export type ToolResultEvent =
 	| ReadToolResultEvent
 	| EditToolResultEvent
 	| WriteToolResultEvent
-	| GrepToolResultEvent
-	| GlobToolResultEvent
+	| FindToolResultEvent
 	| CustomToolResultEvent;
 
 /**
@@ -1760,8 +1787,7 @@ export function isToolCallEventType(toolName: "bash", event: ToolCallEvent): eve
 export function isToolCallEventType(toolName: "read", event: ToolCallEvent): event is ReadToolCallEvent;
 export function isToolCallEventType(toolName: "edit", event: ToolCallEvent): event is EditToolCallEvent;
 export function isToolCallEventType(toolName: "write", event: ToolCallEvent): event is WriteToolCallEvent;
-export function isToolCallEventType(toolName: "grep", event: ToolCallEvent): event is GrepToolCallEvent;
-export function isToolCallEventType(toolName: "glob", event: ToolCallEvent): event is GlobToolCallEvent;
+export function isToolCallEventType(toolName: "find", event: ToolCallEvent): event is FindToolCallEvent;
 export function isToolCallEventType<TName extends string, TInput extends Record<string, unknown>>(
 	toolName: TName,
 	event: ToolCallEvent,
@@ -1802,6 +1828,7 @@ export type ExtensionEvent =
 	| TodoReminderEvent
 	| GoalUpdatedEvent
 	| CredentialDisabledEvent
+	| ExtensionHandlerSettledEvent
 	| McpNotificationEvent
 	| LinkActivateEvent
 	| UserBashEvent
@@ -1851,6 +1878,11 @@ export interface InputEventResult {
 	text?: string;
 	/** Replace any pending images */
 	images?: ImageContent[];
+	/**
+	 * Set when `text` stands in for a `/force <tool>` the model cannot hard-force. Print mode fails
+	 * the run unless the model called this tool during the turn.
+	 */
+	forcedTool?: string;
 }
 
 /** Result from user_bash event handler */
@@ -1906,8 +1938,12 @@ export type {
 // `getArgumentCompletions` and bind handlers to ExtensionCommandContext.
 export interface RegisteredCommand {
 	name: string;
-	/** Path of the extension that registered the command. */
-	extensionPath: string;
+	/**
+	 * The extension file that registered the command. A failure in its handler is
+	 * reported against this path, so the same reload that replaces the extension
+	 * retracts the error line it left behind.
+	 */
+	extensionPath?: string;
 	description?: string;
 	getArgumentCompletions?: (argumentPrefix: string) => AutocompleteItem[] | null;
 	handler: (args: string, ctx: ExtensionCommandContext) => Promise<void>;
@@ -2090,6 +2126,7 @@ export interface ExtensionAPI {
 	on(event: "todo_reminder", handler: ExtensionHandler<TodoReminderEvent>): void;
 	on(event: "goal_updated", handler: ExtensionHandler<GoalUpdatedEvent>): void;
 	on(event: "credential_disabled", handler: ExtensionHandler<CredentialDisabledEvent>): void;
+	on(event: "extension_handler_settled", handler: ExtensionHandler<ExtensionHandlerSettledEvent>): void;
 	on(event: "input", handler: ExtensionHandler<InputEvent, InputEventResult>): void;
 	on(event: "tool_approval_requested", handler: ExtensionHandler<ToolApprovalRequestedEvent>): void;
 	on(event: "tool_approval_resolved", handler: ExtensionHandler<ToolApprovalResolvedEvent>): void;
@@ -2649,6 +2686,8 @@ export interface ExtensionContextActions {
 	isIdle: () => boolean;
 	abort: () => void;
 	hasPendingMessages: () => boolean;
+	/** Omit when the host cannot tell; the context then reports background work as present. */
+	hasBackgroundWork?: () => boolean;
 	shutdown: () => void;
 	/** Schedule an in-place relaunch. Omitted by hosts that cannot restart in place. */
 	restart?: () => void;
@@ -2664,6 +2703,7 @@ export interface ExtensionContextActions {
 	keybindings?: KeybindingsManager;
 	getContextUsage: () => ContextUsage | undefined;
 	compact: (instructionsOrOptions?: string | CompactOptions) => Promise<void>;
+	shake: (modeOrOptions?: ShakeMode | ShakeOptions, options?: ShakeOptions) => Promise<ShakeResult>;
 	getSystemPrompt: () => string[];
 	runEphemeralTurn?: (options: EphemeralTurnOptions) => Promise<EphemeralTurnResult>;
 	startLive?: (options: ExtensionLiveStartOptions) => Promise<ExtensionLiveSession>;
@@ -2717,6 +2757,8 @@ export interface Extension {
 	shortcuts: Map<KeyId, ExtensionShortcut>;
 	/** Set once the extension calls `registerProvider`; providers feed startup model resolution. */
 	registersProviders?: boolean;
+	/** Unsubscribes everything this extension listened to on the shared event bus (`pi.events.on`). */
+	disposeEventSubscriptions?: () => void;
 }
 
 /**

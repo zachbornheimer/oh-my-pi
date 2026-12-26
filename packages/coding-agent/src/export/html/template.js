@@ -456,6 +456,13 @@
           case 'grep':
             return `[grep: /${args.pattern || ''}/ in ${shortenPath(String((args.paths || [args.path || '.']).join(', ')))}]`;
           case 'find':
+            if (args.pattern !== undefined) {
+              return `[grep: /${args.pattern}/ in ${shortenPath(String((args.paths || [args.path || '.']).join(', ')))}]`;
+            }
+            if (args.query !== undefined) {
+              return `[find: ${String(args.query).slice(0, 50)}]`;
+            }
+            return `[glob: ${shortenPath(String(args.paths || args.glob || args.path || '.'))}]`;
           case 'glob':
             return `[glob: ${shortenPath(String((args.paths || [args.pattern || '.']).join(', ')))}]`;
           case 'ls':

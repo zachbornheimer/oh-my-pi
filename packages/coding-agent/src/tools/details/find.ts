@@ -1,3 +1,5 @@
+import type { GlobToolDetails } from "./glob";
+import type { GrepToolDetails } from "./grep";
 import type { OutputMeta } from "../output-meta-format";
 
 /** A verified line range with its yes-probability and a one-line preview. */
@@ -92,5 +94,12 @@ export interface FindToolDetails {
 	cwd: string;
 	/** Display form of the searched directory or file when narrower than cwd. */
 	scopePath?: string;
+	scopePath?: string;
 	meta?: OutputMeta;
 }
+
+/** Details of a unified `find` call, tagged by the mode that produced them. */
+export type FindAnyDetails =
+	| FindToolDetails
+	| (GrepToolDetails & { mode: "content" })
+	| (GlobToolDetails & { mode: "names" });

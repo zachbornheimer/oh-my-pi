@@ -16,6 +16,7 @@ import type { AgentSession } from "../session/agent-session";
 import type { AiuTotals } from "../session/aiu-billing";
 import type { AuthStorage } from "../session/auth-storage";
 import { SessionManager } from "../session/session-manager";
+import { resolveSessionStorage } from "../session/session-storage-env";
 import { createSecurityAuthResolver, selectSecurityAuth } from "./auth";
 import type {
 	SecurityCoverage,
@@ -45,7 +46,7 @@ import { cfgRetryFallbackChains, cfgRetryModelFallback, cfgRetryUsageAwareFallba
 import { cfgSecurityEnabled } from "../tools/settings";
 import { cfgTaskAgentModelOverrides, cfgTaskAgentPrewalk } from "../task/settings";
 
-const SECURITY_SESSION_TOOLS = ["read", "grep", "glob", "lsp", "ast_grep", "task", "security_publish"];
+const SECURITY_SESSION_TOOLS = ["read", "find", "lsp", "ast_grep", "task", "security_publish"];
 const SECURITY_WORKFLOW_FINGERPRINT = createSecurityWorkflowFingerprint([
 	securityCoordinatorPrompt,
 	securityRequestPrompt,
@@ -603,7 +604,11 @@ export class SecurityCoordinator {
 				throw new Error(`Security scan model is unavailable: ${plan.model.provider}/${plan.model.modelId}`);
 			const sessionsDirectory = path.join(store.projectDirectory, "sessions");
 			await fs.mkdir(sessionsDirectory, { recursive: true, mode: 0o700 });
-			const sessionManager = SessionManager.create(executionTarget.cwd, sessionsDirectory);
+			const sessionManager = SessionManager.create(
+				executionTarget.cwd,
+				sessionsDirectory,
+				await resolveSessionStorage(),
+			);
 			const publicationTool = createSecurityPublicationTool({
 				plan,
 				scanId: record.snapshot.scanId,

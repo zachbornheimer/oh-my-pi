@@ -38,8 +38,8 @@ import pragmaticPersonality from "./prompts/system/personalities/pragmatic.md" w
 import projectPromptTemplate from "./prompts/system/project-prompt.md" with { type: "text" };
 import systemPromptTemplate from "./prompts/system/system-prompt.md" with { type: "text" };
 import userAppendPromptTemplate from "./prompts/system/user-append.md" with { type: "text" };
-import type { SystemPromptSource, SystemPromptSources } from "./session/context-usage";
-import type { ActiveRepoContext } from "./modes/view-model/status-line/host";
+import type { SystemPromptSource, SystemPromptSources } from "@oh-my-pi/pi-tui/status-line/context-usage";
+import type { ActiveRepoContext } from "@oh-my-pi/pi-tui/status-line/host";
 import { resolveActiveRepoContext } from "./utils/active-repo-context";
 import { normalizePromptPath } from "./utils/prompt-path";
 import { quotePosixArgument } from "./utils/shell-quote";
@@ -351,9 +351,9 @@ export interface LoadContextFilesOptions {
  *
  * @internal Exported for testing.
  */
-export function dedupeContainedContextFiles(
-	contextFiles: Array<{ path: string; content: string; depth?: number }>,
-): Array<{ path: string; content: string; depth?: number }> {
+export function dedupeContainedContextFiles<T extends { path: string; content: string; depth?: number }>(
+	contextFiles: T[],
+): T[] {
 	// Sort by depth descending: higher depth (farther from cwd, less
 	// authoritative) first, lower depth (closer to cwd, more authoritative)
 	// last. Stable sort preserves caller order among equal-depth files.
@@ -377,14 +377,26 @@ export function withoutAgentsMd<T extends { path: string }>(files: T[]): T[] {
 	return files.filter(file => path.basename(file.path).toLowerCase() !== "agents.md");
 }
 
+/** `governs` scope of a user-level (or level-unknown) context file: its rules bind every task. */
+export const CONTEXT_FILE_GOVERNS_ALL_WORK = "all work";
+
+/**
+ * The work a context file binds, rendered as its `governs` scope: a project
+ * file governs work inside the directory tree containing it, while a user-level
+ * file (and a pre-provided file with no level) governs all work.
+ */
+export function contextFileGoverns(file: { path: string; level?: "user" | "project" }): string {
+	return file.level === "project" ? path.dirname(file.path) : CONTEXT_FILE_GOVERNS_ALL_WORK;
+}
+
 /**
  * Load all project context files using the capability API.
- * Returns {path, content, depth} entries for all discovered context files.
+ * Returns {path, content, depth, level} entries for all discovered context files.
  * Files are sorted by depth (descending) so files closer to cwd appear last/more prominent.
  */
 export async function loadProjectContextFiles(
 	options: LoadContextFilesOptions = {},
-): Promise<Array<{ path: string; content: string; depth?: number }>> {
+): Promise<Array<{ path: string; content: string; depth?: number; level?: "user" | "project" }>> {
 	const resolvedCwd = options.cwd ?? getProjectDir();
 
 	const result = await loadCapability(contextFileCapability.id, {
@@ -403,6 +415,7 @@ export async function loadProjectContextFiles(
 				path: contextFile.path,
 				content: await expandAtImports(contextFile.content, contextFile.path),
 				depth: contextFile.depth,
+				level: contextFile.level,
 			};
 		}),
 	);
@@ -528,7 +541,7 @@ export interface BuildSystemPromptOptions {
 	customPrompt?: string;
 	/** Already-loaded custom system prompt text; bypasses path resolution. */
 	resolvedCustomPrompt?: string;
-	/** Raw template rendered with the default prompt's live context. */
+	/** Raw Handlebars template rendered with the default prompt's live context. */
 	systemPromptTemplate?: string;
 	/**
 	 * Compiled `systemPromptTemplates` setting, matched against `model`. The selected file replaces
@@ -559,8 +572,8 @@ export interface BuildSystemPromptOptions {
 	cwd?: string;
 	/** Additional workspace directories beyond cwd (multi-root), absolute. Injected into the project prompt. */
 	additionalWorkspaceRoots?: string[];
-	/** Pre-loaded context files (skips discovery if provided). */
-	contextFiles?: Array<{ path: string; content: string; depth?: number }>;
+	/** Pre-loaded context files (skips discovery if provided). `level` keeps each file's binding scope. */
+	contextFiles?: Array<{ path: string; content: string; depth?: number; level?: "user" | "project" }>;
 	/** Load no context files beyond `contextFiles`: none for additional workspace roots, no nested AGENTS.md list. */
 	noContextFiles?: boolean;
 	/** Drop every context file named `AGENTS.md`, including ones discovered for additional workspace roots. */
@@ -665,6 +678,9 @@ export interface BuildSystemPromptResult {
 	toolCommandCatalogNames?: readonly string[];
 }
 
+/** Static wrapper; compiled (not rendered) so user-authored Markdown passes through byte-for-byte. */
+const renderUserAppend = prompt.compile(userAppendPromptTemplate.trimEnd());
+
 type SourceIdentity = Pick<SystemPromptSource, "id" | "kind" | "label" | "path">;
 
 /** Drops the leading whitespace `String.trim` removes, shifting ranges with it. */
@@ -705,12 +721,14 @@ function trackedSources(
  * section so it is not misclassified as MCP server-controlled instructions.
  */
 export function composeAppendPrompt(appendParts: readonly string[], appendSystemPrompt?: string): string | undefined {
-	if (!appendSystemPrompt?.trim()) return appendParts.join("\n\n") || undefined;
-	if (!appendParts.length) return appendSystemPrompt;
-	const document = prompt.doc(userAppendPromptTemplate, { userAppend: appendSystemPrompt });
-	const generated = document.block("generated");
-	for (const part of appendParts) generated.append(part);
-	return document.render();
+	const generated = appendParts.length > 0 ? appendParts.join("\n\n") : undefined;
+	if (!appendSystemPrompt || appendSystemPrompt.trim().length === 0) {
+		return generated;
+	}
+	if (!generated) {
+		return appendSystemPrompt;
+	}
+	return renderUserAppend({ generatedAppend: generated, userAppend: appendSystemPrompt });
 }
 
 /** Build the system prompt with tools, guidelines, and context */
@@ -774,7 +792,6 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 	const inlineToolDescriptors = providedInlineToolDescriptors ?? false;
 	const resolvedCwd = cwd ?? getProjectDir();
 	let resolvedSystemPromptTemplate = options.systemPromptTemplate;
-	let templateFile: string | undefined;
 	let resolvedCustomPromptInput = providedResolvedCustomPrompt;
 	const hasExplicitCustomPrompt = customPrompt !== undefined || providedResolvedCustomPrompt !== undefined;
 	if (resolvedSystemPromptTemplate !== undefined && hasExplicitCustomPrompt) {
@@ -784,7 +801,6 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 		const override = await discoverSystemPromptOverride(resolvedCwd);
 		if (override?.kind === "template" && override.content !== undefined) {
 			resolvedSystemPromptTemplate = override.content;
-			templateFile = override.path;
 		} else if (override?.content !== undefined) {
 			resolvedCustomPromptInput = override.content;
 		}
@@ -806,7 +822,7 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 			? matchModelPattern(options.modelSystemPromptTemplates ?? [], model)
 			: undefined;
 	if (modelTemplatePath !== undefined) {
-		templateFile = expandTilde(modelTemplatePath);
+		const templateFile = expandTilde(modelTemplatePath);
 		try {
 			const content = await Bun.file(templateFile).text();
 			if (content.trim()) resolvedSystemPromptTemplate = content;
@@ -1014,7 +1030,7 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 	const toolListMode = !inlineToolDescriptors && nativeTools;
 	// Build tool descriptions for system prompt rendering.
 	const toolPromptNames = new Map<string, string>(toolNames.map(name => [name, tools?.get(name)?.wireName ?? name]));
-	// Mounted tool commands count as present for prompt gates ({% if "lsp" in tools %})
+	// Mounted tool commands count as present for prompt gates ({{#has tools "lsp"}})
 	// and are referred to by their bare name, which is also the command to run.
 	// The Tool Inventory list stays limited to tools with a top-level definition.
 	for (const mounted of mountedCommands) {
@@ -1085,12 +1101,13 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 	];
 	const injectedAlwaysApplyRules = dedupeAlwaysApplyRules(alwaysApplyRules, promptSources);
 
-	// A fence a file leaves open is closed at its end, so it never leaves the rest of the prompt unformatted.
+	// Each context file rendered with the work it governs, and any fence left open is closed at its end.
 	const promptContextFiles = contextFiles.map(file => ({
 		...file,
-		content: prompt.format(prompt.closeCodeFence(file.content)),
+		content: prompt.closeCodeFence(file.content),
+		governs: file.level === undefined ? undefined : contextFileGoverns(file),
 	}));
-	// Each `{% for %}` iteration over a context file or skill records where that source landed.
+	// Each `{{#each}}` iteration over a context file or skill records where that source landed.
 	const sourceItems = [...promptContextFiles, ...filteredSkills];
 	const sourceIdentities: SourceIdentity[] = [
 		...promptContextFiles.map((file, index) => ({
@@ -1164,18 +1181,13 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 	};
 	let rendered: prompt.TrackedRender;
 	try {
-		// A user-authored template renders missing values as nothing; bundled ones are strict.
-		rendered = prompt.renderTracked(selectedTemplate, data, sourceItems, {
-			lenient: !resolvedCustomPrompt && resolvedSystemPromptTemplate !== undefined,
-			name: templateFile,
-		});
+		rendered = prompt.renderTracked(selectedTemplate, data, sourceItems);
 	} catch (error) {
 		if (resolvedSystemPromptTemplate === undefined) throw error;
 		if (options.systemPromptTemplate !== undefined) {
 			throw new Error(`Invalid system prompt template: ${String(error)}`, { cause: error });
 		}
 		logger.warn("Ignoring invalid system prompt template file; using the bundled prompt", {
-			path: templateFile,
 			error: String(error),
 		});
 		resolvedSystemPromptTemplate = undefined;
@@ -1192,9 +1204,9 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 	// `<project-context>` block after every static block, so sessions in
 	// different directories share the static prefix and the Anthropic head
 	// cache breakpoint lands right before this block.
-	const project = prompt.doc(projectPromptTemplate, { ...data, activeRepoContext: activeRepoContextPrompt });
-	if (resolvedAppendPrompt) project.block("append").append(resolvedAppendPrompt);
-	const projectPrompt = trimTracked(prompt.renderDocumentTracked(project, sourceItems));
+	const projectPrompt = trimTracked(
+		prompt.renderTracked(projectPromptTemplate, { ...data, activeRepoContext: activeRepoContextPrompt }, sourceItems),
+	);
 	if (projectPrompt.text) {
 		sources.push(...trackedSources(projectPrompt, systemPrompt.length, sourceIdentities));
 		systemPrompt.push(projectPrompt.text);

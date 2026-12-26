@@ -48,6 +48,12 @@ import {
 	cfgTodoRemindersMax,
 	cfgDevAutoqa,
 	cfgDevAutoqaConsent,
+	cfgFindEnabled,
+	cfgGrepContextAfter,
+	cfgGrepContextBefore,
+	cfgTodoEager,
+	cfgComputerEnabled,
+	cfgImagesQuestionTimeoutMs,
 } from "@oh-my-pi/pi-coding-agent/tools/settings";
 import {
 	cfgTaskMaxConcurrency,
@@ -1350,19 +1356,431 @@ describe("Settings", () => {
 	});
 
 	describe("migrations", () => {
-		// Rest parameters keep the arity at 0 so short rows are not mistaken for a `done` callback.
-		it.each(migrationCases)("migrates legacy config %j", async (...row) => {
-			const [config, expected, saved, unconfigured = []] = row;
-			if (typeof config === "string") await Bun.write(getConfigPath(), config);
-			else await writeSettings(config);
+		it("preserves current ask timeout seconds in overrides and persisted config", async () => {
+			expect(cfgAskTimeout.get(Settings.isolated({ "ask.timeout": 2000 }))).toBe(2000);
 
-			const settings = await init();
+			await writeSettings({ ask: { timeout: 2000 } });
+			const loaded = await Settings.init({ cwd: projectDir, agentDir });
 
-			for (const id in expected) expect(lookup(id)?.get(settings)).toEqual(expected[id]);
-			for (const id of unconfigured) expect(lookup(id)?.isConfigured(settings)).toBe(false);
-			if (saved) {
-				const onDisk = await saveTouched(settings);
-				for (const key in saved) expect(onDisk[key]).toEqual(saved[key]);
+			expect(cfgAskTimeout.get(loaded)).toBe(2000);
+		});
+
+		it("moves the legacy image question timeout and removes its tool settings", async () => {
+			await writeSettings({ inspect_image: { mode: "on", timeoutMs: 42 } });
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgImagesQuestionTimeoutMs.get(settings)).toBe(42);
+			cfgDisplayShowTokenUsage.set(settings, true);
+			await settings.flush();
+			expect((await readSettings()).inspect_image).toBeUndefined();
+		});
+
+		it("migrates nested task isolation mode none to disabled", async () => {
+			await writeSettings({ task: { isolation: { mode: "none" } } });
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgTaskIsolationEnabled.get(settings)).toBe(false);
+			expect(cfgIsolationBackend.get(settings)).toBe("auto");
+			cfgDisplayShowTokenUsage.set(settings, true);
+			await settings.flush();
+			const saved = await readSettings();
+			expect((saved.task as Record<string, Record<string, unknown>>).isolation).toEqual({ enabled: false });
+		});
+
+		it("migrates flat task isolation mode to enabled with its backend", async () => {
+			await writeSettings({ [["task", "isolation", "mode"].join(".")]: "reflink" });
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgTaskIsolationEnabled.get(settings)).toBe(true);
+			expect(cfgIsolationBackend.get(settings)).toBe("reflink");
+		});
+
+		it("renames legacy isolation backends during mode migration", async () => {
+			await writeSettings({ task: { isolation: { mode: "worktree" } }, isolation: { backend: "fuse-overlay" } });
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgTaskIsolationEnabled.get(settings)).toBe(true);
+			expect(cfgIsolationBackend.get(settings)).toBe("overlayfs");
+		});
+
+		it("keeps explicit task isolation enabled over a legacy mode", async () => {
+			await writeSettings({ task: { isolation: { enabled: false, mode: "reflink" } } });
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgTaskIsolationEnabled.get(settings)).toBe(false);
+			expect(cfgIsolationBackend.get(settings)).toBe("reflink");
+		});
+
+		it("consolidates legacy Exa suite toggles onto exa.enabled", async () => {
+			await writeSettings({
+				exa: {
+					enabled: true,
+					enableSearch: false,
+					enableResearcher: true,
+					enableWebsets: true,
+				},
+			});
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgExaEnabled.get(settings)).toBe(false);
+			cfgDisplayShowTokenUsage.set(settings, true);
+			await settings.flush();
+			expect((await readSettings()).exa).toEqual({ enabled: false });
+		});
+
+		it("migrates quoted dotted Exa toggles and removes obsolete suite settings", async () => {
+			await Bun.write(
+				getConfigPath(),
+				`"exa.enabled": true\n"exa.enableSearch": false\n"exa.enableResearcher": true\n"exa.enableWebsets": true\n`,
+			);
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgExaEnabled.get(settings)).toBe(false);
+			cfgDisplayShowTokenUsage.set(settings, true);
+			await settings.flush();
+			expect((await readSettings()).exa).toEqual({ enabled: false });
+		});
+
+		it("removes the legacy Exa block when it contains only retired suite toggles", async () => {
+			await writeSettings({ exa: { enableResearcher: true, enableWebsets: true } });
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgExaEnabled.get(settings)).toBe(true);
+			cfgDisplayShowTokenUsage.set(settings, true);
+			await settings.flush();
+			expect((await readSettings()).exa).toBeUndefined();
+		});
+
+		it("removes the retired computer backend setting", async () => {
+			await writeSettings({ computer: { backend: "auto", enabled: true }, "computer.backend": "native" });
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgComputerEnabled.get(settings)).toBe(true);
+			cfgDisplayShowTokenUsage.set(settings, true);
+			await settings.flush();
+			expect((await readSettings()).computer).toEqual({ enabled: true });
+		});
+
+		it("normalizes retired local tiny title models before role migration", async () => {
+			await writeSettings({ providers: { tinyModel: "lfm2-350m" } });
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(settings.getModelRole("tiny")).toBe("local/lfm2.5-350m");
+			cfgDisplayShowTokenUsage.set(settings, true);
+			await settings.flush();
+			const saved = await readSettings();
+			expect(saved.modelRoles).toEqual({ tiny: "local/lfm2.5-350m" });
+			expect(saved.providers).toBeUndefined();
+		});
+
+		it("normalizes retired flat tiny title keys before role migration", async () => {
+			await Bun.write(getConfigPath(), '"providers.tinyModel": lfm2-350m\n');
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(settings.getModelRole("tiny")).toBe("local/lfm2.5-350m");
+			cfgDisplayShowTokenUsage.set(settings, true);
+			await settings.flush();
+			const saved = await readSettings();
+			expect(saved.modelRoles).toEqual({ tiny: "local/lfm2.5-350m" });
+			expect(saved.providers).toBeUndefined();
+			expect("providers.tinyModel" in saved).toBe(false);
+		});
+
+		it("maps removed atom edit mode settings to hashline", async () => {
+			await writeSettings({
+				edit: {
+					mode: "atom",
+					modelVariants: {
+						"claude-opus": "atom",
+						"gpt-5": "apply_patch",
+					},
+				},
+			});
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgEditMode.get(settings)).toBe("hashline");
+			expect(editVariantForModel(settings, "claude-opus-4-5")).toBe("hashline");
+			expect(editVariantForModel(settings, "gpt-5.2")).toBe("apply_patch");
+		});
+
+		it("maps legacy hindsight.dynamicBankId=true onto hindsight.scoping=per-project", async () => {
+			await writeSettings({
+				hindsight: { dynamicBankId: true },
+			});
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgHindsightScoping.get(settings)).toBe("per-project");
+		});
+
+		it("does not override an explicit hindsight.scoping when migrating", async () => {
+			await writeSettings({
+				hindsight: { dynamicBankId: true, scoping: "global" },
+			});
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgHindsightScoping.get(settings)).toBe("global");
+		});
+
+		it("promotes legacy hindsight.agentName onto hindsight.bankId when bankId is unset", async () => {
+			await writeSettings({
+				hindsight: { agentName: "ada-cli" },
+			});
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgHindsightBankId.get(settings)).toBe("ada-cli");
+		});
+
+		it("migrates the legacy mnemosyne memory backend to mnemopi", async () => {
+			await writeSettings({
+				memory: { backend: "mnemosyne" },
+				mnemosyne: { dbPath: "/tmp/old.db", scoping: "global" },
+			});
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgMemoryBackend.get(settings)).toBe("mnemopi");
+			expect(cfgMnemopiDbPath.get(settings)).toBe("/tmp/old.db");
+			expect(cfgMnemopiScoping.get(settings)).toBe("global");
+		});
+
+		it("migrates legacy Kokoro voices and speech role to Phonon", async () => {
+			await writeSettings({
+				tts: { localVoice: "bm_george" },
+				speech: { voice: "af_bella" },
+				modelRoles: { speech: "local/kokoro" },
+			});
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgTtsLocalVoice.get(settings)).toBe("edwin");
+			expect(cfgSpeechVoice.get(settings)).toBe("harper");
+			expect(settings.getModelRole("speech")).toBe("local/phonon-31m");
+		});
+
+		it("does not clobber an explicit mnemopi block when the legacy mnemosyne block is also present", async () => {
+			await writeSettings({
+				mnemosyne: { dbPath: "/tmp/old.db" },
+				mnemopi: { dbPath: "/tmp/new.db" },
+			});
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgMnemopiDbPath.get(settings)).toBe("/tmp/new.db");
+		});
+
+		it("migrates boolean task.eager/todo.eager true to always", async () => {
+			await writeSettings({
+				task: { eager: true },
+				todo: { eager: true },
+			});
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			// `true` reproduced the previous "on" behavior, now `always`.
+			expect(cfgTaskEager.get(settings)).toBe("always");
+			expect(cfgTodoEager.get(settings)).toBe("always");
+		});
+
+		it("migrates boolean task.eager/todo.eager false to default", async () => {
+			await writeSettings({
+				task: { eager: false },
+				todo: { eager: false },
+			});
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			// Load-bearing direction: consumers treat any non-`default` value as enabled
+			// (`false !== "default"`), so an un-coerced boolean `false` would read as ON.
+			expect(cfgTaskEager.get(settings)).toBe("default");
+			expect(cfgTodoEager.get(settings)).toBe("default");
+		});
+
+		it("migrates legacy features.unexpectedStopDetection=true to smart", async () => {
+			await writeSettings({ features: { unexpectedStopDetection: true } });
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			// `true` reproduced the previous small-model-classified guard, now "smart".
+			expect(cfgFeaturesUnexpectedStopDetection.get(settings)).toBe("smart");
+		});
+
+		it("maps legacy features.unexpectedStopDetection=false to none", async () => {
+			await writeSettings({ features: { unexpectedStopDetection: false } });
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgFeaturesUnexpectedStopDetection.get(settings)).toBe("none");
+		});
+
+		it("normalizes a quoted-dotted legacy unexpected-stop boolean", async () => {
+			await Bun.write(getConfigPath(), '"features.unexpectedStopDetection": true\n');
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgFeaturesUnexpectedStopDetection.get(settings)).toBe("smart");
+		});
+
+		it("keeps an explicit unexpected-stop mode over a legacy dotted boolean", async () => {
+			await Bun.write(
+				getConfigPath(),
+				'"features.unexpectedStopDetection": false\nfeatures:\n  unexpectedStopDetection: smart\n',
+			);
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgFeaturesUnexpectedStopDetection.get(settings)).toBe("smart");
+		});
+
+		it("moves legacy lastChangelogVersion out of config.yml into the marker file", async () => {
+			await writeSettings({ lastChangelogVersion: "0.40.0" });
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			// Marker seeded from the legacy key.
+			expect(fs.readFileSync(path.join(agentDir, "last-changelog-version"), "utf8")).toBe("0.40.0");
+
+			// Key stripped from config.yml on the next save.
+			cfgDisplayShowTokenUsage.set(settings, true);
+			await settings.flush();
+			const onDisk = await readSettings();
+			expect("lastChangelogVersion" in onDisk).toBe(false);
+			expect((onDisk.display as Record<string, unknown>).showTokenUsage).toBe(true);
+		});
+
+		it("never clobbers an existing marker with the legacy config value", async () => {
+			fs.writeFileSync(path.join(agentDir, "last-changelog-version"), "0.41.0");
+			await writeSettings({ lastChangelogVersion: "0.40.0" });
+
+			await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(fs.readFileSync(path.join(agentDir, "last-changelog-version"), "utf8")).toBe("0.41.0");
+		});
+
+		it("migrates legacy search settings to grep", async () => {
+			await writeSettings({
+				search: {
+					enabled: false,
+					contextBefore: 2,
+					contextAfter: 5,
+				},
+			});
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgGrepContextBefore.get(settings)).toBe(2);
+			expect(cfgGrepContextAfter.get(settings)).toBe(5);
+		});
+
+		it("migrates flat legacy search settings keys to nested grep", async () => {
+			await writeSettings({
+				"search.enabled": false,
+				"search.contextBefore": 2,
+				"search.contextAfter": 5,
+			});
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgGrepContextBefore.get(settings)).toBe(2);
+			expect(cfgGrepContextAfter.get(settings)).toBe(5);
+		});
+
+		it("does not clobber existing grep settings when migrating legacy search ones", async () => {
+			await writeSettings({
+				search: { contextBefore: 2 },
+				grep: { contextBefore: 7 },
+				"search.contextBefore": 2,
+				"grep.contextBefore": 7,
+			});
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgGrepContextBefore.get(settings)).toBe(7);
+		});
+
+		it("migrates a boolean find.enabled to its explicit on/off mode", async () => {
+			await writeSettings({ find: { enabled: true } });
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgFindEnabled.get(settings)).toBe("on");
+		});
+
+		it("migrates nested dev.autoqa.consent and todo.reminders.max without configuring parents", async () => {
+			await writeSettings({
+				dev: { autoqa: { consent: "granted" } },
+				todo: { reminders: { max: 5 } },
+			});
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgDevAutoqaConsent.get(settings)).toBe("granted");
+			expect(cfgDevAutoqa.get(settings)).toBe(true);
+			expect(cfgDevAutoqa.isConfigured(settings)).toBe(false);
+			expect(cfgTodoRemindersMax.get(settings)).toBe(5);
+			expect(cfgTodoReminders.get(settings)).toBe(true);
+			expect(cfgTodoReminders.isConfigured(settings)).toBe(false);
+		});
+
+		it("migrates quoted dotted legacy keys for consent and reminders max", async () => {
+			await Bun.write(getConfigPath(), `"dev.autoqa.consent": denied\n"todo.reminders.max": 2\n`);
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgDevAutoqaConsent.get(settings)).toBe("denied");
+			expect(cfgDevAutoqa.isConfigured(settings)).toBe(false);
+			expect(cfgTodoRemindersMax.get(settings)).toBe(2);
+			expect(cfgTodoReminders.get(settings)).toBe(true);
+		});
+
+		it("lets explicit new keys win over legacy nested consent/max values", async () => {
+			await writeSettings({
+				dev: { autoqa: { consent: "denied" }, autoqaConsent: "granted" },
+				todo: { reminders: { max: 1 }, remindersMax: 9 },
+			});
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgDevAutoqaConsent.get(settings)).toBe("granted");
+			expect(cfgDevAutoqa.isConfigured(settings)).toBe(false);
+			expect(cfgTodoRemindersMax.get(settings)).toBe(9);
+			expect(cfgTodoReminders.get(settings)).toBe(true);
+		});
+
+		it("preserves recoverable parent booleans alongside legacy leaf keys", async () => {
+			await Bun.write(
+				getConfigPath(),
+				`dev:\n  autoqa: true\n"dev.autoqa.consent": unset\ntodo:\n  reminders: false\n"todo.reminders.max": 4\n`,
+			);
+
+			const settings = await Settings.init({ cwd: projectDir, agentDir });
+
+			expect(cfgDevAutoqa.get(settings)).toBe(true);
+			expect(cfgDevAutoqaConsent.get(settings)).toBe("unset");
+			expect(cfgTodoReminders.get(settings)).toBe(false);
+			expect(cfgTodoRemindersMax.get(settings)).toBe(4);
+		});
+
+		it("migrates denied/granted/unset legacy consent values", async () => {
+			for (const consent of ["denied", "granted", "unset"] as const) {
+				await writeSettings({ "dev.autoqa.consent": consent });
+				const settings = await Settings.loadIsolated({ cwd: projectDir, agentDir });
+				expect(cfgDevAutoqaConsent.get(settings)).toBe(consent);
+				expect(cfgDevAutoqa.isConfigured(settings)).toBe(false);
 			}
 		});
 

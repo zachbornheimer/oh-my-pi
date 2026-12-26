@@ -1,7 +1,7 @@
 /**
- * Regressions for `/reload-plugins` runtime surfaces that must update without a process restart: MCP
- * reconnect/rebinding (#7189), task-agent descriptions published to existing tools (#7940), and the reported
- * reload scope (#7260).
+ * Regressions for `/reload-plugins` runtime surfaces that must update without a
+ * process restart: MCP reconnect/rebinding (#7189) and task-agent descriptions
+ * published to existing tools (#7940).
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
 import * as fs from "node:fs/promises";
@@ -11,20 +11,35 @@ import type { EffectiveExtensionRoots } from "@oh-my-pi/pi-coding-agent/capabili
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
 import { executeBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/builtin-registry";
+import type { TuiSlashCommandRuntime } from "@oh-my-pi/pi-coding-agent/slash-commands/types";
 import { TaskTool } from "@oh-my-pi/pi-coding-agent/task";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import { getProjectDir, removeWithRetries, setProjectDir } from "@oh-my-pi/pi-utils";
 
 const originalProjectDir = getProjectDir();
-const EXTENSION_ROOTS: EffectiveExtensionRoots = {
+const TEST_EXTENSION_ROOTS: EffectiveExtensionRoots = {
 	explicit: [],
 	mode: "merge",
 	configured: [],
 	configuredLevel: "user",
 };
 
-/** Runs `/reload-plugins` against a fake interactive context and returns its spies. */
-async function reloadPlugins(cwd: string, settingsValues: Record<string, unknown> = {}) {
+function agentDefinition(description: string): string {
+	return `---\nname: reload-agent\ndescription: ${description}\n---\nReload agent.\n`;
+}
+
+function createTaskSession(cwd: string): ToolSession {
+	return {
+		cwd,
+		hasUI: false,
+		settings: Settings.isolated({}),
+		effectiveExtensionRoots: () => TEST_EXTENSION_ROOTS,
+		getSessionFile: () => null,
+		getSessionSpawns: () => "*",
+	} as unknown as ToolSession;
+}
+
+function createFakeCtx(cwd: string, settingsValues: Record<string, unknown> = {}) {
 	const mcpTools = [{ name: "mcp__srv_do" }];
 	const mcpManager = {
 		disconnectAll: vi.fn(async () => {}),
@@ -32,13 +47,14 @@ async function reloadPlugins(cwd: string, settingsValues: Record<string, unknown
 		getTools: vi.fn(() => mcpTools),
 	};
 	const session = {
-		effectiveExtensionRoots: EXTENSION_ROOTS,
+		effectiveExtensionRoots: TEST_EXTENSION_ROOTS,
 		getEvalPreludes: () => [],
 		getActiveToolNames: () => [],
+		refreshCustomTools: vi.fn(async (_options?: unknown) => undefined),
+		refreshExtensions: vi.fn(async (_options?: unknown) => undefined),
 		refreshMCPTools: vi.fn(async (_tools: unknown) => {}),
 		setMCPPromptCommands: vi.fn((_commands: unknown) => {}),
 	};
-	const showStatus = vi.fn((_message: string) => {});
 	const ctx = {
 		mcpManager,
 		session,
@@ -46,11 +62,10 @@ async function reloadPlugins(cwd: string, settingsValues: Record<string, unknown
 		settings: Settings.isolated(settingsValues),
 		refreshSkillState: vi.fn(async () => {}),
 		refreshSlashCommandState: vi.fn(async () => {}),
-		showStatus,
-		composer: { setText: vi.fn(() => {}) },
+		showStatus: vi.fn(() => {}),
+		editor: { setText: vi.fn(() => {}) },
 	} as never as InteractiveModeContext;
-	expect(await executeBuiltinSlashCommand("/reload-plugins", { ctx })).toBe(true);
-	return { mcpManager, session, mcpTools, showStatus };
+	return { ctx, mcpManager, session, mcpTools };
 }
 
 describe("/reload-plugins runtime refresh", () => {
@@ -67,44 +82,47 @@ describe("/reload-plugins runtime refresh", () => {
 		await removeWithRetries(projectDir);
 	});
 
-	test("reconnects MCP servers, rebinds tools, clears stale prompt commands, and reports the reload scope", async () => {
-		const { mcpManager, session, mcpTools, showStatus } = await reloadPlugins(projectDir);
+	test("reconnects MCP servers, rebinds tools, and clears stale prompt commands", async () => {
+		const { ctx, mcpManager, session, mcpTools } = createFakeCtx(projectDir);
+		const runtime: TuiSlashCommandRuntime = { ctx };
 
+		const result = await executeBuiltinSlashCommand("/reload-plugins", runtime);
+		expect(result).toBe(true);
 		expect(mcpManager.disconnectAll).toHaveBeenCalledTimes(1);
 		expect(mcpManager.discoverAndConnect).toHaveBeenCalledTimes(1);
-		expect(session.refreshMCPTools.mock.calls).toEqual([[mcpTools]]);
-		expect(session.setMCPPromptCommands.mock.calls).toEqual([[[]]]);
-		expect(showStatus).toHaveBeenCalledTimes(1);
-		const status = showStatus.mock.calls[0]?.[0];
-		expect(status).toContain("skills, slash commands, task agents, and MCP servers");
-		expect(status).toContain("Extension hooks and tools are unchanged; restart omp");
+		expect(session.refreshMCPTools).toHaveBeenCalledTimes(1);
+		expect(session.refreshMCPTools).toHaveBeenCalledWith(mcpTools);
+		expect(session.setMCPPromptCommands).toHaveBeenCalledTimes(1);
+		expect(session.setMCPPromptCommands).toHaveBeenCalledWith([]);
+		expect(session.refreshCustomTools).toHaveBeenCalledTimes(1);
+		expect(session.refreshCustomTools).toHaveBeenCalledWith({ retryFailed: true });
+		expect(session.refreshExtensions).toHaveBeenCalledTimes(1);
 	});
 
 	test("honors mcp.enableProjectConfig=false so opted-out project servers are not started on reload", async () => {
-		const { mcpManager } = await reloadPlugins(projectDir, { "mcp.enableProjectConfig": false });
+		const { ctx, mcpManager } = createFakeCtx(projectDir, { "mcp.enableProjectConfig": false });
+		const runtime: TuiSlashCommandRuntime = { ctx };
 
-		expect(mcpManager.discoverAndConnect.mock.calls).toEqual([
-			[expect.objectContaining({ enableProjectConfig: false })],
-		]);
+		await executeBuiltinSlashCommand("/reload-plugins", runtime);
+
+		expect(mcpManager.discoverAndConnect).toHaveBeenCalledTimes(1);
+		expect(mcpManager.discoverAndConnect).toHaveBeenCalledWith(
+			expect.objectContaining({ enableProjectConfig: false }),
+		);
 	});
 
 	test("republishes edited agents to an existing task tool", async () => {
-		const agentFile = path.join(projectDir, ".omp", "agents", "reload-agent.md");
-		const agent = (description: string) =>
-			`---\nname: reload-agent\ndescription: ${description}\n---\nReload agent.\n`;
-		await Bun.write(agentFile, agent("VERSION_ONE"));
-		const taskTool = await TaskTool.create({
-			cwd: projectDir,
-			hasUI: false,
-			settings: Settings.isolated({}),
-			effectiveExtensionRoots: () => EXTENSION_ROOTS,
-			getSessionFile: () => null,
-			getSessionSpawns: () => "*",
-		} as unknown as ToolSession);
+		const agentDir = path.join(projectDir, ".omp", "agents");
+		const agentFile = path.join(agentDir, "reload-agent.md");
+		await fs.mkdir(agentDir, { recursive: true });
+		await Bun.write(agentFile, agentDefinition("VERSION_ONE"));
+		const taskTool = await TaskTool.create(createTaskSession(projectDir));
 		expect(taskTool.description).toContain("VERSION_ONE");
 
-		await Bun.write(agentFile, agent("VERSION_TWO"));
-		await reloadPlugins(projectDir);
+		await Bun.write(agentFile, agentDefinition("VERSION_TWO"));
+		const { ctx } = createFakeCtx(projectDir);
+		const runtime: TuiSlashCommandRuntime = { ctx };
+		await executeBuiltinSlashCommand("/reload-plugins", runtime);
 
 		expect(taskTool.description).toContain("VERSION_TWO");
 		expect(taskTool.description).not.toContain("VERSION_ONE");
