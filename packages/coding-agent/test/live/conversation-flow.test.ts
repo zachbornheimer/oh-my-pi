@@ -123,11 +123,11 @@ async function startCall(
 			emit = listener;
 			return () => {};
 		},
-		sendCustomMessage: async (message: { customType: string; content: string; details?: unknown }) => {
+		inject: async (message: { customType: string; prompt: string; details?: unknown }) => {
 			delegated.push({
 				role: "custom",
 				customType: message.customType,
-				content: message.content,
+				content: message.prompt,
 				details: message.details,
 				display: true,
 				attribution: "agent",

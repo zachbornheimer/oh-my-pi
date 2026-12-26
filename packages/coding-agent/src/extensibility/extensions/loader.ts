@@ -28,7 +28,11 @@ import type { ExecOptions } from "../../exec/exec";
 import { execCommand } from "../../exec/exec";
 import { getCodingAgentApi } from "../host-api";
 import type { SendUserMessageOptions } from "../../session/agent-session";
-import { interjectionToCustomMessage, type SessionInterjection } from "../../session/interjection";
+import {
+	interjectionToCustomMessage,
+	type SessionInterjection,
+	type StartupInjection,
+} from "../../session/interjection";
 import type { CustomMessagePayload } from "../../session/messages";
 import type { FileDeleteFallbackHandler, FileWriteFallbackHandler } from "../../tools/file-write-fallback";
 import { isFilesystemSourcePath } from "../../tools/path-utils";
@@ -416,7 +420,12 @@ class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 		this.runtime.sendMessage(message, options);
 	}
 
-	interject<T = unknown>(interjection: SessionInterjection<T>): void {
+	inject<T = unknown>(interjection: StartupInjection<T>): CustomMessagePayload<T>;
+	inject<T = unknown>(interjection: SessionInterjection<T>): void;
+	inject<T>(interjection: SessionInterjection<T> | StartupInjection<T>): void | CustomMessagePayload<T> {
+		if (interjection.deliverAs === "beforeAgentStart") {
+			return interjectionToCustomMessage({ ...interjection, deliverAs: undefined }).message;
+		}
 		const { message, options } = interjectionToCustomMessage(interjection);
 		this.runtime.sendMessage(message, options);
 	}

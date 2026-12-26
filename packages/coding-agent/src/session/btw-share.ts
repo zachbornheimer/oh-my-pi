@@ -20,7 +20,7 @@ export function parseBtwShareSelection(args: string): BtwShareSelection | undefi
 	if (words.length === 0) return { kind: "recent", indices: [1] };
 	if (words.length === 1 && words[0]!.toLowerCase() === "all") return { kind: "all" };
 	const indices = words.map(word => (/^\d+$/.test(word) ? Number(word) : 0));
-	return indices.every(index => index >= 1) ? { kind: "recent", indices } : undefined;
+	return indices.every(index => Number.isSafeInteger(index) && index >= 1) ? { kind: "recent", indices } : undefined;
 }
 
 /** Resolves a selection against the history, returned oldest first; unknown indices are dropped. */
@@ -40,14 +40,16 @@ export function selectBtwShareRecords(
 
 /** Side-channel text must neither close the share block nor forge a harness tag. */
 function safe(text: string): string {
-	return escapeHarnessTags(text)
-		.replaceAll("</btw-answer", "&lt;/btw-answer")
-		.replaceAll("</btw-thread", "&lt;/btw-thread")
-		.replaceAll("</user", "&lt;/user");
+	return escapeHarnessTags(text).replace(/<(?=\/?(?:btw-answer|btw-thread|user)\b)/gi, "&lt;");
 }
 
 function attribute(text: string): string {
-	return safe(text).replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll(/\s+/g, " ").trim();
+	return text
+		.replaceAll("&", "&amp;")
+		.replaceAll("<", "&lt;")
+		.replaceAll('"', "&quot;")
+		.replaceAll(/\s+/g, " ")
+		.trim();
 }
 
 /**
@@ -63,7 +65,9 @@ export function renderBtwSharePrompt(records: readonly BtwHistoryRecord[]): stri
 			index: position + 1,
 			topic: attribute(record.title ?? record.question),
 			turns: getBtwTurns(record).map(turn => ({
-				question: safe(turn.question),
+				question:
+					safe(turn.question) +
+					(turn.images?.length ? `\n[${turn.images.length} image(s) attached in transcript order]` : ""),
 				status: turn.status,
 				answer: safe(turn.error && !turn.answer ? `[${turn.error}]` : turn.answer),
 			})),

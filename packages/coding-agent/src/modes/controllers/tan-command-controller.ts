@@ -515,9 +515,9 @@ export class TanCommandController {
 		// user's work mid-turn, the agent reads it as an instruction or as its own job.
 		// Mid-run it is drawn when the run ends; idle, it is appended and painted now.
 		// Its completion reaches the agent only as a record (see `buildTanResultMessages`).
-		await session.sendCustomMessage({
+		await session.inject({
 			customType: BACKGROUND_TAN_DISPATCH_MESSAGE_TYPE,
-			content: trimmedWork,
+			prompt: trimmedWork,
 			display: true,
 			excludeFromContext: true,
 			attribution: "agent",

@@ -45,7 +45,7 @@ const btwThread: BtwHistoryRecord = {
 	],
 };
 
-describe("AgentSession.interject", () => {
+describe("AgentSession.inject", () => {
 	let tempDir: TempDir;
 	let authStorage: AuthStorage;
 	let session: AgentSession | undefined;
@@ -126,7 +126,7 @@ describe("AgentSession.interject", () => {
 
 		const run = session.prompt("go");
 		await started.promise;
-		await session.interject({
+		await session.inject({
 			customType: BTW_SHARE_MESSAGE_TYPE,
 			prompt: renderBtwSharePrompt([btwThread])!,
 			deliverAs: "aside",
@@ -158,11 +158,11 @@ describe("AgentSession.interject", () => {
 		expect(rows[0]).toMatchObject({ attribution: "user", display: true });
 	});
 
-	it("is hidden and agent-attributed by default, and nextTurn waits for the user's next prompt instead of starting one", async () => {
+	it("can be hidden and is agent-attributed by default, and nextTurn waits for the user's next prompt instead of starting one", async () => {
 		const contexts: Context[] = [];
 		session = createSession([], contexts);
 
-		await session.interject({ prompt: "REMEMBER_THIS", deliverAs: "nextTurn" });
+		await session.inject({ prompt: "REMEMBER_THIS", display: false, deliverAs: "nextTurn" });
 		expect(contexts).toHaveLength(0);
 
 		await session.prompt("hello");
@@ -179,13 +179,13 @@ describe("AgentSession.interject", () => {
 		const contexts: Context[] = [];
 		session = createSession([], contexts);
 
-		await session.interject({ prompt: "WAKE_UP", deliverAs: "aside" });
+		await session.inject({ prompt: "WAKE_UP", deliverAs: "aside" });
 		await session.waitForIdle();
 		expect(contexts).toHaveLength(1);
 		expect(JSON.stringify(contexts[0]!.messages)).toContain("WAKE_UP");
 	});
 
-	it("pi.interject hands an extension's prompt to the runtime as the same hidden message", async () => {
+	it("pi.inject hands an extension's prompt to the runtime as a visible card", async () => {
 		const runtime = new ExtensionRuntime();
 		const sent: unknown[] = [];
 		Object.assign(runtime, {
@@ -194,7 +194,7 @@ describe("AgentSession.interject", () => {
 			},
 		});
 		const extension = await loadExtensionFromFactory(
-			pi => pi.interject({ prompt: "GOAL_STEER", customType: "goal-steer", deliverAs: "steer", triggerTurn: false }),
+			pi => pi.inject({ prompt: "GOAL_STEER", customType: "goal-steer", deliverAs: "steer", triggerTurn: false }),
 			tempDir.path(),
 			new EventBus(),
 			runtime,
@@ -203,7 +203,7 @@ describe("AgentSession.interject", () => {
 		expect(extension.path).toBe("<test>");
 		expect(sent).toEqual([
 			{
-				message: { customType: "goal-steer", content: "GOAL_STEER", display: false, attribution: "agent" },
+				message: { customType: "goal-steer", content: "GOAL_STEER", display: true, attribution: "agent" },
 				options: { deliverAs: "steer", triggerTurn: false },
 			},
 		]);
