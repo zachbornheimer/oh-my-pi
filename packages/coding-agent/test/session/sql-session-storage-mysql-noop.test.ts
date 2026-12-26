@@ -55,6 +55,8 @@ async function mysqlStorage() {
 				// The stateful entries branch still publishes the transcript.
 				return result(0);
 			}
+			// The fake stands for a store whose history triggers are already installed.
+			if (sql.startsWith("SELECT 1 AS present")) return result(0, [{ present: 1 }]);
 			if (/^(CREATE|ALTER) TABLE|^SELECT (path|byte_len|f\.byte_len)/.test(sql)) return result(0);
 			throw new Error(`mysqlFake: unhandled statement: ${sql.slice(0, 60)}`);
 		},
