@@ -94,6 +94,8 @@ const BOOLEAN_FIELDS = {
 	"--from-codex": "fromCodex",
 	"--from-agy": "fromAgy",
 	"--no-session": "noSession",
+	/** With `--resume <session>`: print the session's name, directory, goal and end state, then exit. */
+	"--details": "details",
 	"--no-tools": "noTools",
 	"--no-lsp": "noLsp",
 	"--no-pty": "noPty",
