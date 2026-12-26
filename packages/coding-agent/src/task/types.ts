@@ -93,6 +93,7 @@ const taskItemSchemaIsolated = type({
 });
 
 export const taskSchema = type({
+	...ataskFields,
 	"name?": "string",
 	agent: "string = 'task'",
 	task: "string",
@@ -104,6 +105,7 @@ export const taskSchema = type({
 	"+": "delete",
 });
 const taskSchemaNoIsolation = type({
+	...ataskFields,
 	"name?": "string",
 	agent: "string = 'task'",
 	task: "string",
