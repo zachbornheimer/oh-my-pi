@@ -11,9 +11,15 @@ import { readArchiveEntries, writeArchive } from "@oh-my-pi/pi-utils/ar";
 // expression (`src/foo.tsx:1-260:raw`) as the target. Because a literal colon
 // filename is legal on POSIX (issue #4618), that used to resolve to filesystem
 // creation and report success, leaving a stray zero-byte file the model could
+<<<<<<< HEAD
 // not recover from (issue #6387 — local analogue of the #6123 xd:// guard).
 // ZYS-9089 extends the guard: a non-empty write to `<existing file>:<line
 // range>` is a mis-dispatched patch and is refused even though content exists.
+||||||| 694bea64be
+// not recover from (issue #6387 — local analogue of the #6123 xd:// guard).
+=======
+// not recover from (issue #6387).
+>>>>>>> c2f787e37c9c733b4489267eb4ff8eb72c619a47
 
 function session(cwd: string): ToolSession {
 	return {

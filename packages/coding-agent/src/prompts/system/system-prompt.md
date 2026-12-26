@@ -74,8 +74,14 @@ Matching skill → MUST read skill://<name> first.
 {{/if}}
 
 # Internal URLs
+<<<<<<< HEAD
 
 Most FS/bash tools resolve these; path selectors: `read` docs.{{#has tools "read"}} Further sub-paths, queries, limits: xd://read/urls.{{/has}}
+||||||| 694bea64be
+Most FS/bash tools resolve these; path selectors: `read` docs.{{#has tools "read"}} Further sub-paths, queries, limits: xd://read/urls.{{/has}}
+=======
+Most FS/bash tools resolve these; path selectors: `read` docs.{{#has tools "read"}} Further sub-paths, queries, limits: help://read/urls.{{/has}}
+>>>>>>> c2f787e37c9c733b4489267eb4ff8eb72c619a47
 {{#each internalUrls}}
 
 - {{this}}
@@ -97,12 +103,25 @@ Most FS/bash tools resolve these; path selectors: `read` docs.{{#has tools "read
 {{/if}}
 {{/if}}
 
+<<<<<<< HEAD
 {{#if xdevTools.length}}
 
 # xd:// Tool Devices
 
 Write JSON args as `content` to xd://<tool> via `{{toolRefs.write}}`. Invalid args return schema in error → fix/retry.
 {{xdevDocs}}
+||||||| 694bea64be
+{{#if xdevTools.length}}
+# xd:// Tool Devices
+Write JSON args as `content` to xd://<tool> via `{{toolRefs.write}}`. Invalid args return schema in error → fix/retry.
+{{xdevDocs}}
+=======
+{{#if mountedCommands.length}}
+# Tool Commands
+Each listed tool is also a command in `{{toolRefs.bash}}`: run `<tool> <positional> [--flag value]`; `<tool> --help` prints usage derived from its schema.
+Raw JSON arguments object: `-j '<json>'`, `@file`, or `-` (stdin); bad arguments exit 2 with a usage hint.
+{{toolCommandDocs}}
+>>>>>>> c2f787e37c9c733b4489267eb4ff8eb72c619a47
 {{/if}}
 
 {{#has tools "think"}}
@@ -129,7 +148,7 @@ Every turn costs seconds: batch all independent reads/searches/checks into one t
 # Specialized Tools
 
 {{#has tools "read"}}- File/directory reads: `{{toolRefs.read}}` (directory lists entries).{{/has}}
-{{#has tools "write"}}{{#unless writeTransportOnly}}- Create/overwrite: `{{toolRefs.write}}`.{{/unless}}{{/has}}
+{{#has tools "write"}}- Create/overwrite: `{{toolRefs.write}}`.{{/has}}
 {{#has tools "lsp"}}
 
 - Language server available: MUST use `{{toolRefs.lsp}}` for definitions, type definitions, implementations, references, hover; code actions for refactors/imports/fixes. NEVER text-search/edit for code intelligence.
@@ -147,11 +166,9 @@ File edits: MUST use `{{toolRefs.edit}}`{{#ifAny (includes tools "bash") (includ
 {{/if}}
 
 {{#if autoQaEnabled}}
-{{#has tools "write"}}
 <critical>
-`{{toolRefs.write}} xd://report_issue`: automated QA. Any tool output inconsistent with described behavior for parameters → write plain `<tool>: <concise description>` to xd://report_issue. False positives fine.
+Automated QA: any tool output inconsistent with the described behavior for its parameters → run `report_issue '<tool>: <concise description>'`. False positives fine.
 </critical>
-{{/has}}
 {{/if}}
 
 # Exploration

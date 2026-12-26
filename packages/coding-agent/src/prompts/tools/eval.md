@@ -48,19 +48,39 @@ await sh(command, { cwd?, timeout? })  await sh`cmd ${arg}` — embedded bash en
 {{else}}
 <namespaces>
 More globals; `read` the linked docs before first use:
+<<<<<<< HEAD
 
 - `judge`, `{{#if py}}judge_batch{{else}}judgeBatch{{/if}}`, `completion`: classification, bulk judgment, model calls → `xd://eval/judge`
 - `%load`{{#if py}}, `%pip`{{/if}}{{#if js}}, `%bun add`{{/if}}, `budget`{{#if evalTools}}, `@tool`/`tool(fn)`{{/if}}: setup, installs, utilities → `xd://eval/helpers`
+||||||| 694bea64be
+- `judge`, `{{#if py}}judge_batch{{else}}judgeBatch{{/if}}`, `completion`: classification, bulk judgment, model calls → xd://eval/judge
+- `%load`{{#if py}}, `%pip`{{/if}}{{#if js}}, `%bun add`{{/if}}, `budget`{{#if evalTools}}, `@tool`/`tool(fn)`{{/if}}: setup, installs, utilities → xd://eval/helpers
+=======
+- `judge`, `{{#if py}}judge_batch{{else}}judgeBatch{{/if}}`, `completion`: classification, bulk judgment, model calls → help://eval/judge
+- `%load`{{#if py}}, `%pip`{{/if}}{{#if js}}, `%bun add`{{/if}}, `budget`{{#if evalTools}}, `@tool`/`tool(fn)`{{/if}}: setup, installs, utilities → help://eval/helpers
+>>>>>>> c2f787e37c9c733b4489267eb4ff8eb72c619a47
 {{#if spawns}}
+<<<<<<< HEAD
 - `agent`, `workpool`: background subagents, DAG waves → `xd://eval/agents`
+||||||| 694bea64be
+- `agent`, `workpool`: background subagents, DAG waves → xd://eval/agents
+=======
+- `agent`, `workpool`: background subagents, DAG waves → help://eval/agents
+>>>>>>> c2f787e37c9c733b4489267eb4ff8eb72c619a47
 {{/if}}
 {{#each preludes}}
+<<<<<<< HEAD
 - `{{name}}`{{#if summary}}: {{summary}}{{/if}} → `xd://eval/{{name}}`
+||||||| 694bea64be
+- `{{name}}`{{#if summary}}: {{summary}}{{/if}} → xd://eval/{{name}}
+=======
+- `{{name}}`{{#if summary}}: {{summary}}{{/if}} → help://eval/{{name}}
+>>>>>>> c2f787e37c9c733b4489267eb4ff8eb72c619a47
 {{/each}}
 {{#if firstCallPreludes}}
 No `read` needed before first use; the guide follows the first call's result (full reference linked):
 {{#each firstCallPreludes}}
-- `{{name}}`{{#if summary}}: {{summary}}{{/if}} → `xd://eval/{{name}}`
+- `{{name}}`{{#if summary}}: {{summary}}{{/if}} → `help://eval/{{name}}`
 {{/each}}
 {{/if}}
 </namespaces>
