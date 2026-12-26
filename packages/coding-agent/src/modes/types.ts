@@ -1197,6 +1197,8 @@ export interface InteractiveModeContext {
 	handleBtwFollowUpKey(): boolean;
 	/** The inject key (`app.btw.inject`, Alt+I): steer the main session with the completed /btw answer's `<inject>` block (`btw.inject`). */
 	handleBtwInjectKey(): boolean;
+	/** `/inject`: share the current (or, with `all`, every) /btw conversation with the main chat as an interjection. */
+	shareBtwConversations(scope: string): Promise<boolean>;
 	/** The fold key (`app.btw.fold`, Alt+S): minimize the newest mid-turn aside or /btw note, or open it again. */
 	handleBtwFoldKey(): boolean;
 	/** Tab on an empty draft: minimize the mid-turn aside above the composer (`steeringTarget: aside`); false when Tab is the composer's. */

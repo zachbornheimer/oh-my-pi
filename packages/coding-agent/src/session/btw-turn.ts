@@ -23,8 +23,8 @@ export interface BtwTurnStart {
 const BTW_READ_TOOLS = { names: ["read", "grep", "glob"] } as const;
 
 /** The message that steers the main session with a topic's conversation (`formatBtwConversation`'s text). */
-export function renderBtwSteerPrompt(conversation: string): string {
-	return prompt.render(btwSteerPrompt, { conversation });
+export function renderBtwSteerPrompt(conversations: readonly string[]): string {
+	return prompt.render(btwSteerPrompt, { conversations });
 }
 
 /** Start a new topic headed by `title` when given, or append a follow-up turn to `previous`. */

@@ -647,6 +647,18 @@ export interface FollowUpOptions {
 	onPromptQueued?: PromptOptions["onPromptQueued"];
 }
 
+/** Options for AgentSession.interject(). */
+export interface InterjectOptions {
+	/** Delivered verbatim: never expanded as a template or slash command. */
+	prompt: string;
+	images?: ImageContent[];
+	/** Structured prompt brought back to the editor on dequeue. */
+	richText?: readonly RichTextPart[];
+	attribution?: MessageAttribution;
+	onPromptQueued?: PromptOptions["onPromptQueued"];
+	onPromptAdmitted?: PromptOptions["onPromptAdmitted"];
+}
+
 /** Options for AgentSession.steer(). */
 export interface SteerOptions {
 	/** Structured prompt brought back to the editor on dequeue. */

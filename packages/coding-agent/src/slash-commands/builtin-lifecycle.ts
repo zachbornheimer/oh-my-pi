@@ -741,6 +741,16 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 		handleTui: wholeDraftHandler((ctx, question, images) => ctx.handleBtwCommand(question, images)),
 	},
 	{
+		name: "inject",
+		icon: "question",
+		description: "Share the current /btw conversation (or `all`) with the main chat as an interjection",
+		inlineHint: "[all]",
+		allowArgs: true,
+		handleTui: textOnlyHandler(async (ctx, scope) => {
+			await ctx.shareBtwConversations(scope.trim());
+		}),
+	},
+	{
 		name: "tan",
 		icon: "rocket",
 		description: "Run a full background agent on tangential work",

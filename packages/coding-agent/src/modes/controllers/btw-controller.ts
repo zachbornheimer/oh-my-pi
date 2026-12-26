@@ -946,6 +946,35 @@ export class BtwController {
 		);
 	}
 
+	/**
+	 * `/inject`: shares /btw conversations with the main session as one interjection. The topic the
+	 * composer or panel is on by default; `all` shares every topic on this view, oldest first.
+	 */
+	async shareConversations(scope: string): Promise<boolean> {
+		const store = this.#store;
+		if (!store) return this.#hint("No /btw conversations to share");
+		if (this.ctx.focusedAgentId || this.ctx.collabGuest) return this.#error("Cannot share /btw into this session");
+		const records = [...this.#historyRecords(store)].sort((a, b) => a.createdAt - b.createdAt);
+		const id = this.#focus.peek() ?? this.#activeRequest?.record.id ?? records.at(-1)?.id;
+		const picked = scope === "all" ? records : records.filter(record => record.id === id);
+		const conversations = picked.flatMap(record => {
+			const text = this.#conversation(record);
+			return text === undefined ? [] : [text];
+		});
+		if (conversations.length === 0) return this.#hint("No answered /btw conversation to share");
+		try {
+			await this.ctx.session.interject({ prompt: renderBtwSteerPrompt(conversations) });
+		} catch (error) {
+			return this.#error(`Cannot share /btw: ${toError(error).message}`);
+		}
+		this.ctx.showStatus(
+			`Shared ${conversations.length === 1 ? "1 /btw conversation" : `${conversations.length} /btw conversations`} with the main chat`,
+			feedback.receipt,
+		);
+		return true;
+	}
+
+	/** Steers the main session with the topic's whole conversation, once per latest turn; a failed send may be retried. */
 	/** Steers the main session with the topic's whole conversation, once per latest turn; a failed send may be retried. */
 	async #steer(record: BtwHistoryRecord): Promise<void> {
 		const conversation = this.#conversation(record);
@@ -958,7 +987,7 @@ export class BtwController {
 		this.#steers.set(key, "sending");
 		refresh();
 		await this.#sendToMain(
-			renderBtwSteerPrompt(conversation),
+			renderBtwSteerPrompt([conversation]),
 			`steer:${key}`,
 			(sent, reason) => {
 				if (sent) this.#steers.set(key, "sent");
@@ -1050,11 +1079,12 @@ export class BtwController {
 		};
 		try {
 			if (submission) {
-				await session.prompt(text, {
-					...delivery,
-					expandPromptTemplates: false,
+				await session.interject({
+					prompt: text,
 					images: submission.images,
 					richText: submission.richText,
+					onPromptQueued: delivery.onPromptQueued,
+					onPromptAdmitted: delivery.onPromptAdmitted,
 				});
 			} else {
 				const images = inject?.images;

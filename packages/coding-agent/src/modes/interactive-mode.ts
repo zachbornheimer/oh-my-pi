@@ -8280,6 +8280,10 @@ export class InteractiveMode implements InteractiveModeContext {
 		return this.#btwController.handleFollowUp();
 	}
 
+	shareBtwConversations(scope: string): Promise<boolean> {
+		return this.#btwController.shareConversations(scope);
+	}
+
 	handleBtwInjectKey(): boolean {
 		return this.#btwController.handleInject();
 	}

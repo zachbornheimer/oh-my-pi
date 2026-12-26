@@ -439,6 +439,7 @@ import type {
 	SendUserMessageOptions,
 	SessionOAuthAccountList,
 	SessionStats,
+	InterjectOptions,
 	SteerOptions,
 	UsageFallbackConfirmer,
 } from "./agent-session-types";
@@ -12894,6 +12895,26 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		} finally {
 			this.#commandAbortControllers.delete(controller);
 		}
+	}
+
+	/**
+	 * Interject `prompt` into the session: a new turn when idle, a steer while a run is live.
+	 * Never expanded as a template or slash command, so model- or tool-written text cannot run
+	 * as a command. Rejects with `PromptDroppedError` when dropped before it reaches the
+	 * transcript or steer queue; resolves once the prompt is picked up by a turn.
+	 */
+	async interject(options: InterjectOptions): Promise<boolean> {
+		return this.prompt(options.prompt, {
+			expandPromptTemplates: false,
+			runCommands: false,
+			streamingBehavior: "steer",
+			throwOnDrop: true,
+			images: options.images,
+			richText: options.richText,
+			attribution: options.attribution,
+			onPromptQueued: options.onPromptQueued,
+			onPromptAdmitted: options.onPromptAdmitted,
+		});
 	}
 
 	/**
