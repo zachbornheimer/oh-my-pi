@@ -105,11 +105,12 @@ export async function launchStatsDashboard(
 	return { url, message: `${serverLine} (sessions sync in the background)` };
 }
 
-export function stopStatsDashboard(): void {
+export async function stopStatsDashboard(): Promise<void> {
 	if (!activeStatsServer) return;
 	activeStatsServer.stop();
 	activeStatsServer = undefined;
-	stats.closeDb();
+	const statsModule = await import("@oh-my-pi/omp-stats");
+	statsModule.closeDb();
 }
 
 /**
