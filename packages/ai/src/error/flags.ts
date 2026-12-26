@@ -5,6 +5,8 @@ import { AwsCredentialsError } from "./aws";
 import {
 	AnthropicConnectionError,
 	AnthropicConnectionTimeoutError,
+	CodexDegenerateToolCallError,
+	CodexWhitespaceToolCallLoopError,
 	ProviderHttpError,
 	STREAM_ENVELOPE_ERROR_PREFIX,
 } from "./classes";
@@ -902,7 +904,9 @@ export function classify(error: unknown, api?: Api): number {
 			}
 		}
 
-		if (link instanceof AwsCredentialsError) {
+		if (link instanceof CodexWhitespaceToolCallLoopError || link instanceof CodexDegenerateToolCallError) {
+			kinds |= Flag.MalformedFunctionCall;
+		} else if (link instanceof AwsCredentialsError) {
 			kinds |= Flag.AuthFailed;
 		} else if (link instanceof AnthropicConnectionTimeoutError) {
 			kinds |= Flag.Timeout | Flag.Transient;
