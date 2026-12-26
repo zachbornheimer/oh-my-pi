@@ -59,9 +59,9 @@ This is not context-overflow or payload-rejection handling and does not establis
 - message is **not** context overflow
 - not a usage-preflight block, the specially handled full-replay Responses body-read timeout, or an Anthropic HTTP 400 rejecting mutation of latest-assistant thinking
 - one of:
-   - the stop is a classifier refusal (`stopDetails.type` is `"refusal"` or `"sensitive"`)
-   - the error is an account-scoped policy denial eligible for credential rotation
-   - the normalized `AIError` classification is retryable (including stale Responses replay, transient transport/provider failures, and usage limits)
+  - the stop is a classifier refusal (`stopDetails.type` is `"refusal"` or `"sensitive"`)
+  - the error is an account-scoped policy denial eligible for credential rotation
+  - the normalized `AIError` classification is retryable (including stale Responses replay, transient transport/provider failures, and usage limits)
 
 Retry classification runs through `AIError.classifyMessage(...)`, using the persisted `errorId`/status when present and augmenting it from provider-aware message classification. It is not solely a regex policy, although legacy/string-only provider failures still use text classification.
 

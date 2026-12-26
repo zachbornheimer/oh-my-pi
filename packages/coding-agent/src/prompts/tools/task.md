@@ -16,6 +16,7 @@ BLOCKING agents return inline.
 {{asyncGuidance}}
 
 # Inputs
+
 - `ataskId`: reuse an existing objective without changing its checks. While this session holds a live atask claim on its worktree, omit `ataskId`, `proof` and `regression` (or pass that claim's id): the worker edits that worktree under your claim, files no objective, and you keep `atask log`, verification and completion.
 
 - `agent`: most specific{% if batchEnabled %}, inside each `tasks[]` item, NEVER at the top level{% endif %}.
@@ -88,5 +89,5 @@ Tasks NEVER run full builds or whole test suites mid-flight; you run those once 
 
 {% if spawningDisabled %}Agent spawning is currently disabled.
 {% else %}{% if hasModelMentions %}`m<N>` = user-tagged model (`<MDL id="<N>" agent="m<N>" name="…"/>`), not specialist; spawn only when user names it.
-{% endif %}{% for agent in agents %}- `{{ agent.name }}`{% if agent.models %} (configured models: {% if agent.modelRole %}`{{ agent.modelRole }}` = {% endif %}{{ agent.models | join("`, else `") | wrap("`", "`") }}; your model if none is usable){% endif %}{% if agent.readOnly %} (read-only, no edits){% endif %}{% if agent.tools %} (tools: {{ agent.tools | join(", ") }}){% endif %}{% if agent.blocking %} (BLOCKING; inline result){% endif %}{% if agent.structured %} (STRUCTURED; schema result){% endif %}: {{ agent.description }}
+{% endif %}{% for agent in agents %}- `{{ agent.name }}`{% if agent.models %} (configured models: {% if agent.modelRole %}`{{ agent.modelRole }}` = {% endif %}{{ agent.models | join("`, else`") | wrap("`", "`") }}; your model if none is usable){% endif %}{% if agent.readOnly %} (read-only, no edits){% endif %}{% if agent.tools %} (tools: {{ agent.tools | join(", ") }}){% endif %}{% if agent.blocking %} (BLOCKING; inline result){% endif %}{% if agent.structured %} (STRUCTURED; schema result){% endif %}: {{ agent.description }}
 {% endfor %}{% endif %}

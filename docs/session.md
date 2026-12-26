@@ -72,21 +72,21 @@ Session files are JSONL: one JSON object per line. Current files physically begi
 
 ```json
 {
-	"type": "session",
-	"version": 3,
-	"id": "019c625b-b900-7000-8000-000000000001",
-	"timestamp": "2026-02-16T10:20:30.000Z",
-	"cwd": "/work/pi",
-	"title": "optional session title",
-	"titleSource": "auto",
-	"additionalDirectories": ["/work/shared"],
-	"previousSessionFiles": ["/old/location/session.jsonl"],
-	"providerPromptCacheKey": "optional inherited cache identity",
-	"taskPromptCacheKey": "optional local-only Task sibling family key",
-	"parentSession": "optional lineage marker",
-	"forkTrigger": "optional: what made this session from parentSession",
-	"forkedAt": "optional (rewind/edit/retry): last entry kept, or null",
-	"branchOf": "optional (rewind/edit/retry): session id it branches off"
+ "type": "session",
+ "version": 3,
+ "id": "019c625b-b900-7000-8000-000000000001",
+ "timestamp": "2026-02-16T10:20:30.000Z",
+ "cwd": "/work/pi",
+ "title": "optional session title",
+ "titleSource": "auto",
+ "additionalDirectories": ["/work/shared"],
+ "previousSessionFiles": ["/old/location/session.jsonl"],
+ "providerPromptCacheKey": "optional inherited cache identity",
+ "taskPromptCacheKey": "optional local-only Task sibling family key",
+ "parentSession": "optional lineage marker",
+ "forkTrigger": "optional: what made this session from parentSession",
+ "forkedAt": "optional (rewind/edit/retry): last entry kept, or null",
+ "branchOf": "optional (rewind/edit/retry): session id it branches off"
 }
 ```
 
