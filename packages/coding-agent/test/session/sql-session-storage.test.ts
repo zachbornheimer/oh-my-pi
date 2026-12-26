@@ -69,6 +69,53 @@ describe("SqlSessionStorage (SQLite backend)", () => {
 		expect(await storage.readText("/s/x.jsonl")).toBe("ok");
 	});
 
+	const history = (client: SQL) =>
+		selectRows(client, `SELECT path, line FROM omp_session_files_superseded ORDER BY seq`);
+
+	it("keeps a peer's lines that a rewrite overwrites or drops", async () => {
+		const { client, storage } = await createSqlite();
+		const file = "/sessions/p/shared.jsonl";
+		await storage.writeText(file, "head\n");
+		const peer = await SqlSessionStorage.create({ client });
+		const writer = peer.openWriter(file);
+		await writer.append("peer one\n");
+		await writer.append("peer two\n");
+		await writer.close();
+
+		await storage.writeText(file, "head\nmine\n");
+
+		expect(await history(client)).toEqual([
+			{ path: file, line: "peer one\n" },
+			{ path: file, line: "peer two\n" },
+		]);
+	});
+
+	it("moves history with a renamed session and purges it with a removed one", async () => {
+		const { client, storage } = await createSqlite();
+		await storage.writeText("/sessions/p/from.jsonl", "old\n");
+		await storage.writeText("/sessions/p/from.jsonl", "new\n");
+
+		await storage.rename("/sessions/p/from.jsonl", "/sessions/p/to.jsonl");
+		expect(await history(client)).toEqual([{ path: "/sessions/p/to.jsonl", line: "old\n" }]);
+
+		await storage.unlink("/sessions/p/to.jsonl");
+		expect(await history(client)).toEqual([]);
+	});
+
+	it("adds history to a store an older build created", async () => {
+		const client = newClient();
+		await client.unsafe(SCHEMA);
+		await client.unsafe(
+			`CREATE TABLE omp_session_files_entries (path TEXT NOT NULL, seq INTEGER NOT NULL, line TEXT NOT NULL, byte_len INTEGER NOT NULL, PRIMARY KEY (path, seq))`,
+		);
+		await SqlSessionStorage.create({ client });
+		// Raw statements, as a build without history support issues them.
+		await client.unsafe(`INSERT INTO omp_session_files (path, mtime_ms) VALUES ('/s/a.jsonl', 1)`);
+		await client.unsafe(`INSERT INTO omp_session_files_entries VALUES ('/s/a.jsonl', 1, 'before', 6)`);
+		await client.unsafe(`UPDATE omp_session_files_entries SET line = 'after' WHERE path = '/s/a.jsonl'`);
+
+		expect(await history(client)).toEqual([{ path: "/s/a.jsonl", line: "before" }]);
+	});
 	it("listFilesSync returns only direct children matching the glob", async () => {
 		const { storage } = await createSqlite();
 		for (const path of ["/dir/a.jsonl", "/dir/b.jsonl", "/dir/sub/c.jsonl", "/dir/note.bak"]) {
