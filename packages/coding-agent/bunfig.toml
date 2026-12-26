@@ -1,3 +1,8 @@
 [test]
+<<<<<<< HEAD
 # `bun test` run from this directory reads this file, not the root bunfig.toml.
 preload = ["./test/preload.ts"]
+=======
+# Sessions live in a SQL store only; give every test process an embedded one.
+preload = ["./test/preload-session-store.ts"]
+>>>>>>> 93174406c73400767cc8ea019f8be4486dc4a023
