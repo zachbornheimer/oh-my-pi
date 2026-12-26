@@ -2,7 +2,7 @@ import type { ImageContent } from "@oh-my-pi/pi-ai";
 import type { PipeStreams } from "@oh-my-pi/pi-natives";
 import { isRecord, logger, truncate } from "@oh-my-pi/pi-utils";
 import { collapseCommand } from "../cli/ps-model";
-import type { StructuredSubagentOutput } from "../task/task-details";
+import type { StructuredSubagentOutput, TaskVerification } from "../task/task-details";
 import type { OutputMeta } from "../tools/output-meta-format";
 import type { ShellTrace } from "@oh-my-pi/pi-wire";
 import { IrcBus } from "../irc/bus";
@@ -221,6 +221,8 @@ export interface AsyncJob {
 	 * outlive the job row it was kept alive for.
 	 */
 	retainedArtifactsCleanup?: () => Promise<void>;
+	/** A task worker's last lifecycle receipt; its `async-result` delivery carries it. */
+	verification?: TaskVerification;
 }
 
 /**

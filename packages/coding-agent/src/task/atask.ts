@@ -10,6 +10,7 @@ import { writeFileAtomically } from "../utils/atomic-file";
 import { runForgeCli } from "../utils/forge-cli";
 import { assertOwnerPrivateDir } from "../utils/owner-private-dir";
 import type { NativeTaskSpec } from "../tools";
+import type { TaskVerification } from "./task-details";
 import { ATASK_CHECK_SELECTOR, type AtaskCheckBridge, type AtaskChecks, registerAtaskChecks } from "./atask-check";
 
 const CLI_TIMEOUT_MS = 960_000;
@@ -48,6 +49,10 @@ export interface AtaskTaskLifecycleState {
 	reason?: string;
 }
 
+/** The part of a lifecycle state a worker's receipt exposes. */
+export function taskVerification({ backend, status, taskId, executionCwd }: AtaskTaskLifecycleState): TaskVerification {
+	return { backend, status, taskId, executionCwd };
+}
 export class AtaskPendingCompletionError extends Error {
 	constructor(
 		readonly taskId: string,
@@ -469,6 +474,8 @@ async function execute<T>(
 				`Atask unavailable for ${options.name}: ${reason}; local verification requires explicit proof and regression checks`,
 			);
 		}
+		// The backend is settled before the checks run, which can take as long as a test suite.
+		reportVerification({ backend: "local", status: "running", taskId: state?.taskId ?? options.taskId, reason });
 		const commands = options.checks
 			? undefined
 			: [options.proof!, options.regression!].map(spec => {

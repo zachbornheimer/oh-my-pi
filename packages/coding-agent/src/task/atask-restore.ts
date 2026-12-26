@@ -152,7 +152,10 @@ export async function runRestoredAtaskTask<T>(
 			...association,
 			checks: registered?.checks,
 			signal: identity.signal,
-			onVerification: identity.onVerification ?? registered?.onVerification,
+			onVerification: state => {
+				identity.onVerification?.(state);
+				registered?.onVerification?.(state);
+			},
 			recoverStaleOwner: true,
 		},
 		body,

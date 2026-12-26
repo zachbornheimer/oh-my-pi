@@ -40,6 +40,7 @@ import type { PersistedSessionInit, SessionEntry } from "../session/session-entr
 import { extractSessionInit } from "../session/session-manager";
 import { collectSubSessions } from "../session/sub-sessions";
 import type { EventBus } from "../utils/event-bus";
+import { taskVerification } from "./atask";
 import { runRestoredAtaskTask } from "./atask-restore";
 import { runSubagentFollowUpTurn, softRequestBudgetFor } from "./executor";
 import { persistedAgentDefinition, persistedAgentName } from "./persisted-revive";
@@ -211,11 +212,19 @@ async function startRevival(
 	manager.register(
 		"task",
 		id,
-		async ({ signal }) => {
+		async ({ jobId, signal }) => {
 			const sessionId = session.sessionManager.getSessionId?.();
 			if (!sessionId) throw new Error(`Atask verification parent session unavailable for restored worker ${id}`);
 			const result = await runRestoredAtaskTask(
-				{ sessionId, nativeId: id, signal },
+				{
+					sessionId,
+					nativeId: id,
+					signal,
+					onVerification: state => {
+						const job = manager.getJob(jobId);
+						if (job) job.verification = taskVerification(state);
+					},
+				},
 				async (_assignment, _workspace, _taskId, workerSignal) => {
 					const result = await runSubagentFollowUpTurn({
 						id,

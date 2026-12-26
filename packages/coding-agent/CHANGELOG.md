@@ -56,6 +56,7 @@
 - Historical `/seance` consultations use SQL-only source resolution, restricted read-only forks and cold revival. Source transcripts remain in the shared store; source artifact bytes are read in place and their spill IDs are reserved in consult forks.
 ### Fixed
 
+- Detached `task` calls now return each worker's own verification receipt (`backend`, `status`, `executionCwd`, `taskId`) with the call result and again with that worker's `async-result`, including workers restored by a resumed parent, so caller acceptance checks no longer fail with a missing native receipt. The call waits for each started worker to claim before returning.
 - Extension handlers now share a five-minute default from the registered timeout setting, including configured tool-call handlers and invalid-value fallbacks; explicit positive finite overrides still apply.
 
 ### Breaking Changes
