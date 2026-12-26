@@ -316,10 +316,10 @@ describe("update-cli package manager commands", () => {
 			"install --force github:can1357/oh-my-pi@15.10.5",
 		);
 		// Fork builds must name their own tool, never upstream's.
-		expect(updateCli.buildMiseUpgradeArgs(true, "github:zachbornheimer/oh-my-pi")[1]).toBe(
+		expect(updateCli.buildMiseUpgradeArgs("github:zachbornheimer/oh-my-pi")[1]).toBe(
 			"github:zachbornheimer/oh-my-pi",
 		);
-		expect(updateCli.buildMiseForceInstallArgs("2026", "github:zachbornheimer/oh-my-pi")[2]).toBe(
+		expect(updateCli.buildMiseForceInstallArgs("github:zachbornheimer/oh-my-pi", "2026")[2]).toBe(
 			"github:zachbornheimer/oh-my-pi@2026",
 		);
 		const miseEnv = updateCli.buildMiseUpdateEnv({ PATH: "/bin", MISE_MINIMUM_RELEASE_AGE: "24h" });
