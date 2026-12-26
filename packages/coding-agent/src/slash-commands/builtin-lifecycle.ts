@@ -35,6 +35,7 @@ import {
 	runSessionWorktreeHook,
 } from "../session/session-worktree";
 import type { SessionWorktree } from "../worktree/backend";
+import { parseBtwShareSelection } from "../session/btw-share";
 import { resolveToCwd } from "../tools/path-utils";
 import { commandConsumed, usage } from "./helpers/parse";
 import { reloadTargetHoldsChange } from "./helpers/reload-state";
@@ -739,6 +740,25 @@ export const BUILTIN_LIFECYCLE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> =
 		inlineHint: "[question]",
 		allowArgs: true,
 		handleTui: wholeDraftHandler((ctx, question, images) => ctx.handleBtwCommand(question, images)),
+	},
+	{
+		name: "btw-share",
+		aliases: ["inject"],
+		icon: "share",
+		description: "Share whole /btw threads (follow-ups included) with the main session as an interjection",
+		inlineHint: "[all | 1 2 ...]",
+		allowArgs: true,
+		handleTui: async (command, runtime) => {
+			const args = command.text.slice(`/${command.name}`.length).trim();
+			const selection = parseBtwShareSelection(args);
+			if (!selection) {
+				runtime.ctx.showStatus("Usage: /btw-share [all | <n> ...]  (1 is the newest thread)", { dim: true });
+				return;
+			}
+			await runWithDetachedDraft(command, runtime, () => runtime.ctx.handleBtwShareCommand(selection), {
+				restoreText: true,
+			});
+		},
 	},
 	{
 		name: "tan",

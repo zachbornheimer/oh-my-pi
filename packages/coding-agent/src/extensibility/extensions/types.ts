@@ -113,6 +113,7 @@ import type { AsyncJobSnapshot, SendUserMessageOptions } from "../../session/age
 import type { ExtensionAgentAccess } from "./agent-run";
 import type { EphemeralTurnOptions, EphemeralTurnResult } from "../../session/agent-session-types";
 import type { CompactMode } from "../../session/compaction";
+import type { SessionInterjection } from "../../session/interjection";
 import type { CustomMessagePayload } from "../../session/messages";
 import type { ReadonlySessionManager, SessionManager } from "../../session/session-manager";
 import type { BashToolInput, GlobToolInput, GrepToolInput, ReadToolInput, WriteToolInput } from "../../tools";
@@ -2518,6 +2519,15 @@ export interface ExtensionAPI {
 		message: CustomMessagePayload<T>,
 		options?: { triggerTurn?: boolean; deliverAs?: "steer" | "followUp" | "nextTurn" | "aside" },
 	): void;
+
+	/**
+	 * Put text in front of the agent: the one call for autogoal steers, memory and context
+	 * reminders, and anything else harness-authored. Equivalent to `sendMessage` with a hidden,
+	 * agent-attributed row: `prompt` is what the agent reads. Choose `deliverAs` (`aside` joins the
+	 * next step boundary, `nextTurn` never starts a turn) and set `display`/`attribution` only for
+	 * rows the user should see or own.
+	 */
+	interject<T = unknown>(interjection: SessionInterjection<T>): void;
 
 	/** Send a user prompt: idle starts a turn; streaming queues as steer unless deliverAs is set.
 	 *  `deliverAs: "aside"` injects at the next step boundary without interrupting the in-flight tool

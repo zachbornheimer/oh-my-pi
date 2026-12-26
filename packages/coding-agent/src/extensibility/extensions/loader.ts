@@ -28,6 +28,7 @@ import type { ExecOptions } from "../../exec/exec";
 import { execCommand } from "../../exec/exec";
 import { getCodingAgentApi } from "../host-api";
 import type { SendUserMessageOptions } from "../../session/agent-session";
+import { interjectionToCustomMessage, type SessionInterjection } from "../../session/interjection";
 import type { CustomMessagePayload } from "../../session/messages";
 import type { FileDeleteFallbackHandler, FileWriteFallbackHandler } from "../../tools/file-write-fallback";
 import { isFilesystemSourcePath } from "../../tools/path-utils";
@@ -412,6 +413,11 @@ class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 		message: CustomMessagePayload<T>,
 		options?: { triggerTurn?: boolean; deliverAs?: "steer" | "followUp" | "nextTurn" | "aside" },
 	): void {
+		this.runtime.sendMessage(message, options);
+	}
+
+	interject<T = unknown>(interjection: SessionInterjection<T>): void {
+		const { message, options } = interjectionToCustomMessage(interjection);
 		this.runtime.sendMessage(message, options);
 	}
 
