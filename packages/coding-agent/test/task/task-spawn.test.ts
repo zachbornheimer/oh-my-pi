@@ -728,20 +728,20 @@ if (!result) process.exitCode = 1;
 			delete process.env.ATASK_SESSION;
 
 			const names = ["Alpha", "Beta", "Refused", "Queued"];
-			const cwds = names.map(name => path.join(root, name));
+			const cwds = names.map(name => `${root}/${name}`);
 			await Promise.all(cwds.map(cwd => fs.mkdir(cwd)));
 			const canonical = await Promise.all(cwds.map(cwd => fs.realpath(cwd)));
 			const ids = ["at-alpha", "at-beta", "at-refused", "at-queued"];
 			const runs = mockGatedRuns();
 			// Alpha and Beta keep their permits; Refused takes and returns the third, which leaves Queued waiting.
 			// The host's own delivery sink: it hands each settled job to the `async-result` builder.
-			const delivered = new Map<string, AsyncResultEntry>();
+			const delivered: AsyncResultEntry[] = [];
 			const { manager, tool } = await setup(
 				{ "task.batch": true, "task.maxConcurrency": 2 },
 				{},
 				{
 					onJobComplete: (jobId, result, job) => {
-						delivered.set(jobId, { jobId, result, job, durationMs: 1, epoch: 0 });
+						delivered.push({ jobId, result, job, durationMs: 1, epoch: 0 });
 					},
 				},
 			);
@@ -774,14 +774,15 @@ if (!result) process.exitCode = 1;
 
 			for (const name of names) runs.release(name);
 			await Promise.all(names.map(name => manager.getJob(name)!.promise));
-			await pollUntil(() => delivered.size === names.length);
-			const message = buildAsyncResultBatchMessage(names.map(name => delivered.get(name)!));
-			expect(message?.details?.jobs.map(job => job.verification)).toEqual([
-				receipt(0, "verified"),
-				receipt(1, "verified"),
-				receipt(2, "blocked"),
-				receipt(3, "verified"),
-			]);
+			await pollUntil(() => delivered.length === names.length);
+			const message = buildAsyncResultBatchMessage(delivered);
+			// Delivery order follows completion, so match each receipt to its worker.
+			expect(Object.fromEntries(message?.details?.jobs.map(job => [job.jobId, job.verification]) ?? [])).toEqual({
+				Alpha: receipt(0, "verified"),
+				Beta: receipt(1, "verified"),
+				Refused: receipt(2, "blocked"),
+				Queued: receipt(3, "verified"),
+			});
 		} finally {
 			for (const [key, value] of saved) {
 				if (value === undefined) delete process.env[key];

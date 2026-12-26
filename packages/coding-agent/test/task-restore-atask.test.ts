@@ -1,3 +1,4 @@
+import { $ } from "bun";
 import { afterEach, beforeEach, describe, expect, setSystemTime, test, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
@@ -143,18 +144,13 @@ await runAtaskTask(options, async () => { process.exit(0); });
 throw new Error('interrupted owner never reached its worker');
 `,
 	);
-	const owner = Bun.spawn([process.execPath, script], {
-		cwd: directory,
-		env: { ...process.env },
-		stdout: "pipe",
-		stderr: "pipe",
-	});
-	const [stdout, stderr, exitCode] = await Promise.all([
-		new Response(owner.stdout).text(),
-		new Response(owner.stderr).text(),
-		owner.exited,
-	]);
-	if (exitCode !== 0) throw new Error(`Interrupted owner failed for ${options.nativeId}: ${stdout}\n${stderr}`);
+	const owner = await $`bun interrupted-owner.ts`
+		.cwd(directory)
+		.env({ ...process.env })
+		.quiet()
+		.nothrow();
+	if (owner.exitCode !== 0)
+		throw new Error(`Interrupted owner failed for ${options.nativeId}: ${owner.stdout}\n${owner.stderr}`);
 	expect(await readAtaskTaskState(options)).toMatchObject({ phase: "running", nativeId: WORKER_ID });
 }
 
