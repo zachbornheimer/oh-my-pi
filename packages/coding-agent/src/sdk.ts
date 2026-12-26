@@ -104,6 +104,7 @@ import {
 	serviceTierSettingToTier,
 } from "./config/service-tier";
 import { Settings } from "./config/settings";
+import { configReloadNotice } from "./session-config-reload";
 import type { CursorMcpResourceAdapter } from "./cursor";
 import type * as CursorBridgeTools from "./cursor-bridge-tools";
 import { daemonMutex } from "./daemon/modules/mutex";
@@ -739,7 +740,7 @@ export interface CreateAgentSessionOptions {
 
 	/** Model to use. Default: from settings, else first available */
 	model?: Model;
-	/** Role whose alias selected {@link model} (CLI `--model pi/<role>`); retries walk that role's fallback chain. */
+	/** Model role binding, followed at request boundaries; omit to pin an explicit model. Also selects the retry chain. */
 	modelRole?: string;
 	/**
 	 * Saved model preset to put the host session on (`--preset`), over the one a resumed session
@@ -6150,6 +6151,20 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// path below (issue #9553): a large advisor transcript would otherwise
 		// block createAgentSession for tens of seconds while the whole file is
 		// streamed and parsed on the main thread.
+		// Preserve selection intent: a literal equal to @default must remain pinned.
+		const deferredRole =
+			deferredModelPatterns.length === 1 && !deferredModelPatterns[0].includes(",")
+				? resolveCliModel({
+						cliModel: deferredModelPatterns[0],
+						modelRegistry,
+						settings,
+						preferences: modelMatchPreferences,
+					}).configuredRole
+				: undefined;
+		const selectedModelRole =
+			options.modelRole ??
+			deferredRole ??
+			(hasExplicitModel ? null : !hasExistingSession && defaultRoleValue ? "default" : undefined);
 		session = new AgentSession({
 			cacheWarmer,
 			costGate: options.costGate,
@@ -6162,6 +6177,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			advisorConfigWarnings: discoveredAdvisors.warnings,
 			advisorConfigDir: agentDir,
 			agent,
+			modelRole: selectedModelRole,
 			thinkingLevel: autoThinking ? AUTO_THINKING : effectiveThinkingLevel,
 			thinkingLevelCeiling: options.thinkingLevelCeiling,
 			assertDispatchModel: options.assertDispatchModel,
@@ -6300,7 +6316,20 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			showsTitle: options.showsTitle === true && !isSubagentSession,
 		});
 		hasSession = true;
+<<<<<<< HEAD
 		session.seedHeadSignature();
+=======
+		let reportedModelRoles = settings.getModelRoles();
+		session.addDisposer(
+			settings.onReloadResult(result => {
+				const notice = configReloadNotice(settings, result, reportedModelRoles);
+				if (result.status === "applied" || result.status === "unchanged")
+					reportedModelRoles = settings.getModelRoles();
+				if (notice) session.emitNotice(notice.level, notice.message, "config");
+			}),
+		);
+		session.captureInitialToolSignature();
+>>>>>>> dd464db318c7d44721d4a94ec8ccbbad14879ece
 		// The session now owns its cost gate; the interactive TUI starts compression after its first frame.
 		if (options.deferHintCompression !== true) session.startHintCompression();
 		credentialNoticeSession = session;
@@ -6942,7 +6971,42 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				const suspendedToolNames = new Set(suspended.flatMap(extension => [...extension.tools.keys()]));
 				const resumedToolNames = new Set(resumed.flatMap(extension => [...extension.tools.keys()]));
 				for (const name of new Set([...suspendedToolNames, ...resumedToolNames])) {
+<<<<<<< HEAD
 					await reconcileExtensionToolName(name, suspendedToolNames.has(name));
+=======
+					// RPC host, SDK custom, and MCP manager tools keep precedence over extension tools.
+					if (session.hasRpcHostTool(name) || sdkCustomToolNames.has(name) || session.hasMCPManagerTool(name)) {
+						continue;
+					}
+					const effective = extensionRunner.getRegisteredTool(name);
+					if (effective) {
+						// Re-run activation for the surviving registrant, bypassing the once-per-tool cache.
+						scheduledToolRegistrations.delete(effective);
+						await scheduleToolRegistration(effective);
+						continue;
+					}
+					if (!suspendedToolNames.has(name)) continue;
+					await session.runToolRegistryMutation(async () => {
+						const enabledTools = session.getEnabledToolNames();
+						const mounted = session.getMountedToolCommandNames();
+						const native = nativeToolsByName.get(name);
+						session.setExtensionMCPTool(name, undefined);
+						if (native) {
+							// The suspended extension overrode a built-in: restore the native tool.
+							toolRegistry.set(name, new ExtensionToolWrapper(native, extensionRunner));
+							builtInRegistryToolNames.add(name);
+							session.setToolBuiltIn(name, true);
+							await session.setActiveToolPresentation(enabledTools, mounted);
+							await session.proposeHeadRefresh();
+							return;
+						}
+						toolRegistry.delete(name);
+						await session.setActiveToolPresentation(
+							enabledTools.filter(enabledName => enabledName !== name),
+							mounted.filter(mountedName => mountedName !== name),
+						);
+					});
+>>>>>>> dd464db318c7d44721d4a94ec8ccbbad14879ece
 				}
 			};
 			const queueProjectScopeReconcile = (): Promise<void> => {
