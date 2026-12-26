@@ -24,12 +24,26 @@ export interface CodingAgentCompileOptions {
 	readonly entrypoint: string;
 	/** Absolute standalone executable output path. */
 	readonly outfile: string;
+<<<<<<< HEAD
 	/** Unbundled executable for the output's OS, architecture, libc and Bun version. */
 	readonly executablePath: string;
 	/** Bun uses this separately from executablePath for platform defines and virtual paths. */
 	readonly target: Bun.Build.CompileTarget;
 	/** Nix's sandbox builds its own addon; release runtimes already contain theirs. */
 	readonly embeddedNative?: NativeEmbedTarget;
+=======
+	/** Release build identity (`github.com/<owner>/<repo>@build-<...>`); empty for source builds. */
+	readonly buildIdentity?: string;
+	/**
+	 * Native addon target embedded for the runtime loader to extract; `null`
+	 * compiles without one (probe builds that never load the addon).
+	 */
+	readonly native: NativeEmbedTarget | null;
+	/** Optional cross-compilation runtime target. */
+	readonly target?: Bun.Build.CompileTarget;
+	/** Optional unmodified Bun executable used as the standalone runtime template. */
+	readonly executablePath?: string;
+>>>>>>> 5ca5ebd536b74986b7cb07fda173a8374d70d19d
 	/** Match release builds that minify identifiers while retaining names. */
 	readonly minifyIdentifiers?: boolean;
 	/** Disable Bun's built-in Darwin signing before the caller re-signs. */
@@ -61,6 +75,7 @@ export async function compileCodingAgent(options: CodingAgentCompileOptions): Pr
 			define: {
 				"process.env.PI_COMPILED": JSON.stringify("true"),
 				"process.env.PI_DOCS_EMBED": JSON.stringify((await buildDocsIndexPayload()).payload),
+				"process.env.PI_BUILD_IDENTITY": JSON.stringify(options.buildIdentity ?? ""),
 			},
 			// Precompiled bytecode skips parsing the ~20 MB bundle at boot:
 			// `omp --version` 256 ms -> 30 ms on M4 Max (+52 MB binary).

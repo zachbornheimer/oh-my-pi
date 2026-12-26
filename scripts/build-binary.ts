@@ -43,9 +43,16 @@ async function main(): Promise<void> {
 			repoRoot,
 			entrypoint: path.join(packageDir, "src", "cli.ts"),
 			outfile: outputPath,
+<<<<<<< HEAD:scripts/build-binary.ts
 			executablePath: template ?? (await buildLinkedRuntime(native.id)),
 			target: native.target,
 			embeddedNative: mode === "embedded" ? native : undefined,
+=======
+			buildIdentity: Bun.env.PI_BUILD_IDENTITY || undefined,
+			native: crossBuild ?? { platform: process.platform, arch: process.arch },
+			target: crossBuild?.target,
+			executablePath: Bun.env.BUN_COMPILE_EXECUTABLE_PATH || undefined,
+>>>>>>> 5ca5ebd536b74986b7cb07fda173a8374d70d19d:packages/coding-agent/scripts/build-binary.ts
 			skipBuiltinCodesign: shouldAdhocSign,
 		});
 
