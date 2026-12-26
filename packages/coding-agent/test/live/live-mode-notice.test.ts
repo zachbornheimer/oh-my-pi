@@ -105,17 +105,18 @@ function fakeSession() {
 		messages: [],
 		sessionManager: { appendCustomEntry: () => "" },
 		subscribe: () => () => {},
-		sendCustomMessage: (message: { customType: string; content: string; attribution: "user" | "agent" }) => {
+		interject: (message: { customType?: string; prompt: string; attribution?: "user" | "agent" }) => {
 			const target = current;
 			const delivered = (async () => {
-				if (message.customType === LIVE_DELEGATION_MESSAGE_TYPE) {
+				const customType = message.customType ?? "interjection";
+				if (customType === LIVE_DELEGATION_MESSAGE_TYPE) {
 					const { promise, resolve } = Promise.withResolvers<void>();
 					pending.push(resolve);
 					await promise;
 					// AgentSession drops a request whose session was disposed while it waited.
 					if (disposed) return false;
 				}
-				transcript(target).push(custom(message.customType, message.content, true, message.attribution));
+				transcript(target).push(custom(customType, message.prompt, true, message.attribution ?? "agent"));
 				return false;
 			})();
 			inFlight.push(delivered);
