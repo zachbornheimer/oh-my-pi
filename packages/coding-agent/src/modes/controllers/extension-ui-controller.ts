@@ -1,3 +1,4 @@
+import { extensionErrorTopic } from "../../session/notice-topics";
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 import { createRoot, effect, type JSXNode, onCleanup, type Signal, signal, type UiNode } from "@oh-my-pi/pi-tui";
 import { bubblePaste, pathTo } from "@oh-my-pi/pi-tui/dispatch";
@@ -30,8 +31,12 @@ import type {
 	TerminalInputHandler,
 } from "../../extensibility/extensions";
 import { getSessionSlashCommands } from "../../extensibility/extensions/get-commands-handler";
+<<<<<<< HEAD
 import { extensionLinkClicksAvailable } from "../../extensibility/extensions/link-clicks";
 import type { ExtensionUiHost } from "../../extensibility/extensions/render-types";
+=======
+import { normalizeExtensionShakeCall } from "../../session/shake-types";
+>>>>>>> 5ca5ebd536b74986b7cb07fda173a8374d70d19d
 import { cfgExtensionAssistantTextRenderers } from "../../extensibility/settings";
 import type { ComposerOwner, InteractiveModeContext, InteractiveSelectorDialogOptions } from "../../modes/types";
 import { normalizeCustomMessagePayload, USER_INTERRUPT_LABEL } from "../../session/messages";
@@ -357,6 +362,7 @@ export class ExtensionUiController {
 			isIdle: () => !this.ctx.session.isStreaming,
 			abort: () => this.ctx.session.abort({ reason: USER_INTERRUPT_LABEL }),
 			hasPendingMessages: () => this.ctx.session.queuedMessageCount > 0,
+			hasBackgroundWork: () => this.ctx.session.wakeSources !== undefined,
 			shutdown: () => this.ctx.requestShutdown(),
 			restart: () => this.ctx.requestRestart(),
 			resolvePlanReview: (reviewId, choice, input) => this.ctx.resolvePlanReview(reviewId, choice, input),
@@ -366,6 +372,10 @@ export class ExtensionUiController {
 			keybindings: this.ctx.keybindings,
 			getContextUsage: () => this.ctx.session.getContextUsage(),
 			compact: instructionsOrOptions => this.#compactSession(instructionsOrOptions),
+			shake: (modeOrOptions, options) => {
+				const normalized = normalizeExtensionShakeCall(modeOrOptions, options);
+				return this.ctx.session.shake(normalized.mode, normalized.options);
+			},
 			getSystemPrompt: () => this.ctx.session.systemPrompt,
 			runEphemeralTurn: args => this.ctx.session.runEphemeralTurn(args),
 			startLive: options => this.ctx.startRemoteLive(options),
@@ -566,6 +576,7 @@ export class ExtensionUiController {
 			isIdle: () => !this.ctx.session.isStreaming,
 			abort: () => this.ctx.session.abort({ reason: USER_INTERRUPT_LABEL }),
 			hasPendingMessages: () => this.ctx.session.queuedMessageCount > 0,
+			hasBackgroundWork: () => this.ctx.session.wakeSources !== undefined,
 			shutdown: () => this.ctx.requestShutdown(),
 			restart: () => this.ctx.requestRestart(),
 			resolvePlanReview: (reviewId, choice, input) => this.ctx.resolvePlanReview(reviewId, choice, input),
@@ -575,6 +586,10 @@ export class ExtensionUiController {
 			keybindings: this.ctx.keybindings,
 			getContextUsage: () => this.ctx.session.getContextUsage(),
 			compact: instructionsOrOptions => this.#compactSession(instructionsOrOptions),
+			shake: (modeOrOptions, options) => {
+				const normalized = normalizeExtensionShakeCall(modeOrOptions, options);
+				return this.ctx.session.shake(normalized.mode, normalized.options);
+			},
 			getSystemPrompt: () => this.ctx.session.systemPrompt,
 			runEphemeralTurn: args => this.ctx.session.runEphemeralTurn(args),
 			startLive: options => this.ctx.startRemoteLive(options),
@@ -1855,8 +1870,16 @@ export class ExtensionUiController {
 	}
 
 	showExtensionError(extensionPath: string, error: string): void {
+<<<<<<< HEAD
 		const text = currentTheme().fg("error", `Extension "${extensionPath}" error: ${error}`);
 		this.ctx.present(() => AnsiText({ text, padX: 1 }));
+=======
+		const errorText = new Text(`Extension "${extensionPath}" error: ${error}`, 1, 0).setStyleFn(t =>
+			theme.fg("error", t),
+		);
+		// One block per extension: a reload that touches it retracts the line (see `extensionErrorTopic`).
+		this.ctx.presentTopic(extensionErrorTopic(extensionPath), errorText);
+>>>>>>> 5ca5ebd536b74986b7cb07fda173a8374d70d19d
 	}
 	async #handleInteractiveCompact(instructionsOrOptions: string | CompactOptions | undefined): Promise<void> {
 		await this.ctx.executeCompaction(instructionsOrOptions, false);
