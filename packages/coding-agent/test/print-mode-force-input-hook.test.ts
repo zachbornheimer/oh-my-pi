@@ -49,6 +49,7 @@ function createSession(inputResult: unknown, calls: ToolCallBlock[]) {
 		prompt,
 		waitForIdle: async () => {},
 		waitForRunEnd: async () => {},
+		stopObligations: [],
 		isRunActive: false,
 		disableStopTimeTodoReminders: () => {},
 		prepareForHeadlessAdvisorDrain: () => {},
