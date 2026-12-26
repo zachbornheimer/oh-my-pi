@@ -43,6 +43,7 @@ async function main(): Promise<void> {
 			repoRoot,
 			entrypoint: path.join(packageDir, "src", "cli.ts"),
 			outfile: outputPath,
+			buildIdentity: Bun.env.PI_BUILD_IDENTITY || undefined,
 			executablePath: template ?? (await buildLinkedRuntime(native.id)),
 			target: native.target,
 			embeddedNative: mode === "embedded" ? native : undefined,

@@ -20,6 +20,10 @@ import { Overlays } from "../src/ui/shell/overlays";
 import { initTheme } from "../src/ui/theme/service";
 import { nativeShell } from "./helpers/native-shell";
 import { corpusStatusFacts } from "./ui/status/fixture";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import * as sessionPins from "@oh-my-pi/pi-coding-agent/session/session-pins";
+import type { SessionInfo } from "@oh-my-pi/pi-coding-agent/session/session-listing";
+import { createInteractiveModeContext } from "./helpers/interactive-mode-context";
 
 /** A screen standing in for a menu's view: one `picker` node. */
 function screen(): JSXNode {
@@ -224,6 +228,7 @@ describe("single-instance menus", () => {
 		overlays.closeAll();
 	});
 
+
 	it("raises an open model picker another overlay covers instead of focusing it hidden", () => {
 		spyOn(modelPickerModule, "ModelPicker").mockImplementation(() => screen());
 		const { ctx, overlays } = shellContext({ session: pickerSession, viewSession: pickerSession });
@@ -334,5 +339,49 @@ describe("single-instance menus", () => {
 		expect(overlays.open()).toBe(false);
 		controller.showUsageDashboard(reports);
 		expect(dashboards).toHaveBeenCalledTimes(2);
+	});
+
+	it("selects a seance source without resuming", async () => {
+		const session: SessionInfo = {
+			path: "/repo/.omp/sessions/source.jsonl",
+			id: "source",
+			cwd: "/repo",
+			created: new Date(1),
+			modified: new Date(2),
+			messageCount: 1,
+			size: 16,
+			firstMessage: "Inspect the old session",
+			allMessagesText: "Inspect the old session",
+		};
+		const listed = [session];
+		spyOn(SessionManager, "listForPicker").mockResolvedValue({ sessions: listed, complete: Promise.resolve(listed) });
+		spyOn(sessionPins, "loadPinnedSessionIds").mockResolvedValue(new Set());
+		const ctx = createInteractiveModeContext({
+			session: { switchSession: vi.fn(async () => true) },
+			sessionManager: {
+				getCwd: () => "/repo",
+				getSessionDir: () => "/repo/.omp/sessions",
+				getSessionFile: () => undefined,
+			},
+		});
+		const controller = new SelectorController(ctx);
+		const resume = spyOn(controller, "handleResumeSession").mockResolvedValue(true);
+		const overlayOpenAtSelection: boolean[] = [];
+		const selected = vi.fn(async (_session: SessionInfo) => {
+			overlayOpenAtSelection.push(ctx.shell.overlays.open());
+		});
+
+		await controller.showSessionSelector(undefined, selected);
+
+		const picker = ctx.shell.overlays.nodes().find(node => node.kind === "picker");
+		if (!picker) throw new Error("expected a session picker");
+		picker.handlers.onKey?.({ id: "enter", kind: "press", raw: "\r" });
+		await Promise.resolve();
+		await Promise.resolve();
+
+		expect(selected).toHaveBeenCalledWith(session);
+		expect(overlayOpenAtSelection).toEqual([false]);
+		expect(resume).not.toHaveBeenCalled();
+		expect(ctx.session.switchSession).not.toHaveBeenCalled();
 	});
 });

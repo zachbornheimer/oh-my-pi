@@ -12,9 +12,11 @@ Don't trunc output by habit, result will be summarized and saved as an artifact.
 {{/if}}
 {{#if hasLaunch}}
 Long-lived services:
+
 - unique name; ready requires name; no async/timeout; pty defaults true.
 - ready needs log regex or port (both if given); host defaults localhost, ready.timeout 30s.
 - `notify` (regex) sends each matching output line as a follow-up while the service runs.
+- `detached`: broker-owned, survives omp exiting; its exit is delivered to this session when it resumes. No pty.
 - Shell command `o2ctl services add <name> <pid|%job>` keeps an already-running process (`cmd &`, `nohup cmd &`) as a service, without restarting it; `o2ctl services ls`; `o2ctl services stop <name>`.
 {{/if}}
 {{#if autoBackgroundEnabled}}

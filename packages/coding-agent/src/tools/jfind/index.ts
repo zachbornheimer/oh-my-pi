@@ -34,6 +34,7 @@ import { searchApprovalCacheTargets } from "../search-approval-targets";
 import { cfgFindVerifyModel } from "../settings";
 import { toolResult } from "../tool-result";
 import { type CascadeResult, runCascade } from "./cascade";
+import { escapeRegex } from "./lexical";
 import { rankedHeat } from "./passages";
 import { resolveSearchRoot } from "./tree";
 
@@ -159,8 +160,10 @@ export class FindTool implements AgentTool<typeof findSchema, FindToolDetails> {
 				},
 			});
 		} catch (error) {
-			if (!deadline.aborted || signal?.aborted) throw error;
+			// A deadline or a stopped model step both end in a bounded literal search below.
+			if (!deadline.aborted && !signal?.aborted) throw error;
 		}
+		// No cascade result: the deadline fired before one existed, or the model step was stopped.
 		if (!result) {
 			throw new ToolError(
 				`find timed out after ${formatDuration(timeoutMs)} at "${phase}", before any file was judged. Narrow \`path\` to a smaller tree, or use grep.`,

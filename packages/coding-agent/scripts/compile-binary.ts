@@ -24,6 +24,8 @@ export interface CodingAgentCompileOptions {
 	readonly entrypoint: string;
 	/** Absolute standalone executable output path. */
 	readonly outfile: string;
+	/** Release build identity (`github.com/<owner>/<repo>@build-<...>`); empty for source builds. */
+	readonly buildIdentity?: string;
 	/** Unbundled executable for the output's OS, architecture, libc and Bun version. */
 	readonly executablePath: string;
 	/** Bun uses this separately from executablePath for platform defines and virtual paths. */
@@ -61,6 +63,7 @@ export async function compileCodingAgent(options: CodingAgentCompileOptions): Pr
 			define: {
 				"process.env.PI_COMPILED": JSON.stringify("true"),
 				"process.env.PI_DOCS_EMBED": JSON.stringify((await buildDocsIndexPayload()).payload),
+				"process.env.PI_BUILD_IDENTITY": JSON.stringify(options.buildIdentity ?? ""),
 			},
 			// Precompiled bytecode skips parsing the ~20 MB bundle at boot:
 			// `omp --version` 256 ms -> 30 ms on M4 Max (+52 MB binary).
