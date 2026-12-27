@@ -84,6 +84,7 @@ import type { ShellTrace } from "@oh-my-pi/pi-wire";
 import { applyPatchShellInput } from "./bash-apply-patch";
 import { bashInterception } from "./bash-interceptor";
 import { rewriteGitWorktreeAdd } from "./bash-worktree-rewrite";
+import { bashMatcherDigest } from "./bash-matcher-digest";
 import { canUseInteractiveBashPty } from "./bash-pty-selection";
 import { invalidateGithubCacheForBashCommand, invalidateGithubCacheForBashResult } from "./gh-cache-invalidation";
 import { serviceLogs, startService, type ServiceReady } from "../launch/services";
@@ -858,6 +859,17 @@ class ToolCommandRecorder {
  */
 export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 	readonly name = "bash";
+	/**
+	 * The command TTSR matches, with each remote-shell heredoc body removed (ZYS-13460). A body
+	 * whose opener's command is `ssh`, `autossh` or `mosh` runs on the remote host, so a rule that
+	 * matched it would refuse a command this machine never executes. Every other byte is identical,
+	 * so a local heredoc and a command with no heredoc keep their current match. `undefined` when
+	 * there is no command to match, the same shape as `WriteTool.matcherDigest`.
+	 */
+	matcherDigest(args: unknown): string | undefined {
+		const command = (args as { command?: unknown } | null | undefined)?.command;
+		return typeof command === "string" ? bashMatcherDigest(command) : undefined;
+	}
 	/** Bash reads `skill://` paths through its shell filesystem, including as a working directory. */
 	readonly readsSkillUris = true;
 	/**
