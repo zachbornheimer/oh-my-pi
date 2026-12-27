@@ -330,6 +330,7 @@ export function hasOpenRun(session: Pick<AgentSessionHandle, "isStreaming" | "ru
 /** Optional session-local settings applied with a temporary model switch. */
 export interface TemporaryModelOptions {
 	ephemeral?: boolean;
+	role?: string;
 	speed?: ModelSpeed;
 }
 

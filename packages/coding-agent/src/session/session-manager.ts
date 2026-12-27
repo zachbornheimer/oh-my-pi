@@ -1090,6 +1090,7 @@ export type ReadonlySessionManager = Pick<
 	| "getEntry"
 	| "getLabel"
 	| "getBranch"
+	| "getLastModelChangeRole"
 	| "getHeader"
 	| "getEntries"
 	| "getTree"
