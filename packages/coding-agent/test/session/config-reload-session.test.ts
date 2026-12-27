@@ -1,4 +1,5 @@
 import * as path from "node:path";
+import { ModelRegistry } from "../../src/config/model-registry";
 import { Settings } from "../../src/config/settings";
 import { describe, expect, it } from "bun:test";
 import { Effort } from "@oh-my-pi/pi-ai";
@@ -189,6 +190,27 @@ describe("config reload at session request boundaries", () => {
 		expect(run.requested).toEqual([]);
 	});
 
+	it("loads a models.yml edit before judging a reassigned role unavailable", async () => {
+		const modelsPath = path.join(h.tempDir.path(), "late-models.yml");
+		h.registry = new ModelRegistry(h.authStorage, modelsPath);
+		const run = h.fallback({ session: { modelRole: "default" } });
+		await Bun.write(
+			modelsPath,
+			JSON.stringify({
+				providers: {
+					gw: {
+						baseUrl: "http://127.0.0.1:1/v1",
+						apiKey: "test-key",
+						api: "openai-completions",
+						models: [{ id: "added-later" }],
+					},
+				},
+			}),
+		);
+		run.settings.setModelRole("default", "gw/added-later");
+		await turn(run.session);
+		expect(run.requested).toEqual(["gw/added-later"]);
+	});
 	it("restores literal provenance when navigating to a different branch in the same session", async () => {
 		const run = h.fallback({ roles: { slow: SONNET }, session: { modelRole: "slow" } });
 		await run.session.setModel(bundled(SONNET));
