@@ -208,7 +208,12 @@ export class ModelControls {
 			this.#restoreRoleBinding();
 		const role = this.#modelRole;
 		if (!role) return;
-		const resolved = this.resolveRoleModelWithThinking(role);
+		let resolved = this.resolveRoleModelWithThinking(role);
+		if (!resolved.model) {
+			// config.yml can name a model that a models.yml edit added after this registry loaded it.
+			await this.#host.modelRegistry.refreshIfStale();
+			resolved = this.resolveRoleModelWithThinking(role);
+		}
 		if (!resolved.model)
 			throw new Error(`Model role @${role} is unavailable${resolved.warning ? `: ${resolved.warning}` : "."}`);
 		// Fallback ownership survives until the resolved role assignment changes.
