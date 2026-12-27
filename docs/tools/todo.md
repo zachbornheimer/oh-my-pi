@@ -68,6 +68,7 @@ The TUI renderer (`todoToolRenderer`) merges call and result into one transcript
 1. `TodoTool.execute(...)` clones the current cached phases from `session.getTodoPhases?.() ?? []` (`packages/coding-agent/src/tools/todo.ts`).
 2. `resolveTodoParams(...)` validates the raw single-op payload. With `lenientArgValidation`, an omitted `op` can be inferred from non-empty `list` (`init`), non-empty `items` plus a non-empty `phase` (`append`), or non-empty `items` without that phase when no phases exist (`init`). Targeting fields alone cannot infer an op. Other schema failures return `Invalid todo arguments: ...`.
 3. `applyParams(...)` applies the resolved op with `applyEntry(...)`.
+   Before applying `init` or `append`, `checkTodoSourceRead(...)` rejects new entries that cite a review, summary, transcript, or findings (or an explicit file/URL) when no matching source was opened by a successful tool call in the current turn. The current turn starts at the last user message; a failed tool result does not count as opening the source. The error leaves phases unchanged and tells the model to read the source first.
 4. Each op mutates the working phase array:
    - `initPhases(...)` rebuilds the list from scratch.
    - `start` resolves a task by exact `content`, demotes every other `in_progress` task to `pending`, then marks the target `in_progress`.
