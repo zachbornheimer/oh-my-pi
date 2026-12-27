@@ -251,6 +251,7 @@ async function bindFactory(
 		throw error;
 	}
 	extension.disposeEvents = events.dispose;
+	extension.disposeEventSubscriptions = events.dispose;
 	if (!isFilesystemSourcePath(extension.resolvedPath)) extension.factory = factory;
 	return extension;
 }
@@ -304,8 +305,11 @@ class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 		this.extension.handlers.set(event, list);
 	}
 
-	registerStopAction(name: string, execute: (args: Record<string, unknown>, signal: AbortSignal, ctx: ExtensionContext) => Promise<void>): void {
-		const actions = this.extension.stopActions ??= new Map();
+	registerStopAction(
+		name: string,
+		execute: (args: Record<string, unknown>, signal: AbortSignal, ctx: ExtensionContext) => Promise<void>,
+	): void {
+		const actions = (this.extension.stopActions ??= new Map());
 		if (actions.has(name)) throw new Error(`Duplicate stop action ${name}`);
 		actions.set(name, execute);
 	}
@@ -630,6 +634,8 @@ async function bindExtension(
 	if (imported.error !== null || factory === null) {
 		return { extension: null, error: imported.error };
 	}
+	// Each extension subscribes through its own view of the session bus, so retiring it (a hot
+	// reload, a removal) can drop exactly its listeners.
 	try {
 		const extension = createExtension(extensionPath, imported.resolvedPath);
 		await withHostGuard(() => bindFactory(extension, factory, cwd, eventBus, binding));
@@ -638,6 +644,75 @@ async function bindExtension(
 		const message = err instanceof Error ? err.message : String(err);
 		return { extension: null, error: `Failed to load extension: ${message}` };
 	}
+}
+
+/**
+ * A runtime that stands in for the live one while a reloaded factory runs. Provider
+ * registrations and flag defaults the factory makes are held back until `commit`, so a
+ * factory (or `session_start`) that fails leaves the live runtime exactly as it was. After
+ * `commit` the runtime forwards to the live one.
+ */
+function createStagedRuntime(live: IExtensionRuntime): { runtime: IExtensionRuntime; commit: () => void } {
+	const stagedFlags = new Map(live.flagValues);
+	const stagedProviderOps: Array<() => void> = [];
+	let committed = false;
+	const runtime = Object.create(live) as IExtensionRuntime;
+	Object.defineProperties(runtime, {
+		flagValues: { get: () => (committed ? live.flagValues : stagedFlags) },
+		// Staged ops replace the queue; a factory's own rollback of this list is then a no-op.
+		pendingProviderRegistrations: { value: [], writable: true },
+		registerProvider: {
+			value: (name: string, config: ProviderConfig, sourceId: string) => {
+				if (committed) return live.registerProvider(name, config, sourceId);
+				stagedProviderOps.push(() => live.registerProvider(name, config, sourceId));
+			},
+		},
+		unregisterProvider: {
+			value: (name: string, sourceId: string) => {
+				if (committed) return live.unregisterProvider(name, sourceId);
+				stagedProviderOps.push(() => live.unregisterProvider(name, sourceId));
+			},
+		},
+	});
+	const commit = (): void => {
+		if (committed) return;
+		committed = true;
+		// A flag the live session already holds (set from the command line, say) keeps its value.
+		for (const [name, value] of stagedFlags) {
+			if (!live.flagValues.has(name)) live.flagValues.set(name, value);
+		}
+		for (const op of stagedProviderOps.splice(0)) op();
+	};
+	return { runtime, commit };
+}
+
+/** An extension rebound from a freshly imported module, not yet installed in any runner. */
+export interface ReboundExtension {
+	extension: Extension;
+	/** Applies what the factory registered outside the extension (providers, flag defaults) to the live runtime. */
+	commit: () => void;
+}
+
+/**
+ * Import `extensionPath` as a fresh module instance and run its factory against a staging
+ * runtime. Never throws: a malformed module (syntax error, throwing import or factory) comes back
+ * as `error` and has touched nothing - not the runtime, not the event bus. The caller installs
+ * `extension` in a runner and calls `commit()` once it is accepted; if it is rejected, dropping
+ * `extension` (after `disposeEventSubscriptions`) is all the cleanup there is.
+ */
+export async function loadExtensionForReload(
+	extensionPath: string,
+	cwd: string,
+	eventBus: EventBus,
+	runtime: IExtensionRuntime,
+): Promise<{ rebound: ReboundExtension; error: null } | { rebound: null; error: string }> {
+	const imported = await importExtensionModule(extensionPath, cwd);
+	const staged = createStagedRuntime(runtime);
+	const { extension, error } = await bindExtension(extensionPath, imported, cwd, eventBus, {
+		runtime: staged.runtime,
+	});
+	if (!extension) return { rebound: null, error: error ?? `Failed to load extension: ${extensionPath}` };
+	return { rebound: { extension, commit: staged.commit }, error: null };
 }
 
 /**
