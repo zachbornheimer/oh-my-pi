@@ -140,6 +140,10 @@ export const psHelp = {
 	description: "List and control daemon-supervised background processes (logs, stop, kill, restart)",
 } satisfies CommandMetadata;
 
+export const sessionsHelp = {
+	description: "Pick sessions and resume each in its own multiplexer tab (herdr, Tern, tmux, zellij, screen, or your own)",
+} satisfies CommandMetadata;
+
 export const readHelp = {
 	description: "Show what the read tool will return for a path, URL, or internal URI",
 } satisfies CommandMetadata;

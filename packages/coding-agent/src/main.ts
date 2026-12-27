@@ -38,9 +38,8 @@ import { applyExtensionFlags, type ExtensionFlagSink } from "./cli/extension-fla
 import type * as FileProcessor from "./cli/file-processor";
 import { buildInitialMessage } from "./cli/initial-message";
 import { loadOutputSchema } from "./modes/output-schema";
-import { KeybindingsManager } from "./config/keybindings/keybindings";
+import { loadSessionPicker, type SessionPicker } from "./cli/session-picker-loader";
 import { formatKeyHint } from "./ui/keys/hints";
-import type { SessionPickerOptions } from "./modes/view-model/apps/session-picker";
 import type * as BuildService from "./cli/build-service";
 import type * as AutoUpdate from "./cli/auto-update";
 import type * as UpdateCli from "./cli/update-cli";
@@ -128,7 +127,6 @@ import type { ForeignSessionInfo, ForeignSessionSource, ForeignSessionStore } fr
 import {
 	findSessionContinuation,
 	type PickerListing,
-	readFamilyTree,
 	readSessionInfo,
 	resolveExplicitSessionId,
 	resolveResumeTarget,
@@ -221,47 +219,6 @@ import { cfgWorkspaceAdditionalDirectories } from "./session/context-settings";
 import { ensureTheme, getTerminalAppearance, initTheme, stopThemeWatcher } from "./ui/theme/service";
 
 type RunAcpMode = (createSession: AcpSessionFactory) => Promise<never>;
-
-type SessionPicker = (
-	sessions: SessionInfo[],
-	options?: SessionPickerOptions<SessionInfo>,
-) => Promise<SessionInfo | null>;
-
-/** Resume/import-only graph boundary; ordinary launches never construct a picker. */
-async function loadSessionPicker(init?: { foreign?: boolean }): Promise<SessionPicker> {
-	const [{ selectSession }, { HistoryStorage }, { loadPinnedSessionIds, setSessionPinned }] = await Promise.all([
-		import("./cli/session-picker"),
-		import("./session/history-storage"),
-		import("./session/session-pins"),
-	]);
-	// Neon is the exclusive transcript store: the picker deletes and lists through the same shared storage.
-	const storage = await resolveSessionStorage();
-	return (sessions, options) => {
-		// The picker runs before interactive mode loads the user's keymap, and its pin keys are remappable.
-		KeybindingsManager.create();
-		return selectSession(sessions, options, {
-			loadPinnedIds: loadPinnedSessionIds,
-			loadHistoryMatcher: () => {
-				const history = HistoryStorage.open();
-				return (query, sessionIds) => history.matchingSessionExcerpts(query, 200, sessionIds);
-			},
-			deleteSession: async session => {
-				await storage.deleteSessionWithArtifacts(session.path);
-				return true;
-			},
-			// Foreign import pickers list source-owned sessions: rename and pins are native-only.
-			...(init?.foreign
-				? {}
-				: {
-						renameSession: (session: SessionInfo, title: string) =>
-							SessionManager.renameSessionTitle(session.path, title, { cwd: session.cwd }),
-						setSessionPinned: (session: SessionInfo, pinned: boolean) => setSessionPinned(session.id, pinned),
-						loadFamilyTree: paths => readFamilyTree(paths, storage),
-					}),
-			loadAllSessions: () => SessionManager.listAllForPicker(storage),
-		});
-	};
-}
 
 export function writeStartupNotice(parsedArgs: Pick<Args, "mode">, text: string): void {
 	(parsedArgs.mode === "json" ? process.stderr : process.stdout).write(text);

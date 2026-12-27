@@ -44,6 +44,7 @@ import * as collabSettings from "../collab/settings";
 import * as commandsSettings from "../commands/settings";
 import * as streamSettings from "../stream/settings";
 import * as commitSettings from "../commit/settings";
+import * as sessionsCommandSettings from "../cli/sessions-settings";
 import * as cliGcSettings from "../cli/gc-settings";
 import * as telemetrySettings from "../telemetry-settings";
 import * as spotlightSettings from "../spotlight/settings";
@@ -90,6 +91,7 @@ const DOMAINS: readonly Readonly<Record<string, unknown>>[] = [
 	streamSettings,
 	commitSettings,
 	cliGcSettings,
+	sessionsCommandSettings,
 	spotlightSettings,
 	auxiliaryModelPolicy,
 ];
