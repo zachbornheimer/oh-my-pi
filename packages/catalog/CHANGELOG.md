@@ -13,6 +13,8 @@
 
 - Devin SWE-2 Flash's fallback price no longer carries the schedule of the enterprise promo that ended November 18, 2026, so `omp models --json` drops its `timeBased` field. Its list price is unchanged ([#24434](https://github.com/can1357/oh-my-pi/pull/24434) by [@will-bogusz](https://github.com/will-bogusz))
 - Gemini 4 Hydrogen and Neon on Devin's own host now carry up to 80 images per request, and Carbon 72, (`official-image-count-budget`) instead of Devin's 60; other models keep their counts and a custom Devin base URL stays at 40 ([#21881](https://github.com/can1357/oh-my-pi/pull/21881) by [@will-bogusz](https://github.com/will-bogusz))
+- Added Verda Inference provider: `/login verda` or `VERDA_INFERENCE_API_KEY`, with Kimi K3.1 Pro and DeepSeek V4.1 Flash 1017 ([#19496](https://github.com/can1357/oh-my-pi/pull/19496) by [@EzgiTastan](https://github.com/EzgiTastan))
+- Added `sort` (`price`, `throughput` or `latency`) to the `OpenRouterRouting` type.
 
 ### Fixed
 
