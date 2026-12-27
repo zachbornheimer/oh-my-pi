@@ -2919,7 +2919,7 @@ function installExtensionGraphHook(
 			const queryIndex = args.path.indexOf("?mtime=");
 			const sourcePath = queryIndex >= 0 ? args.path.slice(0, queryIndex) : args.path;
 			const moduleExports = evaluateGraphCommonJs(sourcePath);
-			const deliveredSource = commonJsModuleDefinitions.get(sourcePath)?.source;
+			const deliveredSource = commonJsModuleDefinitions["get"](sourcePath)?.source;
 			if (deliveredSource !== undefined) {
 				recordExtensionSourceFingerprint(entryRealPath, sourcePath, deliveredSource);
 			}

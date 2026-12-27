@@ -1085,20 +1085,20 @@ describe("agent frontmatter structured opt-in", () => {
 			const authStorage = createInMemoryAuthStorage();
 			authStorage.keys.setRuntime("mock", "test-key");
 			const modelRegistry = new ModelRegistry(authStorage);
-			const childTools = new Map<string, string[]>();
-			const rejections = new Map<string, string>();
+			const childTools: Record<string, string[]> = {};
+			const rejections: Record<string, string> = {};
 			const mock = createMockModel({
 				handler: context => {
 					const system = context.systemPrompt?.join("\n") ?? "";
 					const agent = ["reporter", "plain"].find(name => system.includes(`Role marker ${name}.`));
 					if (!agent) return { content: ["label"] };
 					const tools = (context.tools ?? []).map(tool => tool.name);
-					if (!childTools.has(agent)) childTools.set(agent, tools);
+					if (!(agent in childTools)) childTools[agent] = tools;
 					if (!tools.includes("yield")) return { content: [`${agent} prose report`] };
 					const last = context.messages.at(-1);
 					if (last?.role === "toolResult" && last.toolName === "yield") {
 						if (!last.isError) return { content: ["ok"] };
-						rejections.set(agent, last.content.map(part => (part.type === "text" ? part.text : "")).join(""));
+						rejections[agent] = last.content.map(part => (part.type === "text" ? part.text : "")).join("");
 						return { content: [{ type: "toolCall", name: "yield", arguments: { data: { verdict: agent } } }] };
 					}
 					// First attempt omits the required `verdict`.
@@ -1157,16 +1157,16 @@ describe("agent frontmatter structured opt-in", () => {
 					const child = results.get(agent);
 					expect(child?.exitCode).toBe(0);
 					if (expectStructured) {
-						expect(childTools.get(agent)).toContain("yield");
-						expect(rejections.get(agent)).toContain("does not match schema: verdict: is required");
+						expect(childTools[agent]).toContain("yield");
+						expect(rejections[agent]).toContain("does not match schema: verdict: is required");
 						expect(child?.structuredOutput).toMatchObject({
 							source: "agent",
 							status: "valid",
 							data: { verdict: agent },
 						});
 					} else {
-						expect(childTools.get(agent)).not.toContain("yield");
-						expect(rejections.has(agent)).toBe(false);
+						expect(childTools[agent]).not.toContain("yield");
+						expect(rejections[agent]).toBeUndefined();
 						expect(child?.output).toBe(`${agent} prose report`);
 						expect(child?.structuredOutput).toBeUndefined();
 					}

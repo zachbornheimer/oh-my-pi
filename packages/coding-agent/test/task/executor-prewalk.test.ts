@@ -106,7 +106,11 @@ describe("runSubprocess per-agent prewalk", () => {
 		{
 			name: "task.agentPrewalk 'on' enables it without frontmatter",
 			agent: {},
-			settings: () => withSmol(s => cfgTaskAgentPrewalk.set(s, { ataskId: ROUTING_TASK_ID, task: "on" })),
+			settings: () => {
+				const settings = Settings.isolated();
+				cfgTaskAgentPrewalk.set(settings, { ataskId: ROUTING_TASK_ID, task: "on" });
+				return settings;
+			},
 			armed: true,
 		},
 		{

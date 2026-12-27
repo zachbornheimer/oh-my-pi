@@ -3018,11 +3018,15 @@ export class ExtensionRunner {
 		signal?: AbortSignal,
 	): Promise<AssistantMessage["content"] | undefined> {
 		if (!this.hasHandlers("assistant_message")) return undefined;
-		const required = this.extensions.some(ext =>
-			ext.handlers
-				.get("assistant_message")
-				?.some(handler => ext.assistantMessageHandlerOptions?.get(handler)?.required),
-		);
+		const required = this.extensions.some(ext => {
+			const handlers = ext.handlers.get("assistant_message");
+			const options = ext.assistantMessageHandlerOptions;
+			if (!handlers || !options) return false;
+			for (const handler of handlers) {
+				if (options.get(handler)?.required) return true;
+			}
+			return false;
+		});
 		const reject = (reason: string): never => {
 			throw new AssistantMessageRejectedError(structuredClone(message), reason);
 		};
