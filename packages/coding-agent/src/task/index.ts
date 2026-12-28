@@ -1182,7 +1182,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 			!(await this.#callerClaim(params))
 		) {
 			throw new Error(
-				"Task requires an existing ataskId or both proof and regression check specifications. To edit the worktree this session already claims, pass that claim's ataskId (or omit all three while the claim is live) so the worker reuses it; do not invent checks",
+				'Task requires an existing ataskId or both proof and regression check specifications, each written as "PRESET: SUBJECT" (e.g. "run: bun test path/to/file.test.ts"). To edit the worktree this session already claims, pass that claim\'s ataskId (or omit all three while the claim is live) so the worker reuses it; do not invent checks',
 			);
 		}
 		return resolveEffectiveSubagentPolicy({

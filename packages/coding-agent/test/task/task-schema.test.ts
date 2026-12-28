@@ -168,6 +168,24 @@ describe("task spawn validation", () => {
 			[scout],
 		);
 		expect(text).toContain("Task requires an existing ataskId or both proof and regression check specifications");
+		expect(text).toContain('each written as "PRESET: SUBJECT"');
+	});
+
+	it.each([
+		{ label: "an existing ataskId", criteria: { ataskId: ATASK_FIXTURE_ID } },
+		{
+			label: "both proof and regression",
+			criteria: { proof: "run: bun test proof.test.ts", regression: "run: bun test regression.test.ts" },
+		},
+	])("admits a spawn that names $label", async ({ criteria }) => {
+		// No agent is discovered, so reaching agent resolution shows the objective check admitted the spawn.
+		const text = await executeText({
+			agent: "scout",
+			task: "Map the auth module.",
+			solutionSpace: "focused inspection",
+			...criteria,
+		});
+		expect(text).toContain('Unknown agent "scout"');
 	});
 
 	it("rejects a missing task", async () => {
