@@ -54,7 +54,7 @@ function createSession(inputResult: unknown, calls: ToolCallBlock[], completionA
 		isRunActive: false,
 		disableStopTimeTodoReminders: () => {},
 		prepareForHeadlessAdvisorDrain: () => {},
-		setTextOutputCommitted: () => {},
+		setTextOutput: () => {},
 		waitForAdvisorCatchup: async () => true,
 		dispose: async () => {},
 	} as unknown as AgentSession;

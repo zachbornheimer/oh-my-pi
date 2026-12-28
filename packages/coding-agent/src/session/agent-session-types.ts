@@ -369,6 +369,8 @@ export interface AgentSessionConfig {
 	toolRegistry?: Map<string, AgentTool>;
 	/** Creates tools registered only while vibe mode is active. */
 	createVibeTools?: () => AgentTool[];
+	/** Creates a `yield` tool bound to one `/schema` turn's result schema. */
+	createSchemaYieldTool?: (schema: unknown) => Promise<AgentTool | null>;
 	/** Names whose current registry entry is the built-in implementation. */
 	builtInToolNames?: Iterable<string>;
 	/**

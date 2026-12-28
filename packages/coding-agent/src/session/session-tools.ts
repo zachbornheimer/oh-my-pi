@@ -237,6 +237,8 @@ interface SessionToolsOptions {
 	autoApprove?: boolean;
 	toolRegistry?: Map<string, AgentTool>;
 	createVibeTools?: () => AgentTool[];
+	/** Creates a `yield` tool bound to one `/schema` turn's result schema. */
+	createSchemaYieldTool?: (schema: unknown) => Promise<AgentTool | null>;
 	/** Creates the private `think` scratchpad tool for runtime setting changes. */
 	createThinkTool?: () => Promise<AgentTool | null>;
 	/** Creates the native `video_read` tool when a model switch lands on a model that supports it. */
@@ -675,6 +677,7 @@ export class SessionTools {
 	#autoApprove: boolean;
 	#toolRegistry: Map<string, AgentTool>;
 	#createVibeTools: (() => AgentTool[]) | undefined;
+	#createSchemaYieldTool: SessionToolsOptions["createSchemaYieldTool"];
 	#createThinkTool: SessionToolsOptions["createThinkTool"];
 	#createVideoReadTool: SessionToolsOptions["createVideoReadTool"];
 	#installedVibeToolNames = new Set<string>();
@@ -827,6 +830,7 @@ export class SessionTools {
 		this.#autoApprove = options.autoApprove === true;
 		this.#toolRegistry = options.toolRegistry ?? new Map();
 		this.#createVibeTools = options.createVibeTools;
+		this.#createSchemaYieldTool = options.createSchemaYieldTool;
 		this.#createThinkTool = options.createThinkTool;
 		this.#createVideoReadTool = options.createVideoReadTool;
 		this.#builtInToolNames = new Set(options.builtInToolNames ?? []);
@@ -1509,6 +1513,41 @@ export class SessionTools {
 		return extensionRunner ? new ExtensionToolWrapper(wrapped, extensionRunner) : wrapped;
 	}
 
+	/**
+	 * Installs and activates a `yield` tool typed by `schema`; the returned function removes it.
+	 * The tool head is folded both ways: a held head would keep declaring an earlier turn's schema on
+	 * install, and a `yield` that no longer exists after removal.
+	 */
+	async installSchemaYield(schema: unknown): Promise<() => Promise<void>> {
+		await this.runToolRegistryMutation(async () => {
+			if (this.#toolRegistry.has("yield")) {
+				throw new Error(
+					"This session already returns its result through yield (a --schema run, a subagent or another /schema turn).",
+				);
+			}
+			const tool = await this.#createSchemaYieldTool?.(schema);
+			if (!tool) throw new Error("Schema output is unavailable in this session.");
+			this.#toolRegistry.set(tool.name, this.#wrapRuntimeTool(tool));
+			this.#builtInToolNames.add(tool.name);
+			try {
+				await this.#applyActiveToolsByName([...this.getEnabledToolNames(), tool.name], "schema");
+			} catch (error) {
+				// A registered but inactive `yield` would refuse every later `/schema`.
+				this.#toolRegistry.delete(tool.name);
+				this.#builtInToolNames.delete(tool.name);
+				throw error;
+			}
+		});
+		return () =>
+			this.runToolRegistryMutation(async () => {
+				this.#toolRegistry.delete("yield");
+				this.#builtInToolNames.delete("yield");
+				await this.#applyActiveToolsByName(
+					this.getEnabledToolNames().filter(name => name !== "yield"),
+					"schema",
+				);
+			});
+	}
 	/** Installs and activates the ephemeral vibe tool set. */
 	activateVibeTools(baseToolNames: string[]): Promise<void> {
 		return this.runToolRegistryMutation(async () => {

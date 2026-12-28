@@ -6561,6 +6561,13 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			createVideoReadTool: restrictToolNames
 				? undefined
 				: async () => (await HIDDEN_TOOLS.video_read(toolSession)) ?? null,
+			createSchemaYieldTool: async outputSchema =>
+				(await HIDDEN_TOOLS.yield(
+					Object.create(toolSession, {
+						outputSchema: { value: outputSchema },
+						outputSchemaMode: { value: "strict" },
+					}),
+				)) ?? null,
 			createVibeTools:
 				(options.taskDepth ?? 0) === 0 && !options.parentTaskPrefix
 					? () => {

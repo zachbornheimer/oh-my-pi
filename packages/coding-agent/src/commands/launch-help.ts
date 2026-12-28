@@ -189,6 +189,7 @@ export const launchHelp = {
 			description:
 				"Headless runs only: end the run with a yield whose data matches this schema (JTD or JSON Schema), inline JSON or a file path; adds the yield tool, also under --no-tools",
 		}),
+		schema: Flags.string({ description: "Alias of --output-schema" }),
 		"output-schema-mode": Flags.string({
 			options: ["strict", "permissive"],
 			description:

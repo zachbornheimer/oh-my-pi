@@ -3663,6 +3663,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			autoApprove: config.autoApprove,
 			toolRegistry: config.toolRegistry,
 			createVibeTools: config.createVibeTools,
+			createSchemaYieldTool: config.createSchemaYieldTool,
 			createThinkTool: config.createThinkTool,
 			createVideoReadTool: config.createVideoReadTool,
 			builtInToolNames: config.builtInToolNames,
@@ -4573,6 +4574,21 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	/** Clear stale non-forcing pending preview invokers after a resolve dispatch proves none can run. */
 	clearPendingInvokers(): void {
 		this.#toolChoiceQueue.clearPendingInvokers();
+	}
+
+	/** Installs the `yield` tool of one `/schema` turn; the returned function removes it. */
+	installSchemaYield(schema: unknown): Promise<() => Promise<void>> {
+		return this.#tools.installSchemaYield(schema);
+	}
+
+	/**
+	 * A signal that aborts when the session does (Esc, `/new`, `/resume`, `/compact`), for a command
+	 * that spans several turns. `close` it when the command ends.
+	 */
+	openCommandAbortScope(): { signal: AbortSignal; close(): void } {
+		const controller = new AbortController();
+		this.#commandAbortControllers.add(controller);
+		return { signal: controller.signal, close: () => void this.#commandAbortControllers.delete(controller) };
 	}
 
 	/**
