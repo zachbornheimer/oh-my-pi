@@ -238,7 +238,7 @@ export interface SessionStorage {
 	 */
 	ensureIndexed?(scope: SessionIndexScope): Promise<void>;
 	/** Whether `readText(path)` would return exactly `lines` joined, decided without transferring the content. */
-	matchesText?(path: string, lines: readonly string[]): Promise<boolean>;
+	matchesText?(path: string, lines: readonly (string | Uint8Array)[]): Promise<boolean>;
 	writeText(path: string, content: string): Promise<void>;
 	writeTextAtomic(path: string, content: string, options?: WriteTextAtomicOptions): Promise<void>;
 	/** Streaming {@link writeTextAtomic}, optional on the same terms as {@link writeLinesSync}. */

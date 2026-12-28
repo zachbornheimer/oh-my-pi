@@ -394,13 +394,14 @@ export class IndexedSessionStorage implements SessionStorage {
 		return this.existsSync(path);
 	}
 
-	async matchesText(path: string, lines: readonly string[]): Promise<boolean> {
+	async matchesText(path: string, lines: readonly (string | Uint8Array)[]): Promise<boolean> {
 		const loading = this.#loadAround(path);
 		if (loading) await loading;
 		const entry = this.#index.get(path);
 		if (!entry) throw enoent(path);
 		await this.#awaitPath(path);
-		let expected = lines.join("");
+		// A line may arrive as its UTF-8 bytes.
+		let expected = lines.map(line => (typeof line === "string" ? line : Buffer.from(line).toString())).join("");
 		// readText shows the indexed title slot over the stored first bytes, so compare what follows it.
 		const title = titleUpdateForIndex(entry);
 		let skipBytes = 0;

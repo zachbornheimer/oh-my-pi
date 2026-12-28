@@ -1806,7 +1806,7 @@ export class SessionManager {
 	}
 
 	/** Whether storage holds exactly `lines`; a store that can compare in place is not asked for the content. */
-	async #storedMatches(sessionFile: string, lines: readonly string[]): Promise<boolean> {
+	async #storedMatches(sessionFile: string, lines: Parameters<typeof textMatchesLines>[1]): Promise<boolean> {
 		if (this.#storage.matchesText) return this.#storage.matchesText(sessionFile, lines);
 		return textMatchesLines(await this.#storage.readText(sessionFile), lines);
 	}
