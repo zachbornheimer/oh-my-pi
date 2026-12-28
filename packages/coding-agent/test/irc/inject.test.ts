@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { type ChildProcess, fork } from "node:child_process";
+import { once } from "node:events";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import { text } from "node:stream/consumers";
 import { restartArgv } from "../../src/cli/flag-tables";
 import { daemonClient } from "../../src/daemon/client";
 import { GLOBAL_SCOPE } from "../../src/daemon/protocol";
@@ -21,17 +24,22 @@ interface Line {
 }
 
 let harness: IsolatedDaemon;
-const running: Bun.Subprocess[] = [];
+const running: ChildProcess[] = [];
+
+/** Kill a child and wait until it is gone. */
+async function stop(child: ChildProcess): Promise<void> {
+	if (child.exitCode !== null || child.signalCode !== null) return;
+	const gone = once(child, "exit");
+	child.kill();
+	await gone;
+}
 
 beforeEach(async () => {
 	harness = await IsolatedDaemon.create();
 });
 
 afterEach(async () => {
-	for (const child of running.splice(0)) {
-		child.kill();
-		await child.exited;
-	}
+	for (const child of running.splice(0)) await stop(child);
 	await harness.dispose();
 });
 
@@ -44,17 +52,15 @@ async function start(
 	resume?: string,
 	env: Record<string, string> = {},
 ): Promise<{ lines: Line[]; sessionId: string; file: string }> {
-	// foxguard: ignore[js/no-command-injection] -- argv array of this test's own paths, no shell
-	const child = Bun.spawn([process.execPath, FIXTURE, harness.dir, ...(resume ? [resume] : [])], {
+	const child = fork(FIXTURE, [harness.dir, ...(resume ? [resume] : [])], {
 		env: { ...childEnv(), ...env },
-		stdout: "pipe",
-		stderr: "inherit",
+		stdio: ["ignore", "pipe", "inherit", "ipc"],
 	});
 	running.push(child);
 	const lines: Line[] = [];
 	const read = lineReader(line => lines.push(line as Line));
 	void (async () => {
-		for await (const chunk of child.stdout) read(chunk);
+		for await (const chunk of child.stdout!) read(chunk);
 	})();
 	const ready = await waitFor(() => lines.find(line => line.sessionId), "session fixture", 60_000);
 	return { lines, sessionId: ready.sessionId!, file: ready.file! };
@@ -91,19 +97,9 @@ async function inject(
 ): Promise<{ code: number; out: string; err: string }> {
 	const sessions = path.join(harness.dir, "sessions");
 	const args = ["--session-dir", sessions, "--resume", selector, "--inject", ...flags, body];
-	// foxguard: ignore[js/no-command-injection] -- argv array of this test's own paths, no shell
-	const child = Bun.spawn([process.execPath, CLI, ...args], {
-		cwd: harness.dir,
-		env: childEnv(),
-		stdin: piped === undefined ? "ignore" : new Blob([piped]),
-		stdout: "pipe",
-		stderr: "pipe",
-	});
-	const [out, err, code] = await Promise.all([
-		new Response(child.stdout).text(),
-		new Response(child.stderr).text(),
-		child.exited,
-	]);
+	const child = fork(CLI, args, { cwd: harness.dir, env: childEnv(), stdio: ["pipe", "pipe", "pipe", "ipc"] });
+	child.stdin!.end(piped);
+	const [out, err, [code]] = await Promise.all([text(child.stdout!), text(child.stderr!), once(child, "close")]);
 	return { code, out, err };
 }
 
@@ -151,8 +147,7 @@ describe("--inject", () => {
 		const leaf = await start(middle.file);
 		await joined(3);
 		const closed = running[1]!;
-		closed.kill();
-		await closed.exited;
+		await stop(closed);
 
 		const result = await inject(original.sessionId, "still there");
 
