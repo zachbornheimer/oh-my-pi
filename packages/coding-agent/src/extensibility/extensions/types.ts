@@ -1154,11 +1154,12 @@ export interface ExtensionContext {
 	 * A result or message above `tools.artifactSpillThreshold` keeps its head and tail and links the full text
 	 * saved as a session artifact. `label` and `options.intent` are cut to one escape-free line of 120 characters.
 	 * Throws at the session's running-job limit. Optional: absent when the session has no job manager.
+	 * `options.id` names the job; a name already in use gets a numeric suffix, so use the returned id.
 	 */
 	startAsyncJob?(
 		label: string,
 		run: (job: ExtensionAsyncJobRunContext) => Promise<string>,
-		options?: { intent?: string },
+		options?: { intent?: string; id?: string },
 	): string;
 	/**
 	 * Show an agent the extension runs elsewhere (a remote host, a job queue) as a subagent of this session's agent:

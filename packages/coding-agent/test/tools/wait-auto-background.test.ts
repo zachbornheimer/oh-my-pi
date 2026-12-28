@@ -6,7 +6,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
 import type { AgentToolResult } from "@oh-my-pi/pi-agent-core";
 import { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async/job-manager";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { type ExtensionJobHost, startExtensionJob } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/async-jobs";
+import {
+	type ExtensionJobHost,
+	startExtensionJob,
+} from "@oh-my-pi/pi-coding-agent/extensibility/extensions/async-jobs";
 import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import type { CoordinationDetails } from "@oh-my-pi/pi-coding-agent/tools/details/wait";

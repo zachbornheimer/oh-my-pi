@@ -551,7 +551,7 @@ const jobId = ctx.startAsyncJob?.(
 );
 ```
 
-`options.intent` is the one-line purpose job views show next to the label. The label and intent are each stripped of terminal escapes, collapsed to one line, and cut to 120 characters. `reportProgress(text)` replaces the job's progress text, which job views show as its output while it runs; only its last 50 KB (at most 3000 lines) is kept. `signal` also aborts when the session ends; `isShutdown()` is then `true`, so work running elsewhere can be left to finish rather than cancelled. `startAsyncJob` throws when the session's running-job limit (`async.maxJobs`) is reached. Jobs are not persisted: they end with the session.
+`options.id` names the job, so an id already given to the caller is the one `wait` lists; a name in use gets a numeric suffix, so use the returned id. `options.intent` is the one-line purpose job views show next to the label. The label and intent are each stripped of terminal escapes, collapsed to one line, and cut to 120 characters. `reportProgress(text)` replaces the job's progress text, which job views show as its output while it runs; only its last 50 KB (at most 3000 lines) is kept. `signal` also aborts when the session ends; `isShutdown()` is then `true`, so work running elsewhere can be left to finish rather than cancelled. `startAsyncJob` throws when the session's running-job limit (`async.maxJobs`) is reached. Jobs are not persisted: they end with the session.
 
 ### Agents that run elsewhere (`ctx.startAgent`)
 

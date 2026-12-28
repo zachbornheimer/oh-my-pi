@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+
+- `wait` takes an optional `job_id` to block on one job and return its result, and `ctx.startAsyncJob` takes an `id` so an extension's job is listed under the id its caller was told.
 ### Fixed
 
 - Fixed image omission notices changing on a later request, which rewrote the cached prompt ([#23687](https://github.com/can1357/oh-my-pi/pull/23687) by [@koeria](https://github.com/koeria))

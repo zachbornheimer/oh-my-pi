@@ -103,12 +103,13 @@ export function startExtensionJob(
 	host: ExtensionJobHost,
 	label: string,
 	run: (job: ExtensionAsyncJobRunContext) => Promise<string>,
-	options?: { intent?: string },
+	options?: { intent?: string; id?: string },
 ): string {
 	const cap = extensionJobResultCap(host);
 	const body: AsyncJobRun = ({ jobId, signal, reportProgress }) =>
 		capExtensionJobOutcome(() => run(extensionJobRunContext(jobId, signal, reportProgress)), cap);
 	return host.manager.register("extension", extensionJobText(label), body, {
+		id: options?.id,
 		ownerId: host.ownerId,
 		intent: options?.intent ? extensionJobText(options.intent) : undefined,
 	});
