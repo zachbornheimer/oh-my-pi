@@ -3499,6 +3499,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			autoApprove: config.autoApprove,
 			toolRegistry: config.toolRegistry,
 			createVibeTools: config.createVibeTools,
+			createSchemaYieldTool: config.createSchemaYieldTool,
 			createThinkTool: config.createThinkTool,
 			createVideoReadTool: config.createVideoReadTool,
 			builtInToolNames: config.builtInToolNames,
@@ -4397,6 +4398,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	/** Clear stale non-forcing pending preview invokers after a resolve dispatch proves none can run. */
 	clearPendingInvokers(): void {
 		this.#toolChoiceQueue.clearPendingInvokers();
+	}
+
+	/** Installs the `yield` tool of one `/schema` turn; the returned function removes it. */
+	installSchemaYield(schema: unknown): Promise<() => Promise<void>> {
+		return this.#tools.installSchemaYield(schema);
 	}
 
 	/**

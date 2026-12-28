@@ -2372,7 +2372,11 @@ export async function runRootCommand(
 		const initialArgs = applyExtensionFlags(extensionFlagSink, rawArgs) ?? parsedArgs;
 		{
 			const ownedFlags = extensionFlagSink.getFlags();
-			if (ownedFlags.has("output-schema")) {
+			// The reparse gave `--output-schema` or its `--schema` alias to an extension that registers that name.
+			if (
+				ownedFlags.has("output-schema") ||
+				(parsedArgs.outputSchema !== undefined && initialArgs.outputSchema === undefined)
+			) {
 				// Without the schema the built-in mode flag has nothing to qualify, as on a launch without extensions.
 				if (initialArgs.outputSchemaMode !== undefined && !ownedFlags.has("output-schema-mode")) {
 					throw new CliUsageError(OUTPUT_SCHEMA_MODE_REQUIRES_SCHEMA);
