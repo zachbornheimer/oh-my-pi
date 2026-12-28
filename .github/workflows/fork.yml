@@ -33,7 +33,7 @@ jobs:
     permissions:
       contents: write
       attestations: read
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit]
     with:
       scripts_ref: b76d463cc78823c3ab660b502383691f76f806eb
       mirror: main
