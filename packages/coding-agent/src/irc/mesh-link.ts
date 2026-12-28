@@ -65,6 +65,7 @@ export class WakeBudget {
 	 * within the window. A peer it never answered keeps its count.
 	 */
 	attended(now = Date.now()): void {
+		this.#wakes.delete(AGENT_INJECT_KEY);
 		for (const [pid, at] of this.#sentTo) {
 			if (now - at < WAKE_WINDOW_MS) this.#wakes.delete(pid);
 			else this.#sentTo.delete(pid);
@@ -72,6 +73,8 @@ export class WakeBudget {
 	}
 }
 
+/** Budget agent-run `--inject` senders share: each run is a new pid. */
+const AGENT_INJECT_KEY = 0;
 const RECEIPT_TIMEOUT_MS = 40_000;
 const REJOIN_DELAY_MS = 1_000;
 
@@ -101,6 +104,8 @@ export class AgentMesh {
 		this.#unsubscribeSession = [
 			session.sessionManager.onSessionNameChanged(() => this.#schedulePublish()),
 			session.sessionManager.onLocationChanged(() => this.#schedulePublish()),
+			// A resumed session another process holds moves to a copy on its first write.
+			session.sessionManager.onPersistenceNotice(() => this.#schedulePublish()),
 			session.registerSessionChangeCallback(() => this.#schedulePublish()),
 		];
 		this.#rejoin();
@@ -296,6 +301,7 @@ export class AgentMesh {
 				project,
 				sessionFile,
 				sessionId: sessionManager.getSessionId(),
+				continuationOf: sessionManager.getHeader()?.continuationOf,
 				cwd: sessionManager.getCwd(),
 				status: main?.status ?? "unknown",
 				lastActivity: main?.lastActivity,
@@ -333,12 +339,54 @@ export class AgentMesh {
 
 	async #deliver(message: Extract<MeshDown, { t: "deliver" }>): Promise<void> {
 		let receipt: IrcDeliveryReceipt;
-		if (!message.progress && !this.#wakes.spend(message.fromPid)) {
+		// Every `--inject` run is a new pid, so agent-run ones share one budget.
+		if (!message.progress && !this.#wakes.spend(message.inject === "agent" ? AGENT_INJECT_KEY : message.fromPid)) {
 			receipt = {
 				to: message.to,
 				outcome: "failed",
 				error: `Refused: instance ${process.pid} accepts at most ${WAKE_BUDGET} messages per ${WAKE_WINDOW_MS / 60_000} minutes from one peer until its user types.`,
 			};
+		} else if (message.inject) {
+			try {
+				const outcome = this.#session.isStreaming ? "injected" : "woken";
+				// `prompt` resolves only when the turn it starts ends, and admission precedes the model and
+				// credential checks: answer once the prompt is queued or its message is in the transcript.
+				const taken = Promise.withResolvers<void>();
+				const unsubscribe = this.#session.subscribe(event => {
+					if (
+						event.type === "message_start" &&
+						event.message.role === "user" &&
+						event.message.attribution === message.inject
+					) {
+						taken.resolve();
+					}
+				});
+				this.#session
+					.prompt(message.body, {
+						attribution: message.inject,
+						userInitiated: message.inject === "user",
+						expandPromptTemplates: false,
+						runCommands: false,
+						streamingBehavior: "steer",
+						throwOnDrop: true,
+						onPromptQueued: () => taken.resolve(),
+					})
+					.then(
+						() => taken.reject(new Error("the session did not take the prompt")),
+						error => {
+							logger.debug("injected prompt failed", { error: toError(error).message });
+							taken.reject(error);
+						},
+					);
+				try {
+					await taken.promise;
+				} finally {
+					unsubscribe();
+				}
+				receipt = { to: message.to, outcome };
+			} catch (error) {
+				receipt = { to: message.to, outcome: "failed", error: toError(error).message };
+			}
 		} else {
 			const sender: PeerAddress = {
 				pid: message.fromPid,

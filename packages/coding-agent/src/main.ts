@@ -1842,6 +1842,27 @@ export async function runRootCommand(
 			process.exit(0);
 		}
 
+		if (parsedArgs.inject) {
+			if (reportUnrecognizedFlags(parsedArgs)) process.exit(2);
+			if (
+				typeof parsedArgs.resume !== "string" ||
+				!parsedArgs.resume ||
+				parsedArgs.messages.length === 0 ||
+				parsedArgs.fileArgs.length > 0
+			) {
+				exitWithError("Error: --inject needs --resume <session> and a text prompt (no @file arguments)");
+			}
+			const { injectIntoRunningSession } = await import("./irc/inject");
+			const code = await injectIntoRunningSession({
+				selector: parsedArgs.resume,
+				sessionDir: parsedArgs.sessionDir,
+				// Read only once something will receive it: a normal resume reads stdin itself.
+				body: async () => [await readPipedInput(), ...parsedArgs.messages].filter(Boolean).join("\n"),
+			});
+			// Undefined: nothing runs the session, so this launch resumes it.
+			if (code !== undefined) process.exit(code);
+		}
+
 		if (isRpcMode(parsedArgs.mode) && parsedArgs.fileArgs.length > 0) {
 			exitWithError("Error: @file arguments are not supported in RPC mode");
 		}

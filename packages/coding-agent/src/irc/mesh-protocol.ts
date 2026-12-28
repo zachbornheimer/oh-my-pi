@@ -17,7 +17,7 @@ import type { IrcDeliveryReceipt } from "./irc-types";
 /** Daemon module kind and `caps` key. */
 export const AGENT_MESH_KIND = "agents";
 /** Bumped on incompatible changes to the messages below. */
-export const AGENT_MESH_VERSION = 3;
+export const AGENT_MESH_VERSION = 4;
 /** Key of the one room unit, in the global scope. */
 export const AGENT_MESH_ROOM_KEY = "room";
 
@@ -36,6 +36,8 @@ export interface MeshState {
 	sessionFile: string | null;
 	/** Id of the root session (`--resume <id>`). Optional: older builds omit it. */
 	sessionId?: string;
+	/** Session this one was copied off because another process held it (`--inject` reaches such copies). */
+	continuationOf?: string;
 	/** Runtime cwd of the root session; differs from {@link project} after `/move`. Optional: older builds omit it. */
 	cwd?: string;
 	status: AgentStatus | "unknown";
@@ -57,14 +59,33 @@ export interface MeshPeer extends MeshState {
 /** Instance → room. */
 export type MeshUp =
 	| { t: "state"; state: MeshState }
-	| { t: "send"; id: string; toPid: number; to: string; from: string; body: string; progress?: boolean }
+	| {
+			t: "send";
+			id: string;
+			toPid: number;
+			to: string;
+			from: string;
+			body: string;
+			progress?: boolean;
+			/** `--inject`: run `body` as a prompt with this attribution instead of delivering a peer message. */
+			inject?: "user" | "agent";
+	  }
 	| { t: "receipt"; id: string; receipt: IrcDeliveryReceipt };
 
 /** Room → instance. */
 export type MeshDown =
 	| { t: "roster"; peers: MeshPeer[] }
 	| { t: "peer"; peer: MeshPeer }
-	| { t: "deliver"; id: string; fromPid: number; from: string; to: string; body: string; progress?: boolean }
+	| {
+			t: "deliver";
+			id: string;
+			fromPid: number;
+			from: string;
+			to: string;
+			body: string;
+			progress?: boolean;
+			inject?: "user" | "agent";
+	  }
 	| { t: "receipt"; id: string; receipt: IrcDeliveryReceipt };
 
 /** Split LF-delimited JSON from a tunnel's byte stream. */

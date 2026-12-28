@@ -116,6 +116,8 @@ const BOOLEAN_FIELDS = {
 	"--no-rules": "noRules",
 	"--no-context-files": "noContextFiles",
 	"--no-title": "noTitle",
+	/** Send the prompt to the processes already running the `--resume` session, if any. */
+	"--inject": "inject",
 	/** RPC modes only: run extensions without a UI; `rpc-ui` tool UI remains enabled. */
 	"--no-ui": "noUi",
 	"--auto-approve": "autoApprove",
@@ -333,6 +335,8 @@ const ONE_SHOT_LAUNCH_FLAGS: Readonly<Record<string, true>> = {
 	"--from-claude": true,
 	"--from-codex": true,
 	"--from-agy": true,
+	// Sends one prompt and exits; a relaunch drops prompts.
+	"--inject": true,
 	"--goal": true,
 	// The relaunch reopens its session with `--restore`, which `--session-id` cannot accompany.
 	"--session-id": true,

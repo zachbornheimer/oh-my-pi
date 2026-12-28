@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Added `--inject`: with `--resume <session>` and a prompt, the prompt is sent to every omp already running that session (copies included) instead of opening another; when none is running, the session resumes as usual. Run from a person's terminal it counts as your input, otherwise as an agent's. The agent mesh version changed, so sessions started by an older build must be restarted to message or be messaged
+
 ### Fixed
 
 - When a multi-line edit does not match, the suggested retry now corrects every line instead of replacing them all with one, which could duplicate code ([#24199](https://github.com/can1357/oh-my-pi/pull/24199) by [@eggpeat](https://github.com/eggpeat))

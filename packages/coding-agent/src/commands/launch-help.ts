@@ -80,6 +80,10 @@ export const launchHelp = {
 			description:
 				"Resume a session as --resume does, then go on with what its last process left unfinished (the interrupted turn and the subagents it was running)",
 		}),
+		inject: Flags.boolean({
+			description:
+				"With --resume and a prompt: send the prompt to every omp already running that session instead of opening another",
+		}),
 		fork: Flags.string({ description: "Fork a saved session (by ID prefix or path) into a new session" }),
 		"from-claude": Flags.boolean({ description: "Import a Claude Code session into OMP" }),
 		"from-codex": Flags.boolean({ description: "Import a Codex session into OMP" }),
