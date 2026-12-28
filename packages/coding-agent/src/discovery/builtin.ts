@@ -502,7 +502,7 @@ registerProvider<Prompt>(promptCapability.id, {
 
 // Extension Modules
 /** Closest installed extension names to `missed`, most similar first, never more than five. */
-function extensionCandidates(missed: string, installed: readonly string[]): string[] {
+export function extensionCandidates(missed: string, installed: readonly string[]): string[] {
 	const needle = path.basename(missed, path.extname(missed)).toLowerCase();
 	if (!needle) return [];
 	const scored: Array<{ name: string; score: number }> = [];
