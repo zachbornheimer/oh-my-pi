@@ -185,6 +185,22 @@ export function parseSessionContent(content: string): SessionLoadResult {
 
 const SQL_HEADER_PREFIX_BYTES = 1024 * 1024;
 
+const PROBE_PREFIX_BYTES = 4096;
+
+/** The session header when it fits a small prefix of `filePath`, past the optional title slot. */
+export async function readSessionHeaderFromPrefix(
+	filePath: string,
+	storage: SessionStorage,
+): Promise<SessionHeader | undefined> {
+	await storage.ensureIndexed?.({ dir: path.dirname(filePath) });
+	const [prefix] = await storage.readTextSlices(filePath, PROBE_PREFIX_BYTES, 0);
+	for (const line of prefix.split("\n", 2)) {
+		const entry = tryParseJson<SessionHeader>(line);
+		if (entry?.type === "session") return entry;
+	}
+	return undefined;
+}
+
 /** The session id from a bounded SQL prefix, past the optional title slot. */
 async function readSqlHeaderId(filePath: string, storage: SessionStorage): Promise<string | undefined> {
 	const [prefix] = await storage.readTextSlices(filePath, SQL_HEADER_PREFIX_BYTES, 0);
@@ -519,6 +535,7 @@ export async function loadSessionFile(
 	options: LoadSessionOptions = {},
 ): Promise<SessionLoadResult> {
 	try {
+		await storage.ensureIndexed?.({ dir: path.dirname(filePath) });
 		const statSize = storage.statSync(filePath).size;
 		const { loaded, sourceSize } = await loadWithKnownSize(filePath, storage, statSize, options);
 		return { ...loaded, sourceSize };
@@ -570,6 +587,7 @@ export async function visitEntriesFromFile(
 	visit: (entry: FileEntry) => void | boolean,
 	storage: SessionStorage = requireResolvedSessionStorage(),
 ): Promise<void> {
+	await storage.ensureIndexed?.({ dir: path.dirname(filePath) });
 	const size = storage.statSync(filePath).size;
 	if (shouldStreamEntries(storage, size)) {
 		let sawFirstEntry = false;

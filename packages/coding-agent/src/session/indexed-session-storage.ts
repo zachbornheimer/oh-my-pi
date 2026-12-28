@@ -4,6 +4,7 @@ import {
 	bucketChildKeyName,
 	directChildKeyName,
 	SessionWriteConflictError,
+	type SessionIndexScope,
 	type SessionStorage,
 	type SessionStorageStat,
 	type SessionStorageWriter,
@@ -15,6 +16,7 @@ import {
 	overlayTitleSlotContent,
 	overlayTitleSlotPrefix,
 	parseTitleSlotFromContent,
+	serializeTitleSlot,
 	type SessionTitleUpdate,
 	titleUpdateFromSlot,
 } from "./session-title-slot";
@@ -31,7 +33,15 @@ export interface SessionStorageIndexEntry {
 
 export interface SessionStorageBackend {
 	init(): Promise<void>;
-	loadIndex(): Promise<Iterable<SessionStorageIndexEntry>>;
+	/** Metadata of every file, or of `scope` only. A backend that cannot narrow returns every file. */
+	loadIndex(scope?: SessionIndexFilter): Promise<Iterable<SessionStorageIndexEntry>>;
+	/**
+	 * Whether the content past its first `skipBytes` bytes equals `expected`, decided by the backend without
+	 * transferring the content; `null` when the file is absent. Without it callers compare a {@link readFull}.
+	 */
+	contentMatches?(path: string, expected: string, skipBytes: number): Promise<boolean | null>;
+	/** Whether `path` lies outside what an unfiltered {@link loadIndex} returns, so only its own scope loads it. */
+	outsideCatalog?(path: string): boolean;
 	readFull(path: string): Promise<string | null>;
 	readSlices(path: string, prefixBytes: number, suffixBytes: number): Promise<[string, string]>;
 	/**
@@ -58,6 +68,9 @@ export interface SessionStorageBackend {
 	remove(paths: string[]): Promise<void>;
 	move(src: string, dst: string, mtimeMs: number): Promise<void>;
 }
+
+/** A narrowed {@link SessionStorageBackend.loadIndex}: paths starting with `prefix`, or containing `nameContains`. */
+export type SessionIndexFilter = { prefix: string } | { nameContains: string };
 
 interface IndexEntry {
 	size: number;
@@ -148,6 +161,13 @@ export class IndexedSessionStorage implements SessionStorage {
 	 * unreachable CAS token (rJDg).
 	 */
 	readonly #pendingFrames = new Map<string, IndexAppend[]>();
+	/** Directory the startup index is narrowed to; `undefined` loads every file at startup. */
+	readonly #startupDir: string | undefined;
+	/** Load generation of each scope held by {@link #index}. */
+	#generation = 0;
+	#allLoaded: number | undefined;
+	readonly #loadedScopes = new Map<string, { filter: SessionIndexFilter; generation: number }>();
+	readonly #loading = new Map<string, Promise<void>>();
 	#nextMtimeMs = 0;
 	#firstDrainError: Error | undefined;
 	#assertExpectedSize(path: string, expectedSize: number | null | undefined): void {
@@ -158,25 +178,104 @@ export class IndexedSessionStorage implements SessionStorage {
 		}
 	}
 
-	constructor(backend: SessionStorageBackend) {
+	constructor(backend: SessionStorageBackend, startupDir?: string) {
 		this.#backend = backend;
+		this.#startupDir = startupDir;
 	}
 
 	async initialize(): Promise<void> {
 		await this.#backend.init();
-		await this.refresh();
+		if (this.#startupDir === undefined) await this.refresh();
+		else await this.ensureIndexed({ dir: this.#startupDir });
 	}
 
-	async refresh(): Promise<void> {
+	/** A mark for {@link refresh}: scopes loaded after it are already fresher than anything read before it. */
+	indexMark(): number {
+		return this.#generation;
+	}
+
+	/** Re-read what the index holds; with `mark`, only what was loaded up to it. */
+	async refresh(mark: number = this.#generation): Promise<void> {
 		await this.drain();
-		const rows = await this.#backend.loadIndex();
-		this.#index.clear();
-		for (const row of rows) {
-			const title = row.titleUpdatedAt
-				? { title: row.title, source: row.titleSource, updatedAt: row.titleUpdatedAt }
-				: null;
-			this.#setIndex(row.path, row.size, row.mtimeMs, title);
+		if (this.#startupDir === undefined || this.#allLoaded !== undefined) {
+			if (this.#allLoaded !== undefined && this.#allLoaded > mark) return;
+			const rows = await this.#backend.loadIndex();
+			for (const key of this.#index.keys()) {
+				if (!this.#backend.outsideCatalog?.(key)) this.#index.delete(key);
+			}
+			for (const row of rows) this.#setIndexRow(row);
+			this.#allLoaded = ++this.#generation;
+			return;
 		}
+		for (const loaded of this.#loadedScopes.values()) {
+			if (loaded.generation > mark) continue;
+			const { filter } = loaded;
+			const rows = await this.#backend.loadIndex(filter);
+			for (const key of this.#index.keys()) {
+				const inScope =
+					"prefix" in filter
+						? key.startsWith(filter.prefix)
+						: key.toLowerCase().includes(filter.nameContains.toLowerCase());
+				if (inScope && !this.#pendingFrames.has(key)) this.#index.delete(key);
+			}
+			for (const row of rows) this.#setIndexRow(row);
+			loaded.generation = ++this.#generation;
+		}
+	}
+
+	ensureIndexed(scope: SessionIndexScope): Promise<void> {
+		return this.#load(scope) ?? RESOLVED;
+	}
+
+	/** The load `scope` still needs, or `undefined` when the index already covers it. */
+	#load(scope: SessionIndexScope): Promise<void> | undefined {
+		if (this.#startupDir === undefined) return undefined;
+		if (this.#allLoaded !== undefined) {
+			if (typeof scope === "string" || !("dir" in scope) || !this.#backend.outsideCatalog?.(scope.dir + path.sep)) {
+				return undefined;
+			}
+		}
+		let filter: SessionIndexFilter | undefined;
+		if (scope !== "all") {
+			if ("dir" in scope) {
+				const dir = path.resolve(scope.dir);
+				const prefix = dir.endsWith(path.sep) ? dir : dir + path.sep;
+				for (const { filter: held } of this.#loadedScopes.values()) {
+					if ("prefix" in held && prefix.startsWith(held.prefix)) return undefined;
+				}
+				filter = { prefix };
+			} else filter = scope;
+		}
+		const key = JSON.stringify(filter ?? "all");
+		if (this.#loadedScopes.has(key)) return undefined;
+		let loading = this.#loading.get(key);
+		if (!loading) {
+			loading = this.#backend
+				.loadIndex(filter)
+				.then(rows => {
+					// Never replace what is already indexed: a local write is newer than this read.
+					for (const row of rows) {
+						if (!this.#index.has(row.path) && !this.#pendingFrames.has(row.path)) this.#setIndexRow(row);
+					}
+					if (filter) this.#loadedScopes.set(key, { filter, generation: ++this.#generation });
+					else this.#allLoaded = ++this.#generation;
+				})
+				.finally(() => this.#loading.delete(key));
+			this.#loading.set(key, loading);
+		}
+		return loading;
+	}
+
+	/** For a `file` not yet indexed, {@link #load} of the directory holding it. */
+	#loadAround(file: string): Promise<void> | undefined {
+		return this.#index.has(file) ? undefined : this.#load({ dir: path.dirname(file) });
+	}
+
+	#setIndexRow(row: SessionStorageIndexEntry): void {
+		const title = row.titleUpdatedAt
+			? { title: row.title, source: row.titleSource, updatedAt: row.titleUpdatedAt }
+			: null;
+		this.#setIndex(row.path, row.size, row.mtimeMs, title);
 	}
 
 	async drain(): Promise<void> {
@@ -237,6 +336,8 @@ export class IndexedSessionStorage implements SessionStorage {
 	}
 
 	async updateSessionTitle(path: string, title: SessionTitleUpdate): Promise<void> {
+		const loading = this.#loadAround(path);
+		if (loading) await loading;
 		await this.#awaitPath(path);
 		const previous = this.#index.get(path);
 		if (!previous) throw enoent(path);
@@ -287,11 +388,43 @@ export class IndexedSessionStorage implements SessionStorage {
 		return out;
 	}
 
-	exists(path: string): Promise<boolean> {
-		return Promise.resolve(this.existsSync(path));
+	async exists(path: string): Promise<boolean> {
+		const loading = this.#loadAround(path);
+		if (loading) await loading;
+		return this.existsSync(path);
+	}
+
+	async matchesText(path: string, lines: readonly string[]): Promise<boolean> {
+		const loading = this.#loadAround(path);
+		if (loading) await loading;
+		const entry = this.#index.get(path);
+		if (!entry) throw enoent(path);
+		await this.#awaitPath(path);
+		let expected = lines.join("");
+		// readText shows the indexed title slot over the stored first bytes, so compare what follows it.
+		const title = titleUpdateForIndex(entry);
+		let skipBytes = 0;
+		if (title) {
+			const slot = serializeTitleSlot(title);
+			if (!expected.startsWith(slot)) return false;
+			expected = expected.slice(slot.length);
+			skipBytes = byteLength(slot);
+		}
+		const matches = await this.#contentMatches(path, expected, skipBytes);
+		if (matches === null) throw enoent(path);
+		return matches;
+	}
+
+	async #contentMatches(path: string, expected: string, skipBytes: number): Promise<boolean | null> {
+		if (this.#backend.contentMatches) return this.#backend.contentMatches(path, expected, skipBytes);
+		const content = await this.#backend.readFull(path);
+		if (content === null) return null;
+		return skipBytes === 0 ? content === expected : Buffer.from(content).subarray(skipBytes).toString() === expected;
 	}
 
 	async readText(path: string): Promise<string> {
+		const loading = this.#loadAround(path);
+		if (loading) await loading;
 		const entry = this.#index.get(path);
 		if (!entry) throw enoent(path);
 		await this.#awaitPath(path);
@@ -302,6 +435,8 @@ export class IndexedSessionStorage implements SessionStorage {
 	}
 
 	async readTextSlices(path: string, prefixBytes: number, suffixBytes: number): Promise<[string, string]> {
+		const loading = this.#loadAround(path);
+		if (loading) await loading;
 		const entry = this.#index.get(path);
 		if (!entry) throw enoent(path);
 		const prefixLimit = normalizeByteLimit(prefixBytes);
@@ -323,6 +458,10 @@ export class IndexedSessionStorage implements SessionStorage {
 	 */
 	async readTextPrefixes(paths: readonly string[], prefixBytes: number): Promise<Map<string, string>> {
 		const prefixLimit = normalizeByteLimit(prefixBytes);
+		for (const file of paths) {
+			const loading = this.#loadAround(file);
+			if (loading) await loading;
+		}
 		const present = uniquePaths(paths).filter(path => this.#index.has(path));
 		if (prefixLimit === 0 || present.length === 0) return new Map();
 		await Promise.all(present.map(path => this.#awaitPath(path)));
@@ -346,6 +485,8 @@ export class IndexedSessionStorage implements SessionStorage {
 	}
 
 	async writeText(path: string, content: string): Promise<void> {
+		const loading = this.#loadAround(path);
+		if (loading) await loading;
 		await this.#awaitPath(path);
 		const { mtimeMs, title } = this.#indexWrite(path, content);
 		const pending = this.#enqueuePath(path, () => this.#backend.writeFull(path, content, mtimeMs, title), {
@@ -358,6 +499,8 @@ export class IndexedSessionStorage implements SessionStorage {
 	async writeTextAtomic(path: string, content: string, options?: WriteTextAtomicOptions): Promise<void> {
 		const commitGuard = options?.commitGuard;
 		if (commitGuard && !commitGuard()) return;
+		const loading = this.#loadAround(path);
+		if (loading) await loading;
 		await this.#awaitPath(path);
 		// A concurrent flushSync (writeTextSync) may have taken over during the
 		// awaitPath yield and bumped the epoch. Re-check before touching the
@@ -388,7 +531,7 @@ export class IndexedSessionStorage implements SessionStorage {
 		} catch (err) {
 			const error = toError(err);
 			try {
-				if ((await this.#backend.readFull(path)) === content) {
+				if (await this.#contentMatches(path, content, 0)) {
 					this.#dropFrame(path, mtimeMs);
 					return;
 				}
@@ -401,6 +544,10 @@ export class IndexedSessionStorage implements SessionStorage {
 	}
 
 	async rename(src: string, dst: string): Promise<void> {
+		for (const file of [src, dst]) {
+			const loading = this.#loadAround(file);
+			if (loading) await loading;
+		}
 		await this.#awaitPath(src);
 		await this.#awaitPath(dst);
 		const entry = this.#index.get(src);
@@ -426,6 +573,8 @@ export class IndexedSessionStorage implements SessionStorage {
 	}
 
 	async unlink(path: string): Promise<void> {
+		const loading = this.#loadAround(path);
+		if (loading) await loading;
 		await this.#awaitPath(path);
 		const previous = this.#index.get(path);
 		if (!previous) throw enoent(path);
@@ -444,6 +593,9 @@ export class IndexedSessionStorage implements SessionStorage {
 		sessionPath: string,
 		options?: { historyDbPath?: string; statsDbPath?: string },
 	): Promise<void> {
+		// Its artifacts are removed with it, so the whole directory must be indexed.
+		const loading = this.#load({ dir: path.dirname(sessionPath) });
+		if (loading) await loading;
 		await this.#awaitPath(sessionPath);
 		const sessionEntry = this.#index.get(sessionPath);
 		if (!sessionEntry) throw enoent(sessionPath);

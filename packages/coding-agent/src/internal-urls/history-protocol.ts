@@ -512,6 +512,7 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 	}
 	async #seanceHistory(url: InternalUrl, dir: string): Promise<InternalResource> {
 		const storage = await resolveSessionStorage();
+		await storage.ensureIndexed?.({ dir });
 		const files = this.#seanceFiles(storage, dir);
 		const id = url.rawHost || url.hostname;
 		if (!id) {
@@ -687,6 +688,7 @@ export class HistoryProtocolHandler implements ProtocolHandler {
 		const sourceDir = context?.session?.seanceSourceArtifactsDir ?? context?.seanceSourceArtifactsDir;
 		if (sourceDir) {
 			const storage = await resolveSessionStorage();
+			await storage.ensureIndexed?.({ dir: sourceDir });
 			return this.#seanceFiles(storage, sourceDir).map(file => ({
 				value: path.basename(file, ".jsonl"),
 				description: "consulted source (SQL)",

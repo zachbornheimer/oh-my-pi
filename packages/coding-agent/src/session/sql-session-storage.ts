@@ -1,11 +1,13 @@
 import {
 	IndexedSessionStorage,
+	type SessionIndexFilter,
 	type SessionStorageBackend,
 	type SessionStorageIndexEntry,
 } from "./indexed-session-storage";
 import { SessionPathAliasBackend, type SessionPathPrefixAlias } from "./session-path-alias";
 import { SessionWriteConflictError } from "./session-storage";
 import { enoent } from "./session-storage-errors";
+import { TempSessionPathBackend } from "./session-temp-paths";
 import type { SessionTitleUpdate } from "./session-title-slot";
 
 /**
@@ -73,6 +75,13 @@ export interface SqlSessionStorageOptions {
 	 * migration.
 	 */
 	createTable?: boolean;
+	/**
+	 * Narrow the startup index to the files under this directory and index other directories when first
+	 * used. Callers of the synchronous queries must `ensureIndexed` first. Unset indexes every file.
+	 */
+	startupIndexDir?: string;
+	/** Keep sessions under a temp directory on local disk instead of in this store. */
+	localTempPaths?: boolean;
 }
 
 interface DialectQueries {
@@ -110,6 +119,13 @@ interface DialectQueries {
 	renameEntries: string;
 	/** Warm the synchronous index without transferring full content. */
 	loadIndex: string;
+	/** `WHERE` clauses narrowing {@link DialectQueries.loadIndex}, each with the number of times it binds its value. */
+	indexPrefix: { where: string; binds: number };
+	indexName: { where: string; binds: number };
+	/** One row's total byte length. */
+	byteSize: string;
+	/** Compare the content past `skipBytes` with an expected value in the database; absent on MySQL. */
+	contentMatches?: string;
 	/** Read the full content for the async `readText` surface. */
 	readFull: string;
 	/** Read bounded byte windows from the head and tail of the content. */
@@ -282,6 +298,9 @@ function buildQueries(adapter: SqlSessionStorageAdapter, table: string, entriesT
 			delete: joinSql("DELETE FROM ", table, " WHERE path = ?"),
 			rename: joinSql("UPDATE ", table, " SET path = ?, mtime_ms = ? WHERE path = ?"),
 			renameEntries: joinSql("UPDATE ", entriesTable, " SET path = ? WHERE path = ?"),
+			indexPrefix: { where: " WHERE left(path, char_length(?)) = ?", binds: 2 },
+			indexName: { where: " WHERE instr(lower(path), lower(?)) > 0", binds: 1 },
+			byteSize: joinSql("SELECT byte_len + length(content) AS byte_len FROM ", table, " WHERE path = ?"),
 			loadIndex: joinSql(
 				"SELECT path, mtime_ms, byte_len + length(content) AS byte_len, title, title_source, title_updated_at FROM ",
 				table,
@@ -563,6 +582,34 @@ function buildQueries(adapter: SqlSessionStorageAdapter, table: string, entriesT
 			" RETURNING path",
 		),
 		renameEntries: joinSql("UPDATE ", entriesTable, " SET path = ", placeholder(1), " WHERE path = ", placeholder(2)),
+		indexPrefix:
+			adapter === "postgres"
+				? { where: " WHERE starts_with(path, $1)", binds: 1 }
+				: { where: " WHERE substr(path, 1, length(?)) = ?", binds: 2 },
+		indexName: {
+			where:
+				adapter === "postgres"
+					? " WHERE strpos(lower(path), lower($1)) > 0"
+					: " WHERE instr(lower(path), lower(?)) > 0",
+			binds: 1,
+		},
+		byteSize: joinSql("SELECT ", totalBytesExpr, " AS byte_len FROM ", table, " WHERE path = ", placeholder(1)),
+		contentMatches:
+			adapter === "postgres"
+				? joinSql(
+						"WITH body AS (SELECT substring(convert_to(COALESCE((SELECT string_agg(e.line, '' ORDER BY e.seq ASC) FROM ",
+						entriesTable,
+						" e WHERE e.path = f.path), '') || f.content, 'UTF8') from $2::int + 1) AS tail FROM ",
+						table,
+						" f WHERE f.path = $1) SELECT CASE WHEN octet_length(tail) = $3::int AND md5(tail) = $4 THEN 1 ELSE 0 END AS same FROM body",
+					)
+				: joinSql(
+						"SELECT coalesce(substr(cast(coalesce((SELECT group_concat(line, '') FROM (SELECT line FROM ",
+						entriesTable,
+						" e WHERE e.path = f.path ORDER BY e.seq ASC)), '') || f.content AS blob), ? + 1), x'') = cast(? AS blob) AS same FROM ",
+						table,
+						" f WHERE f.path = ?",
+					),
 		loadIndex: joinSql(
 			"SELECT path, mtime_ms, ",
 			totalBytesExpr,
@@ -663,8 +710,14 @@ export class SqlSessionStorage extends IndexedSessionStorage {
 	readonly #table: string;
 	readonly #entriesTable: string;
 
-	constructor(backend: SessionStorageBackend, adapter: SqlSessionStorageAdapter, table: string, entriesTable: string) {
-		super(backend);
+	constructor(
+		backend: SessionStorageBackend,
+		adapter: SqlSessionStorageAdapter,
+		table: string,
+		entriesTable: string,
+		startupIndexDir?: string,
+	) {
+		super(backend, startupIndexDir);
 		this.#adapter = adapter;
 		this.#table = table;
 		this.#entriesTable = entriesTable;
@@ -672,16 +725,18 @@ export class SqlSessionStorage extends IndexedSessionStorage {
 
 	/**
 	 * Apply the dialect-correct DDL (unless `createTable: false` is set) and warm
-	 * the metadata index with every existing row. Must be awaited before passing
+	 * the metadata index ({@link SqlSessionStorageOptions.startupIndexDir}, else every row). Must be awaited before passing
 	 * the storage into `SessionManager.create()`.
 	 */
 	static async create(options: SqlSessionStorageOptions): Promise<SqlSessionStorage> {
 		const backend = new SqlSessionStorageBackend(options);
+		const aliased = options.pathAlias ? new SessionPathAliasBackend(backend, options.pathAlias) : backend;
 		const storage = new SqlSessionStorage(
-			options.pathAlias ? new SessionPathAliasBackend(backend, options.pathAlias) : backend,
+			options.localTempPaths ? new TempSessionPathBackend(aliased) : aliased,
 			backend.adapter,
 			backend.table,
 			backend.entriesTable,
+			options.startupIndexDir,
 		);
 		await storage.initialize();
 		return storage;
@@ -766,8 +821,16 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 		}
 	}
 
-	async loadIndex(): Promise<SessionStorageIndexEntry[]> {
-		const rows = (await this.#client.unsafe(this.#q.loadIndex)) as IndexRow[];
+	async loadIndex(filter?: SessionIndexFilter): Promise<SessionStorageIndexEntry[]> {
+		let query = this.#q.loadIndex;
+		let values: string[] | undefined;
+		if (filter) {
+			const { where, binds } = "prefix" in filter ? this.#q.indexPrefix : this.#q.indexName;
+			query += where;
+			const value = "prefix" in filter ? filter.prefix : filter.nameContains;
+			values = Array.from({ length: binds }, () => value);
+		}
+		const rows = (await this.#client.unsafe(query, values)) as IndexRow[];
 		return rows.map(row => ({
 			path: row.path,
 			size: rowNumber(row.byte_len),
@@ -781,6 +844,25 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 	async readFull(path: string): Promise<string | null> {
 		const rows = (await this.#client.unsafe(this.#q.readFull, [path])) as ContentRow[];
 		return rows.length ? rows.map(row => row.content).join("") : null;
+	}
+
+	async contentMatches(path: string, expected: string, skipBytes: number): Promise<boolean | null> {
+		if (!this.#q.contentMatches) {
+			const content = await this.readFull(path);
+			if (content === null) return null;
+			return Buffer.from(content).subarray(skipBytes).toString() === expected;
+		}
+		const values =
+			this.#adapter === "postgres"
+				? [
+						path,
+						skipBytes,
+						Buffer.byteLength(expected, "utf8"),
+						new Bun.CryptoHasher("md5").update(expected).digest("hex"),
+					]
+				: [skipBytes, expected, path];
+		const rows = (await this.#client.unsafe(this.#q.contentMatches, values)) as { same: number | bigint | string }[];
+		return rows[0] ? rowNumber(rows[0].same) === 1 : null;
 	}
 
 	async readSlices(path: string, prefixBytes: number, suffixBytes: number): Promise<[string, string]> {
@@ -863,8 +945,8 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 							]);
 				const written = this.#adapter === "mysql" ? result.affectedRows === 1 : result.length === 1;
 				if (!written) {
-					const rows = (await transaction.unsafe(this.#q.readFull, [path])) as ContentRow[];
-					const actualSize = rows[0] ? Buffer.byteLength(rows[0].content, "utf8") : null;
+					const rows = (await transaction.unsafe(this.#q.byteSize, [path])) as Pick<IndexRow, "byte_len">[];
+					const actualSize = rows[0] ? rowNumber(rows[0].byte_len) : null;
 					if (this.#adapter !== "mysql" || expectedSize === null || actualSize !== expectedSize) {
 						throw new SessionWriteConflictError(path, expectedSize, actualSize);
 					}
@@ -956,7 +1038,8 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 
 	async move(src: string, dst: string, mtimeMs: number): Promise<void> {
 		if (src === dst) {
-			if ((await this.readFull(src)) === null) throw enoent(src);
+			const rows = await this.#client.unsafe(this.#q.byteSize, [src]);
+			if (!rows.length) throw enoent(src);
 			return;
 		}
 		await this.#client.transaction(async transaction => {

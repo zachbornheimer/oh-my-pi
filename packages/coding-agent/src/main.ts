@@ -1019,9 +1019,12 @@ async function findAfterIndexRefresh<T>(
 	key: string,
 	attempt: () => Promise<T | undefined>,
 ): Promise<T | undefined> {
+	const indexed = storage instanceof IndexedSessionStorage ? storage : undefined;
+	// What the first attempt indexes on demand is already fresh, so only older scopes are read again.
+	const mark = indexed?.indexMark();
 	const found = await attempt();
-	if (found !== undefined || !(storage instanceof IndexedSessionStorage)) return found;
-	await storage.refresh();
+	if (found !== undefined || !indexed) return found;
+	await indexed.refresh(mark);
 	const refound = await attempt();
 	if (refound === undefined) {
 		logger.warn("Resume key absent from the shared session index after a refresh", {

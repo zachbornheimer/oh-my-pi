@@ -19,7 +19,9 @@
  * instead of handing back a `FileSessionStorage`.
  */
 import { SQL } from "bun";
+import { getProjectDir } from "@oh-my-pi/pi-utils";
 import { parseSessionPathPrefixAlias } from "./session-path-alias";
+import { sessionDirForCwd } from "./session-paths";
 import type { SessionStorage } from "./session-storage";
 import { SqlSessionStorage } from "./sql-session-storage";
 
@@ -60,14 +62,17 @@ const SERVER_SQL_SCHEMES: Record<string, true> = {
 	"mariadb:": true,
 };
 
+function isServerSqlUrl(url: string): boolean {
+	try {
+		return Object.hasOwn(SERVER_SQL_SCHEMES, new URL(url).protocol.toLowerCase());
+	} catch {
+		return false;
+	}
+}
+
 /** Pool bounds for server databases; an embedded SQLite file has no connection pool to bound. */
 export function sqlPoolOptions(url: string): Partial<typeof SQL_POOL_OPTIONS> {
-	try {
-		const { protocol } = new URL(url);
-		return Object.hasOwn(SERVER_SQL_SCHEMES, protocol.toLowerCase()) ? SQL_POOL_OPTIONS : {};
-	} catch {
-		return {};
-	}
+	return isServerSqlUrl(url) ? SQL_POOL_OPTIONS : {};
 }
 
 /**
@@ -196,7 +201,14 @@ async function createSqlSessionStorage(url: string): Promise<SqlSessionStorage> 
 			throw new SessionStoreUnreachableError(SESSIONS_DB_URL_ENV, url, error);
 		}
 		try {
-			return await SqlSessionStorage.create({ client, table, pathAlias });
+			return await SqlSessionStorage.create({
+				client,
+				table,
+				pathAlias,
+				startupIndexDir: sessionDirForCwd(getProjectDir()),
+				// A shared server store must not collect throwaway runs; an embedded file is its own scratch.
+				localTempPaths: isServerSqlUrl(url),
+			});
 		} catch (error) {
 			// A failed client never serves a caller; release its pool.
 			await client.close().catch(() => undefined);

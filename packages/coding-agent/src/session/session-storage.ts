@@ -150,6 +150,9 @@ export interface WriteTextAtomicOptions extends SessionStorageWriteOptions {
 	commitGuard?: () => boolean;
 }
 
+/** Every session, those under one directory, or those whose path contains a fragment (case-insensitive). */
+export type SessionIndexScope = "all" | { dir: string } | { nameContains: string };
+
 export interface SessionStorage {
 	/**
 	 * `true` when synchronous writes ({@link writeTextSync} and a writer's
@@ -229,6 +232,13 @@ export interface SessionStorage {
 	 * omit it and callers keep the window evidence.
 	 */
 	scanLines?(path: string, visit: (line: string) => boolean): Promise<void>;
+	/**
+	 * Load the metadata of `scope` into the index the synchronous queries answer from. A store that indexes
+	 * on demand reports nothing outside what was loaded, so await this before listing or probing a scope.
+	 */
+	ensureIndexed?(scope: SessionIndexScope): Promise<void>;
+	/** Whether `readText(path)` would return exactly `lines` joined, decided without transferring the content. */
+	matchesText?(path: string, lines: readonly string[]): Promise<boolean>;
 	writeText(path: string, content: string): Promise<void>;
 	writeTextAtomic(path: string, content: string, options?: WriteTextAtomicOptions): Promise<void>;
 	/** Streaming {@link writeTextAtomic}, optional on the same terms as {@link writeLinesSync}. */

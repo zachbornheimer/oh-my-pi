@@ -121,6 +121,7 @@ import {
 } from "./session-listing";
 import {
 	loadEntriesFromFile,
+	readSessionHeaderFromPrefix,
 	loadSessionFile,
 	normalizeAssistantUsage,
 	parseSessionContent,
@@ -1789,19 +1790,25 @@ export class SessionManager {
 			} catch (drainFailure) {
 				recoveryErrors.push(toError(drainFailure));
 			}
-			let actual: string;
+			let matches: boolean;
 			try {
-				actual = await this.#storage.readText(target);
+				matches = await this.#storedMatches(target, body.lines);
 			} catch (readFailure) {
 				recoveryErrors.push(toError(readFailure));
 				throw this.#latchIndeterminate(operationError, recoveryErrors);
 			}
-			if (!textMatchesLines(actual, body.lines)) {
+			if (!matches) {
 				recoveryErrors.push(new Error("Authoritative session repair did not match durable storage."));
 				throw this.#latchIndeterminate(operationError, recoveryErrors);
 			}
 		}
 		this.#recordFullRewrite(body.bytes);
+	}
+
+	/** Whether storage holds exactly `lines`; a store that can compare in place is not asked for the content. */
+	async #storedMatches(sessionFile: string, lines: readonly string[]): Promise<boolean> {
+		if (this.#storage.matchesText) return this.#storage.matchesText(sessionFile, lines);
+		return textMatchesLines(await this.#storage.readText(sessionFile), lines);
 	}
 
 	#appendWriter(): SessionStorageWriter {
@@ -2096,7 +2103,7 @@ export class SessionManager {
 						continue;
 					}
 					try {
-						if (textMatchesLines(await this.#storage.readText(sessionFile), body.lines)) {
+						if (await this.#storedMatches(sessionFile, body.lines)) {
 							this.#recordFullRewrite(body.bytes);
 						}
 					} catch {
@@ -2106,7 +2113,7 @@ export class SessionManager {
 				}
 				if (this.#diskEpoch !== epoch) {
 					try {
-						if (textMatchesLines(await this.#storage.readText(sessionFile), body.lines)) {
+						if (await this.#storedMatches(sessionFile, body.lines)) {
 							this.#recordFullRewrite(body.bytes);
 						}
 					} catch {
@@ -2951,6 +2958,8 @@ export class SessionManager {
 			if (resolvedTargetDir) this.#rememberSessionStorageDir(resolvedTargetDir);
 			return;
 		}
+
+		await this.#storage.ensureIndexed?.({ dir: nextSessionDir });
 
 		// A move writes both paths: it must neither move a session another live
 		// omp process writes nor replace a destination one writes. Checked before
@@ -5005,8 +5014,16 @@ export class SessionManager {
 		storage: SessionStorage = requireResolvedSessionStorage(),
 		options?: { initialCwd?: string; parentSession?: string; suppressBreadcrumb?: boolean; throwIfMissing?: boolean },
 	): Promise<SessionManager> {
-		const probed = await loadSessionFile(filePath, storage, { throwIfMissing: options?.throwIfMissing });
-		const header = probed.entries.find(entry => entry.type === "session") as SessionHeader | undefined;
+		// A fail-closed caller reads again below, so a shared store's first look takes the header alone.
+		let header =
+			options?.throwIfMissing && !(storage instanceof FileSessionStorage)
+				? await readSessionHeaderFromPrefix(filePath, storage)
+				: undefined;
+		let probed: SessionLoadResult | undefined;
+		if (!header) {
+			probed = await loadSessionFile(filePath, storage, { throwIfMissing: options?.throwIfMissing });
+			header = probed.entries.find(entry => entry.type === "session") as SessionHeader | undefined;
+		}
 		// Resume into the session's recorded cwd only when it is verifiably
 		// accessible. A deleted or permission-blocked (macOS TCC denial) project
 		// dir would make the constructor's #cwd — and the `setProjectDir` chdir
@@ -5028,9 +5045,10 @@ export class SessionManager {
 		// transcript deleted, truncated, or replaced mid-probe then fails
 		// closed here (ENOENT / holds-no-entries, without minting) instead of
 		// reviving stale history. Other callers keep the single probe read.
-		const loaded = options?.throwIfMissing
-			? await loadSessionFile(filePath, storage, { throwIfMissing: true })
-			: probed;
+		const loaded =
+			!probed || options?.throwIfMissing
+				? await loadSessionFile(filePath, storage, { throwIfMissing: options?.throwIfMissing })
+				: probed;
 		await manager.#setSessionFile(filePath, loaded, {
 			throwIfMissing: options?.throwIfMissing,
 			newSession: { parentSession: options?.parentSession },

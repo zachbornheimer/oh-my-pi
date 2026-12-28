@@ -1,5 +1,5 @@
 import * as path from "node:path";
-import type { SessionStorageBackend, SessionStorageIndexEntry } from "./indexed-session-storage";
+import type { SessionIndexFilter, SessionStorageBackend, SessionStorageIndexEntry } from "./indexed-session-storage";
 import type { SessionTitleUpdate } from "./session-title-slot";
 
 /**
@@ -97,9 +97,22 @@ export class SessionPathAliasBackend implements SessionStorageBackend {
 		return this.#backend.init();
 	}
 
-	async loadIndex(): Promise<Iterable<SessionStorageIndexEntry>> {
-		const rows = await this.#backend.loadIndex();
+	async loadIndex(filter?: SessionIndexFilter): Promise<Iterable<SessionStorageIndexEntry>> {
+		const rows = await this.#backend.loadIndex(
+			filter && "prefix" in filter
+				? // The alias rewrites whole path components, so translate the directory, then restore its separator.
+					{ prefix: this.#alias.storageKey(filter.prefix.slice(0, -1)) + filter.prefix.slice(-1) }
+				: filter,
+		);
 		return Array.from(rows, row => ({ ...row, path: this.#alias.localPath(row.path) }));
+	}
+
+	async contentMatches(callerPath: string, expected: string, skipBytes: number): Promise<boolean | null> {
+		const key = this.#alias.storageKey(callerPath);
+		if (this.#backend.contentMatches) return this.#backend.contentMatches(key, expected, skipBytes);
+		const content = await this.#backend.readFull(key);
+		if (content === null) return null;
+		return Buffer.from(content).subarray(skipBytes).toString() === expected;
 	}
 
 	readFull(callerPath: string): Promise<string | null> {

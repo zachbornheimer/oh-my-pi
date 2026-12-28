@@ -804,6 +804,7 @@ async function listSessionDirFiles(
 	storage: SessionStorage,
 	siblingDirs: readonly string[] = [],
 ): Promise<string[]> {
+	for (const dir of [sessionDir, ...siblingDirs]) await storage.ensureIndexed?.({ dir });
 	await recoverOrphanedBackups(sessionDir, storage);
 	return [sessionDir, ...siblingDirs].flatMap(dir => storage.listFilesSync(dir, "*.jsonl"));
 }
@@ -827,6 +828,7 @@ async function scanSessionDirReadOnly(
 	withStatus: boolean,
 ): Promise<SessionInfo[]> {
 	try {
+		await storage.ensureIndexed?.({ dir: sessionDir });
 		const files = storage.listFilesSync(sessionDir, "*.jsonl");
 		return await collectSessionsFromFiles(files, storage, withStatus);
 	} catch {
@@ -864,6 +866,7 @@ async function scanAllSessions(
 	sessionsRoot: string = getSessionsDir(),
 ): Promise<SessionInfo[]> {
 	try {
+		await storage.ensureIndexed?.("all");
 		const files =
 			storage instanceof FileSessionStorage
 				? await dedupeRealPaths(await scanBucketFiles(sessionsRoot, "*.jsonl"))
@@ -895,6 +898,7 @@ export async function listSessionsByIndexedTitle(
 	const titleOf = storage.getSessionTitleSync?.bind(storage);
 	if (!titleOf) return undefined;
 	try {
+		await storage.ensureIndexed?.(sessionDir ? { dir: sessionDir } : "all");
 		const files = storage.listFilesSync(sessionDir ?? getSessionsDir(), sessionDir ? "*.jsonl" : "*/*.jsonl");
 		const titled = files.filter(file => {
 			const title = titleOf(file);
@@ -981,6 +985,7 @@ export async function listAllSessionsForPicker(
 	let files: string[];
 	try {
 		// A store has no directory tree to walk: it lists the rows it holds under the root itself.
+		await storage.ensureIndexed?.("all");
 		files =
 			storage instanceof FileSessionStorage
 				? await scanBucketFiles(sessionsRoot, "*.jsonl")
@@ -1386,6 +1391,7 @@ export async function findSessionContinuation(
 ): Promise<SessionContinuation | undefined> {
 	const storage = explicitStorage ?? (await resolveSessionStorage());
 	const target = path.resolve(sessionPath);
+	await storage.ensureIndexed?.({ dir: path.dirname(target) });
 	const start = await readResumeSession(target, storage);
 	const named = parseSessionFileName(target);
 	const replaced =
@@ -1499,6 +1505,7 @@ async function findUnlistedSessionContinuation(
 	if (!/^[\w-]+$/.test(prefix)) return undefined;
 	const localDir = sessionDir ?? (await computeDefaultSessionDirAsync(cwd, storage));
 	const globalToo = !sessionDir || options.allowGlobalFallback === true;
+	await storage.ensureIndexed?.({ dir: localDir });
 	for (const scope of globalToo ? ["local", "global"] : ["local"]) {
 		const files =
 			scope === "local"
@@ -1534,6 +1541,7 @@ export async function findRecentSessionContinuation(
 ): Promise<SessionContinuation | undefined> {
 	const storage = explicitStorage ?? (await resolveSessionStorage());
 	const target = path.resolve(sessionPath);
+	await storage.ensureIndexed?.({ dir: path.dirname(target) });
 	const picked = await scanSessionFile(target, storage, false);
 	if (!picked) return undefined;
 	// Walk the links up to the first copy.
@@ -1826,6 +1834,7 @@ async function newestSessionFiles(
 	const slash = pattern.lastIndexOf("/");
 	let files: string[];
 	try {
+		await storage.ensureIndexed?.(slash < 0 ? { dir: root } : "all");
 		if (!(storage instanceof FileSessionStorage)) files = storage.listFilesSync(root, pattern);
 		else if (slash >= 0) files = await scanBucketFiles(root, pattern.slice(slash + 1));
 		else {
@@ -1886,7 +1895,9 @@ async function statNewestFirst(
 
 /** Header-level {@link SessionInfo} with status for one session file; undefined when unreadable or not a session. */
 export async function readSessionInfo(file: string, storage?: SessionStorage): Promise<SessionInfo | undefined> {
-	return scanSessionFile(file, storage ?? (await resolveSessionStorage()), true);
+	const resolved = storage ?? (await resolveSessionStorage());
+	await resolved.ensureIndexed?.({ dir: path.dirname(file) });
+	return scanSessionFile(file, resolved, true);
 }
 
 /** Selects which session files {@link listRecentSessions} considers. */
@@ -1918,6 +1929,7 @@ export interface RecentSessionsQuery {
  */
 export async function listRecentSessions(query: RecentSessionsQuery): Promise<SessionInfo[]> {
 	const storage = query.storage ?? (await resolveSessionStorage());
+	for (const file of query.files ?? []) await storage.ensureIndexed?.({ dir: path.dirname(file) });
 	const files = query.files
 		? await statNewestFirst(query.files, storage)
 		: await listStatedSessionFiles({ ...query, storage });
@@ -1969,6 +1981,7 @@ export async function listSessionFiles(
 	const storage = explicitStorage ?? (await resolveSessionStorage());
 	try {
 		if (!(storage instanceof FileSessionStorage)) {
+			await storage.ensureIndexed?.("all");
 			return await statNewestFirst(storage.listFilesSync(sessionsRoot, "*/*.jsonl"), storage);
 		}
 		return await statNewestFirst(await scanBucketFiles(sessionsRoot, "*.jsonl"));
@@ -2049,6 +2062,7 @@ export async function findSessionFiles(
 ): Promise<string[]> {
 	if (!/^[\w-]+$/.test(idPrefix)) return [];
 	const resolved = storage ?? (await resolveSessionStorage());
+	await resolved.ensureIndexed?.({ nameContains: `_${idPrefix}` });
 	const files =
 		resolved instanceof FileSessionStorage
 			? await dedupeRealPaths(await scanBucketFiles(sessionsRoot, `*_${idPrefix}*.jsonl`))
@@ -2091,6 +2105,7 @@ export async function resolveExplicitSessionId(
 ): Promise<"resume" | "create"> {
 	assertSessionIdFormat(sessionId);
 	const { sessionDir, resume } = options;
+	if (sessionDir !== undefined) await storage.ensureIndexed?.({ dir: sessionDir });
 	if (sessionDir !== undefined && storage.listFilesSync(sessionDir, `*_${sessionId}.jsonl`).length > 0) {
 		if (resume !== "never") return "resume";
 	} else if ((await findSessionFiles(sessionId)).some(file => sessionIdFromSessionPath(file) === sessionId)) {
@@ -2256,15 +2271,28 @@ export async function resolveResumableSession(
 	}
 
 	const localPaths = new Set(localFiles);
-	const globalFiles =
-		storage instanceof FileSessionStorage
-			? await scanBucketFiles(getSessionsDir(), "*.jsonl")
-			: storage.listFilesSync(getSessionsDir(), "*/*.jsonl");
-	const globalMatch = await findResumableSessionInFiles(
-		globalFiles.filter(file => !localPaths.has(file)),
-		sessionArg,
-		storage,
-	);
+	let globalMatch: SessionInfo | undefined;
+	if (storage.ensureIndexed) {
+		// A name hit wins over a header-id alias, so the files naming the key settle most lookups by themselves.
+		await storage.ensureIndexed({ nameContains: sessionArg });
+		const key = sessionArg.toLowerCase();
+		const named = storage
+			.listFilesSync(getSessionsDir(), "*/*.jsonl")
+			.filter(file => !localPaths.has(file) && sessionFileMatchesResumeArg(file, key));
+		globalMatch = await findResumableSessionInFiles(named, sessionArg, storage);
+	}
+	if (!globalMatch) {
+		await storage.ensureIndexed?.("all");
+		const files =
+			storage instanceof FileSessionStorage
+				? await scanBucketFiles(getSessionsDir(), "*.jsonl")
+				: storage.listFilesSync(getSessionsDir(), "*/*.jsonl");
+		globalMatch = await findResumableSessionInFiles(
+			files.filter(file => !localPaths.has(file)),
+			sessionArg,
+			storage,
+		);
+	}
 	if (!globalMatch) {
 		return undefined;
 	}
