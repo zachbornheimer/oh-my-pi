@@ -588,7 +588,12 @@ describe("archiveClusterFacts and archiveConsolidateFacts", () => {
 		const run = async () => {
 			runs += 1;
 		};
-		const start = (apiKey = "key") => maybeScheduleDailyConsolidation(host(), { openRouter: { apiKey }, run });
+		let hosts = 0;
+		const start = (apiKey = "key") => {
+			// Every starter is a throwaway box: its own HOME, empty of any earlier state.
+			const env = { HOME: `/nonexistent/host-${hosts++}` };
+			return maybeScheduleDailyConsolidation(host(), { openRouter: { env, apiKey }, run });
+		};
 		try {
 			// A host that cannot merge leaves the day's slot for one that can.
 			expect(await start("")).toBe(false);
