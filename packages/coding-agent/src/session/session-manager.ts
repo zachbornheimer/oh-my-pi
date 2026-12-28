@@ -121,11 +121,11 @@ import {
 } from "./session-listing";
 import {
 	loadEntriesFromFile,
-	readSessionHeaderFromPrefix,
 	loadSessionFile,
 	normalizeAssistantUsage,
 	parseSessionContent,
 	readSessionHeaderId,
+	readSessionHeaderFromPrefix,
 	resolveBlobRefsInEntries,
 	resolveBlobRefsInEntriesSync,
 	type SessionLoadResult,
