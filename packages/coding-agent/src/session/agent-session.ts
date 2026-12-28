@@ -4406,6 +4406,18 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	}
 
 	/**
+	 * Keep queued follow-ups waiting while a command owns the next turns; steering still reaches them.
+	 * The returned function releases them.
+	 */
+	holdFollowUps(): () => void {
+		const release = this.agent.holdFollowUps();
+		return () => {
+			release();
+			this.#scheduleIdleQueueDrain();
+		};
+	}
+
+	/**
 	 * A signal that aborts when the session does (Esc, `/new`, `/resume`, `/compact`), for a command
 	 * that spans several turns. `close` it when the command ends.
 	 */
@@ -7691,6 +7703,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		if (this.#agentKind === "sub" || !this.#extensionRunner?.hasHandlers("session_stop")) {
 			return false;
 		}
+		// A turn that still owes a `yield` result (`--output-schema`, `/schema`) is judged by that contract: a
+		// hook ordering other work would displace the result. Subagents, which also yield, are skipped above.
+		if (this.getActiveToolNames().includes("yield")) return false;
 		const generation = this.#promptGeneration;
 		const result = await this.#extensionRunner.emitSessionStop({
 			messages,
@@ -13623,7 +13638,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// A deliberate user interrupt holds follow-ups until explicit input resumes the
 		// session. A queued steer may still wake it; the drain starts with queued input
 		// regardless of the existing context tail.
-		return this.agent.peekSteeringQueue().length > 0 || !this.#advisors.autoResumeSuppressed;
+		return (
+			this.agent.peekSteeringQueue().length > 0 ||
+			(!this.agent.followUpsHeld && !this.#advisors.autoResumeSuppressed)
+		);
 	}
 
 	queueDeferredMessage(message: CustomMessage): void {

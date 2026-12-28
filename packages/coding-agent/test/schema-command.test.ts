@@ -9,7 +9,7 @@ import { createMockModel, type MockModel, type MockResponse, registerMockApi } f
 import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { createAgentSession } from "@oh-my-pi/pi-coding-agent/sdk";
+import { createAgentSession, type ExtensionFactory } from "@oh-my-pi/pi-coding-agent/sdk";
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
@@ -18,7 +18,7 @@ import { executeBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-comm
 import { splitSchemaArgs } from "@oh-my-pi/pi-coding-agent/slash-commands/helpers/schema";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { createInteractiveModeContext } from "./helpers/interactive-mode-context";
-import { bareSessionOptions } from "./helpers/sdk-bare-session";
+import { bareSessionOptions, initializeRunnerForTest } from "./helpers/sdk-bare-session";
 
 const ANSWER = JSON.stringify({ type: "object", properties: { answer: { type: "string" } }, required: ["answer"] });
 const COUNT = JSON.stringify({ type: "object", properties: { count: { type: "number" } }, required: ["count"] });
@@ -54,7 +54,7 @@ interface Shown {
 	error?: string;
 }
 
-async function start(mock: MockModel) {
+async function start(mock: MockModel, extensions: ExtensionFactory[] = []) {
 	const sessionManager = SessionManager.inMemory(tempDir.path());
 	const settings = Settings.isolated({ "retry.enabled": false, "compaction.enabled": false });
 	({ session } = await createAgentSession({
@@ -67,9 +67,12 @@ async function start(mock: MockModel) {
 		settings,
 		model: mock.model,
 		toolNames: [],
-		restrictToolNames: true,
+		// A restricted tool set also drops inline extensions.
+		restrictToolNames: extensions.length === 0,
+		extensions,
 	}));
 	const live = session;
+	initializeRunnerForTest(live.extensionRunner);
 	/** Types `text` into the TUI and waits for what it shows: the result block, or an error. */
 	const run = async (text: string): Promise<Shown> => {
 		const done = Promise.withResolvers<Shown>();
@@ -190,6 +193,50 @@ describe("/schema", () => {
 		expect(mock.calls).toHaveLength(1);
 		expect(session?.getActiveToolNames()).not.toContain("yield");
 	});
+	// A host policy hook that orders more work would displace the result with a prose turn.
+	it("keeps stop hooks out while the result is owed, and asks them again afterwards", async () => {
+		const mock = createMockModel({
+			responses: [prose("It is 42."), yieldCall({ answer: "42" }), prose("later"), prose("after the hook")],
+		});
+		let asked = 0;
+		const { session, run } = await start(mock, [
+			pi => {
+				pi.on("session_stop", () =>
+					++asked === 1 ? { decision: "block", reason: "file an objective first" } : undefined,
+				);
+			},
+		]);
+
+		expect((await run(`/schema ${ANSWER} what is the answer?`)).result).toBe(block({ answer: "42" }));
+		expect(asked).toBe(0);
+
+		await session.prompt("and now?");
+		await session.waitForRunEnd();
+		expect(asked).toBeGreaterThan(0);
+	});
+
+	// A queued follow-up is a different request: it must not supply this command's result.
+	it("runs a follow-up typed during the command after the result, as its own turn", async () => {
+		const mock = createMockModel({
+			handler: (_context, _options) => {
+				if (mock.calls.length === 1) {
+					void session?.followUp("unrelated: say hello");
+					return prose("It is 42.");
+				}
+				return mock.calls.length === 2 ? yieldCall({ answer: "42" }) : prose("hello");
+			},
+		});
+		const { session: live, run } = await start(mock);
+
+		expect((await run(`/schema ${ANSWER} what is the answer?`)).result).toBe(block({ answer: "42" }));
+		await live.waitForRunEnd();
+
+		// The reminder for the schema turn comes before the follow-up, which runs without `yield`.
+		const asked = mock.calls.map((_, call) => userTexts(mock, call).some(text => text.includes("say hello")));
+		expect(asked).toEqual([false, false, true]);
+		expect(offeredData(mock, 2)).toBeUndefined();
+	});
+
 	it("reads a quoted schema path relative to the session directory", async () => {
 		const mock = createMockModel({ responses: [yieldCall({ answer: "42" })] });
 		const { run } = await start(mock);
@@ -260,4 +307,35 @@ describe("--schema", () => {
 			expect.stringContaining("--schema requires"),
 		]);
 	});
+});
+it("does not let a stop hook displace the owed result", async () => {
+	// Prose: the run settles with the result still owed, where the hooks used to fire.
+	const mock = createMockModel({ responses: [prose("It is 42.")] });
+	let asked = 0;
+	({ session } = await createAgentSession({
+		...bareSessionOptions(),
+		cwd: tempDir.path(),
+		agentDir: tempDir.path(),
+		authStorage,
+		modelRegistry: new ModelRegistry(authStorage, tempDir.join("models.yml")),
+		sessionManager: SessionManager.inMemory(tempDir.path()),
+		settings: Settings.isolated({ "retry.enabled": false, "compaction.enabled": false }),
+		model: mock.model,
+		outputSchema: JSON.parse(ANSWER),
+		requireYieldTool: true,
+		extensions: [
+			pi => {
+				pi.on("session_stop", () => {
+					asked++;
+					return undefined;
+				});
+			},
+		],
+	}));
+	initializeRunnerForTest(session.extensionRunner);
+
+	await session.prompt("what is the answer?");
+	await session.waitForRunEnd();
+
+	expect(asked).toBe(0);
 });

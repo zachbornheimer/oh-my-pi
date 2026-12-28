@@ -313,8 +313,12 @@ The JSON appears in the transcript and is left out of later model context (the
 model already sees its own `yield` call). A path with spaces is quoted; relative
 paths resolve against the session directory. The command is refused while a turn
 is streaming, in a session that already returns through `yield`, and by print,
-`rpc` and `acp` hosts, which use `--schema`. Messages typed while it runs join the
-same turn, and Esc, `/new`, `/resume` or `/compact` cancels it.
+`rpc` and `acp` hosts, which use `--schema`. A steering message typed while it runs
+joins the turn; a follow-up waits until the result is out. Esc, `/new`, `/resume` or
+`/compact` cancels it.
+
+While a result is owed, here or under `--schema`, extension `session_stop` hooks are
+not run, as for subagents: the schema decides when the turn is done.
 `plan.defaultOnStartup` is ignored in print mode because there is no plan-review
 UI. Use `--plan-yolo` for unattended planning and implementation.
 

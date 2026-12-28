@@ -24,6 +24,8 @@ export async function runSchemaTurn(session: AgentSession, schema: unknown, text
 	const uninstall = await session.installSchemaYield(schema);
 	// Any abort ends the command: a reminder after one would restart a cancelled turn, or land in another session.
 	const scope = session.openCommandAbortScope();
+	// A follow-up is the user's next request, not part of this one.
+	const releaseFollowUps = session.holdFollowUps();
 	const items: YieldItem[] = [];
 	let done = false;
 	let consecutiveErrors = 0;
@@ -91,6 +93,11 @@ export async function runSchemaTurn(session: AgentSession, schema: unknown, text
 	} finally {
 		unsubscribe();
 		scope.close();
-		await uninstall();
+		try {
+			await uninstall();
+		} finally {
+			// Released only now, so the follow-up runs without this turn's `yield`.
+			releaseFollowUps();
+		}
 	}
 }
