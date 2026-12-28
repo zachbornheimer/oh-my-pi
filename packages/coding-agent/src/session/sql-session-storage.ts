@@ -104,6 +104,8 @@ interface DialectQueries {
 	/** Update indexed title metadata without rewriting the JSONL body. */
 	updateTitle: string;
 	/** Delete a single row by path. */
+	/** Lock an existing header row for the rest of the transaction; no row means the path is gone. */
+	lockRow: string;
 	delete: string;
 	/** Move a header row from one path to another. */
 	rename: string;
@@ -191,6 +193,43 @@ function splitSessionLines(content: string): string[] {
 	return lines;
 }
 
+/** A session record keeps its identity across rewrites; any other line is its own identity. */
+function lineIdentity(line: string): string {
+	try {
+		const record = JSON.parse(line) as { type?: unknown; id?: unknown };
+		if (record.type === "title" || record.type === "session") return record.type;
+		if (typeof record.id === "string") return `#${record.id}`;
+	} catch {}
+	return line;
+}
+
+/**
+ * A rewrite of a session another writer also wrote: `mine` in its own order, plus every `stored` line this
+ * writer never had, after the line it followed there. `had` hashes the lines this writer read or wrote.
+ */
+function mergeSessionLines(
+	stored: readonly string[],
+	mine: readonly string[],
+	had: ReadonlySet<number | bigint>,
+): string[] {
+	const slots = new Map(mine.map((line, index) => [lineIdentity(line), index]));
+	const merged = [...mine];
+	const foreign = new Map<number, string[]>();
+	let after = mine.length - 1;
+	for (const line of stored) {
+		const slot = slots.get(lineIdentity(line));
+		if (slot !== undefined) {
+			after = slot;
+			// This writer left the line as it found it, so the other writer's newer version stands.
+			if (had.has(Bun.hash(mine[slot]!)) && !had.has(Bun.hash(line))) merged[slot] = line;
+		} else if (!had.has(Bun.hash(line))) {
+			const lines = foreign.get(after);
+			if (lines) lines.push(line);
+			else foreign.set(after, [line]);
+		}
+	}
+	return [...(foreign.get(-1) ?? []), ...merged.flatMap((line, index) => [line, ...(foreign.get(index) ?? [])])];
+}
 function detectAdapter(client: SqlSessionStorageClient): SqlSessionStorageAdapter {
 	const reported = String(client.options?.adapter ?? "").toLowerCase();
 	if (reported === "postgres" || reported === "postgresql" || reported === "pg") return "postgres";
@@ -416,6 +455,7 @@ function buildQueries(adapter: SqlSessionStorageAdapter, table: string, entriesT
 				table,
 				" SET title = ?, title_source = ?, title_updated_at = ?, mtime_ms = ? WHERE path = ?",
 			),
+			lockRow: joinSql("SELECT path FROM ", table, " WHERE path = ? FOR UPDATE"),
 			delete: joinSql("DELETE FROM ", table, " WHERE path = ?"),
 			rename: joinSql("UPDATE ", table, " SET path = ?, mtime_ms = ? WHERE path = ?"),
 			renameEntries: joinSql("UPDATE ", entriesTable, " SET path = ? WHERE path = ?"),
@@ -688,6 +728,13 @@ function buildQueries(adapter: SqlSessionStorageAdapter, table: string, entriesT
 			" WHERE path = ",
 			placeholder(5),
 		),
+		lockRow: joinSql(
+			"SELECT path FROM ",
+			table,
+			" WHERE path = ",
+			placeholder(1),
+			adapter === "postgres" ? " FOR UPDATE" : "",
+		),
 		delete: joinSql("DELETE FROM ", table, " WHERE path = ", placeholder(1)),
 		rename: joinSql(
 			"UPDATE ",
@@ -846,6 +893,8 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 	readonly #entriesTable: string;
 	readonly #q: DialectQueries;
 	readonly #createTable: boolean;
+	/** Per path, hashes of the lines this instance read on first load or wrote itself. */
+	readonly #had = new Map<string, Set<number | bigint>>();
 
 	constructor(options: SqlSessionStorageOptions) {
 		this.#client = options.client;
@@ -955,7 +1004,17 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 
 	async readFull(path: string): Promise<string | null> {
 		const rows = (await this.#client.unsafe(this.#q.readFull, [path])) as ContentRow[];
-		return rows.length ? rows.map(row => row.content).join("") : null;
+		if (!rows.length) return null;
+		const content = rows.map(row => row.content).join("");
+		// Only the first load counts: a later read may show lines the writer's own body never held.
+		if (!this.#had.has(path)) this.#remember(path, splitSessionLines(content));
+		return content;
+	}
+
+	#remember(path: string, lines: readonly string[]): void {
+		let had = this.#had.get(path);
+		if (!had) this.#had.set(path, (had = new Set()));
+		for (const line of lines) had.add(Bun.hash(line));
 	}
 
 	async readSlices(path: string, prefixBytes: number, suffixBytes: number): Promise<[string, string]> {
@@ -1009,39 +1068,41 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 		title?: SessionTitleUpdate,
 		expectedSize?: number | null,
 	): Promise<void> {
-		const lines = splitSessionLines(content);
-		const totalBytes = Buffer.byteLength(content, "utf8");
-		const nextSeq = lines.length + 1;
+		const mine = splitSessionLines(content);
 		const titleValues = [title?.title ?? null, title?.source ?? null, title?.updatedAt ?? null];
 		await this.#client.transaction(async transaction => {
+			let lines = mine;
+			let totalBytes = Buffer.byteLength(content, "utf8");
+			const replace = async (): Promise<void> => {
+				const row = [mtimeMs, totalBytes, lines.length + 1, ...titleValues];
+				await transaction.unsafe(
+					this.#q.upsertReplace,
+					this.#adapter === "mysql" ? [path, ...row, ...row] : [path, ...row],
+				);
+			};
 			if (expectedSize === undefined) {
-				const values = [path, mtimeMs, totalBytes, nextSeq, ...titleValues];
-				if (this.#adapter === "mysql") values.push(mtimeMs, totalBytes, nextSeq, ...titleValues);
-				await transaction.unsafe(this.#q.upsertReplace, values);
+				await replace();
 			} else {
+				const row = [mtimeMs, totalBytes, lines.length + 1, ...titleValues];
 				const result =
 					expectedSize === null
-						? await transaction.unsafe(this.#q.insertIfMissing, [
-								path,
-								mtimeMs,
-								totalBytes,
-								nextSeq,
-								...titleValues,
-							])
-						: await transaction.unsafe(this.#q.replaceIfSize, [
-								mtimeMs,
-								totalBytes,
-								nextSeq,
-								...titleValues,
-								path,
-								expectedSize,
-							]);
+						? await transaction.unsafe(this.#q.insertIfMissing, [path, ...row])
+						: await transaction.unsafe(this.#q.replaceIfSize, [...row, path, expectedSize]);
 				const written = this.#adapter === "mysql" ? result.affectedRows === 1 : result.length === 1;
 				if (!written) {
+					// Another writer got here first. Create-only stays create-only, and a removed session stays removed.
+					const mergeable =
+						expectedSize !== null && (await transaction.unsafe(this.#q.lockRow, [path])).length > 0;
 					const rows = (await transaction.unsafe(this.#q.readFull, [path])) as ContentRow[];
-					const actualSize = rows[0] ? Buffer.byteLength(rows[0].content, "utf8") : null;
-					if (this.#adapter !== "mysql" || expectedSize === null || actualSize !== expectedSize) {
+					const stored = rows.map(entry => entry.content).join("");
+					if (!mergeable) {
+						const actualSize = rows.length ? Buffer.byteLength(stored, "utf8") : null;
 						throw new SessionWriteConflictError(path, expectedSize, actualSize);
+					}
+					if (this.#adapter !== "mysql" || Buffer.byteLength(stored, "utf8") !== expectedSize) {
+						lines = mergeSessionLines(splitSessionLines(stored), mine, this.#had.get(path) ?? new Set());
+						totalBytes = Buffer.byteLength(lines.join(""), "utf8");
+						await replace();
 					}
 				}
 			}
@@ -1060,6 +1121,9 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 				await transaction.unsafe(this.#q.upsertEntriesBatch(end - start), values);
 			}
 		});
+		// Only this writer's lines: a line merged in from another writer must stay foreign to it.
+		if (expectedSize === undefined) this.#had.delete(path);
+		this.#remember(path, mine);
 	}
 
 	async updateSessionTitle(path: string, title: SessionTitleUpdate, mtimeMs: number): Promise<void> {
@@ -1076,6 +1140,7 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 		const segments = splitSessionLines(line);
 		if (!segments.length) return;
 		await this.#client.transaction(async transaction => {
+			this.#remember(path, segments);
 			// Allocate the path and hold its metadata row across legacy normalization and every entry insert.
 			const lock =
 				this.#adapter === "mysql"
@@ -1121,6 +1186,7 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 
 	async remove(paths: string[]): Promise<void> {
 		await this.#client.transaction(async transaction => {
+			for (const path of paths) this.#had.delete(path);
 			for (const path of paths) {
 				// Delete metadata first: its row lock serializes against append/rewrite before entry removal.
 				await transaction.unsafe(this.#q.delete, [path]);
@@ -1142,5 +1208,9 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 			if (!moved) throw enoent(src);
 			await transaction.unsafe(this.#q.renameEntries, [dst, src]);
 		});
+		const had = this.#had.get(src);
+		this.#had.delete(src);
+		if (had) this.#had.set(dst, had);
+		else this.#had.delete(dst);
 	}
 }
