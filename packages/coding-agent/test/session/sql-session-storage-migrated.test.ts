@@ -116,16 +116,16 @@ describe("migrated append-row sessions", () => {
 		expect(reopened.statSync(file).size).toBe(Buffer.byteLength(body));
 	});
 
-	it("rejects a stale conditional rewrite after a peer appended", async () => {
+	it("keeps a peer's append through a conditional rewrite", async () => {
 		const { storage, client, file, body } = await migratedFixture();
 		const peer = await SqlSessionStorage.create({ client });
 		const writer = peer.openWriter(file);
 		await writer.append("peer turn\n");
 		await writer.close();
-		await expect(
-			storage.writeTextAtomic(file, "replacement\n", { expectedSize: Buffer.byteLength(body) }),
-		).rejects.toBeInstanceOf(SessionWriteConflictError);
-		expect(await peer.readText(file)).toBe(body + "peer turn\n");
+		await storage.writeTextAtomic(file, "replacement\n", { expectedSize: Buffer.byteLength(body) });
+		const stored = await peer.readText(file);
+		expect(stored).toContain("replacement\n");
+		expect(stored).toContain("peer turn\n");
 	});
 	it("initializes an existing schema read-only and leaves legacy content untouched", async () => {
 		const { real, client, file, body, queries } = await migratedFixture();

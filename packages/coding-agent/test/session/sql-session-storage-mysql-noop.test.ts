@@ -28,6 +28,10 @@ async function mysqlStorage() {
 				const content = rows.get(values[0] as string);
 				return result(0, content === undefined ? [] : [{ byte_len: Buffer.byteLength(content) }]);
 			}
+			if (sql.endsWith("FOR UPDATE")) {
+				const path = values[0] as string;
+				return result(0, rows.has(path) ? [{ path }] : []);
+			}
 			if (sql.startsWith("DELETE FROM omp_session_files_entries")) {
 				const [path, last] = values as [string, number | undefined];
 				const lines = entries.get(path);

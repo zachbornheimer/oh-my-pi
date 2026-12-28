@@ -9,6 +9,9 @@
 - With a server SQL session store, sessions under `/tmp`, `/private/tmp` and `/var/folders` (throwaway runs with a temporary HOME or `--session-dir`) are now kept as local files instead of being written to the shared store.
 - The `archive` memory backend now consolidates facts at most once per 24 hours across all machines sharing the store, not once per machine or home directory; a machine without an OpenRouter key no longer starts a consolidation.
 - `archive.sessions`, `projects`, `search` and `prompts` on the durable archive no longer download every stored session body; a body is fetched only for the session being read.
+### Fixed
+
+- Fixed a SQL-stored session failing to save after a second process wrote to the same session; both processes' entries are now kept.
 ### Added
 
 - Added the `compat.supportsNoneToolChoice` boolean option to the `models.yml` schema for Anthropic-compatible endpoints that ignore `tool_choice: { type: "none" }` ([#21592](https://github.com/can1357/oh-my-pi/pull/21592) by [@eggpeat](https://github.com/eggpeat)).
