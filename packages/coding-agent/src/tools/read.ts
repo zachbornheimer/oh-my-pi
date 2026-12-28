@@ -1728,6 +1728,7 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails>, 
 		const notice = `Note: interpreted as ${parts.length} paths: ${parts.join(", ")}`;
 		const notes = [notice];
 		const list: ReadList = { notice, entries: [] };
+		const cutParts: NonNullable<ReadToolDetails["parts"]> = [];
 		const displayReadTargets: string[] = [];
 		const displayReadTargetLinks: Array<string | null> = [];
 		const readPart = (part: string, plainWindow?: boolean) =>
@@ -1737,6 +1738,12 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails>, 
 			try {
 				const result = await readPart(part);
 				const partDetails: ReadDetailsWithWindow | undefined = result.details;
+				if (partDetails) {
+					const { incomplete, meta, parts: nestedParts, summary } = partDetails;
+					if (incomplete || meta?.truncation || meta?.limits || summary || nestedParts) {
+						cutParts.push({ path: part, details: { incomplete, meta, parts: nestedParts, summary } });
+					}
+				}
 				const nested = partDetails?.[kReadList];
 				list.entries.push(
 					nested
@@ -1772,6 +1779,7 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails>, 
 		}
 
 		const details: ReadDetailsWithWindow = { notes, displayReadTargets, displayReadTargetLinks, [kReadList]: list };
+		if (cutParts.length > 0) details.parts = cutParts;
 		return toolResult<ReadToolDetails>(details)
 			.content(joinReadList(list, part => part.result).content)
 			.done();
@@ -2264,6 +2272,8 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails>, 
 		const blocks: string[] = [];
 		const notices: string[] = [];
 		let skippedRanges = 0;
+		/** Ranges the byte budget ended before their last line. */
+		let budgetStops = 0;
 		const visibleSpans: Array<{ startLine: number; endLine: number }> = [];
 		const displayLineByNumber = new Map<number, string>();
 		const fullLines = rawSelector ? undefined : buffered?.addressableLines;
@@ -2350,6 +2360,7 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails>, 
 			}
 			let budgetSpent = false;
 			const nextLine = range.startLine + collectedLines.length;
+			if (oversizedLine || stoppedInRange) budgetStops++;
 			if (oversizedLine) {
 				const lineNumber = oversizedLine.index + 1;
 				notices.push(
@@ -2445,7 +2456,10 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails>, 
 		if (notices.length > 0) {
 			const notice = notices.join("\n");
 			const allRangesSkipped = skippedRanges === ranges.length;
+			if (budgetStops > 0) details.incomplete = "requested lines not shown past the read budget";
 			outputText = appendReadBoundsNotice(outputText, notice, details, allRangesSkipped && fileSize > 0);
+			// A read that returned no line would otherwise come back with an empty body.
+			if (!outputText.trim()) outputText = notice;
 		}
 		return { outputText, columnCut: cuts.cut, details };
 	}
@@ -3741,7 +3755,7 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails>, 
 								: `\n\n[Showing line ${startLineDisplay} (partial, ${formatBytes(
 										snippet.bytes,
 									)} of ${formatBytes(firstLineBytes)}); file not scanned to EOF]`;
-							details = {};
+							details = { incomplete: "rest of an oversized line and of the file not shown" };
 						}
 					} else if (!reachedEof) {
 						const nextOffset = startLine + userLimitedLines + 1;

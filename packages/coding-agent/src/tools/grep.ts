@@ -995,7 +995,8 @@ export class GrepTool implements AgentTool<typeof searchSchema, GrepToolDetails>
 					}
 					group.count++;
 					if (group.count > perFileMatchCap) {
-						perFileLimitReached = true;
+						// Only a file in the page window lost a match this result shows.
+						if (group.list) perFileLimitReached = true;
 						if (group.count === perFileMatchCap + 1 && group.list) cappedFiles.push(match.path);
 						continue;
 					}
