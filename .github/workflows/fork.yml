@@ -29,7 +29,7 @@ permissions:
 
 jobs:
   release:
-    uses: zysys/github-workflows/.github/workflows/fork.yml@b76d463cc78823c3ab660b502383691f76f806eb # b76d463cc78823c3ab660b502383691f76f806eb
+    uses: zysys/github-workflows/.github/workflows/fork.yml@b76d463cc78823c3ab660b502383691f76f806eb # v2.3.0
     permissions:
       contents: write
       attestations: read
