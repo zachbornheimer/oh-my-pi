@@ -8,7 +8,7 @@ import { readSessionInfo } from "../session/session-listing";
 import { FileSessionStorage } from "../session/session-storage";
 import { LATIN_DIACRITIC, matchingExcerpt, wordQuery, type WordQuery } from "../session/search-query";
 import type { TimeWindow } from "../session/time-window";
-import { renderTranscriptRecords, type TranscriptDetailRequest } from "../session/transcript-view";
+import { parseCallArgs, renderTranscriptRecords, type TranscriptDetailRequest } from "../session/transcript-view";
 import { listSessionRecaps } from "../session/session-index";
 import { HistoryStorage } from "../session/history-storage";
 import {
@@ -41,26 +41,24 @@ const ConversationRow = type({
 	path: "string",
 	header: "string",
 	messages: "number | string",
-	"role?": "'user' | 'assistant' | null",
-	"at?": "string | null",
-	"text?": "string | null",
+	role: "'user' | 'assistant' | null",
+	at: "string | null",
+	text: "string | null",
 });
 const SessionHeader = type({ id: "string", cwd: "string", "timestamp?": "string", "parentSession?": "string" });
-const SESSION_COLUMNS = `SELECT selected.path,
+// One row per matching message of each session, or one bare row when none is wanted or matches.
+// $2 roles (null: no text, listings need none). $3 search needles: only text that can match leaves the
+// store, and accented text ($4) always does, because folding can turn it into a match ILIKE does not
+// see. $5 keeps only the sessions with a reply.
+const CONVERSATION_ROWS_SQL = `SELECT selected.path,
  json_build_object('id',header.session_id,'cwd',header.cwd,'timestamp',to_timestamp(header.at_ms/1000.0))::text AS header,
- counts.messages`;
-const SESSION_SOURCE = ` FROM unnest($1::text[]) AS selected(path)
+ counts.messages, message.role, to_timestamp(message.at_ms/1000.0)::text AS at, message.text
+ FROM unnest($1::text[]) AS selected(path)
  JOIN public.omp_archive_entries header ON header.path=selected.path AND header.kind='session'
- CROSS JOIN LATERAL (SELECT count(*)::integer AS messages FROM public.omp_archive_entries WHERE path=selected.path AND kind='message') counts`;
-// Listings need no message text: the store decides which sessions have a reply.
-const ANSWERED_SESSIONS_SQL = `${SESSION_COLUMNS}${SESSION_SOURCE}
- WHERE EXISTS (SELECT 1 FROM public.omp_archive_entries reply WHERE reply.path=selected.path AND reply.role='assistant' AND reply.text<>'')
- ORDER BY selected.path`;
-// With search needles ($3), only text that can match leaves the store; accented text ($4) always does,
-// because folding can turn it into a match that ILIKE does not see. A session with none keeps its row.
-const CONVERSATION_ROWS_SQL = `${SESSION_COLUMNS}, message.role, to_timestamp(message.at_ms/1000.0)::text AS at, message.text${SESSION_SOURCE}
+ CROSS JOIN LATERAL (SELECT count(*)::integer AS messages FROM public.omp_archive_entries WHERE path=selected.path AND kind='message') counts
  LEFT JOIN public.omp_archive_entries message ON message.path=selected.path AND message.role=ANY($2::text[])
  AND ($3::text[] IS NULL OR message.text ILIKE ALL($3::text[]) OR message.text ~ $4)
+ WHERE NOT $5::boolean OR EXISTS (SELECT 1 FROM public.omp_archive_entries reply WHERE reply.path=selected.path AND reply.role='assistant' AND reply.text<>'')
  ORDER BY selected.path,message.at_ms,message.seq,message.part`;
 const COVERAGE_SQL = `SELECT files.path FROM public.omp_session_files files
  LEFT JOIN public.omp_archive_coverage covered ON covered.path=files.path
@@ -230,14 +228,13 @@ export class NeonArchive {
 				throw new ToolError(
 					"Durable archive coverage is incomplete for this window; run archive:index backfill for the uncovered storage paths. No empty search result was returned.",
 				);
-			const rows = read
-				? await this.database.unsafe(CONVERSATION_ROWS_SQL, [
-						paths,
-						read.roles,
-						needles?.length ? needles : null,
-						LATIN_DIACRITIC.source,
-					])
-				: await this.database.unsafe(ANSWERED_SESSIONS_SQL, [paths]);
+			const rows = await this.database.unsafe(CONVERSATION_ROWS_SQL, [
+				paths,
+				read?.roles ?? null,
+				needles?.length ? needles : null,
+				LATIN_DIACRITIC.source,
+				!read,
+			]);
 			for (const value of rows) {
 				const row = ConversationRow(value);
 				if (row instanceof type.errors) throw new ToolError(`Invalid archive conversation: ${row.summary}`);
@@ -414,7 +411,7 @@ export class NeonArchive {
 					text: record.text ?? null,
 					tool: record.tool ?? null,
 					callId: record.callId ?? null,
-					args: record.args === undefined ? null : (JSON.parse(record.args) as Record<string, unknown>),
+					args: record.args === undefined ? null : parseCallArgs(record.args),
 					isError: record.isError ?? null,
 				})),
 				"messages",
