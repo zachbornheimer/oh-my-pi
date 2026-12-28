@@ -65,6 +65,7 @@ const STRING_FIELDS = {
 	/** Hidden: JSON argv array of the launcher wrapping omp, placed before omp in the OSC 7577 resume report. */
 	"--resume-prefix": "resumePrefix",
 	"--output-schema": "outputSchema",
+	"--schema": "outputSchema",
 } as const;
 
 /** Repeatable string flags and the `Args` list field collecting their values. */
