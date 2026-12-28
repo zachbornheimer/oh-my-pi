@@ -92,6 +92,8 @@ export interface ArchiveSessionDetail extends ArchiveSession {
 	parent: string | null;
 	recaps: ArchiveRecap[];
 	prompts: ArchivePrompt[];
+	/** The id prefix the caller named when it was not the full session id; `null` for an exact id or file. */
+	resolvedFromPrefix: string | null;
 }
 
 /** Records plus the text rendering the prelude prints for them. */
@@ -242,7 +244,7 @@ async function transcriptsCaughtUp(): Promise<boolean> {
  * @throws {ToolError} when no session or several sessions match, or the file is not a session.
  */
 export async function archiveSession(idOrFile: string, limit: number): Promise<ArchiveView<ArchiveSessionDetail>> {
-	const file = await resolveSessionFile(idOrFile);
+	const { file, resolvedFromPrefix } = await resolveSessionFile(idOrFile);
 	const read = await readSessionInfo(file);
 	if (!read) throw new ToolError(`Not a readable session file: ${shortenPath(file)}`);
 	const [info] = await withExactMessageCounts([read]);
@@ -255,12 +257,14 @@ export async function archiveSession(idOrFile: string, limit: number): Promise<A
 		parent: info.parentSessionPath ?? null,
 		recaps,
 		prompts,
+		resolvedFromPrefix,
 	};
 
 	const facts = [`project ${shortenPath(record.project)}`, `created ${ago(record.created)}`];
 	facts.push(`active ${ago(record.modified)}`, formatCount("msg", record.messages));
 	if (record.status) facts.push(record.status);
 	const lines = [`Session ${record.id} · ${record.title}`, facts.join(" · "), `file ${shortenPath(record.file)}`];
+	if (resolvedFromPrefix) lines.push(`Matched id prefix "${resolvedFromPrefix}" to ${record.id}.`);
 	if (record.parent) lines.push(`forked from ${shortenPath(record.parent)}`);
 	lines.push("");
 	const more = prompts.length === limit ? `latest ${limit}, ` : "";
@@ -311,14 +315,21 @@ export function archiveRecaps(scope: ArchiveScope, recapJournal?: string): Archi
 }
 
 /**
- * The session file an id prefix names, or `idOrFile` itself when absolute.
+ * The session file an id prefix names, or `idOrFile` itself when absolute, and the prefix to label
+ * with when `idOrFile` was not the full session id.
  *
  * @throws {ToolError} when no session or several sessions match the prefix.
  */
-export async function resolveSessionFile(idOrFile: string): Promise<string> {
-	if (path.isAbsolute(idOrFile)) return idOrFile;
+export async function resolveSessionFile(
+	idOrFile: string,
+): Promise<{ file: string; resolvedFromPrefix: string | null }> {
+	if (path.isAbsolute(idOrFile)) return { file: idOrFile, resolvedFromPrefix: null };
 	const files = await findSessionFiles(idOrFile);
-	if (files.length === 1) return files[0];
+	if (files.length === 1) {
+		const name = path.basename(files[0], ".jsonl");
+		const sessionId = name.slice(name.lastIndexOf("_") + 1);
+		return { file: files[0], resolvedFromPrefix: sessionId === idOrFile ? null : idOrFile };
+	}
 	if (files.length === 0) throw new ToolError(`No session id starts with "${idOrFile}".`);
 	const ids = files.slice(0, 5).map(file => {
 		const name = path.basename(file, ".jsonl");

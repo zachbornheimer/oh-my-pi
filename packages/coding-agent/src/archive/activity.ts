@@ -91,6 +91,8 @@ export interface ArchiveMessage {
 	callId: string | null;
 	args: Record<string, unknown> | null;
 	isError: boolean | null;
+	/** The id prefix the caller named when it was not the full session id; `null` for an exact id or file. */
+	resolvedFromPrefix: string | null;
 }
 
 /** An {@link ArchiveScope}, plus the subagent transcripts of its sessions when `subagents`. */
@@ -272,7 +274,7 @@ export async function archiveMessages(
 	idOrFile: string,
 	options: TranscriptReadOptions,
 ): Promise<ArchiveView<ArchiveMessage[]>> {
-	const { file, records: found } = await readTranscript(idOrFile, options);
+	const { file, records: found, resolvedFromPrefix } = await readTranscript(idOrFile, options);
 	const records = found.map((record): ArchiveMessage => ({
 		entry: record.entry ?? null,
 		at: isoTime(record.at),
@@ -282,11 +284,16 @@ export async function archiveMessages(
 		callId: record.callId ?? null,
 		args: record.args === undefined ? null : parseCallArgs(record.args),
 		isError: record.isError ?? null,
+		resolvedFromPrefix,
 	}));
 	const lines =
 		records.length === 0
 			? [`No messages in ${shortenPath(file)}.`]
 			: [`Messages of ${shortenPath(file)}, newest ${formatCount("record", records.length)}, oldest first:`];
+	if (resolvedFromPrefix) {
+		const sessionId = parseSessionFileName(file)?.id ?? file;
+		lines.push(`Matched id prefix "${resolvedFromPrefix}" to ${sessionId}.`);
+	}
 	// The newest records are the ones a reader came for; the listing keeps those.
 	const listed = records.slice(-LISTED_RECORDS);
 	if (listed.length < records.length) lines.push(`… ${records.length - listed.length} older in the returned records`);
@@ -308,15 +315,15 @@ export async function archiveMessages(
 export async function readTranscript(
 	idOrFile: string,
 	options: TranscriptReadOptions,
-): Promise<{ file: string; records: TranscriptRecord[] }> {
-	const file = await resolveSessionFile(idOrFile);
+): Promise<{ file: string; records: TranscriptRecord[]; resolvedFromPrefix: string | null }> {
+	const { file, resolvedFromPrefix } = await resolveSessionFile(idOrFile);
 	try {
 		await fs.promises.stat(file);
 	} catch (error) {
 		if (isEnoent(error)) throw new ToolError(`Not a readable session file: ${shortenPath(file)}`);
 		throw error;
 	}
-	if (options.kinds?.length === 0) return { file, records: [] };
+	if (options.kinds?.length === 0) return { file, records: [], resolvedFromPrefix };
 	const records = await transcriptMessages({
 		path: file,
 		// The native string enum's values are these names.
@@ -325,7 +332,7 @@ export async function readTranscript(
 		limit: options.limit,
 		signal: options.signal,
 	});
-	return { file, records };
+	return { file, records, resolvedFromPrefix };
 }
 
 /**

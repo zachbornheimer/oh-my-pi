@@ -501,6 +501,44 @@ registerProvider<Prompt>(promptCapability.id, {
 });
 
 // Extension Modules
+/** Closest installed extension names to `missed`, most similar first, never more than five. */
+function extensionCandidates(missed: string, installed: readonly string[]): string[] {
+	const needle = path.basename(missed, path.extname(missed)).toLowerCase();
+	if (!needle) return [];
+	const scored: Array<{ name: string; score: number }> = [];
+	for (const name of new Set(installed)) {
+		const candidate = name.toLowerCase();
+		if (candidate === needle || !candidate) continue;
+		let score = Number.POSITIVE_INFINITY;
+		if (candidate.includes(needle) || needle.includes(candidate)) score = 0;
+		else if (candidate.startsWith(needle) || needle.startsWith(candidate)) score = 1;
+		else {
+			const rows = needle.length + 1;
+			const cols = candidate.length + 1;
+			let previous = Array.from({ length: cols }, (_, index) => index);
+			for (let row = 1; row < rows; row++) {
+				const current = [row, ...Array<number>(cols - 1).fill(0)];
+				for (let col = 1; col < cols; col++) {
+					const cost = needle[row - 1] === candidate[col - 1] ? 0 : 1;
+					current[col] = Math.min(
+						(previous[col] ?? 0) + 1,
+						(current[col - 1] ?? 0) + 1,
+						(previous[col - 1] ?? 0) + cost,
+					);
+				}
+				previous = current;
+			}
+			score = previous[cols - 1] ?? Number.POSITIVE_INFINITY;
+			if (score > 2) continue;
+		}
+		scored.push({ name, score });
+	}
+	return scored
+		.sort((a, b) => a.score - b.score || a.name.localeCompare(b.name))
+		.slice(0, 5)
+		.map(entry => entry.name);
+}
+
 async function loadExtensionModules(ctx: LoadContext): Promise<LoadResult<ExtensionModule>> {
 	const items: ExtensionModule[] = [];
 	const warnings: string[] = [];
@@ -527,6 +565,7 @@ async function loadExtensionModules(ctx: LoadContext): Promise<LoadResult<Extens
 		Promise.all(configDirs.map(({ dir }) => readFile(path.join(dir, "settings.json")))),
 	]);
 
+	const installedNames = discoveredResults.flat().map(getExtensionNameFromPath);
 	for (let i = 0; i < configDirs.length; i++) {
 		const { level } = configDirs[i];
 		for (const extPath of discoveredResults[i]) {
@@ -586,7 +625,9 @@ async function loadExtensionModules(ctx: LoadContext): Promise<LoadResult<Extens
 		} else if (content !== null) {
 			items.push(createExtensionModule(resolvedPath, level));
 		} else {
-			warnings.push(`Extension path not found: ${resolvedPath}`);
+			const candidates = extensionCandidates(resolvedPath, installedNames);
+			const hint = candidates.length > 0 ? `; installed candidates: ${candidates.join(", ")}` : "";
+			warnings.push(`Extension path not found: ${resolvedPath}${hint}`);
 		}
 	}
 
