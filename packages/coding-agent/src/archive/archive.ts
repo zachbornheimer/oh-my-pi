@@ -92,8 +92,8 @@ export interface ArchiveSessionDetail extends ArchiveSession {
 	parent: string | null;
 	recaps: ArchiveRecap[];
 	prompts: ArchivePrompt[];
-	/** The id prefix the caller named when it was not the full session id; `null` for an exact id or file. */
-	resolvedFromPrefix: string | null;
+	/** The id prefix the caller named when it was not the full session id; `null` for an exact id or file, absent when another producer filled the record. */
+	resolvedFromPrefix?: string | null;
 }
 
 /** Records plus the text rendering the prelude prints for them. */
