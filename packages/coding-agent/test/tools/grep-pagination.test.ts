@@ -33,9 +33,12 @@ describe("grep file pagination", () => {
 		// The walk saw every file; only hot.txt's own cap bit, so the total is exact.
 		expect(textOf(first)).toContain("Showing files 1-20 of 26. Use skip=20 for the next page");
 		expect(textOf(first)).not.toContain("More than");
+		// hot.txt overflows, but it is not on this page, so this page reports no per-file cap.
+		expect(first.details?.perFileLimitReached).toBeUndefined();
 
 		const second = await tool.execute("page-2", { pattern: "needle", path: ".", skip: 20 });
 		expect(second.details?.files).toEqual([...names.slice(20), "hot.txt"]);
+		expect(second.details?.perFileLimitReached).toBe(MULTI_FILE_PER_FILE_MATCHES);
 		const text = textOf(second);
 		// The hot file keeps its first matches up to the cap, and the model is told so.
 		expect(text).toContain(`needle ${MULTI_FILE_PER_FILE_MATCHES - 1}`);
