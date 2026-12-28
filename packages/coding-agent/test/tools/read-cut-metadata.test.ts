@@ -10,6 +10,7 @@ import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
 describe("read records the cuts that leave no truncation metadata", () => {
 	let root: string;
 	let tool: ReadTool;
+	let uncappedColumns: ReadTool;
 
 	beforeEach(async () => {
 		root = await fs.mkdtemp(path.join(os.tmpdir(), "read-cut-metadata-"));
@@ -24,6 +25,14 @@ describe("read records the cuts that leave no truncation metadata", () => {
 			settings: Settings.isolated({ "read.summarize.enabled": false, "edit.mode": "hashline" }),
 		};
 		tool = new ReadTool(session);
+		uncappedColumns = new ReadTool({
+			...session,
+			settings: Settings.isolated({
+				"read.summarize.enabled": false,
+				"edit.mode": "hashline",
+				"tools.outputMaxColumns": 0,
+			}),
+		});
 		await Bun.write(path.join(root, "wide.txt"), `${"B".repeat(70 * 1024)}\nsecond\nthird\n`);
 		await Bun.write(path.join(root, "small.txt"), "one\ntwo\n");
 	});
@@ -38,11 +47,12 @@ describe("read records the cuts that leave no truncation metadata", () => {
 		expect(result.details?.incomplete).toContain("not shown");
 	});
 
-	// Known gap: `incomplete` comes back undefined here; the cause is not diagnosed.
-	test.failing("a requested line omitted from a partly scanned file says so", async () => {
+	test("a wide requested line of a partly scanned file is marked, whether shown cut or omitted", async () => {
 		await Bun.write(path.join(root, "omit.txt"), `short\n${"B".repeat(70 * 1024)}\n${"tail\n".repeat(1_000_000)}`);
-		const result = await tool.execute("call", { path: "omit.txt:2-2" });
-		expect(result.details?.incomplete).toContain("requested line");
+		const capped = await tool.execute("call", { path: "omit.txt:2-2" });
+		expect(capped.details?.meta?.limits?.columnTruncated?.lines).toEqual({ first: 2, last: 2 });
+		const omitted = await uncappedColumns.execute("call", { path: "omit.txt:2-2" });
+		expect(omitted.details?.incomplete).toContain("requested line");
 	});
 
 	test("a partial first line counts the lines after it", async () => {
@@ -50,6 +60,7 @@ describe("read records the cuts that leave no truncation metadata", () => {
 		expect(result.details?.meta?.truncation?.partialLine).toBe(true);
 		expect(result.details?.laterBytes).toBe("\nsecond\nthird".length);
 	});
+
 	test("a raw multi-range read stopped by the budget is marked and never empty", async () => {
 		const result = await tool.execute("call", { path: "wide.txt:raw:1-1,3-3" });
 		expect(result.details?.incomplete).toContain("not shown");
