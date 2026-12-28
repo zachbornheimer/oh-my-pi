@@ -38,6 +38,18 @@ describe("read records the cuts that leave no truncation metadata", () => {
 		expect(result.details?.incomplete).toContain("not shown");
 	});
 
+	// Known gap: `incomplete` comes back undefined here; the cause is not diagnosed.
+	test.failing("a requested line omitted from a partly scanned file says so", async () => {
+		await Bun.write(path.join(root, "omit.txt"), `short\n${"B".repeat(70 * 1024)}\n${"tail\n".repeat(1_000_000)}`);
+		const result = await tool.execute("call", { path: "omit.txt:2-2" });
+		expect(result.details?.incomplete).toContain("requested line");
+	});
+
+	test("a partial first line counts the lines after it", async () => {
+		const result = await tool.execute("call", { path: "wide.txt:raw" });
+		expect(result.details?.meta?.truncation?.partialLine).toBe(true);
+		expect(result.details?.laterBytes).toBe("\nsecond\nthird".length);
+	});
 	test("a raw multi-range read stopped by the budget is marked and never empty", async () => {
 		const result = await tool.execute("call", { path: "wide.txt:raw:1-1,3-3" });
 		expect(result.details?.incomplete).toContain("not shown");

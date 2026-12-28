@@ -1739,9 +1739,12 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails>, 
 				const result = await readPart(part);
 				const partDetails: ReadDetailsWithWindow | undefined = result.details;
 				if (partDetails) {
-					const { incomplete, meta, parts: nestedParts, summary } = partDetails;
-					if (incomplete || meta?.truncation || meta?.limits || summary || nestedParts) {
-						cutParts.push({ path: part, details: { incomplete, meta, parts: nestedParts, summary } });
+					const { incomplete, kind, laterBytes, meta, notes, parts: nestedParts, summary } = partDetails;
+					// A URL response cut mid-stream is recorded in its notes alone.
+					const cutResponse = kind === "url" && notes?.some(note => note.includes("cut mid-stream"));
+					if (cutResponse || incomplete || meta?.truncation || meta?.limits || summary || nestedParts) {
+						const details = { incomplete, kind, laterBytes, meta, notes, parts: nestedParts, summary };
+						cutParts.push({ path: part, details });
 					}
 				}
 				const nested = partDetails?.[kReadList];
@@ -3740,6 +3743,8 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails>, 
 						sourcePath = absolutePath;
 						if (truncation) {
 							details = { truncation: toReadTruncationStats(truncation) };
+							// The partial-line totals count that line alone; an unbounded read asked for the rest too.
+							if (limit === undefined) details.laterBytes = selectedBytes - firstLineBytes;
 							truncationInfo = {
 								result: truncation,
 								options: {
@@ -3773,7 +3778,7 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails>, 
 								fileSize,
 							)} total; not scanned to EOF). Use ${selectorBase}:${nextOffset}- to continue]`;
 						}
-						details = {};
+						details = omittedSelectedLine ? { incomplete: "requested line not shown past the read budget" } : {};
 						sourcePath = absolutePath;
 					} else if (truncation?.truncated) {
 						outputText =
