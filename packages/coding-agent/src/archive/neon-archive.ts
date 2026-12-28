@@ -6,7 +6,7 @@ import { type } from "@oh-my-pi/omptype";
 import { ToolError } from "../tools/tool-errors";
 import { readSessionInfo } from "../session/session-listing";
 import { FileSessionStorage } from "../session/session-storage";
-import { matchingExcerpt, wordQuery } from "../session/search-query";
+import { LATIN_DIACRITIC, matchingExcerpt, wordQuery, type WordQuery } from "../session/search-query";
 import type { TimeWindow } from "../session/time-window";
 import { renderTranscriptRecords, type TranscriptDetailRequest } from "../session/transcript-view";
 import { listSessionRecaps } from "../session/session-index";
@@ -30,7 +30,6 @@ interface StoredFile {
 	path: string;
 	mtime_ms: number;
 	title: string | null;
-	content: string;
 }
 interface StoredLine {
 	line: string;
@@ -42,27 +41,37 @@ const ConversationRow = type({
 	path: "string",
 	header: "string",
 	messages: "number | string",
-	role: "'user' | 'assistant' | null",
-	at: "string | null",
-	text: "string | null",
+	"role?": "'user' | 'assistant' | null",
+	"at?": "string | null",
+	"text?": "string | null",
 });
 const SessionHeader = type({ id: "string", cwd: "string", "timestamp?": "string", "parentSession?": "string" });
-const CONVERSATION_ROWS_SQL = `SELECT selected.path,
+const SESSION_COLUMNS = `SELECT selected.path,
  json_build_object('id',header.session_id,'cwd',header.cwd,'timestamp',to_timestamp(header.at_ms/1000.0))::text AS header,
- counts.messages, message.role, to_timestamp(message.at_ms/1000.0)::text AS at, message.text
- FROM unnest($1::text[]) AS selected(path)
+ counts.messages`;
+const SESSION_SOURCE = ` FROM unnest($1::text[]) AS selected(path)
  JOIN public.omp_archive_entries header ON header.path=selected.path AND header.kind='session'
- CROSS JOIN LATERAL (SELECT count(*)::integer AS messages FROM public.omp_archive_entries WHERE path=selected.path AND kind='message') counts
+ CROSS JOIN LATERAL (SELECT count(*)::integer AS messages FROM public.omp_archive_entries WHERE path=selected.path AND kind='message') counts`;
+// Listings need no message text: the store decides which sessions have a reply.
+const ANSWERED_SESSIONS_SQL = `${SESSION_COLUMNS}${SESSION_SOURCE}
+ WHERE EXISTS (SELECT 1 FROM public.omp_archive_entries reply WHERE reply.path=selected.path AND reply.role='assistant' AND reply.text<>'')
+ ORDER BY selected.path`;
+// With search needles ($3), only text that can match leaves the store; accented text ($4) always does,
+// because folding can turn it into a match that ILIKE does not see. A session with none keeps its row.
+const CONVERSATION_ROWS_SQL = `${SESSION_COLUMNS}, message.role, to_timestamp(message.at_ms/1000.0)::text AS at, message.text${SESSION_SOURCE}
  LEFT JOIN public.omp_archive_entries message ON message.path=selected.path AND message.role=ANY($2::text[])
+ AND ($3::text[] IS NULL OR message.text ILIKE ALL($3::text[]) OR message.text ~ $4)
  ORDER BY selected.path,message.at_ms,message.seq,message.part`;
 const COVERAGE_SQL = `SELECT files.path FROM public.omp_session_files files
  LEFT JOIN public.omp_archive_coverage covered ON covered.path=files.path
  WHERE files.path=ANY($1::text[]) AND (covered.path IS NULL OR covered.byte_len<>files.byte_len OR covered.mtime_ms<>files.mtime_ms) LIMIT 1`;
 const ALL_RECORDS = 0xffff_ffff;
 const TOP_LEVEL_SESSION = /_[\da-f-]{36}\.jsonl$/i;
-const CATALOG_SQL = `SELECT path, mtime_ms, title, content FROM public.omp_session_files
+const CATALOG_SQL = `SELECT path, mtime_ms, title FROM public.omp_session_files
  WHERE path > $1 AND ($2::bigint IS NULL OR mtime_ms >= $2)
  AND path ~ '_[0-9a-fA-F-]{36}\\.jsonl$' ORDER BY path LIMIT $3`;
+// Session bodies are megabytes each: read one only to hydrate that session's snapshot.
+const CONTENT_SQL = `SELECT content FROM public.omp_session_files WHERE path = $1`;
 const ENTRY_SQL = `SELECT line, count(*) FILTER (WHERE line ~ '^\\{\\s*"type"\\s*:\\s*"message"') OVER () AS messages
  FROM public.omp_session_files_entries WHERE path = $1 ORDER BY seq`;
 // Count every message before selecting conversation text; tool output never enters the word-search path.
@@ -77,9 +86,7 @@ function storedFile(value: unknown): StoredFile {
 		typeof value !== "object" ||
 		!("path" in value) ||
 		typeof value.path !== "string" ||
-		!("mtime_ms" in value) ||
-		!("content" in value) ||
-		typeof value.content !== "string"
+		!("mtime_ms" in value)
 	)
 		throw new ToolError("Archive catalog returned an invalid session row");
 	const mtime_ms = Number(value.mtime_ms);
@@ -88,7 +95,6 @@ function storedFile(value: unknown): StoredFile {
 	return {
 		path: value.path,
 		mtime_ms,
-		content: value.content,
 		title: "title" in value && typeof value.title === "string" ? value.title : null,
 	};
 }
@@ -129,7 +135,7 @@ export class NeonArchive {
 		const pattern = `%_${id.replace(/[\\%_]/g, "\\$&")}%.jsonl`;
 		const rows = (
 			await this.database.unsafe(
-				`SELECT path, mtime_ms, title, content FROM public.omp_session_files WHERE path = $1 OR path LIKE $2`,
+				`SELECT path, mtime_ms, title FROM public.omp_session_files WHERE path = $1 OR path LIKE $2`,
 				[id, pattern],
 			)
 		)
@@ -156,6 +162,10 @@ export class NeonArchive {
 		complete: boolean,
 		work: (local: string, messages: number) => Promise<T>,
 	): Promise<T> {
+		const [body] = await this.database.unsafe(CONTENT_SQL, [file.path]);
+		if (!body || typeof body !== "object" || !("content" in body) || typeof body.content !== "string")
+			throw new ToolError(`No readable stored session body: ${file.path}`);
+		const content = body.content;
 		const rows = (await this.database.unsafe(complete ? ENTRY_SQL : CONVERSATION_SQL, [file.path])).map(storedLine);
 		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-archive-read-"));
 		try {
@@ -165,12 +175,12 @@ export class NeonArchive {
 				for (let offset = 0; offset < rows.length; offset += CATALOG_PAGE)
 					await handle.writev(rows.slice(offset, offset + CATALOG_PAGE).map(row => Buffer.from(row.line)));
 				// The writer's canonical order is append rows first, then the catalog's legacy/trailing fragment.
-				await handle.write(file.content);
+				await handle.write(content);
 			} finally {
 				await handle.close();
 			}
 			await fs.utimes(local, file.mtime_ms / 1000, file.mtime_ms / 1000);
-			const trailing = (file.content.match(/^\{\s*"type"\s*:\s*"message"/gm) ?? []).length;
+			const trailing = (content.match(/^\{\s*"type"\s*:\s*"message"/gm) ?? []).length;
 			return await work(local, (rows[0]?.messages ?? 0) + trailing);
 		} finally {
 			await fs.rm(dir, { recursive: true, force: true });
@@ -202,10 +212,15 @@ export class NeonArchive {
 			};
 		});
 	}
+	/**
+	 * The scope's sessions with the text of `read.roles`, cut to what can match `read.words`.
+	 * Without `read`, only the sessions that have an assistant reply, and no text.
+	 */
 	async conversations(
 		scope: ArchiveScope,
-		roles: string[],
+		read?: { roles: string[]; words?: WordQuery },
 	): Promise<{ session: ArchiveSession; records: TranscriptRecord[] }[]> {
+		const needles = read?.words?.needles.map(needle => `%${needle}%`);
 		const files = await this.files(scope);
 		const sessions = new Map<string, { session: ArchiveSession; records: TranscriptRecord[] }>();
 		const fileByPath = new Map(files.map(file => [file.path, file]));
@@ -215,7 +230,14 @@ export class NeonArchive {
 				throw new ToolError(
 					"Durable archive coverage is incomplete for this window; run archive:index backfill for the uncovered storage paths. No empty search result was returned.",
 				);
-			const rows = await this.database.unsafe(CONVERSATION_ROWS_SQL, [paths, roles]);
+			const rows = read
+				? await this.database.unsafe(CONVERSATION_ROWS_SQL, [
+						paths,
+						read.roles,
+						needles?.length ? needles : null,
+						LATIN_DIACRITIC.source,
+					])
+				: await this.database.unsafe(ANSWERED_SESSIONS_SQL, [paths]);
 			for (const value of rows) {
 				const row = ConversationRow(value);
 				if (row instanceof type.errors) throw new ToolError(`Invalid archive conversation: ${row.summary}`);
@@ -258,17 +280,15 @@ export class NeonArchive {
 		);
 	}
 	async sessions(scope: ArchiveScope): Promise<ArchiveView<ArchiveSession[]>> {
-		const records: ArchiveSession[] = [];
-		for (const loaded of await this.conversations(scope, ["user", "assistant"])) {
-			if (loaded.records.some(record => record.kind === "assistant")) records.push(loaded.session);
-			if (records.length >= scope.limit) break;
-		}
-		return this.view(records, "sessions");
+		const listed = await this.conversations(scope);
+		return this.view(
+			listed.slice(0, scope.limit).map(loaded => loaded.session),
+			"sessions",
+		);
 	}
 	async projects(scope: ArchiveScope): Promise<ArchiveView<ArchiveProject[]>> {
 		const groups = new Map<string, ArchiveProject>();
-		for (const loaded of await this.conversations(scope, ["user", "assistant"])) {
-			if (!loaded.records.some(record => record.kind === "assistant")) continue;
+		for (const loaded of await this.conversations(scope)) {
 			const previous = groups.get(loaded.session.project);
 			if (previous) previous.sessions++;
 			else
@@ -286,7 +306,7 @@ export class NeonArchive {
 		if (!words) return this.view([], "sessions");
 		const recaps = listSessionRecaps({ cwd: scope.cwd, window: scope.window });
 		const records: ArchiveSearchHit[] = [];
-		for (const loaded of await this.conversations(scope, ["user", "assistant"])) {
+		for (const loaded of await this.conversations(scope, { roles: ["user", "assistant"], words })) {
 			const matches: ArchiveSearchHit["matches"] = [];
 			if (words.test(loaded.session.title)) matches.push({ source: "title", text: loaded.session.title, at: null });
 			for (const recap of recaps)
@@ -326,7 +346,7 @@ export class NeonArchive {
 				session: entry.sessionId ?? null,
 				uses: entry.useCount,
 			});
-		for (const loaded of await this.conversations(scope, ["user"])) {
+		for (const loaded of await this.conversations(scope, { roles: ["user"], words })) {
 			for (const record of loaded.records) {
 				if (
 					record.kind !== "user" ||
