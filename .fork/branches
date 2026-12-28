@@ -25,7 +25,6 @@ fix/custom-editor-key-dispatch
 feat/hook-timeout-5m
 fix/paste-recollapse
 feat/native-composer-draft-stash
-fix/tui-autostop-on-disconnect
 test/js-open-handle-return
 local/hot-reload-live
 relay/zys-13371-1fd4ed04f6
