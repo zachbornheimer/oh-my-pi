@@ -20,6 +20,8 @@ async function mysqlStorage() {
 	const client: SqlSessionStorageClient = {
 		options: { adapter: "mysql" },
 		async unsafe(sql: string, values: unknown[] = []) {
+			// Reads come from the entries, so the fake's line record stays empty.
+			if (sql.includes("omp_session_files_log")) return result(0);
 			if (sql.startsWith("WITH target AS")) {
 				const content = rows.get(values[0] as string);
 				return result(0, content === undefined ? [] : [{ content }]);

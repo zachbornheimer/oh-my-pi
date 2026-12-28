@@ -50,6 +50,9 @@ describe("SqlSessionStorage (SQLite backend)", () => {
 		await client.unsafe(
 			`CREATE TABLE omp_session_files_entries (path TEXT NOT NULL, seq INTEGER NOT NULL, line TEXT NOT NULL, byte_len INTEGER NOT NULL, PRIMARY KEY (path, seq))`,
 		);
+		await client.unsafe(
+			`CREATE TABLE omp_session_files_log (id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL, line_key TEXT NOT NULL, line_hash TEXT NOT NULL, line TEXT NOT NULL, removed SMALLINT NOT NULL DEFAULT 0, logged_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+		);
 		await client.unsafe(`INSERT INTO omp_session_files (path, content, mtime_ms) VALUES (?, ?, ?)`, [
 			"/sessions/p/huge.jsonl",
 			"0123456789",

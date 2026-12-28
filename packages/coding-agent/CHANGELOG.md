@@ -5,6 +5,7 @@
 ### Fixed
 
 - Fixed a SQL-stored session failing to save after a second process wrote to the same session; both processes' entries are now kept.
+- SQL-stored sessions now record every line in an insert-only `<table>_log` table, so a line that is later rewritten or dropped stays on record and a second process's lines are restored on the next rewrite.
 ### Added
 
 - Added the `compat.supportsNoneToolChoice` boolean option to the `models.yml` schema for Anthropic-compatible endpoints that ignore `tool_choice: { type: "none" }` ([#21592](https://github.com/can1357/oh-my-pi/pull/21592) by [@eggpeat](https://github.com/eggpeat)).

@@ -54,8 +54,8 @@ export interface SqlSessionStorageOptions {
 	 */
 	adapter?: SqlSessionStorageAdapter;
 	/**
-	 * Table name to use. Default: `omp_session_files` (with append-only line
-	 * entries stored in `${table}_entries`). Must match
+	 * Table name to use. Default: `omp_session_files` (with the lines reads come from
+	 * in `${table}_entries` and the insert-only record in `${table}_log`). Must match
 	 * `[A-Za-z_][A-Za-z0-9_]{0,62}` — inlined into prepared statements at
 	 * startup, so we accept identifier-safe inputs only (no quoted/dotted
 	 * names).
@@ -71,7 +71,7 @@ export interface SqlSessionStorageOptions {
 	/**
 	 * If true, run `CREATE TABLE IF NOT EXISTS` during `create()`.
 	 * Default: true. Disable when the table is owned by an external
-	 * migration.
+	 * migration, which then has to create `${table}_entries` and `${table}_log` too.
 	 */
 	createTable?: boolean;
 }
@@ -119,6 +119,24 @@ interface DialectQueries {
 	unlockSuperseded?: string;
 	/** Returns a row once {@link createSuperseded} has been applied. */
 	probeSuperseded: string;
+	/** The insert-only line record table. */
+	createLog: readonly string[];
+	/** Fails when the record table is missing. */
+	probeLog: string;
+	/** Every row of one path without its body, oldest first. */
+	readLog: string;
+	readLogLine: string;
+	/** Binds `count` `(path, line_key, line_hash, line)` rows. */
+	insertLog: (count: number) => string;
+	/** Adds a `removed` row for each of `count` row ids. */
+	markRemoved: (count: number) => string;
+	deleteLog: string;
+	renameLog: string;
+	/** Returns a row when the log holds anything for a path. */
+	anyLog: string;
+	/** Keep log rows with their session when a build without the log removes or renames it. */
+	createLogTriggers: readonly string[];
+	probeLogTriggers: string;
 	/** Warm the synchronous index without transferring full content. */
 	loadIndex: string;
 	/** Read the full content for the async `readText` surface. */
@@ -159,6 +177,12 @@ const WRITE_ENTRIES_BATCH = 200;
 const HISTORY_SHIFT_WINDOW = 16;
 const HISTORY_INSTALL_ATTEMPTS = 8;
 
+interface LogRow {
+	id: number | bigint | string;
+	line_key: string;
+	line_hash: string;
+	removed: number | bigint | string;
+}
 interface PrefixRow {
 	path: string;
 	head: unknown;
@@ -207,11 +231,7 @@ function lineIdentity(line: string): string {
  * A rewrite of a session another writer also wrote: `mine` in its own order, plus every `stored` line this
  * writer never had, after the line it followed there. `had` hashes the lines this writer read or wrote.
  */
-function mergeSessionLines(
-	stored: readonly string[],
-	mine: readonly string[],
-	had: ReadonlySet<number | bigint>,
-): string[] {
+function mergeSessionLines(stored: readonly string[], mine: readonly string[], had: ReadonlySet<string>): string[] {
 	const slots = new Map(mine.map((line, index) => [lineIdentity(line), index]));
 	const merged = [...mine];
 	const foreign = new Map<number, string[]>();
@@ -221,14 +241,32 @@ function mergeSessionLines(
 		if (slot !== undefined) {
 			after = slot;
 			// This writer left the line as it found it, so the other writer's newer version stands.
-			if (had.has(Bun.hash(mine[slot]!)) && !had.has(Bun.hash(line))) merged[slot] = line;
-		} else if (!had.has(Bun.hash(line))) {
-			const lines = foreign.get(after);
-			if (lines) lines.push(line);
-			else foreign.set(after, [line]);
-		}
+			if (had.has(hashLine(mine[slot]!)) && !had.has(hashLine(line))) merged[slot] = line;
+		} else if (!had.has(hashLine(line))) addForeignLine(foreign, after, line);
 	}
-	return [...(foreign.get(-1) ?? []), ...merged.flatMap((line, index) => [line, ...(foreign.get(index) ?? [])])];
+	return spliceLines(merged, foreign);
+}
+
+/** A line's content hash. It is stored in the log, so it must not change between runtime versions. */
+function hashLine(line: string): string {
+	return Bun.hash.xxHash3(line).toString();
+}
+
+/** A line's name in the log: its record identity, or its hash when it has none. */
+function logKey(line: string, hash: string): string {
+	const identity = lineIdentity(line);
+	return identity === line ? `=${hash}` : identity;
+}
+
+function addForeignLine(foreign: Map<number, string[]>, after: number, line: string): void {
+	const lines = foreign.get(after);
+	if (lines) lines.push(line);
+	else foreign.set(after, [line]);
+}
+
+/** `lines` with each group of `foreign` placed after the index it is keyed by; `-1` is the front. */
+function spliceLines(lines: readonly string[], foreign: ReadonlyMap<number, readonly string[]>): string[] {
+	return [...(foreign.get(-1) ?? []), ...lines.flatMap((line, index) => [line, ...(foreign.get(index) ?? [])])];
 }
 function detectAdapter(client: SqlSessionStorageClient): SqlSessionStorageAdapter {
 	const reported = String(client.options?.adapter ?? "").toLowerCase();
@@ -365,9 +403,143 @@ function supersededQueries(
 		),
 	};
 }
+/** A build that knows nothing about `${table}_log` still removes and renames sessions; the log follows. */
+function logTriggers(
+	adapter: SqlSessionStorageAdapter,
+	table: string,
+): Pick<DialectQueries, "createLogTriggers" | "probeLogTriggers"> {
+	const log = `${table}_log`;
+	const onRemove = `${table}_log_rm`;
+	const onRename = `${table}_log_mv`;
+	const purge = joinSql("DELETE FROM ", log, " WHERE path = OLD.path");
+	const follow = joinSql("UPDATE ", log, " SET path = NEW.path WHERE path = OLD.path");
+	if (adapter === "postgres") {
+		const fn = "RETURNS trigger LANGUAGE plpgsql SET search_path FROM CURRENT AS";
+		return {
+			createLogTriggers: [
+				`CREATE OR REPLACE FUNCTION ${onRemove}() ${fn} $$ BEGIN ${purge}; RETURN NULL; END $$`,
+				`CREATE OR REPLACE FUNCTION ${onRename}() ${fn} $$ BEGIN ${follow}; RETURN NULL; END $$`,
+				`CREATE OR REPLACE TRIGGER ${onRemove} AFTER DELETE ON ${table} FOR EACH ROW EXECUTE FUNCTION ${onRemove}()`,
+				`CREATE OR REPLACE TRIGGER ${onRename} AFTER UPDATE OF path ON ${table} FOR EACH ROW WHEN (OLD.path IS DISTINCT FROM NEW.path) EXECUTE FUNCTION ${onRename}()`,
+			],
+			probeLogTriggers: joinSql(
+				"SELECT 1 AS present FROM pg_trigger WHERE tgrelid = to_regclass('",
+				table,
+				"') AND tgname = lower('",
+				onRename,
+				"')",
+			),
+		};
+	}
+	const trigger = "CREATE TRIGGER IF NOT EXISTS";
+	if (adapter === "mysql") {
+		return {
+			createLogTriggers: [
+				`${trigger} ${onRemove} AFTER DELETE ON ${table} FOR EACH ROW ${purge}`,
+				`${trigger} ${onRename} AFTER UPDATE ON ${table} FOR EACH ROW ${follow} AND NOT (OLD.path <=> NEW.path)`,
+			],
+			probeLogTriggers: joinSql(
+				"SELECT 1 AS present FROM information_schema.triggers WHERE trigger_schema = DATABASE() AND trigger_name = '",
+				onRename,
+				"'",
+			),
+		};
+	}
+	return {
+		createLogTriggers: [
+			`${trigger} ${onRemove} AFTER DELETE ON ${table} BEGIN ${purge}; END`,
+			`${trigger} ${onRename} AFTER UPDATE OF path ON ${table} WHEN OLD.path IS NOT NEW.path BEGIN ${follow}; END`,
+		],
+		probeLogTriggers: joinSql(
+			"SELECT 1 AS present FROM sqlite_master WHERE type = 'trigger' AND name = '",
+			onRename,
+			"'",
+		),
+	};
+}
+/**
+ * `${table}_log` records every line written to a session. Rows are only added: a changed line is a new row,
+ * a dropped one gets a `removed` row. `${table}_entries` is the copy reads come from, and a rewrite puts
+ * back any logged line missing from it. Only an explicit remove or rename touches existing log rows.
+ */
+function logQueries(
+	adapter: SqlSessionStorageAdapter,
+	table: string,
+): Pick<
+	DialectQueries,
+	| "createLog"
+	| "probeLog"
+	| "readLog"
+	| "readLogLine"
+	| "insertLog"
+	| "markRemoved"
+	| "deleteLog"
+	| "renameLog"
+	| "anyLog"
+	| "createLogTriggers"
+	| "probeLogTriggers"
+> {
+	const log = `${table}_log`;
+	const bind = adapter === "postgres" ? (n: number): string => `$${n}` : (_n: number): string => "?";
+	const createLog =
+		adapter === "mysql"
+			? [
+					joinSql(
+						"CREATE TABLE IF NOT EXISTS ",
+						log,
+						" (id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, path VARCHAR(512) NOT NULL, line_key VARCHAR(512) NOT NULL, line_hash VARCHAR(20) NOT NULL, line LONGTEXT NOT NULL, removed SMALLINT NOT NULL DEFAULT 0, logged_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), KEY (path, id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin",
+					),
+				]
+			: [
+					joinSql(
+						"CREATE TABLE IF NOT EXISTS ",
+						log,
+						" (id ",
+						adapter === "postgres" ? "BIGSERIAL" : "INTEGER PRIMARY KEY AUTOINCREMENT",
+						", path TEXT NOT NULL, line_key TEXT NOT NULL, line_hash TEXT NOT NULL, line TEXT NOT NULL, removed SMALLINT NOT NULL DEFAULT 0, logged_at ",
+						adapter === "postgres"
+							? "TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (path, id))"
+							: "TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+					),
+					...(adapter === "sqlite" ? [`CREATE INDEX IF NOT EXISTS ${log}_path ON ${log} (path, id)`] : []),
+				];
+	return {
+		createLog,
+		probeLog: joinSql("SELECT id, path, line_key, line_hash, line, removed FROM ", log, " WHERE 1 = 0"),
+		readLog: joinSql("SELECT id, line_key, line_hash, removed FROM ", log, " WHERE path = ", bind(1), " ORDER BY id"),
+		readLogLine: joinSql("SELECT line FROM ", log, " WHERE path = ", bind(1), " AND id = ", bind(2)),
+		insertLog: count =>
+			joinSql(
+				"INSERT INTO ",
+				log,
+				" (path, line_key, line_hash, line) VALUES ",
+				Array.from(
+					{ length: count },
+					(_, row) => `(${bind(row * 4 + 1)}, ${bind(row * 4 + 2)}, ${bind(row * 4 + 3)}, ${bind(row * 4 + 4)})`,
+				).join(", "),
+			),
+		markRemoved: count =>
+			joinSql(
+				"INSERT INTO ",
+				log,
+				" (path, line_key, line_hash, line, removed) SELECT path, line_key, line_hash, line, 1 FROM ",
+				log,
+				" WHERE path = ",
+				bind(1),
+				" AND id IN (",
+				Array.from({ length: count }, (_, index) => bind(index + 2)).join(", "),
+				") ORDER BY id",
+			),
+		deleteLog: joinSql("DELETE FROM ", log, " WHERE path = ", bind(1)),
+		renameLog: joinSql("UPDATE ", log, " SET path = ", bind(1), " WHERE path = ", bind(2)),
+		anyLog: joinSql("SELECT 1 AS present FROM ", log, " WHERE path = ", bind(1), " LIMIT 1"),
+		...logTriggers(adapter, table),
+	};
+}
 function buildQueries(adapter: SqlSessionStorageAdapter, table: string, entriesTable: string): DialectQueries {
 	const placeholder = adapter === "postgres" ? (n: number): string => `$${n}` : (_n: number): string => "?";
 	const superseded = supersededQueries(adapter, table, entriesTable);
+	const log = logQueries(adapter, table);
 
 	if (adapter === "mysql") {
 		const mysqlWindows = (pathCount: number): string =>
@@ -460,6 +632,7 @@ function buildQueries(adapter: SqlSessionStorageAdapter, table: string, entriesT
 			rename: joinSql("UPDATE ", table, " SET path = ?, mtime_ms = ? WHERE path = ?"),
 			renameEntries: joinSql("UPDATE ", entriesTable, " SET path = ? WHERE path = ?"),
 			...superseded,
+			...log,
 			loadIndex: joinSql(
 				"SELECT path, mtime_ms, byte_len + length(content) AS byte_len, title, title_source, title_updated_at FROM ",
 				table,
@@ -642,7 +815,9 @@ function buildQueries(adapter: SqlSessionStorageAdapter, table: string, entriesT
 						table,
 						".next_seq + 2 ELSE ",
 						table,
-						".next_seq + 1 END RETURNING next_seq - 1 AS seq) INSERT INTO ",
+						".next_seq + 1 END RETURNING next_seq - 1 AS seq), logged AS (INSERT INTO ",
+						table,
+						"_log (path, line_key, line_hash, line) VALUES ($1, $5, $6, $2)) INSERT INTO ",
 						entriesTable,
 						" (path, seq, line, byte_len) SELECT $1, prev.seq, prev.content, prev.prev_bytes FROM prev UNION ALL SELECT $1, meta.seq, $2, $4 FROM meta",
 					)
@@ -749,6 +924,7 @@ function buildQueries(adapter: SqlSessionStorageAdapter, table: string, entriesT
 		),
 		renameEntries: joinSql("UPDATE ", entriesTable, " SET path = ", placeholder(1), " WHERE path = ", placeholder(2)),
 		...superseded,
+		...log,
 		loadIndex: joinSql(
 			"SELECT path, mtime_ms, ",
 			totalBytesExpr,
@@ -835,7 +1011,7 @@ function decodeSqlBytes(value: unknown): string {
 /**
  * SQL-backed implementation of {@link SessionStorage} using `bun:sql`. Each
  * session JSONL file maps to a lightweight metadata row in `table` keyed by
- * `path` plus append-only `(path, seq, line, byte_len)` rows in
+ * `path` plus `(path, seq, line, byte_len)` read rows in
  * `${table}_entries`; this process keeps only a metadata index (`size`,
  * `mtimeMs`) in memory for synchronous `existsSync` / `statSync` /
  * `listFilesSync` calls.
@@ -894,7 +1070,9 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 	readonly #q: DialectQueries;
 	readonly #createTable: boolean;
 	/** Per path, hashes of the lines this instance read on first load or wrote itself. */
-	readonly #had = new Map<string, Set<number | bigint>>();
+	readonly #had = new Map<string, Set<string>>();
+	/** Paths this instance has already copied into the log. */
+	readonly #seeded = new Set<string>();
 
 	constructor(options: SqlSessionStorageOptions) {
 		this.#client = options.client;
@@ -925,16 +1103,17 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 	async init(): Promise<void> {
 		if (!this.#createTable) return;
 		await this.#initSchema();
-		await this.#initSupersededHistory();
+		await this.#initLog();
+		await this.#initTriggers();
 	}
 
 	async #initSchema(): Promise<void> {
-		if (await this.#hasSchemaColumns()) return;
+		if (await this.#probe(this.#q.probeSchemaColumns)) return;
 		await this.#client.unsafe(this.#q.createTable);
 		await this.#client.unsafe(this.#q.createEntriesTable);
 		// ALTER TABLE takes the table's exclusive lock before it can see the column exists, so on a
 		// shared store every startup would queue all readers and writers behind in-flight writes.
-		if (await this.#hasSchemaColumns()) return;
+		if (await this.#probe(this.#q.probeSchemaColumns)) return;
 		for (const query of this.#q.addSchemaColumns) {
 			try {
 				await this.#client.unsafe(query);
@@ -945,18 +1124,25 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 	}
 
 	/**
-	 * History is a safety net, never a startup requirement: a store that is busy, or a role without DDL
-	 * rights, starts without it and a later start installs it.
+	 * Installs the triggers for overwritten-line history and for log rows following their session. Both are
+	 * safety nets, never a startup requirement: a busy store, or a role without DDL rights, starts without
+	 * them and a later start installs them.
 	 */
-	async #initSupersededHistory(): Promise<void> {
+	async #initTriggers(): Promise<void> {
 		for (let attempt = 1; ; attempt++) {
-			const installed = (await this.#client.unsafe(this.#q.probeSuperseded)) as unknown[];
-			if (installed.length > 0) return;
+			const missing: string[] = [];
+			for (const [probe, create] of [
+				[this.#q.probeSuperseded, this.#q.createSuperseded],
+				[this.#q.probeLogTriggers, this.#q.createLogTriggers],
+			] as const) {
+				if (((await this.#client.unsafe(probe)) as unknown[]).length === 0) missing.push(...create);
+			}
+			if (!missing.length) return;
 			try {
 				await this.#client.transaction(async transaction => {
 					if (this.#q.lockSuperseded) await transaction.unsafe(this.#q.lockSuperseded);
 					try {
-						for (const query of this.#q.createSuperseded) await transaction.unsafe(query);
+						for (const query of missing) await transaction.unsafe(query);
 					} finally {
 						if (this.#q.unlockSuperseded) await transaction.unsafe(this.#q.unlockSuperseded);
 					}
@@ -964,9 +1150,7 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 				return;
 			} catch (error) {
 				if (attempt === HISTORY_INSTALL_ATTEMPTS) {
-					logger.warn("SQL session history not installed; overwritten lines are not kept", {
-						error: toError(error).message,
-					});
+					logger.warn("SQL session history triggers not installed", { error: toError(error).message });
 					return;
 				}
 				await Bun.sleep(attempt * 50);
@@ -974,9 +1158,21 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 		}
 	}
 
-	async #hasSchemaColumns(): Promise<boolean> {
+	/** The record is new to existing stores, so it is created apart from the tables they already have. */
+	async #initLog(): Promise<void> {
+		if (await this.#probe(this.#q.probeLog)) return;
 		try {
-			await this.#client.unsafe(this.#q.probeSchemaColumns);
+			for (const query of this.#q.createLog) await this.#client.unsafe(query);
+		} catch (error) {
+			// Another process starting at the same moment can create it first.
+			if (!(await this.#probe(this.#q.probeLog))) throw error;
+		}
+	}
+
+	/** Whether `query` runs; false when a table or column it names is missing. */
+	async #probe(query: string): Promise<boolean> {
+		try {
+			await this.#client.unsafe(query);
 			return true;
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
@@ -1014,7 +1210,7 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 	#remember(path: string, lines: readonly string[]): void {
 		let had = this.#had.get(path);
 		if (!had) this.#had.set(path, (had = new Set()));
-		for (const line of lines) had.add(Bun.hash(line));
+		for (const line of lines) had.add(hashLine(line));
 	}
 
 	async readSlices(path: string, prefixBytes: number, suffixBytes: number): Promise<[string, string]> {
@@ -1061,6 +1257,59 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 		return prefixes;
 	}
 
+	/**
+	 * Logs every line of `lines` the record does not hold in that version, and marks the ones `had` shows this
+	 * writer dropped. A live logged line this writer never had belongs to someone else: it is returned with
+	 * `lines`. `had` undefined means the write replaces the whole file.
+	 */
+	async #recordLines(
+		transaction: SqlSessionStorageTransaction,
+		path: string,
+		lines: string[],
+		had: ReadonlySet<string> | undefined,
+	): Promise<string[]> {
+		const rows = (await transaction.unsafe(this.#q.readLog, [path])) as LogRow[];
+		// Newest row per key; a Map keeps each key where it first appeared.
+		const latest = new Map<string, LogRow>();
+		for (const row of rows) latest.set(row.line_key, row);
+		// Keys of unchanged lines come from the record, so only new and changed lines are parsed.
+		const unchanged = new Map<string, string>();
+		for (const row of latest.values()) if (!Number(row.removed)) unchanged.set(row.line_hash, row.line_key);
+
+		const slots = new Map<string, number>();
+		const added: string[] = [];
+		for (let index = 0; index < lines.length; index++) {
+			const line = lines[index]!;
+			const hash = hashLine(line);
+			let key = unchanged.get(hash);
+			if (key === undefined) {
+				key = logKey(line, hash);
+				added.push(path, key, hash, line);
+			}
+			slots.set(key, index);
+		}
+
+		const dropped: LogRow["id"][] = [];
+		const foreign = new Map<number, string[]>();
+		let after = lines.length - 1;
+		for (const row of latest.values()) {
+			if (Number(row.removed)) continue;
+			const slot = slots.get(row.line_key);
+			if (slot !== undefined) after = slot;
+			else if (!had || had.has(row.line_hash)) dropped.push(row.id);
+			else {
+				const [found] = (await transaction.unsafe(this.#q.readLogLine, [path, row.id])) as { line: string }[];
+				addForeignLine(foreign, after, found!.line);
+			}
+		}
+
+		await this.#insertLog(transaction, added);
+		for (let start = 0; start < dropped.length; start += WRITE_ENTRIES_BATCH) {
+			const ids = dropped.slice(start, start + WRITE_ENTRIES_BATCH);
+			await transaction.unsafe(this.#q.markRemoved(ids.length), [path, ...ids]);
+		}
+		return foreign.size ? spliceLines(lines, foreign) : lines;
+	}
 	async writeFull(
 		path: string,
 		content: string,
@@ -1069,8 +1318,10 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 		expectedSize?: number | null,
 	): Promise<void> {
 		const mine = splitSessionLines(content);
+		const had = this.#had.get(path) ?? new Set<string>();
 		const titleValues = [title?.title ?? null, title?.source ?? null, title?.updatedAt ?? null];
 		await this.#client.transaction(async transaction => {
+			await this.#seedLog(transaction, path);
 			let lines = mine;
 			let totalBytes = Buffer.byteLength(content, "utf8");
 			const replace = async (): Promise<void> => {
@@ -1100,11 +1351,18 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 						throw new SessionWriteConflictError(path, expectedSize, actualSize);
 					}
 					if (this.#adapter !== "mysql" || Buffer.byteLength(stored, "utf8") !== expectedSize) {
-						lines = mergeSessionLines(splitSessionLines(stored), mine, this.#had.get(path) ?? new Set());
+						lines = mergeSessionLines(splitSessionLines(stored), mine, had);
 						totalBytes = Buffer.byteLength(lines.join(""), "utf8");
 						await replace();
 					}
 				}
+			}
+			// The metadata row is written, so its lock orders this with every other writer of the session.
+			const logged = await this.#recordLines(transaction, path, lines, expectedSize == null ? undefined : had);
+			if (logged !== lines) {
+				lines = logged;
+				totalBytes = Buffer.byteLength(lines.join(""), "utf8");
+				await replace();
 			}
 			if (!lines.length) {
 				await transaction.unsafe(this.#q.deleteEntries, [path]);
@@ -1121,11 +1379,36 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 				await transaction.unsafe(this.#q.upsertEntriesBatch(end - start), values);
 			}
 		});
+		this.#seeded.add(path);
 		// Only this writer's lines: a line merged in from another writer must stay foreign to it.
 		if (expectedSize === undefined) this.#had.delete(path);
 		this.#remember(path, mine);
 	}
 
+	/** Appends `(path, line_key, line_hash, line)` value groups to the log. */
+	async #insertLog(transaction: SqlSessionStorageTransaction, values: readonly string[]): Promise<void> {
+		for (let start = 0; start < values.length; start += WRITE_ENTRIES_BATCH * 4) {
+			const batch = values.slice(start, start + WRITE_ENTRIES_BATCH * 4);
+			await transaction.unsafe(this.#q.insertLog(batch.length / 4), batch);
+		}
+	}
+
+	/**
+	 * Copies a session stored before the log existed into it, ahead of the first change this instance makes,
+	 * so a line that change drops is already on record.
+	 */
+	async #seedLog(transaction: SqlSessionStorageTransaction, path: string): Promise<void> {
+		if (this.#seeded.has(path)) return;
+		if (((await transaction.unsafe(this.#q.lockRow, [path])) as unknown[]).length === 0) return;
+		if (((await transaction.unsafe(this.#q.anyLog, [path])) as unknown[]).length > 0) return;
+		const rows = (await transaction.unsafe(this.#q.readFull, [path])) as ContentRow[];
+		const values: string[] = [];
+		for (const line of splitSessionLines(rows.map(row => row.content).join(""))) {
+			const hash = hashLine(line);
+			values.push(path, logKey(line, hash), hash, line);
+		}
+		await this.#insertLog(transaction, values);
+	}
 	async updateSessionTitle(path: string, title: SessionTitleUpdate, mtimeMs: number): Promise<void> {
 		await this.#client.unsafe(this.#q.updateTitle, [
 			title.title ?? null,
@@ -1157,10 +1440,16 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 							") ON CONFLICT (path) DO UPDATE SET path = excluded.path",
 						);
 			await transaction.unsafe(lock, [path, mtimeMs]);
+			await this.#seedLog(transaction, path);
 			for (const segment of segments) {
 				const byteLen = Buffer.byteLength(segment, "utf8");
+				const hash = hashLine(segment);
+				const key = logKey(segment, hash);
+				// Postgres logs the line inside the append statement, which saves a round trip.
+				if (this.#adapter !== "postgres")
+					await transaction.unsafe(this.#q.insertLog(1), [path, key, hash, segment]);
 				if (this.#adapter === "postgres") {
-					await transaction.unsafe(this.#q.upsertAppend, [path, segment, mtimeMs, byteLen]);
+					await transaction.unsafe(this.#q.upsertAppend, [path, segment, mtimeMs, byteLen, key, hash]);
 				} else if (this.#adapter === "mysql") {
 					await transaction.unsafe(this.#q.insertAppendEntries!, [path, path, path, segment, byteLen]);
 					await transaction.unsafe(this.#q.upsertAppend, [path, mtimeMs, byteLen, byteLen, byteLen, mtimeMs]);
@@ -1178,6 +1467,7 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 				}
 			}
 		});
+		this.#seeded.add(path);
 	}
 
 	async truncate(path: string, mtimeMs: number): Promise<void> {
@@ -1187,10 +1477,12 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 	async remove(paths: string[]): Promise<void> {
 		await this.#client.transaction(async transaction => {
 			for (const path of paths) this.#had.delete(path);
+			for (const path of paths) this.#seeded.delete(path);
 			for (const path of paths) {
 				// Delete metadata first: its row lock serializes against append/rewrite before entry removal.
 				await transaction.unsafe(this.#q.delete, [path]);
 				await transaction.unsafe(this.#q.deleteEntries, [path]);
+				await transaction.unsafe(this.#q.deleteLog, [path]);
 			}
 		});
 	}
@@ -1203,13 +1495,17 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 		await this.#client.transaction(async transaction => {
 			await transaction.unsafe(this.#q.delete, [dst]);
 			await transaction.unsafe(this.#q.deleteEntries, [dst]);
+			await transaction.unsafe(this.#q.deleteLog, [dst]);
 			const result = await transaction.unsafe(this.#q.rename, [dst, mtimeMs, src]);
 			const moved = this.#adapter === "mysql" ? result.affectedRows === 1 : result.length === 1;
 			if (!moved) throw enoent(src);
 			await transaction.unsafe(this.#q.renameEntries, [dst, src]);
+			await transaction.unsafe(this.#q.renameLog, [dst, src]);
 		});
 		const had = this.#had.get(src);
 		this.#had.delete(src);
+		this.#seeded.delete(src);
+		this.#seeded.delete(dst);
 		if (had) this.#had.set(dst, had);
 		else this.#had.delete(dst);
 	}
