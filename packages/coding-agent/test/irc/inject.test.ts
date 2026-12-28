@@ -44,6 +44,7 @@ async function start(
 	resume?: string,
 	env: Record<string, string> = {},
 ): Promise<{ lines: Line[]; sessionId: string; file: string }> {
+	// foxguard: ignore[js/no-command-injection] -- argv array of this test's own paths, no shell
 	const child = Bun.spawn([process.execPath, FIXTURE, harness.dir, ...(resume ? [resume] : [])], {
 		env: { ...childEnv(), ...env },
 		stdout: "pipe",
@@ -90,6 +91,7 @@ async function inject(
 ): Promise<{ code: number; out: string; err: string }> {
 	const sessions = path.join(harness.dir, "sessions");
 	const args = ["--session-dir", sessions, "--resume", selector, "--inject", ...flags, body];
+	// foxguard: ignore[js/no-command-injection] -- argv array of this test's own paths, no shell
 	const child = Bun.spawn([process.execPath, CLI, ...args], {
 		cwd: harness.dir,
 		env: childEnv(),
