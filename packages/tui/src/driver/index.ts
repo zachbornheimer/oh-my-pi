@@ -105,6 +105,8 @@ const BACKLOG_DEFER_BYTES = 64 * 1024;
 const STALL_POLL_MS = 250;
 /** Period of the idle timer that holds the event loop open for a session without a terminal. */
 const KEEP_ALIVE_HOLD_MS = 2 ** 30;
+
+function ignoreWriteError(): void {}
 /** Ghostty drops graphics commands sent right after it starts. */
 const GHOSTTY_IMAGE_DELAY_MS = 100;
 
@@ -248,6 +250,9 @@ export function createTerminalDriver(
 		if (!ownsProcessTerminal) return;
 		if (options.keepAliveOnDisconnect?.() === true) {
 			logger.info("pi-tui: terminal disconnected; keeping the session alive", { reason });
+			// stdio still names the dead terminal: a later write fails with EIO, which unheard is fatal.
+			process.stdout.on("error", ignoreWriteError);
+			process.stderr.on("error", ignoreWriteError);
 			// The terminal's handles are gone, and a drained event loop ends the process.
 			keepAliveHold = setInterval(() => {}, KEEP_ALIVE_HOLD_MS);
 			return;

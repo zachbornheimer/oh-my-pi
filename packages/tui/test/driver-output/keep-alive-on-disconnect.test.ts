@@ -60,6 +60,19 @@ describe("process terminal keep-alive on disconnect", () => {
 		expect(reasons).toEqual(["stdout failed"]);
 		expect(process.kill).not.toHaveBeenCalled();
 	});
+	it("survives a later failed write to the dead terminal", () => {
+		const saved = [process.stdout, process.stderr].map(stream => [stream, stream.listeners("error")] as const);
+		for (const [stream] of saved) stream.removeAllListeners("error");
+		try {
+			disconnect({ keepAliveOnDisconnect: () => true }, "end");
+			for (const [stream] of saved) expect(() => stream.emit("error", new Error("EIO"))).not.toThrow();
+		} finally {
+			for (const [stream, listeners] of saved) {
+				stream.removeAllListeners("error");
+				for (const listener of listeners) stream.on("error", listener as (error: Error) => void);
+			}
+		}
+	});
 	it("preserves the hangup exit when keep-alive is false", () => {
 		disconnect({ keepAliveOnDisconnect: () => false }, "end");
 		expect(process.kill).toHaveBeenCalledWith(process.pid, "SIGHUP");

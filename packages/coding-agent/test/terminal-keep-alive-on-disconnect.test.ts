@@ -1,7 +1,25 @@
 import { expect, it, vi } from "bun:test";
+import * as postmortem from "@oh-my-pi/pi-utils/postmortem";
 import { AppFrame } from "../src/modes/interactive/frame";
 import { initTheme } from "../src/ui/theme/service";
 
+it("ends the process when the policy turns off after the terminal is already gone", async () => {
+	await initTheme();
+	const quit = vi.spyOn(postmortem, "quit").mockResolvedValue(undefined);
+	const dead = vi.spyOn(postmortem, "isTerminalDeclaredDead").mockReturnValue(false);
+	try {
+		const frame = new AppFrame({ version: "test", shape: "box", quiet: true });
+		frame.keepAliveOnDisconnect = false;
+		expect(quit).not.toHaveBeenCalled();
+		dead.mockReturnValue(true);
+		frame.keepAliveOnDisconnect = true;
+		expect(quit).not.toHaveBeenCalled();
+		frame.keepAliveOnDisconnect = false;
+		expect(quit).toHaveBeenCalledWith(129);
+	} finally {
+		vi.restoreAllMocks();
+	}
+});
 it("reads the prepaint frame's disconnect policy after start, so adoption and settings changes take effect", async () => {
 	await initTheme();
 	const frame = new AppFrame({ version: "test", shape: "box", quiet: true });

@@ -30,7 +30,7 @@ import { DEFAULT_SPINNER_INTERVAL_MS, staticEnvironment } from "@oh-my-pi/pi-tui
 import type { ScreenMode, SelectionMotion, TranscriptScroll } from "@oh-my-pi/pi-tui/term/backend";
 import { renderBlock } from "@oh-my-pi/pi-tui/term/render";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
-import { getBlobsDir } from "@oh-my-pi/pi-utils";
+import { getBlobsDir, postmortem } from "@oh-my-pi/pi-utils";
 import { BlobStore, terminalBlobFiles } from "../../session/blob-store";
 import { takeHibernationWake } from "../../utils/hibernation-wake";
 import { setTerminalSymbolPreset } from "../../ui/theme/service";
@@ -164,7 +164,15 @@ export interface AppFrameStartOptions {
 /** See the module docs. */
 export class AppFrame {
 	/** Read at disconnect time, including after interactive mode adopts the prepaint frame. */
-	keepAliveOnDisconnect = true;
+	#keepAliveOnDisconnect = true;
+	get keepAliveOnDisconnect(): boolean {
+		return this.#keepAliveOnDisconnect;
+	}
+	/** Turning it off after the terminal is already gone ends the process: that disconnect will not recur. */
+	set keepAliveOnDisconnect(value: boolean) {
+		this.#keepAliveOnDisconnect = value;
+		if (!value && postmortem.isTerminalDeclaredDead()) void postmortem.quit(129);
+	}
 	readonly shell: Shell = new ShellClass();
 	readonly composer: Composer;
 	readonly welcome: WelcomeModel;
