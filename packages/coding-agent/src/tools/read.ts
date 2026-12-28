@@ -2459,7 +2459,7 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails>, 
 			if (budgetStops > 0) details.incomplete = "requested lines not shown past the read budget";
 			outputText = appendReadBoundsNotice(outputText, notice, details, allRangesSkipped && fileSize > 0);
 			// A read that returned no line would otherwise come back with an empty body.
-			if (!outputText.trim()) outputText = notice;
+			if (budgetStops > 0 && !outputText.trim()) outputText = notice;
 		}
 		return { outputText, columnCut: cuts.cut, details };
 	}

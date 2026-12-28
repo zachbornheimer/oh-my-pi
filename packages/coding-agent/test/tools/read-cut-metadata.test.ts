@@ -44,7 +44,8 @@ describe("read records the cuts that leave no truncation metadata", () => {
 		const text = result.content.map(block => (block.type === "text" ? block.text : "")).join("");
 		expect(text).toContain("third");
 
-		const only = await tool.execute("call", { path: "wide.txt:raw:1-1,1-1" });
+		await Bun.write(path.join(root, "two-wide.txt"), `${"B".repeat(70 * 1024)}\nsecond\n${"C".repeat(70 * 1024)}\n`);
+		const only = await tool.execute("call", { path: "two-wide.txt:raw:1-1,3-3" });
 		expect(only.content.map(block => (block.type === "text" ? block.text : "")).join("")).toContain(
 			"stopped before line 1",
 		);
