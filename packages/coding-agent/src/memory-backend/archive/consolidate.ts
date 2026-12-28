@@ -18,12 +18,15 @@
  *         the merge is refused and the original rows are kept intact.
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
 import { logger } from "@oh-my-pi/pi-utils";
 import type { ArchiveClient } from "./client";
-import { openArchiveEmbedder, openArchiveHaikuCombiner, type ArchiveFactCombiner } from "./openrouter";
+import {
+	openArchiveEmbedder,
+	openArchiveHaikuCombiner,
+	resolveArchiveOpenRouterKey,
+	type ArchiveFactCombiner,
+	type ArchiveOpenRouterOptions,
+} from "./openrouter";
 
 /** Minimum cosine similarity (`1 - cosine_distance`) for two facts to link into the same cluster. */
 export const ARCHIVE_CONSOLIDATE_SIMILARITY = 0.86;
@@ -64,6 +67,19 @@ const UPDATE_CANONICAL_FACT_SQL = `update public.memory_chunks
 
 const DELETE_SUPERSEDED_FACTS_SQL = `delete from public.memory_chunks
    where kind = 'fact' and id = any($1::text[])`;
+
+const CREATE_CLAIMS_SQL = `create table if not exists public.omp_archive_claims (
+     name text primary key,
+     claimed_at timestamptz not null
+   )`;
+
+// One row per job. The conflicting update takes the row lock and re-reads `claimed_at`, so of any
+// number of concurrent starters exactly one gets the row back. The database clock times every host.
+const CLAIM_CONSOLIDATION_SQL = `insert into public.omp_archive_claims as held (name, claimed_at)
+   values ('fact-consolidation', now())
+   on conflict (name) do update set claimed_at = excluded.claimed_at
+     where held.claimed_at <= excluded.claimed_at - $1::bigint * interval '1 millisecond'
+   returning name`;
 
 export interface ArchiveSimilarityEdge {
 	id1: string;
@@ -425,42 +441,35 @@ export async function archiveConsolidateFacts(options: ArchiveConsolidateOptions
 	return report;
 }
 
-const defaultStampPath = (): string => join(homedir(), ".omp", "agent", "archive-consolidated-at");
-
 /**
- * Checks whether at least `intervalMs` (default 24h) has elapsed since the last consolidation stamp.
- * When due, writes the stamp immediately and starts `archiveConsolidateFacts` in the background.
+ * Claims the fleet-wide consolidation slot in the store and, on winning it, starts
+ * `archiveConsolidateFacts` in the background: at most one run starts per `intervalMs` (default 24h)
+ * across every host and HOME. A host with no OpenRouter key cannot merge, so it claims nothing.
+ * Resolves `true` when this caller started the run; never rejects.
  */
-export function maybeScheduleDailyConsolidation(
+export async function maybeScheduleDailyConsolidation(
 	client: ArchiveClient,
 	options: {
-		stampPath?: string;
 		intervalMs?: number;
-		now?: () => number;
+		openRouter?: ArchiveOpenRouterOptions;
 		run?: () => Promise<unknown>;
 	} = {},
-): boolean {
-	const stampPath = options.stampPath ?? defaultStampPath();
-	const intervalMs = options.intervalMs ?? ARCHIVE_CONSOLIDATE_INTERVAL_MS;
-	const nowMs = options.now ? options.now() : Date.now();
+): Promise<boolean> {
+	const failed = (error: unknown): void => {
+		logger.debug("archive: daily consolidation failed", { error: String(error) });
+	};
 	try {
-		const raw = readFileSync(stampPath, "utf8").trim();
-		const lastMs = Number(raw);
-		if (Number.isFinite(lastMs) && nowMs - lastMs < intervalMs) {
-			return false;
-		}
-	} catch {
-		// Missing stamp file means consolidation is due.
-	}
-	try {
-		mkdirSync(dirname(stampPath), { recursive: true });
-		writeFileSync(stampPath, `${nowMs}\n`, "utf8");
-	} catch {
+		if (!(await resolveArchiveOpenRouterKey(options.openRouter))) return false;
+		await client.query(CREATE_CLAIMS_SQL);
+		const claimed = await client.query(CLAIM_CONSOLIDATION_SQL, [
+			options.intervalMs ?? ARCHIVE_CONSOLIDATE_INTERVAL_MS,
+		]);
+		if (claimed.length === 0) return false;
+	} catch (error) {
+		failed(error);
 		return false;
 	}
 	const task = options.run ?? (() => archiveConsolidateFacts({ client }));
-	void task().catch(error => {
-		logger.debug("archive: daily consolidation failed", { error: String(error) });
-	});
+	void task().catch(failed);
 	return true;
 }
