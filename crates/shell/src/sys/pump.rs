@@ -863,8 +863,8 @@ mod feed_tests {
 		}
 	}
 
-	/// The pipes a feed may meet here: the usual one, on Linux a tiny one, on
-	/// Unix the FIFO that systems without `/proc` get, and on Windows one whose
+	/// The pipes a feed may meet here: the usual one, on Linux a tiny one and
+	/// the FIFO that Unix systems without `/proc` get, and on Windows one whose
 	/// recalls outlast the wait for them.
 	fn channels() -> Vec<(OsPipe, os::Channel)> {
 		#[cfg_attr(not(windows), allow(unused_mut, reason = "only Windows changes it"))]
@@ -884,9 +884,48 @@ mod feed_tests {
 		vec![
 			os::Channel::new().unwrap(),
 			(pipe, odd),
-			#[cfg(unix)]
+			#[cfg(all(unix, not(target_os = "macos")))]
 			os::Channel::fifo(&std::env::temp_dir()).unwrap(),
 		]
+	}
+
+	/// Node and Bun wait for their input with kqueue, which reports the end of
+	/// file of a pipe but never that of a FIFO: `echo x | node script` hung.
+	#[cfg(target_os = "macos")]
+	#[test]
+	fn a_child_waiting_with_kqueue_sees_the_end_of_its_input() {
+		use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+
+		let fd = FdRef::mem(MemBuf::new(stream(5)));
+		let feed = Feed::new(fd).unwrap();
+		let mut child = feed.child_end().unwrap();
+		// SAFETY: plain syscall; the descriptor it returns is ours.
+		let kq = unsafe { OwnedFd::from_raw_fd(libc::kqueue()) };
+		// SAFETY: `kevent` is plain data; zero is a valid value of every field.
+		let mut event: libc::kevent = unsafe { std::mem::zeroed() };
+		event.ident = child.as_raw_fd() as _;
+		event.filter = libc::EVFILT_READ;
+		event.flags = libc::EV_ADD;
+		let start = Instant::now();
+		let mut got = Vec::new();
+		loop {
+			assert!(start.elapsed() < Duration::from_secs(10), "no end of file after {got:?}");
+			feed.poll(&Context::from_waker(Waker::noop()));
+			let limit = libc::timespec { tv_sec: 0, tv_nsec: 1_000_000 };
+			let mut out = event;
+			// SAFETY: one valid change, room for one event, a valid timeout.
+			let n = unsafe {
+				libc::kevent(kq.as_raw_fd(), &raw const event, 1, &raw mut out, 1, &raw const limit)
+			};
+			if n == 1 && out.data > 0 {
+				let mut buf = [0; 2];
+				let n = child.read(&mut buf).unwrap();
+				got.extend_from_slice(&buf[..n]);
+			} else if n == 1 && out.flags & libc::EV_EOF != 0 {
+				break;
+			}
+		}
+		assert_eq!(got[..], stream(5)[..]);
 	}
 
 	/// Whether `part` is what is left of `whole` without some of its bytes.
