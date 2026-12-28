@@ -116,6 +116,8 @@ const BOOLEAN_FIELDS = {
 	"--no-rules": "noRules",
 	"--no-context-files": "noContextFiles",
 	"--no-title": "noTitle",
+	/** Send the prompt to the processes already running the `--resume` session, if any. */
+	"--inject": "inject",
 	/** RPC modes only: run extensions without a UI; `rpc-ui` tool UI remains enabled. */
 	"--no-ui": "noUi",
 	"--auto-approve": "autoApprove",

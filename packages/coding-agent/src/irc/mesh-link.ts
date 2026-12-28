@@ -101,6 +101,8 @@ export class AgentMesh {
 		this.#unsubscribeSession = [
 			session.sessionManager.onSessionNameChanged(() => this.#schedulePublish()),
 			session.sessionManager.onLocationChanged(() => this.#schedulePublish()),
+			// A resumed session another process holds moves to a copy on its first write.
+			session.sessionManager.onPersistenceNotice(() => this.#schedulePublish()),
 			session.registerSessionChangeCallback(() => this.#schedulePublish()),
 		];
 		this.#rejoin();
@@ -296,6 +298,7 @@ export class AgentMesh {
 				project,
 				sessionFile,
 				sessionId: sessionManager.getSessionId(),
+				continuationOf: sessionManager.getHeader()?.continuationOf,
 				cwd: sessionManager.getCwd(),
 				status: main?.status ?? "unknown",
 				lastActivity: main?.lastActivity,
@@ -333,12 +336,39 @@ export class AgentMesh {
 
 	async #deliver(message: Extract<MeshDown, { t: "deliver" }>): Promise<void> {
 		let receipt: IrcDeliveryReceipt;
-		if (!message.progress && !this.#wakes.spend(message.fromPid)) {
+		// Every `--inject` run is a new pid, so agent-run ones share one budget.
+		if (!message.progress && !this.#wakes.spend(message.inject === "agent" ? 0 : message.fromPid)) {
 			receipt = {
 				to: message.to,
 				outcome: "failed",
 				error: `Refused: instance ${process.pid} accepts at most ${WAKE_BUDGET} messages per ${WAKE_WINDOW_MS / 60_000} minutes from one peer until its user types.`,
 			};
+		} else if (message.inject) {
+			try {
+				const outcome = this.#session.isStreaming ? "injected" : "woken";
+				// Answer at admission: `prompt` resolves only when the turn it starts ends.
+				const admitted = Promise.withResolvers<void>();
+				this.#session
+					.prompt(message.body, {
+						attribution: message.inject,
+						expandPromptTemplates: false,
+						runCommands: false,
+						streamingBehavior: "steer",
+						throwOnDrop: true,
+						onPromptAdmitted: () => admitted.resolve(),
+					})
+					.then(
+						() => admitted.resolve(),
+						error => {
+							logger.debug("injected prompt failed", { error: toError(error).message });
+							admitted.reject(error);
+						},
+					);
+				await admitted.promise;
+				receipt = { to: message.to, outcome };
+			} catch (error) {
+				receipt = { to: message.to, outcome: "failed", error: toError(error).message };
+			}
 		} else {
 			const sender: PeerAddress = {
 				pid: message.fromPid,

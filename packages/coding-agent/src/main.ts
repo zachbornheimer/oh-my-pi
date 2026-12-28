@@ -1842,6 +1842,20 @@ export async function runRootCommand(
 			process.exit(0);
 		}
 
+		if (parsedArgs.inject) {
+			if (
+				typeof parsedArgs.resume !== "string" ||
+				parsedArgs.messages.length === 0 ||
+				parsedArgs.fileArgs.length > 0
+			) {
+				exitWithError("Error: --inject needs --resume <session> and a text prompt (no @file arguments)");
+			}
+			const { injectIntoRunningSession } = await import("./irc/inject");
+			const code = await injectIntoRunningSession(parsedArgs.resume, parsedArgs.messages.join("\n"));
+			// Undefined: nothing runs the session, so this launch resumes it.
+			if (code !== undefined) process.exit(code);
+		}
+
 		if (isRpcMode(parsedArgs.mode) && parsedArgs.fileArgs.length > 0) {
 			exitWithError("Error: @file arguments are not supported in RPC mode");
 		}
