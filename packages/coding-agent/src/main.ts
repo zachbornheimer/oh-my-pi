@@ -185,6 +185,7 @@ import {
 	cfgStartupCheckUpdate,
 	cfgStartupModelScopeNotice,
 	cfgStartupQuiet,
+	cfgAutostopAfter,
 	cfgStartupSetupWizard,
 	cfgStartupShowSplash,
 	cfgSymbolPreset,
@@ -796,7 +797,7 @@ async function runInteractiveMode(
 			settings.getProjectSettings(),
 		]);
 
-		// The terminal going away ends the session. When this process has lost
+		// Unless `autostop_after` is `never`, the terminal going away ends the session. When this process has lost
 		// its parent (the shell or terminal host exited and it was reparented)
 		// and its terminal is gone (no hangup reached it, or its teardown never
 		// ended), the watchdog raises SIGHUP for the mode's hangup teardown and
@@ -808,8 +809,14 @@ async function runInteractiveMode(
 		// modes that `omp render` and tests build are not the terminal's process.
 		const terminalFds = [0, 1, 2].filter(fd => tty.isatty(fd));
 		if (process.platform !== "win32" && process.ppid > 1 && terminalFds.length > 0) {
+			const spare = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+			const syncSpare = (value: string): void => {
+				Atomics.store(spare, 0, value === "never" ? 1 : 0);
+			};
+			syncSpare(cfgAutostopAfter.get(session.settings));
+			cfgAutostopAfter.listen(session.settings, syncSpare);
 			startParentWatchdog(process.ppid, {
-				terminal: { fds: terminalFds, hangupGraceMs: ORPHAN_HANGUP_GRACE_MS },
+				terminal: { fds: terminalFds, hangupGraceMs: ORPHAN_HANGUP_GRACE_MS, spare },
 			});
 		}
 

@@ -804,6 +804,15 @@ export function exitCleanlyOnStopSignals(): void {
  * pty, so the write would hang the process before the exit below. A repeated
  * signal joins the same cleanup and the hints still print once.
  */
+let outlivesTerminal: (() => boolean) | undefined;
+
+/**
+ * While `predicate` returns true, SIGHUP does not end the process: the kernel raises it when the
+ * controlling terminal closes, and the owner means to keep working without one. SIGTERM still stops it.
+ */
+export function ignoreHangupWhile(predicate: () => boolean): void {
+	outlivesTerminal = predicate;
+}
 async function exitAfterSignal(reason: Reason, heading: string, exitCode: number): Promise<never> {
 	const hintProviders = [...fatalRecoveryHintProviders];
 	await runCleanup(reason);
@@ -890,6 +899,10 @@ export function installProcessHandlers(): void {
 			await exitAfterSignal(Reason.SIGTERM, "\n[Stopped by SIGTERM]", stopSignalsAreRequests ? 0 : 143); // 128 + SIGTERM (15)
 		})
 		.on("SIGHUP", async () => {
+			if (outlivesTerminal?.() === true) {
+				logger.info("Ignored SIGHUP: the process outlives its terminal");
+				return;
+			}
 			// Same report as SIGTERM: a runtime that stops the program with a hangup
 			// keeps its screen, so the resume command survives the death.
 			await exitAfterSignal(Reason.SIGHUP, "\n[Stopped by SIGHUP]", 129); // 128 + SIGHUP (1)

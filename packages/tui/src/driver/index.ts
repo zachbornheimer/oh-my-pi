@@ -103,6 +103,8 @@ const SCROLLBACK_MODES: Readonly<Record<string, ResizeScrollback>> = {
 const BACKLOG_DEFER_BYTES = 64 * 1024;
 /** How often a running stall episode re-samples the backlog. */
 const STALL_POLL_MS = 250;
+/** Period of the idle timer that holds the event loop open for a session without a terminal. */
+const KEEP_ALIVE_HOLD_MS = 2 ** 30;
 /** Ghostty drops graphics commands sent right after it starts. */
 const GHOSTTY_IMAGE_DELAY_MS = 100;
 
@@ -221,8 +223,13 @@ export function createTerminalDriver(
 		return path !== null && running && terminal.queryKittyFile(path);
 	};
 	const tmux = (): boolean => terminal.identity.multiplexer === "tmux";
+	// The kernel's own hangup arrives as a signal, past `disconnected`: the same answer governs it.
+	if (ownsProcessTerminal && options.keepAliveOnDisconnect) {
+		postmortem.ignoreHangupWhile(options.keepAliveOnDisconnect);
+	}
 	const disconnectListeners = new Set<(reason: string) => void>();
 	let dead = false;
+	let keepAliveHold: ReturnType<typeof setInterval> | undefined;
 	const disconnected = (reason: string, error?: unknown): void => {
 		if (dead) return;
 		dead = true;
@@ -241,6 +248,8 @@ export function createTerminalDriver(
 		if (!ownsProcessTerminal) return;
 		if (options.keepAliveOnDisconnect?.() === true) {
 			logger.info("pi-tui: terminal disconnected; keeping the session alive", { reason });
+			// The terminal's handles are gone, and a drained event loop ends the process.
+			keepAliveHold = setInterval(() => {}, KEEP_ALIVE_HOLD_MS);
 			return;
 		}
 		if (process.platform === "win32") {
@@ -564,7 +573,10 @@ export function createTerminalDriver(
 				writer.start(cursor, defer);
 			}
 		},
-		stop: () => stop(false),
+		stop: () => {
+			clearInterval(keepAliveHold);
+			return stop(false);
+		},
 		restoreNow() {
 			if (!running && !handingBack) return;
 			// A stop in progress already queued its teardown (screen, cursor, input modes) and cannot write it

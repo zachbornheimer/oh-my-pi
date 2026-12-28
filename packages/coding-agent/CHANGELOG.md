@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### Fixed
+
+- With `autostop_after: never`, closing the terminal no longer ends the session through the kernel's `SIGHUP` or the orphaned-process watchdog; `SIGTERM` still stops it
 ### Breaking Changes
 
 - `autostop_after` defaults to `never`, keeping interactive work alive when its terminal disconnects. A duration retains the disconnect exit; changing the setting also updates an already-started prepaint frame.

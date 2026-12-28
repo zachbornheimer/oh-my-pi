@@ -82,6 +82,7 @@ async function watch({ parentPid, terminal }: ParentWatchdogRequest): Promise<vo
 		// emulator, ssh session or pty master closed), every open descriptor of
 		// it answers EIO. With no descriptor to check, it never acts.
 		const fds = terminal.fds;
+		if (terminal.spare && Atomics.load(terminal.spare, 0) !== 0) return;
 		if (fds.length > 0 && fds.every(fd => !tty.isatty(fd))) hangUp(terminal.hangupGraceMs);
 	};
 	check();

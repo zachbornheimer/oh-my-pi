@@ -13,7 +13,12 @@ export interface ParentWatchdogOptions {
 	 * hangup teardown runs, and SIGKILL if it is still alive `hangupGraceMs`
 	 * later. Absent: SIGKILL as soon as the parent is gone.
 	 */
-	terminal?: { fds: readonly number[]; hangupGraceMs: number };
+	terminal?: {
+		fds: readonly number[];
+		hangupGraceMs: number;
+		/** Shared with the watchdog thread; while non-zero the process outlives its terminal and is left alone. */
+		spare?: Int32Array;
+	};
 }
 
 /** The message the watchdog thread receives. */
