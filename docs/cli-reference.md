@@ -316,9 +316,6 @@ is streaming, in a session that already returns through `yield`, and by print,
 `rpc` and `acp` hosts, which use `--schema`. A steering message typed while it runs
 joins the turn; a follow-up waits until the result is out. Esc, `/new`, `/resume` or
 `/compact` cancels it.
-
-While a result is owed, here or under `--schema`, extension `session_stop` hooks are
-not run, as for subagents: the schema decides when the turn is done.
 `plan.defaultOnStartup` is ignored in print mode because there is no plan-review
 UI. Use `--plan-yolo` for unattended planning and implementation.
 

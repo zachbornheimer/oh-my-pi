@@ -7703,9 +7703,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		if (this.#agentKind === "sub" || !this.#extensionRunner?.hasHandlers("session_stop")) {
 			return false;
 		}
-		// A turn that still owes a `yield` result (`--output-schema`, `/schema`) is judged by that contract: a
-		// hook ordering other work would displace the result. Subagents, which also yield, are skipped above.
-		if (this.getActiveToolNames().includes("yield")) return false;
 		const generation = this.#promptGeneration;
 		const result = await this.#extensionRunner.emitSessionStop({
 			messages,
