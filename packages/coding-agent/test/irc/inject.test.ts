@@ -169,6 +169,16 @@ describe("--inject", () => {
 		await waitFor(() => original.lines.find(line => line.user), "injected prompt");
 	});
 
+	test("reaches the process when --resume names its transcript path", async () => {
+		const original = await start();
+		await joined(1);
+
+		const result = await inject(original.file, "by path");
+
+		expect(result).toMatchObject({ code: 0, err: "" });
+		await waitFor(() => original.lines.find(line => line.user), "injected prompt");
+	});
+
 	test("reports a prompt the session could not run as not delivered", async () => {
 		const original = await start(undefined, { MESH_SESSION_NO_KEY: "1" });
 		await joined(1);
