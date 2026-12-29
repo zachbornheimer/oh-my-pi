@@ -1,5 +1,10 @@
 import type { Api, Model } from "./types";
-import { isRecord } from "./utils";
+
+// Local copy of pi-utils' isRecord: this module must load without installed packages
+// so scripts/merge-model-catalog.ts can run as a git merge driver in a bare clone.
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return !!value && typeof value === "object" && !Array.isArray(value);
+}
 
 // References are distinguished from JSON scalar values by their one-element array.
 // -1 represents an explicitly present undefined value.
@@ -18,6 +23,8 @@ interface CatalogData {
 	nodes: Node[];
 	compat: [string, EncodedValue][];
 	providers: ProviderRow[];
+	/** Digest of each decoded slice in runtime row/property order, not encoder input order. */
+	providerHashes?: Record<string, string>;
 }
 
 /**
@@ -182,7 +189,16 @@ export function encodeModelCatalog(models: Record<string, Record<string, Model<A
 		}
 		providers.push([provider, encodedConstants, rows]);
 	}
-	return JSON.stringify({ version: 1, keys, booleanShapes, nodes, compat, providers } satisfies CatalogData);
+	const data: CatalogData = { version: 1, keys, booleanShapes, nodes, compat, providers };
+	const catalog = openModelCatalog(data);
+	const hashes: Record<string, string> = Object.create(null);
+	for (const [provider] of providers) {
+		const rows = Object.values(getCatalogProvider(catalog, provider)!);
+		// A legacy row missing identity is classified on first use; only bake
+		// identities for slices the runtime consumes without changing any row.
+		if (rows.every(row => row.identity != null)) hashes[provider] = Bun.hash(JSON.stringify(rows)).toString(36);
+	}
+	return JSON.stringify({ ...data, providerHashes: hashes } satisfies CatalogData);
 }
 
 /** Open a parsed catalog without materializing its provider models. */
