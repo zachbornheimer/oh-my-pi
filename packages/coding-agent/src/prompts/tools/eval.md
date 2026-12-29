@@ -65,6 +65,7 @@ await sh(command, { timeout? })  await sh`cmd ${arg}` — embedded bash engine, 
 {% else %}
 <namespaces>
 More globals; `read` the linked docs before first use:
+
 - `judge`, {% if py and js %}`judge_batch` (Py) / `judgeBatch` (JS){% else %}{% if py %}`judge_batch`{% else %}`judgeBatch`{% endif %}{% endif %}, `completion`: classification, bulk judgment, model calls → help://eval/judge
 - `%load`{% if py %}, `%pip`{% endif %}{% if js %}, `%bun add`{% endif %}, `budget`{% if evalTools %}, `@tool`/`tool(fn)`{% endif %}: setup, installs, utilities → help://eval/helpers
 {% if spawns %}
@@ -80,6 +81,7 @@ No `read` needed before first use; the guide follows the first call's result (fu
 {% endfor %}
 {% endif %}
 </namespaces>
+
 {% endif %}
 
 <critical>

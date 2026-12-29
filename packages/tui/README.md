@@ -21,22 +21,22 @@ import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 
 const lines = signal<string[]>([]);
 const surface = createSurface(() => ({
-	main: <For each={lines}>{line => <text text={line} />}</For>,
-	dock: <text text={() => `${lines().length} lines · q quits`} />,
+ main: <For each={lines}>{line => <text text={line} />}</For>,
+ dock: <text text={() => `${lines().length} lines · q quits`} />,
 }));
 
 const host = await startHost({
-	surface,
-	theme: currentTheme,
-	onKey: key => {
-		if (key.id === "q") {
-			void host.stop();
-			return true;
-		}
-		for (const node of surface.main()) settle(node);
-		lines.set([...lines(), `pressed ${key.id}`]);
-		return true;
-	},
+ surface,
+ theme: currentTheme,
+ onKey: key => {
+  if (key.id === "q") {
+   void host.stop();
+   return true;
+  }
+  for (const node of surface.main()) settle(node);
+  lines.set([...lines(), `pressed ${key.id}`]);
+  return true;
+ },
 });
 ```
 

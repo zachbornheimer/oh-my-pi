@@ -1010,14 +1010,12 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 			);
 		}
 	}
-	if (failed.length > 0) {
-		for (const { name, error } of failed) {
-			logger.warn("System prompt preparation step failed; using minimal fallback", {
-				cwd: resolvedCwd,
-				step: name,
-				error: String(error),
-			});
-		}
+	for (const { name, error } of failed) {
+		logger.warn("System prompt preparation step failed; using minimal fallback", {
+			cwd: resolvedCwd,
+			step: name,
+			error: String(error),
+		});
 	}
 
 	const promptCwd = normalizePromptPath(resolvedCwd);

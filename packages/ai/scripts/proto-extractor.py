@@ -8,9 +8,8 @@ Usage: python proto-extractor.py <bundled-js-file> <output-dir>
 
 import re
 import sys
-from pathlib import Path
 from dataclasses import dataclass, field
-from typing import Optional
+from pathlib import Path
 
 SCALAR_TYPES = {
     1: "double",
@@ -52,8 +51,8 @@ class FieldDef:
     comment: str = ""
     opt: bool = False
     repeated: bool = False
-    oneof: Optional[str] = None
-    map_key: Optional[int] = None
+    oneof: str | None = None
+    map_key: int | None = None
 
 
 @dataclass
@@ -236,7 +235,7 @@ def extract_messages(
     )
 
     for m in pattern.finditer(content):
-        comment_block, _, class_name, class_body, type_name, fields_str = m.groups()
+        comment_block, _, _class_name, class_body, type_name, fields_str = m.groups()
         pos = m.start()
 
         if type_name in seen_types:
@@ -536,7 +535,7 @@ def generate_proto_file(proto: ProtoFile) -> str:
 def main():
     if len(sys.argv) < 3:
         print("Usage: python proto-extractor.py <bundled-js-file> <output-file>")
-        print("")
+        print()
         print("Options:")
         print("  --filter=<pkg>   Only extract types from package (e.g., agent.v1)")
         sys.exit(1)
@@ -550,7 +549,7 @@ def main():
             filter_pkg = arg.split("=")[1]
 
     print(f"Reading {input_file}...", file=sys.stderr)
-    with open(input_file, "r", encoding="utf-8", errors="replace") as f:
+    with open(input_file, encoding="utf-8", errors="replace") as f:
         content = f.read()
 
     print(f"File size: {len(content) / 1024 / 1024:.2f} MB", file=sys.stderr)
@@ -580,7 +579,7 @@ def main():
     package = None
 
     for m in file_pattern.finditer(content):
-        file_path, pkg, syntax = m.groups()
+        file_path, pkg, _syntax = m.groups()
         if filter_pkg and not pkg.startswith(filter_pkg):
             continue
         if file_path in seen_files:
