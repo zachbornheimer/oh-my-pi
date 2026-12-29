@@ -4,8 +4,15 @@ import * as connectionManager from "../../src/ssh/connection-manager";
 import type { SSHConnectionTarget } from "../../src/ssh/connection-manager";
 import { quotePosixArgument } from "../../src/utils/shell-quote";
 
-/** Execute production POSIX snippets locally, without an SSH connection or global environment changes. */
-export function fakeSshTransport(home: (target: SSHConnectionTarget) => string, onSpawn?: () => void) {
+/**
+ * Execute production POSIX snippets locally, without an SSH connection or global environment changes.
+ * `intercept` may return a shell script to run instead of one spawn's command (a failing transport).
+ */
+export function fakeSshTransport(
+	home: (target: SSHConnectionTarget) => string,
+	onSpawn?: () => void,
+	intercept?: () => string | undefined,
+) {
 	const commands: Array<{ target: SSHConnectionTarget; command: string }> = [];
 	vi.spyOn(connectionManager, "ensureConnection").mockResolvedValue(undefined);
 	vi.spyOn(connectionManager, "ensureHostInfo").mockResolvedValue({
@@ -22,7 +29,7 @@ export function fakeSshTransport(home: (target: SSHConnectionTarget) => string, 
 	const spawn = ptree.spawn;
 	vi.spyOn(ptree, "spawn").mockImplementation((command, options) => {
 		if (command[0] === "ssh" && command[1] === "--fixture") {
-			const child = spawn(["sh", "-c", command[2]], options);
+			const child = spawn(["sh", "-c", intercept?.() ?? command[2]], options);
 			onSpawn?.();
 			return child;
 		}

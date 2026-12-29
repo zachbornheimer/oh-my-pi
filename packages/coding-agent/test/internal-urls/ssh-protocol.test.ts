@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
+import * as fs from "node:fs/promises";
+import * as os from "node:os";
+import * as path from "node:path";
 import { ShellFsFileType } from "@oh-my-pi/pi-natives";
+import { ptree } from "@oh-my-pi/pi-utils";
 import * as capability from "../../src/capability";
 import type { SSHHost } from "../../src/capability/ssh";
 import type { CapabilityResult, SourceMeta } from "../../src/capability/types";
@@ -7,6 +11,7 @@ import { parseInternalUrl } from "../../src/internal-urls/parse";
 import { SshProtocolHandler } from "../../src/internal-urls/ssh-protocol";
 import type { ResolveContext } from "../../src/internal-urls/types";
 import * as fileTransfer from "../../src/ssh/file-transfer";
+import { fakeSshTransport } from "../helpers/fake-ssh-transport";
 
 const SOURCE: SourceMeta = {
 	provider: "ssh-json",
@@ -277,6 +282,82 @@ describe("SshProtocolHandler", () => {
 		expect(listSpy).toHaveBeenCalledTimes(1);
 	});
 
+// The fake remote is the local filesystem behind a POSIX shell.
+	describe.skipIf(process.platform === "win32")("connect timeouts", () => {
+		const TIMED_OUT = "echo 'ssh: connect to host mbp port 22: Connection timed out' >&2; exit 255";
+		let home: string;
+
+		beforeEach(async () => {
+			home = await fs.mkdtemp(path.join(os.tmpdir(), "ssh-retry-"));
+		});
+
+		afterEach(async () => {
+			await fs.rm(home, { recursive: true, force: true });
+		});
+
+		const write = (file: string, content: string, notices: string[]) =>
+			handler.write(parseInternalUrl(`ssh://mbp${path.join(home, file)}`), content, {
+				onNotice: notice => notices.push(notice),
+			});
+
+		it("serializes concurrent writes to one host and retries a connect timeout once, reporting it", async () => {
+			let attempts = 0;
+			let inFlight = 0;
+			let peak = 0;
+			fakeSshTransport(
+				() => home,
+				undefined,
+				() => (++attempts === 1 ? TIMED_OUT : undefined),
+			);
+			const spawn = ptree.spawn;
+			vi.spyOn(ptree, "spawn").mockImplementation((command, options) => {
+				const child = spawn(command, options);
+				peak = Math.max(peak, ++inFlight);
+				void child.exited.catch(() => {}).finally(() => inFlight--);
+				return child;
+			});
+			const first: string[] = [];
+			const second: string[] = [];
+
+			await Promise.all([write("a.txt", "a\n", first), write("b.txt", "b\n", second)]);
+
+			expect(await Bun.file(path.join(home, "a.txt")).text()).toBe("a\n");
+			expect(await Bun.file(path.join(home, "b.txt")).text()).toBe("b\n");
+			expect(peak).toBe(1);
+			expect(attempts).toBe(3);
+			expect([...first, ...second]).toEqual([expect.stringMatching(/retried once/)]);
+		});
+
+		it("says it retried when the second attempt also times out", async () => {
+			let attempts = 0;
+			fakeSshTransport(
+				() => home,
+				undefined,
+				() => {
+					attempts++;
+					return TIMED_OUT;
+				},
+			);
+
+			await expect(write("a.txt", "a\n", [])).rejects.toThrow(/retried once[^]*Connection timed out/);
+			expect(attempts).toBe(2);
+		});
+
+		it("does not retry a failure that may have reached the remote command", async () => {
+			let attempts = 0;
+			fakeSshTransport(
+				() => home,
+				undefined,
+				() => {
+					attempts++;
+					return "echo 'Timeout, server mbp not responding.' >&2; exit 255";
+				},
+			);
+
+			await expect(write("a.txt", "a\n", [])).rejects.toThrow(/not responding/);
+			expect(attempts).toBe(1);
+		});
+	});
 	it("rejects ssh:// URL queries and fragments instead of operating on the truncated path", async () => {
 		// `?`/`#` are URL delimiters, so the query/fragment is stripped from the path;
 		// `ssh://h/tmp/a?draft` would otherwise read/write `/tmp/a`, the wrong file.
