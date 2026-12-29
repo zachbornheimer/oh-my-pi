@@ -2116,6 +2116,45 @@ describe("AgentSession retry fallback", () => {
 		expect(events("retry_fallback_applied")).toEqual([]);
 		expect(sel(session.model!)).toBe(GPT4O);
 	});
+	it.each([
+		{ explicit: true, requests: [GPT4O] },
+		{ explicit: false, requests: [SONNET] },
+	])("applies a usage preflight fallback by selection kind (explicit: $explicit)", async ({ explicit, requests }) => {
+		vi.spyOn(h.registry.authStorage.health, "model").mockImplementation(async provider =>
+			provider === "openai"
+				? { state: "depleted", accounts: [account(1, "depleted")] }
+				: { state: "healthy", accounts: [] },
+		);
+		const { session, requested } = h.fallback({ model: MINI, chains: [SONNET], settings: USAGE_AWARE });
+
+		await session.setModelTemporary(bundled(GPT4O), undefined, { explicit });
+		await turn(session, "Run the usage preflight");
+
+		expect(requested).toEqual(requests);
+	});
+
+	it.each([
+		{ explicit: true, requests: [] },
+		{ explicit: false, requests: [MINI] },
+	])(
+		"applies a missing credential fallback by selection kind (explicit: $explicit)",
+		async ({ explicit, requests }) => {
+			const getApiKey = h.registry.getApiKey.bind(h.registry);
+			vi.spyOn(h.registry, "getApiKey").mockImplementation((model, ...rest) =>
+				sel(model) === GPT4O ? Promise.resolve(undefined) : getApiKey(model, ...rest),
+			);
+			const { session, requested } = h.fallback({ model: MINI, chains: [SONNET] });
+
+			await session.setModelTemporary(bundled(GPT4O), undefined, { explicit });
+			const outcome = await turn(session, "Run without a credential").then(
+				() => "sent",
+				(error: Error) => error.message,
+			);
+
+			expect(requested).toEqual(requests);
+			expect(outcome.startsWith("No API key found for openai")).toBe(explicit);
+		},
+	);
 	it("surfaces a non-retryable error without same-model retries when no fallback candidate has a credential", async () => {
 		const getApiKey = h.registry.getApiKey.bind(h.registry);
 		vi.spyOn(h.registry, "getApiKey").mockImplementation((model, ...rest) =>
