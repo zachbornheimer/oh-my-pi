@@ -2130,7 +2130,7 @@ describe("AgentSession retry fallback", () => {
 		await session.setModelTemporary(bundled(GPT4O), undefined, { explicit });
 		await turn(session, "Run the usage preflight");
 
-		expect(requested).toEqual(requests);
+		expect(requested).toEqual([...requests]);
 	});
 
 	it.each([
@@ -2151,7 +2151,7 @@ describe("AgentSession retry fallback", () => {
 				(error: Error) => error.message,
 			);
 
-			expect(requested).toEqual(requests);
+			expect(requested).toEqual([...requests]);
 			expect(outcome.startsWith("No API key found for openai")).toBe(explicit);
 		},
 	);
