@@ -340,6 +340,8 @@ export interface ModelChangeEntry extends SessionEntryBase {
 	resolvedModelIsFallback?: boolean;
 	/** Why the retry fallback that wrote this entry switched models. */
 	fallback?: ModelFallbackCause;
+	/** True when the user explicitly selected this exact model, not a role or automatic switch. */
+	explicit?: boolean;
 }
 
 /** Agent sampling knobs that users can override for one session. */
