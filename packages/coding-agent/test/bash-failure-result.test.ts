@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import type { AgentToolContext } from "@oh-my-pi/pi-agent-core";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import type { Skill } from "@oh-my-pi/pi-coding-agent/extensibility/skills";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
@@ -257,6 +258,61 @@ describe("BashTool execution results", () => {
 	});
 });
 
+describe("BashTool failed-segment notice", () => {
+	// The trace the notice is read from is recorded only for calls that stream updates.
+	const run = (command: string) => new BashTool(makeSession()).execute("call", { command }, undefined, () => {});
+
+	it.each([
+		["false; true", undefined],
+		["false | tail -1", undefined],
+		["cat <(false | head -0)", undefined],
+		["false; exit 3", 3],
+	] as const)("names the failed segment of %s once, keeping the shell's status", async (command, exitCode) => {
+		const result = await run(command);
+		expect(result.isError).toBe(exitCode === undefined ? undefined : true);
+		expect(result.details?.exitCode).toBe(exitCode);
+		expect(output(result)).toContain("[failed segment: `false` status 1]");
+	});
+
+	it.each(["yes | head -1", "rg zzz_no_match /dev/null | head", "grep zzz_no_match /dev/null; true", "false || true"])(
+		"reports no failed segment for %s",
+		async command => {
+			const result = await run(command);
+			expect(result.isError).toBeUndefined();
+			expect(result.details?.exitCode).toBeUndefined();
+			expect(output(result)).not.toContain("[failed segment");
+		},
+	);
+
+	it("quotes a segment as written, never with its expanded values", async () => {
+		const result = await run('T=hunter2; false "$T"; true');
+		expect(output(result)).toContain('[failed segment: `false "$T"` status 1]');
+		expect(output(result)).not.toContain("hunter2");
+	});
+
+	it("bounds the number and length of the segments it names", async () => {
+		const segments = Array.from({ length: 6 }, (_, index) => `false ${index}${"x".repeat(200)}`);
+		const result = await run(`${segments.join("; ")}; true`);
+		const notice = output(result)
+			.split("\n")
+			.find(line => line.startsWith("[failed segments: "));
+		expect(notice).toEndWith(", +2 more]");
+		expect(notice?.length).toBeLessThan(600);
+	});
+
+	it("adds no notice to a result a program reads", async () => {
+		const context = { programmatic: true } as AgentToolContext;
+		const command = { command: "false; true" };
+		const result = await new BashTool(makeSession()).execute("call", command, undefined, () => {}, context);
+		expect(result.details?.trace).toBeDefined();
+		expect(output(result)).not.toContain("[failed segment");
+	});
+	it("adds no notice to a result without a trace", async () => {
+		const result = await new BashTool(makeSession()).execute("call", { command: "false; true" });
+		expect(result.details?.trace).toBeUndefined();
+		expect(output(result)).not.toContain("[failed segment");
+	});
+});
 describe("BashTool exit/errexit notice", () => {
 	it.each([
 		// The segmented-chain runner and the single-run path both carry the flag up.
