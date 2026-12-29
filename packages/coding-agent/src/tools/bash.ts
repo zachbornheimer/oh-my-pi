@@ -9,6 +9,7 @@ import {
 	formatTimeoutNotice,
 	WALL_TIME_NOTICE_MIN_MS,
 } from "./details/bash";
+import { formatFailedSegmentsNotice } from "./bash-failed-segments";
 import { persistedShellTrace } from "./shell-viz";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -1438,6 +1439,12 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			const lead = outputLines[0];
 			if (lead !== notice && !lead.startsWith(`${notice}\n`)) notices.push(notice);
 		}
+		// The run's own trace, not the persisted copy: that one drops the argv the exclusions read.
+		const runTrace = "trace" in result ? result.trace : undefined;
+		// A program parses its result, so only the model's carries the notice.
+		const failedSegments =
+			runTrace && !options.programmatic ? formatFailedSegmentsNotice(runTrace, sanitizeOutput) : undefined;
+		if (failedSegments) notices.push(failedSegments);
 		const resetNotice = formatShellResetNotice(result, this.session.cwd);
 		if (resetNotice) notices.push(resetNotice);
 		const fork = "fork" in result ? result.fork : undefined;
@@ -1478,7 +1485,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		if (options.toolCommands?.length) details.toolCommands = [...options.toolCommands];
 		if (options.access) Object.assign(details, await options.access.details(options.toolCommands));
 		if (shaped?.spotlight) details.spotlight = shaped.spotlight;
-		const trace = "trace" in result && result.trace ? persistedShellTrace(result.trace) : undefined;
+		const trace = runTrace && persistedShellTrace(runTrace);
 		if (trace) details.trace = trace;
 
 		// Final-defense inline cap config, shared by the timeout and normal
