@@ -1,5 +1,4 @@
-// A live session on the agent mesh, with scripted model replies, for `--inject` tests.
-// argv: <root> [session file to resume]. Prints one JSON line per user message it takes.
+// Process entry hosting one scripted mesh session and printing the `--inject` parent protocol.
 import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
 import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
@@ -12,40 +11,96 @@ import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 
-const [root, resume] = process.argv.slice(2);
-if (!root) throw new Error("mesh-session: expected the temp root as the first argument");
-process.chdir(root);
-const authStorage = await AuthStorage.create(path.join(root, `auth-${process.pid}.db`));
-authStorage.keys.setRuntime("anthropic", "test-key");
-const mock = createMockModel({ handler: () => ({ content: ["ok"] }) });
-const settings = Settings.isolated({ "compaction.enabled": false });
-// Like a real omp, be connected before taking the session lease: an offline claim is invisible until enrolled.
-await daemonClient();
-const sessions = path.join(root, "sessions");
-const sessionManager = resume ? await SessionManager.open(resume, sessions) : SessionManager.create(root, sessions);
-const modelRegistry = new ModelRegistry(authStorage, path.join(root, "models.yml"));
-const session = new AgentSession({
-	agent: new Agent({
-		getApiKey: () => "test-key",
-		initialState: { model: getBundledModel("anthropic", "claude-sonnet-4-5")!, systemPrompt: ["Test"], tools: [] },
-		streamFn: mock.stream,
-	}),
-	sessionManager,
-	settings,
-	modelRegistry,
-});
-const say = (line: object) => process.stdout.write(`${JSON.stringify(line)}\n`);
-// Writing is what claims a new session, and what moves a copy of a held one to its own file.
-await session.prompt("seed");
-// MESH_SESSION_NO_KEY: the login expired since the session started.
-if (process.env.MESH_SESSION_NO_KEY) modelRegistry.getApiKey = async () => undefined;
-session.subscribe(event => {
-	if (event.type !== "message_start" || event.message.role !== "user") return;
-	const { content, attribution } = event.message;
-	const text = typeof content === "string" ? content : content.map(part => ("text" in part ? part.text : "")).join("");
-	say({ user: text, attribution });
-});
-// MESH_SESSION_OFFLINE: a running session other instances cannot message (older build, cross-instance off).
-if (!process.env.MESH_SESSION_OFFLINE) bindAgentMesh(root, settings, session);
-say({ sessionId: sessionManager.getSessionId(), file: sessionManager.getSessionFile() });
-setInterval(() => {}, 1_000);
+type FixtureFlags = {
+	root: string;
+	resumeFile: string | undefined;
+	loginExpired: boolean;
+	meshUnreachable: boolean;
+};
+
+type StartedSession = {
+	session: AgentSession;
+	sessionManager: SessionManager;
+	modelRegistry: ModelRegistry;
+	settings: Settings;
+};
+
+function fixtureFlags(argv: readonly string[], env: NodeJS.ProcessEnv): FixtureFlags {
+	const [root, resumeFile] = argv.slice(2);
+	if (!root) throw new Error("mesh-session: expected the temp root as the first argument");
+	return {
+		root,
+		resumeFile,
+		loginExpired: Boolean(env.MESH_SESSION_NO_KEY),
+		meshUnreachable: Boolean(env.MESH_SESSION_OFFLINE),
+	};
+}
+
+function writeJsonLine(line: object): void {
+	process.stdout.write(`${JSON.stringify(line)}\n`);
+}
+
+function userText(content: string | ReadonlyArray<{ text?: string }>): string {
+	if (typeof content === "string") return content;
+	return content.map(part => ("text" in part ? part.text : "")).join("");
+}
+
+function expireLogin(modelRegistry: ModelRegistry): void {
+	modelRegistry.getApiKey = async () => undefined;
+}
+
+async function startScriptedSession(flags: FixtureFlags): Promise<StartedSession> {
+	process.chdir(flags.root);
+	const authStorage = await AuthStorage.create(path.join(flags.root, `auth-${process.pid}.db`));
+	authStorage.keys.setRuntime("anthropic", "test-key");
+	const settings = Settings.isolated({ "compaction.enabled": false });
+	// Like a real omp, be connected before taking the session lease: an offline claim is invisible until enrolled.
+	await daemonClient();
+	const sessions = path.join(flags.root, "sessions");
+	const sessionManager = flags.resumeFile
+		? await SessionManager.open(flags.resumeFile, sessions)
+		: SessionManager.create(flags.root, sessions);
+	const modelRegistry = new ModelRegistry(authStorage, path.join(flags.root, "models.yml"));
+	const mock = createMockModel({ handler: () => ({ content: ["ok"] }) });
+	const session = new AgentSession({
+		agent: new Agent({
+			getApiKey: () => "test-key",
+			initialState: {
+				model: getBundledModel("anthropic", "claude-sonnet-4-5")!,
+				systemPrompt: ["Test"],
+				tools: [],
+			},
+			streamFn: mock.stream,
+		}),
+		sessionManager,
+		settings,
+		modelRegistry,
+	});
+	// Writing is what claims a new session, and what moves a copy of a held one to its own file.
+	await session.prompt("seed");
+	return { session, sessionManager, modelRegistry, settings };
+}
+
+function echoUserMessages(session: AgentSession): void {
+	session.subscribe(event => {
+		if (event.type !== "message_start" || event.message.role !== "user") return;
+		const { content, attribution } = event.message;
+		writeJsonLine({ user: userText(content), attribution });
+	});
+}
+
+function stayAliveUntilKilled(): void {
+	setInterval(() => {}, 1_000);
+}
+
+async function main(): Promise<void> {
+	const flags = fixtureFlags(process.argv, process.env);
+	const started = await startScriptedSession(flags);
+	if (flags.loginExpired) expireLogin(started.modelRegistry);
+	echoUserMessages(started.session);
+	if (!flags.meshUnreachable) bindAgentMesh(flags.root, started.settings, started.session);
+	writeJsonLine({ sessionId: started.sessionManager.getSessionId(), file: started.sessionManager.getSessionFile() });
+	stayAliveUntilKilled();
+}
+
+await main();

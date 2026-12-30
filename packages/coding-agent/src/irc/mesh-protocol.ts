@@ -1,15 +1,6 @@
 /**
- * Wire protocol of the agent mesh: omp instances on one machine messaging
- * each other's agents through the daemon's `agents` room unit.
- *
- * Each instance attaches one tunnel (LF-delimited JSON) to the daemon's single
- * global room and advertises its project directory; listings default to the
- * instance's own project, while addressing by pid works across projects.
- * An instance is addressed by its pid: `agent://<pid>` is its main agent,
- * `agent://<pid>/<id>` one of its subagents. The room only forwards; delivery
- * semantics (inject, wake, revive) stay with the recipient's local IrcBus.
- *
- * Implementations: `daemon/modules/agents.ts` (room), `irc/mesh.ts` (instance).
+ * Wire contract of the agent mesh: constants, message unions, and the peer-address grammar.
+ * Room and instance sides share these declarations; framing and delivery live in the transport.
  */
 import type { AgentStatus } from "../registry/agent-hub-types";
 import type { IrcDeliveryReceipt } from "./irc-types";
@@ -41,10 +32,7 @@ export interface MeshState {
 	/** Runtime cwd of the root session; differs from {@link project} after `/move`. Optional: older builds omit it. */
 	cwd?: string;
 	status: AgentStatus | "unknown";
-	/**
-	 * Epoch ms of the main agent's last activity the registry recorded, as of this
-	 * publish. Republished on status transitions, not per event. Optional: older builds omit it.
-	 */
+	/** Epoch ms of the main agent's last activity at this publish. Optional: older builds omit it. */
 	lastActivity?: number;
 	agents: MeshSubagent[];
 	/** Title of the root session; peers show it in place of the pid. */
@@ -88,7 +76,7 @@ export type MeshDown =
 	  }
 	| { t: "receipt"; id: string; receipt: IrcDeliveryReceipt };
 
-/** Split LF-delimited JSON from a tunnel's byte stream. */
+/** Split LF-delimited JSON from a tunnel's byte stream; malformed lines are skipped. */
 export function lineReader(onMessage: (message: unknown) => void): (chunk: Uint8Array) => void {
 	const decoder = new TextDecoder();
 	let buffered = "";
@@ -114,14 +102,18 @@ export interface PeerAddress {
 	id?: string;
 }
 
-/** Parse `<pid>` / `<pid>/<id>`; undefined for a local id. */
+const PEER_ADDRESS = /^(\d+)(?:\/([A-Za-z0-9_.-]+))?$/;
+
+/** Parse `<pid>` / `<pid>/<id>`; undefined for a local id or an unsafe pid. */
 export function parsePeerAddress(address: string): PeerAddress | undefined {
-	const match = /^(\d+)(?:\/([A-Za-z0-9_.-]+))?$/.exec(address);
+	const match = PEER_ADDRESS.exec(address);
 	if (!match) return undefined;
-	return { pid: Number(match[1]), ...(match[2] ? { id: match[2] } : {}) };
+	const pid = Number(match[1]);
+	if (!Number.isSafeInteger(pid)) return undefined;
+	return match[2] === undefined ? { pid } : { pid, id: match[2] };
 }
 
 /** Text form of a {@link PeerAddress}, as used for `IrcMessage.from`/`to`. */
 export function formatPeerAddress(address: PeerAddress): string {
-	return address.id ? `${address.pid}/${address.id}` : String(address.pid);
+	return address.id === undefined ? String(address.pid) : `${address.pid}/${address.id}`;
 }
