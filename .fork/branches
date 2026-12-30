@@ -1,7 +1,6 @@
 # Topic branches carried in every build, merged in this order onto the quarantined upstream base.
 # Original topics remain available; safe topics retain their fork-only changes without importing young upstream.
 fix/catalog-generated-merge
-fix/catalog-model-merge-driver
 feat/goal-park-guard-2cdc756
 feat/extension-ctx-restart-source-88c8dc4
 fix/skip-underscore-extension-files
@@ -18,7 +17,7 @@ relay/zys-11249-f263658b73-tests
 reauth-persistent
 feat/fork-release-updates
 landing/hot-reload-4commits
-local/private-review-actions
+feat-private-review-actions
 feat/port-seance-autolearn
 fix/force-unknown-tool-error
 fix/custom-editor-key-dispatch
@@ -27,6 +26,8 @@ fix/paste-recollapse
 feat/native-composer-draft-stash
 fix/tui-autostop-on-disconnect
 test/js-open-handle-return
+local/explicit-resume-lookup
+local/neon-only-session-wiring
 local/hot-reload-live
 relay/zys-13371-1fd4ed04f6
 
@@ -64,7 +65,8 @@ local/relay-zys-14514-7e832a6659
 feat/quota-aware-fallback
 fix/format-acp-tool-approvals
 feat/openscale-provider
-local/vercel-jev-systemone-seed
+feat/vercel-ai-gateway-jev-systemone
+fix/ttsr-prose-resume
 feat/vercel-embeddings
 feat/transactional-config-reload
 feat/vercel-embeddings-catalog
@@ -76,14 +78,8 @@ fix/todo-reminder-progress
 feat/vercel-token-pass
 fix/token-pass-provider-format
 feat/openrouter-embeddings-provider
+zab/a8cf5e38
 fix/startup-index-statement-timeout
-fix/sql-session-move-to
 
 fix/ttsr-interject
 feat/read-extension-schemes-v2
-local/read-schemes-optional
-fix/catalog-compile-compat-without-natives
-style/format-upstream-drift
-fix/ask-dialog-test-import
-fix/paste-remote-path-and-screenshot-text
-fix/empty-resume-selector
