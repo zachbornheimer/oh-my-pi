@@ -847,16 +847,35 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 		const list = paths.map((_, i) => (postgres ? `$${i + 1}` : "?")).join(", ");
 		const pattern = postgres ? `$${paths.length + 1}` : "?";
 		const fits = (column: string) =>
-			postgres ? `${column} ILIKE ${pattern} ESCAPE '!'` : `lower(${column}) LIKE lower(${pattern}) ESCAPE '!'`;
+			postgres
+				? joinSql(column, " ILIKE ", pattern, " ESCAPE '!'")
+				: joinSql("lower(", column, ") LIKE lower(", pattern, ") ESCAPE '!'");
 		const values = [...paths, likePattern];
 		const found = (await this.#client.unsafe(
 			// `CASE` fixes the order: only a slice of the big tool results is ever read, never the whole value.
-			`SELECT path, line FROM ${this.#entriesTable} WHERE path IN (${list}) AND CASE WHEN substr(line, 1, 400) LIKE '{"type":"message"%"role":"user"%' OR substr(line, 1, 400) LIKE '{"type":"custom_message"%"skill-prompt"%' THEN ${fits("line")} ELSE FALSE END`,
+			joinSql(
+				"SELECT path, line FROM ",
+				this.#entriesTable,
+				" WHERE path IN (",
+				list,
+				') AND CASE WHEN substr(line, 1, 400) LIKE \'{"type":"message"%"role":"user"%\'',
+				' OR substr(line, 1, 400) LIKE \'{"type":"custom_message"%"skill-prompt"%\'',
+				" THEN ",
+				fits("line"),
+				" ELSE FALSE END",
+			),
 			values,
 		)) as SessionUserLine[];
 		// Sessions written before row storage keep their whole transcript in one column.
 		const whole = (await this.#client.unsafe(
-			`SELECT path, content FROM ${this.#table} WHERE path IN (${list}) AND content <> '' AND ${fits("content")}`,
+			joinSql(
+				"SELECT path, content FROM ",
+				this.#table,
+				" WHERE path IN (",
+				list,
+				") AND content <> '' AND ",
+				fits("content"),
+			),
 			values,
 		)) as { path: string; content: string }[];
 		const lines = [...found];

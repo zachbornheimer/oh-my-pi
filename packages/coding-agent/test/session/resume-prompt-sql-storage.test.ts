@@ -177,7 +177,11 @@ describe("createSessionManager --resume <text> over SQL storage", () => {
 			.map(entry => `${JSON.stringify(entry)}\n`)
 			.join("");
 		const client = new SQL(`sqlite://${dbFile}`);
-		await client`INSERT INTO omp_session_files (path, content, mtime_ms, byte_len) VALUES (${file}, ${content}, ${Date.now()}, 0)`;
+		await client.unsafe("INSERT INTO omp_session_files (path, content, mtime_ms, byte_len) VALUES (?, ?, ?, 0)", [
+			file,
+			content,
+			Date.now(),
+		]);
 		await client.end();
 		expect(await resumed("legacy billing export")).toBe(file);
 	});
@@ -185,35 +189,26 @@ describe("createSessionManager --resume <text> over SQL storage", () => {
 	it("--details by id reads the store, not a file on disk", async () => {
 		using home = TempDir.createSync("@omp-details-home-");
 		const id = path.basename(warned, ".jsonl").split("_")[1];
-		const proc = Bun.spawn(
-			[
-				process.execPath,
-				cliEntry,
-				"--no-title",
-				"--no-lsp",
-				"--no-extensions",
-				"--session-dir",
-				sessionDir,
-				"--resume",
-				id,
-				"--details",
-			],
-			{
-				cwd: root,
-				env: {
-					PATH: Bun.env.PATH,
-					HOME: home.path(),
-					TMPDIR: Bun.env.TMPDIR,
-					NO_COLOR: "1",
-					PI_TEST_RUNTIME: "1",
-					SESSIONS_DB_URL: `sqlite://${dbFile}`,
-				},
-				stdin: "ignore",
-				stdout: "pipe",
-				stderr: "pipe",
-			},
-		);
-		const [out, err, code] = await Promise.all([proc.stdout.text(), proc.stderr.text(), proc.exited]);
+		const flags = [
+			"--no-title",
+			"--no-lsp",
+			"--no-extensions",
+			"--session-dir",
+			sessionDir,
+			"--resume",
+			id,
+			"--details",
+		];
+		const env = {
+			PATH: Bun.env.PATH,
+			HOME: home.path(),
+			TMPDIR: Bun.env.TMPDIR,
+			NO_COLOR: "1",
+			PI_TEST_RUNTIME: "1",
+			SESSIONS_DB_URL: `sqlite://${dbFile}`,
+		};
+		const result = await Bun.$`${process.execPath} ${cliEntry} ${flags}`.cwd(root).env(env).quiet().nothrow();
+		const [out, err, code] = [result.stdout.toString(), result.stderr.toString(), result.exitCode];
 		expect(err).not.toContain("ENOENT");
 		expect(code).toBe(0);
 		expect(out).toContain("MISE: Autoinstall missing versions");
