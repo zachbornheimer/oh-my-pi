@@ -887,11 +887,11 @@ export function isForeignSession(session: SessionInfo): boolean {
 }
 
 /**
- * The sessions whose indexed title passes `fits`, scanned without reading any other session. `undefined` when
+ * The sessions whose indexed title `rank`s best, scanned without reading any other session. `undefined` when
  * the storage keeps no title index, so the caller lists the whole store instead.
  */
 export async function listSessionsByIndexedTitle(
-	fits: (title: string) => boolean,
+	rank: (title: string) => number | undefined,
 	sessionDir: string | undefined,
 	storage: SessionStorage,
 ): Promise<SessionInfo[] | undefined> {
@@ -900,11 +900,22 @@ export async function listSessionsByIndexedTitle(
 	try {
 		await storage.ensureIndexed?.(sessionDir ? { dir: sessionDir } : "all");
 		const files = storage.listFilesSync(sessionDir ?? getSessionsDir(), sessionDir ? "*.jsonl" : "*/*.jsonl");
-		const titled = files.filter(file => {
+const ranked = new Map<number, string[]>();
+		for (const file of files) {
 			const title = titleOf(file);
-			return title !== undefined && fits(title);
-		});
-		return (await collectSessionsFromFiles(titled, storage, true)).filter(session => !isForeignSession(session));
+			const score = title === undefined ? undefined : rank(title);
+			if (score === undefined) continue;
+			const group = ranked.get(score);
+			if (group) group.push(file);
+			else ranked.set(score, [file]);
+		}
+		// Each scan is a round trip on a shared store, so weaker matches are read only when no better one opens.
+		for (const [, group] of [...ranked].sort(([a], [b]) => b - a)) {
+			const sessions = await collectSessionsFromFiles(group, storage, true);
+			const own = sessions.filter(session => !isForeignSession(session));
+			if (own.length) return own;
+		}
+		return [];
 	} catch {
 		return [];
 	}

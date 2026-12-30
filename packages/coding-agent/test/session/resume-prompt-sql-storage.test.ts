@@ -60,7 +60,9 @@ describe("createSessionManager --resume <text> over SQL storage", () => {
 		const manager = SessionManager.create(root, sessionDir, storage);
 		for (const prompt of prompts) {
 			manager.appendMessage({ role: "user", content: prompt, timestamp: Date.now() });
-			manager.appendMessage(assistantReply());
+manager.appendMessage(assistantReply());
+			await manager.flush();
+			await storage.drain();
 		}
 		await manager.setSessionName(title, "user");
 		await manager.flush();
@@ -136,7 +138,7 @@ describe("createSessionManager --resume <text> over SQL storage", () => {
 	});
 
 	it("--details by id reads the store, not a file on disk", async () => {
-		using home = TempDir.createSync("omp-details-home-");
+		using home = TempDir.createSync("@omp-details-home-");
 		const id = path.basename(warned, ".jsonl").split("_")[1];
 		const proc = Bun.spawn(
 			[

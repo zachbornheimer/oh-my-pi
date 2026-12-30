@@ -28,7 +28,12 @@ export interface SessionTitleMatch {
 
 function normalizeTitle(value: string | undefined): string {
 	const firstLine = value?.split(/\r?\n/, 1)[0] ?? "";
-	return firstLine.replace(/\s+/g, " ").trim().toLowerCase();
+// Generated titles lead with an icon glyph; it is decoration, not the start of the name.
+	return firstLine
+		.replace(/^[\p{Co}\p{So}\s]+/u, "")
+		.replace(/\s+/g, " ")
+		.trim()
+		.toLowerCase();
 }
 
 function matchKind(title: string, query: string, words: readonly string[]): TitleMatchKind | undefined {
@@ -48,12 +53,12 @@ function compareMatches(a: SessionTitleMatch, b: SessionTitleMatch): number {
 	);
 }
 
-/** Whether `title` fits `query` at all, by the same rules {@link rankSessionsByTitle} ranks with. */
-function titleFitsQuery(title: string, query: string): boolean {
+/** How well `title` fits `query`, by the same rules {@link rankSessionsByTitle} ranks with. */
+function titleKind(title: string, query: string): TitleMatchKind | undefined {
 	const normalizedQuery = normalizeTitle(query);
 	const normalizedTitle = normalizeTitle(title);
-	if (!normalizedQuery || !normalizedTitle) return false;
-	return matchKind(normalizedTitle, normalizedQuery, normalizedQuery.split(" ")) !== undefined;
+	if (!normalizedQuery || !normalizedTitle) return undefined;
+	return matchKind(normalizedTitle, normalizedQuery, normalizedQuery.split(" "));
 }
 
 /**
@@ -100,7 +105,7 @@ export async function resolveResumeTargetByTitle(
 	const storage = await resolveSessionStorage();
 	// A storage that indexes titles names the fitting sessions without reading any other; one that does not is listed whole.
 	const sessions =
-		(await listSessionsByIndexedTitle(title => titleFitsQuery(title, query), sessionDir, storage)) ??
+		(await listSessionsByIndexedTitle(title => titleKind(title, query), sessionDir, storage)) ??
 		(sessionDir ? await listSessions(sessionDir, storage) : await listAllSessions(storage));
 	const best = rankSessionsByTitle(query, sessions, cwd)[0];
 	if (!best) return undefined;

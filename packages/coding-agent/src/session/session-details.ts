@@ -1,6 +1,7 @@
 import { visitEntriesFromFile } from "./session-loader";
 import { readSessionInfo, sessionDisplayName, type SessionInfo } from "./session-listing";
-import { FileSessionStorage } from "./session-storage";
+import type { SessionStorage } from "./session-storage";
+import { resolveSessionStorage } from "./session-storage-env";
 
 /** What `omp --resume <id> --details` reports about one saved session. */
 export interface SessionDetails {
@@ -46,7 +47,7 @@ function num(value: unknown): number | undefined {
 }
 
 /** Reads the transcript at `info.path` once and gathers its counts, last mode and newest goal. */
-export async function readSessionDetails(info: SessionInfo): Promise<SessionDetails> {
+export async function readSessionDetails(info: SessionInfo, storage: SessionStorage): Promise<SessionDetails> {
 	const counts = { user: 0, assistant: 0, toolResults: 0, compactions: 0 };
 	let mode: string | undefined;
 	let goal: SessionDetails["goal"];
@@ -80,7 +81,7 @@ export async function readSessionDetails(info: SessionInfo): Promise<SessionDeta
 				}
 			}
 		},
-		new FileSessionStorage(),
+		storage,
 	);
 	const hasFirst = info.firstMessage && info.firstMessage !== "(no messages)";
 	return {
@@ -107,8 +108,9 @@ export async function readSessionDetails(info: SessionInfo): Promise<SessionDeta
 
 /** Loads the header-level info for the session file at `sessionPath` and reads its details. */
 export async function readSessionDetailsFromPath(sessionPath: string): Promise<SessionDetails | undefined> {
-	const info = await readSessionInfo(sessionPath);
-	return info ? readSessionDetails(info) : undefined;
+const storage = await resolveSessionStorage();
+	const info = await readSessionInfo(sessionPath, storage);
+	return info ? readSessionDetails(info, storage) : undefined;
 }
 
 function duration(seconds: number): string {

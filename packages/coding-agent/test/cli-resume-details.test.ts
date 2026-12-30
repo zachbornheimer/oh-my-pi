@@ -1,9 +1,28 @@
 import { describe, expect, test } from "bun:test";
 import * as path from "node:path";
+import { SqlSessionStorage } from "@oh-my-pi/pi-coding-agent/session/sql-session-storage";
 import { TempDir } from "@oh-my-pi/pi-utils";
+import { SQL } from "bun";
 
 const cliEntry = path.resolve(import.meta.dir, "../src/cli.ts");
 const TIMESTAMP = "2026-06-01T00:00:00.000Z";
+
+/** The throwaway session store one test's CLI runs read. */
+function storeUrl(temp: TempDir): string {
+	return `sqlite://${temp.join("sessions.sqlite")}`;
+}
+
+async function withStore<T>(temp: TempDir, use: (storage: SqlSessionStorage) => Promise<T>): Promise<T> {
+	const client = new SQL(storeUrl(temp));
+	try {
+		const storage = await SqlSessionStorage.create({ client });
+		const result = await use(storage);
+		await storage.drain();
+		return result;
+	} finally {
+		await client.end();
+	}
+}
 
 async function runDetails(temp: TempDir, ...args: string[]): Promise<{ code: number; out: string; err: string }> {
 	const home = temp.join("home");
@@ -13,14 +32,20 @@ async function runDetails(temp: TempDir, ...args: string[]): Promise<{ code: num
 		USERPROFILE: home,
 		TMPDIR: Bun.env.TMPDIR,
 		NO_COLOR: "1",
-		PI_TEST_RUNTIME: "1",
+PI_TEST_RUNTIME: "1",
+		SESSIONS_DB_URL: storeUrl(temp),
 	};
 	const flags = ["--no-title", "--no-lsp", "--no-extensions", ...args];
 	const result = await Bun.$`${process.execPath} ${cliEntry} ${flags}`.cwd(temp.path()).env(env).quiet().nothrow();
 	return { code: result.exitCode, out: result.stdout.toString(), err: result.stderr.toString() };
 }
 
-async function writeSession(file: string, cwd: string, lastStopReason: "stop" | "toolUse"): Promise<void> {
+async function writeSession(
+	temp: TempDir,
+	file: string,
+	cwd: string,
+	lastStopReason: "stop" | "toolUse",
+): Promise<void> {
 	const goal = {
 		id: "g1",
 		objective: "Ship the details flag",
@@ -72,15 +97,16 @@ async function writeSession(file: string, cwd: string, lastStopReason: "stop" | 
 		},
 		{ type: "message", id: "a1", parentId: "u1", timestamp: TIMESTAMP, message: assistant },
 	];
-	await Bun.write(file, `${entries.map(entry => JSON.stringify(entry)).join("\n")}\n`);
+const transcript = `${entries.map(entry => JSON.stringify(entry)).join("\n")}\n`;
+	await withStore(temp, storage => storage.writeText(file, transcript));
 }
 
 describe("omp --resume <session> --details", () => {
 	test("reports name, directory, goal, end state and last exchange without opening the session", async () => {
-		using temp = TempDir.createSync("omp-resume-details-");
+		using temp = TempDir.createSync("@omp-resume-details-");
 		const file = temp.join("saved.jsonl");
-		await writeSession(file, "/work/project", "stop");
-		const before = await Bun.file(file).text();
+		await writeSession(temp, file, "/work/project", "stop");
+		const before = await withStore(temp, storage => storage.readText(file));
 		const { code, out } = await runDetails(temp, "--resume", file, "--details");
 		expect(code).toBe(0);
 		expect(out).toContain("Name:       Details fixture");
@@ -91,27 +117,27 @@ describe("omp --resume <session> --details", () => {
 		expect(out).toContain("Last asked: Add the flag.");
 		expect(out).toContain("Last reply: Done: flag shipped.");
 		expect(out).toContain("1 prompts, 1 replies");
-		expect(await Bun.file(file).text()).toBe(before);
+		expect(await withStore(temp, storage => storage.readText(file))).toBe(before);
 	});
 
 	test("an unfinished turn reads as interrupted", async () => {
-		using temp = TempDir.createSync("omp-resume-details-");
+		using temp = TempDir.createSync("@omp-resume-details-");
 		const file = temp.join("cut-off.jsonl");
-		await writeSession(file, "/work/project", "toolUse");
+		await writeSession(temp, file, "/work/project", "toolUse");
 		const { code, out } = await runDetails(temp, "--resume", file, "--details");
 		expect(code).toBe(0);
 		expect(out).toContain("End state:  interrupted");
 	});
 
 	test("an unknown session exits 1 and names the key", async () => {
-		using temp = TempDir.createSync("omp-resume-details-");
+		using temp = TempDir.createSync("@omp-resume-details-");
 		const { code, err } = await runDetails(temp, "--resume", "zzzz-no-such-session", "--details");
 		expect(code).toBe(1);
 		expect(err).toContain('Session "zzzz-no-such-session" not found.');
 	});
 
 	test("--details without a session is a usage error", async () => {
-		using temp = TempDir.createSync("omp-resume-details-");
+		using temp = TempDir.createSync("@omp-resume-details-");
 		const { code, err } = await runDetails(temp, "--details");
 		expect(code).not.toBe(0);
 		expect(err).toContain("--details needs a session");

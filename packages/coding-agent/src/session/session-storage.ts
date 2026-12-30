@@ -151,6 +151,12 @@ export interface WriteTextAtomicOptions extends SessionStorageWriteOptions {
 }
 
 /** Every session, those under one directory, or those whose path contains a fragment (case-insensitive). */
+/** One stored line of the session at `path`. */
+export interface SessionUserLine {
+	path: string;
+	line: string;
+}
+
 export type SessionIndexScope = "all" | { dir: string } | { nameContains: string };
 
 export interface SessionStorage {
@@ -237,6 +243,11 @@ export interface SessionStorage {
 	 * on demand reports nothing outside what was loaded, so await this before listing or probing a scope.
 	 */
 	ensureIndexed?(scope: SessionIndexScope): Promise<void>;
+	/**
+	 * Stored lines of `paths` that may be user prompts matching `likePattern` (`LIKE`, escape `!`), found in the
+	 * store without transferring the sessions. `undefined` when this storage cannot search; read the files then.
+	 */
+	findUserLines?(paths: readonly string[], likePattern: string): Promise<SessionUserLine[] | undefined>;
 	/** Whether `readText(path)` would return exactly `lines` joined, decided without transferring the content. */
 	matchesText?(path: string, lines: readonly (string | Uint8Array)[]): Promise<boolean>;
 	writeText(path: string, content: string): Promise<void>;
