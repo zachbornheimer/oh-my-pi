@@ -5,6 +5,7 @@ import {
 	directChildKeyName,
 	SessionWriteConflictError,
 	type SessionIndexScope,
+	type SessionUserLine,
 	type SessionStorage,
 	type SessionStorageStat,
 	type SessionStorageWriter,
@@ -51,6 +52,8 @@ export interface SessionStorageBackend {
 	 * back to per-file {@link readSlices} without it.
 	 */
 	readPrefixes?(paths: readonly string[], prefixBytes: number): Promise<Map<string, string>>;
+	/** See {@link SessionStorage.findUserLines}; paths are already flushed. */
+	userLines?(paths: readonly string[], likePattern: string): Promise<SessionUserLine[]>;
 	/**
 	 * Replace content, atomically rejecting when the shared backend's current
 	 * UTF-8 byte length differs from `expectedSize`.
@@ -871,6 +874,12 @@ export class IndexedSessionStorage implements SessionStorage {
 
 	#awaitPath(path: string): Promise<void> {
 		return this.#pathPending.get(path) ?? RESOLVED;
+	}
+
+	async findUserLines(paths: readonly string[], likePattern: string): Promise<SessionUserLine[] | undefined> {
+		if (!this.#backend.userLines) return undefined;
+		await Promise.all(paths.map(path => this.#awaitPath(path)));
+		return this.#backend.userLines(paths, likePattern);
 	}
 }
 

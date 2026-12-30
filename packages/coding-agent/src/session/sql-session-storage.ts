@@ -5,7 +5,7 @@ import {
 	type SessionStorageIndexEntry,
 } from "./indexed-session-storage";
 import { SessionPathAliasBackend, type SessionPathPrefixAlias } from "./session-path-alias";
-import { SessionWriteConflictError } from "./session-storage";
+import { type SessionUserLine, SessionWriteConflictError } from "./session-storage";
 import { enoent } from "./session-storage-errors";
 import { TempSessionPathBackend } from "./session-temp-paths";
 import type { SessionTitleUpdate } from "./session-title-slot";
@@ -839,6 +839,50 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 			titleSource: rowTitleSource(row.title_source),
 			titleUpdatedAt: row.title_updated_at ?? undefined,
 		}));
+	}
+
+	async userLines(paths: readonly string[], likePattern: string): Promise<SessionUserLine[]> {
+		if (paths.length === 0) return [];
+		const postgres = this.#adapter === "postgres";
+		const list = paths.map((_, i) => (postgres ? `$${i + 1}` : "?")).join(", ");
+		const pattern = postgres ? `$${paths.length + 1}` : "?";
+		const fits = (column: string) =>
+			postgres
+				? joinSql(column, " ILIKE ", pattern, " ESCAPE '!'")
+				: joinSql("lower(", column, ") LIKE lower(", pattern, ") ESCAPE '!'");
+		const values = [...paths, likePattern];
+		const found = (await this.#client.unsafe(
+			// `CASE` fixes the order: only a slice of the big tool results is ever read, never the whole value.
+			joinSql(
+				"SELECT path, line FROM ",
+				this.#entriesTable,
+				" WHERE path IN (",
+				list,
+				') AND CASE WHEN substr(line, 1, 400) LIKE \'{"type":"message"%"role":"user"%\'',
+				' OR substr(line, 1, 400) LIKE \'{"type":"custom_message"%"skill-prompt"%\'',
+				" THEN ",
+				fits("line"),
+				" ELSE FALSE END",
+			),
+			values,
+		)) as SessionUserLine[];
+		// Sessions written before row storage keep their whole transcript in one column.
+		const whole = (await this.#client.unsafe(
+			joinSql(
+				"SELECT path, content FROM ",
+				this.#table,
+				" WHERE path IN (",
+				list,
+				") AND content <> '' AND ",
+				fits("content"),
+			),
+			values,
+		)) as { path: string; content: string }[];
+		const lines = [...found];
+		for (const { path, content } of whole) {
+			for (const line of content.split("\n")) lines.push({ path, line });
+		}
+		return lines;
 	}
 
 	async readFull(path: string): Promise<string | null> {

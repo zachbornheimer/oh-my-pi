@@ -1,12 +1,16 @@
+import * as path from "node:path";
 import { normalizePathForComparison } from "@oh-my-pi/pi-utils/dirs";
 import {
 	findSessionContinuation,
 	listAllSessions,
 	listSessions,
-	listSessionsByIndexedTitle,
+	isForeignSession,
+	listIndexedTitles,
+	readSessionInfo,
 	type ResumeTarget,
 	type SessionInfo,
 } from "./session-listing";
+import { computeDefaultSessionDirAsync } from "./session-paths";
 import { resolveSessionStorage } from "./session-storage-env";
 
 /** How a query fits a title; a higher kind always outranks a lower one. */
@@ -17,8 +21,11 @@ enum TitleMatchKind {
 	Exact = 4,
 }
 
-export interface SessionTitleMatch {
-	session: SessionInfo;
+/** What ranking reads of a session. */
+type Titled = Pick<SessionInfo, "title" | "cwd" | "modified">;
+
+export interface SessionTitleMatch<T extends Titled = SessionInfo> {
+	session: T;
 	kind: TitleMatchKind;
 	/** The session was started in the launch directory. */
 	sameDirectory: boolean;
@@ -28,7 +35,12 @@ export interface SessionTitleMatch {
 
 function normalizeTitle(value: string | undefined): string {
 	const firstLine = value?.split(/\r?\n/, 1)[0] ?? "";
-	return firstLine.replace(/\s+/g, " ").trim().toLowerCase();
+	// Generated titles lead with an icon glyph; it is decoration, not the start of the name.
+	return firstLine
+		.replace(/^[\p{Co}\p{So}\p{Emoji_Modifier}\uFE0F\u200D\s]+/u, "")
+		.replace(/\s+/g, " ")
+		.trim()
+		.toLowerCase();
 }
 
 function matchKind(title: string, query: string, words: readonly string[]): TitleMatchKind | undefined {
@@ -39,21 +51,13 @@ function matchKind(title: string, query: string, words: readonly string[]): Titl
 	return undefined;
 }
 
-function compareMatches(a: SessionTitleMatch, b: SessionTitleMatch): number {
+function compareMatches(a: SessionTitleMatch<Titled>, b: SessionTitleMatch<Titled>): number {
 	return (
 		b.kind - a.kind ||
 		Number(b.sameDirectory) - Number(a.sameDirectory) ||
-		b.coverage - a.coverage ||
-		b.session.modified.getTime() - a.session.modified.getTime()
+		b.session.modified.getTime() - a.session.modified.getTime() ||
+		b.coverage - a.coverage
 	);
-}
-
-/** Whether `title` fits `query` at all, by the same rules {@link rankSessionsByTitle} ranks with. */
-function titleFitsQuery(title: string, query: string): boolean {
-	const normalizedQuery = normalizeTitle(query);
-	const normalizedTitle = normalizeTitle(title);
-	if (!normalizedQuery || !normalizedTitle) return false;
-	return matchKind(normalizedTitle, normalizedQuery, normalizedQuery.split(" ")) !== undefined;
 }
 
 /**
@@ -62,15 +66,19 @@ function titleFitsQuery(title: string, query: string): boolean {
  * A title matches when it equals the query, starts with it, contains it, or
  * contains every word of it (case and whitespace ignored). A closer kind of
  * match always wins. Within a kind, a session started in `cwd` leads, then
- * the title the query covers most, then the most recently modified. Sessions
+ * the most recently modified, then the title the query covers most. Sessions
  * without a title never match: a first prompt is not a name.
  */
-export function rankSessionsByTitle(query: string, sessions: readonly SessionInfo[], cwd: string): SessionTitleMatch[] {
+export function rankSessionsByTitle<T extends Titled>(
+	query: string,
+	sessions: readonly T[],
+	cwd: string,
+): SessionTitleMatch<T>[] {
 	const normalizedQuery = normalizeTitle(query);
 	if (!normalizedQuery) return [];
 	const words = normalizedQuery.split(" ");
 	const launchDirectory = normalizePathForComparison(cwd);
-	const matches: SessionTitleMatch[] = [];
+	const matches: SessionTitleMatch<T>[] = [];
 	for (const session of sessions) {
 		const title = normalizeTitle(session.title);
 		if (!title) continue;
@@ -98,16 +106,25 @@ export async function resolveResumeTargetByTitle(
 	sessionDir?: string,
 ): Promise<(ResumeTarget & { matchedTitle: string }) | undefined> {
 	const storage = await resolveSessionStorage();
-	// A storage that indexes titles names the fitting sessions without reading any other; one that does not is listed whole.
-	const sessions =
-		(await listSessionsByIndexedTitle(title => titleFitsQuery(title, query), sessionDir, storage)) ??
-		(sessionDir ? await listSessions(sessionDir, storage) : await listAllSessions(storage));
-	const best = rankSessionsByTitle(query, sessions, cwd)[0];
+	const indexed = await listIndexedTitles(sessionDir, storage);
+	let best: SessionInfo | undefined;
+	if (indexed) {
+		// The index records no working directory, but the bucket a session sits in names it.
+		const localDir = sessionDir ?? (await computeDefaultSessionDirAsync(cwd, storage));
+		const candidates = indexed.map(entry => ({ ...entry, cwd: path.dirname(entry.path) === localDir ? cwd : "" }));
+		// Each scan is a round trip on a shared store: rank from the index, then read only until one opens.
+		for (const { session } of rankSessionsByTitle(query, candidates, cwd)) {
+			const info = await readSessionInfo(session.path, storage);
+			if (info && !isForeignSession(info)) {
+				best = info;
+				break;
+			}
+		}
+	} else {
+		const sessions = sessionDir ? await listSessions(sessionDir, storage) : await listAllSessions(storage);
+		best = rankSessionsByTitle(query, sessions, cwd)[0]?.session;
+	}
 	if (!best) return undefined;
-	const continuation = await findSessionContinuation(best.session.path, storage);
-	return {
-		session: continuation?.session ?? best.session,
-		continuation,
-		matchedTitle: best.session.title?.trim() ?? query,
-	};
+	const continuation = await findSessionContinuation(best.path, storage);
+	return { session: continuation?.session ?? best, continuation, matchedTitle: best.title?.trim() ?? query };
 }

@@ -1,5 +1,6 @@
 import * as path from "node:path";
 import type { SessionIndexFilter, SessionStorageBackend, SessionStorageIndexEntry } from "./indexed-session-storage";
+import type { SessionUserLine } from "./session-storage";
 import type { SessionTitleUpdate } from "./session-title-slot";
 
 /**
@@ -151,6 +152,12 @@ export class SessionPathAliasBackend implements SessionStorageBackend {
 		const prefixes = new Map<string, string>();
 		for (const [key, prefix] of stored) prefixes.set(this.#alias.localPath(key), prefix);
 		return prefixes;
+	}
+
+	async userLines(callerPaths: readonly string[], likePattern: string): Promise<SessionUserLine[]> {
+		const keys = callerPaths.map(callerPath => this.#alias.storageKey(callerPath));
+		const lines = (await this.#backend.userLines?.(keys, likePattern)) ?? [];
+		return lines.map(({ path, line }) => ({ path: this.#alias.localPath(path), line }));
 	}
 
 	writeFull(

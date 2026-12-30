@@ -405,7 +405,7 @@ function skillInvocation(entry: {
 }
 
 /** {@link skillInvocation} of one transcript line. */
-function skillInvocationLine(line: string): string | undefined {
+export function skillInvocationLine(line: string): string | undefined {
 	if (!line.includes('"skill-prompt"')) return undefined;
 	try {
 		return skillInvocation(JSON.parse(line));
@@ -886,25 +886,31 @@ export function isForeignSession(session: SessionInfo): boolean {
 	return session.origin !== undefined;
 }
 
+/** A session as the storage's title index alone knows it. */
+export interface IndexedTitle {
+	path: string;
+	title: string;
+	modified: Date;
+}
+
 /**
- * The sessions whose indexed title passes `fits`, scanned without reading any other session. `undefined` when
+ * Every titled session of `sessionDir` (else every project) from the index, reading no session. `undefined` when
  * the storage keeps no title index, so the caller lists the whole store instead.
  */
-export async function listSessionsByIndexedTitle(
-	fits: (title: string) => boolean,
+export async function listIndexedTitles(
 	sessionDir: string | undefined,
 	storage: SessionStorage,
-): Promise<SessionInfo[] | undefined> {
+): Promise<IndexedTitle[] | undefined> {
 	const titleOf = storage.getSessionTitleSync?.bind(storage);
 	if (!titleOf) return undefined;
 	try {
 		await storage.ensureIndexed?.(sessionDir ? { dir: sessionDir } : "all");
-		const files = storage.listFilesSync(sessionDir ?? getSessionsDir(), sessionDir ? "*.jsonl" : "*/*.jsonl");
-		const titled = files.filter(file => {
+		const titled: IndexedTitle[] = [];
+		for (const file of storage.listFilesSync(sessionDir ?? getSessionsDir(), sessionDir ? "*.jsonl" : "*/*.jsonl")) {
 			const title = titleOf(file);
-			return title !== undefined && fits(title);
-		});
-		return (await collectSessionsFromFiles(titled, storage, true)).filter(session => !isForeignSession(session));
+			if (title !== undefined) titled.push({ path: file, title, modified: storage.statSync(file).mtime });
+		}
+		return titled;
 	} catch {
 		return [];
 	}

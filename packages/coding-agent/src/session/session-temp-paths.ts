@@ -2,7 +2,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { getSessionsDir, isEnoent } from "@oh-my-pi/pi-utils";
 import type { SessionIndexFilter, SessionStorageBackend, SessionStorageIndexEntry } from "./indexed-session-storage";
-import { SessionWriteConflictError } from "./session-storage";
+import { type SessionUserLine, SessionWriteConflictError } from "./session-storage";
 import { enoent } from "./session-storage-errors";
 import { overlayTitleSlotContent, parseTitleSlotFromContent, type SessionTitleUpdate } from "./session-title-slot";
 
@@ -134,6 +134,15 @@ export class TempSessionPathBackend implements SessionStorageBackend {
 			}
 		}
 		return prefixes;
+	}
+
+	async userLines(files: readonly string[], likePattern: string): Promise<SessionUserLine[]> {
+		const remote = files.filter(file => !isTempPath(file));
+		const lines = (await this.#remote.userLines?.(remote, likePattern)) ?? [];
+		for (const file of files.filter(isTempPath)) {
+			for (const line of (await this.readFull(file))?.split("\n") ?? []) lines.push({ path: file, line });
+		}
+		return lines;
 	}
 
 	async writeFull(

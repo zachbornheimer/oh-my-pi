@@ -132,14 +132,19 @@ import {
 	resolveResumableSession,
 	type SessionContinuation,
 	SessionIdError,
+	sessionDisplayName,
+	type ResumeTarget,
 	type SessionInfo,
 } from "./session/session-listing";
 import { IndexedSessionStorage } from "./session/indexed-session-storage";
+import { formatSessionDetails, readSessionDetails } from "./session/session-details";
 import { ForkSourceNotFoundError, SessionManager, SessionMoveRefusedError } from "./session/session-manager";
 import { sessionDirForCwd } from "./session/session-paths";
 import type { SessionStorage } from "./session/session-storage";
 import { resolveSessionStorage } from "./session/session-storage-env";
+import { resolveResumeTargetByPrompt } from "./session/session-prompt-match";
 import { resolveResumeTargetByTitle } from "./session/session-title-match";
+import { SessionDetailsBoard } from "./session/session-details-board";
 import { forkIfMovedAway } from "./session/session-transfer";
 import { shouldShowStartupSplash } from "./startup-splash";
 import { startParentWatchdog } from "./subprocess/parent-watchdog";
@@ -281,6 +286,65 @@ function exitWithError(message: string, code = 1): never {
 	process.exit(code);
 }
 
+/**
+ * `--resume <session> --details`: prints what the saved session records (name, directory, goal, end state,
+ * last exchange) and quits without opening it, so nothing is locked, moved, forked or written.
+ */
+async function printSessionDetailsAndExit(parsedArgs: Args, cwd: string): Promise<never> {
+	const key = parsedArgs.resume;
+	if (typeof key !== "string") {
+		throw new CliUsageError("--details needs a session: `omp --resume <id|title|prompt|path> --details`.");
+	}
+	if (parsedArgs.continue || parsedArgs.fork || parsedArgs.restore || parsedArgs.noSession) {
+		throw new CliUsageError(
+			"--details only reads the one session --resume names (no continue, fork, restore, or --no-session).",
+		);
+	}
+	// The tree below reports progress; the watchdog's lines would cut into it.
+	stopStartupWatchdog();
+	const board = new SessionDetailsBoard(process.stdout, key);
+	const storage = await resolveSessionStorage();
+	let file: string | undefined;
+	if (isSessionPathKey(key) && (await sessionPathExists(storage, key))) {
+		file = (await findSessionContinuation(key, storage))?.session.path ?? key;
+	} else {
+		const target = await findResumeTarget(storage, key, cwd, parsedArgs.sessionDir, step => board.status(step));
+		file = target?.session.path;
+		if (target) {
+			const { id, cwd: directory, created, modified } = target.session;
+			board.fill({
+				Name: sessionDisplayName(target.session),
+				Id: id,
+				Directory: directory,
+				Created: created.toISOString(),
+				Modified: modified.toISOString(),
+			});
+		}
+	}
+	board.status("reading the session");
+	const info = file ? await readSessionInfo(file, storage) : undefined;
+	if (!info) {
+		board.close();
+		process.stderr.write(`${chalk.red(`Error: Session "${key}" not found.`)}\n`);
+		process.exit(1);
+	}
+	board.fill({
+		Name: sessionDisplayName(info),
+		Id: info.id,
+		Directory: info.cwd,
+		Created: info.created.toISOString(),
+		Modified: info.modified.toISOString(),
+		Model: info.model,
+		"End state": info.status,
+		First: info.firstMessage,
+		"Last asked": info.lastPrompt,
+		"Last reply": info.lastReply,
+	});
+	const details = await readSessionDetails(info, storage);
+	board.close();
+	process.stdout.write(formatSessionDetails(details));
+	process.exit(0);
+}
 /** Writes `text` dimmed and quits: startup armed long-lived handles that would keep the process alive. */
 function exitWithNotice(parsedArgs: Pick<Args, "mode">, text: string): never {
 	writeStartupNotice(parsedArgs, `${chalk.dim(text)}\n`);
@@ -1035,6 +1099,45 @@ async function findAfterIndexRefresh<T>(
 	return refound;
 }
 
+const FULL_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The session a `--resume` key that is not a path names: an id (or file name) prefix, else the best-fitting title,
+ * else the newest session where a prompt starts with or contains the text.
+ */
+async function findResumeTarget(
+	storage: SessionStorage,
+	key: string,
+	cwd: string,
+	sessionDir: string | undefined,
+	onStep?: (step: string) => void,
+	searchPrompts = true,
+): Promise<(ResumeTarget & { matchedTitle?: string }) | undefined> {
+	const byId = () => findAfterIndexRefresh(storage, key, () => resolveResumeTarget(key, cwd, sessionDir));
+	// A key with a space or punctuation cannot prefix an id. A plain word can, but looking one up as an id reads
+	// every session's header, so only keys that look like ids are tried that way first.
+	const mayBeId = /^[\w-]+$/.test(key);
+	const likelyId = mayBeId && (/\d/.test(key) || /^[a-f-]+$/i.test(key));
+	if (likelyId) {
+		onStep?.("matching ids");
+		const found = await byId();
+		if (found) return found;
+	}
+	onStep?.("matching titles");
+	const titled = await findAfterIndexRefresh(storage, key, () => resolveResumeTargetByTitle(key, cwd, sessionDir));
+	if (titled) return titled;
+	// A miss on a full id or a session file is a miss: opening whatever mentions it would resume the wrong work.
+	const namesOneSession = FULL_SESSION_ID.test(key) || key.endsWith(".jsonl");
+	let prompted: (ResumeTarget & { matchedTitle?: string }) | undefined;
+	if (searchPrompts && !namesOneSession) {
+		onStep?.("searching your prompts");
+		prompted = await resolveResumeTargetByPrompt(key, cwd, sessionDir, (searched, total) =>
+			onStep?.(`searching your prompts (${searched} of ${total} sessions)`),
+		);
+	}
+	return prompted || likelyId || !mayBeId ? prompted : byId();
+}
+
 /** Whether `key` names a stored session; a stale shared-store index is re-read once before a miss is believed. */
 async function sessionPathExists(storage: SessionStorage, key: string): Promise<boolean> {
 	return (
@@ -1426,19 +1529,19 @@ export async function createSessionManager(
 			// A copy whose conversation moved to another machine continues as a fork.
 			return await forkIfMovedAway(manager, sessionDir);
 		}
-		// An id (or file name) prefix first; otherwise the best-fitting title. A key with a space or punctuation
-		// cannot prefix an id, so a title is never first looked up, and re-indexed, as one.
-		const mayBeId = /^[\w-]+$/.test(sessionArg);
-		const target =
-			(mayBeId
-				? await findAfterIndexRefresh(storage, sessionArg, () => resolveResumeTarget(sessionArg, cwd, sessionDir))
-				: undefined) ??
-			(await findAfterIndexRefresh(storage, sessionArg, () =>
-				resolveResumeTargetByTitle(sessionArg, cwd, sessionDir),
-			).then(titled => {
-				if (titled) options.onTitleMatch?.(titled.matchedTitle);
-				return titled;
-			}));
+		// A prompt search can read the whole store; say what is being waited on.
+		const progress = process.stderr.isTTY
+			? (step: string) => process.stderr.write(`\r\x1b[KResume: ${step}`)
+			: undefined;
+		// The watchdog's lines would cut into the progress line.
+		if (progress) pauseStartupWatchdog();
+		// `--restore` goes on with interrupted work unprompted, so it never picks a session by its prompts.
+		const target = await findResumeTarget(storage, sessionArg, cwd, sessionDir, progress, !parsed.restore);
+		if (progress) {
+			process.stderr.write("\r\x1b[K");
+			resumeStartupWatchdog();
+		}
+		if (target?.matchedTitle) options.onTitleMatch?.(target.matchedTitle);
 		if (!target) {
 			if (options.fallbackToPicker) {
 				parsed.resume = true;
@@ -1915,6 +2018,7 @@ export async function runRootCommand(
 		}
 
 		let cwd = getProjectDir();
+		if (parsedArgs.details) await printSessionDetailsAndExit(parsedArgs, cwd);
 		// Classified before opening storage so database connections pick the right busy timeout.
 		const isProtocolMode = isRpcMode(mode) || mode === "acp";
 		// Protocol modes own stdin; reading it as a prompt would consume JSON-RPC frames.
