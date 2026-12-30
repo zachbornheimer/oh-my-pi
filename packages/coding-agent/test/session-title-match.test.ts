@@ -41,7 +41,7 @@ describe("rankSessionsByTitle", () => {
 			info("OPTIM: Resume picker", "/other", 2, "prefix"),
 			info("optim:   re", "/other", 1, "exact"),
 		];
-		expect(ranked("OPTIM: Re", sessions)).toEqual(["exact", "prefix", "substring", "substring-long"]);
+		expect(ranked("OPTIM: Re", sessions)).toEqual(["exact", "prefix", "substring-long", "substring"]);
 	});
 
 	it("matches a title that holds every word of the query out of order", () => {
@@ -64,13 +64,15 @@ describe("rankSessionsByTitle", () => {
 		expect(ranked("OPTIM: Re", sessions)).toEqual(["prefix-elsewhere", "substring-here"]);
 	});
 
-	it("breaks remaining ties by coverage, then recency", () => {
+	it("breaks remaining ties by recency, then coverage", () => {
 		const sessions = [
 			info("OPTIM: Resume with a very long tail of words", "/other", 9, "long"),
 			info("OPTIM: Resume", "/other", 1, "short"),
 			info("OPTIM: Restart", "/other", 5, "restart"),
 		];
-		expect(ranked("OPTIM: Re", sessions)).toEqual(["short", "restart", "long"]);
+expect(ranked("OPTIM: Re", sessions)).toEqual(["long", "restart", "short"]);
+		const together = [info("OPTIM: Restart", "/other", 5, "restart"), info("OPTIM: Resume", "/other", 5, "short")];
+		expect(ranked("OPTIM: Re", together)).toEqual(["short", "restart"]);
 	});
 
 	it("never matches untitled sessions or an empty query", () => {

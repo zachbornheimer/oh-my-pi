@@ -87,6 +87,7 @@ manager.appendMessage(assistantReply());
 		mkdirSync(root, { recursive: true });
 		const client = new SQL(`sqlite://${dbFile}`);
 		const storage = await SqlSessionStorage.create({ client });
+await seed(storage, "MISE: Fix", ["An older job with a shorter title"]);
 		warned = await seed(storage, "\u{F03D4} MISE: Autoinstall missing versions", [
 			'Sometimes i get something like mise WARN missing "program@version" on cd',
 			"Now make the watchdog clean its stale lock too",
@@ -100,7 +101,7 @@ manager.appendMessage(assistantReply());
 		declared.restore();
 	});
 
-	it("resumes by title, ignoring the icon the title starts with", async () => {
+	it("resumes the newest of equally good titles, ignoring the icon a title starts with", async () => {
 		expect(await resumed("MISE")).toBe(warned);
 		expect(await resumed("TERN: Inv")).toBe(other);
 	});

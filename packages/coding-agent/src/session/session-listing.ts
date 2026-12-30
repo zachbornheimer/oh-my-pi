@@ -886,36 +886,31 @@ export function isForeignSession(session: SessionInfo): boolean {
 	return session.origin !== undefined;
 }
 
+/** A session as the storage's title index alone knows it. */
+export interface IndexedTitle {
+	path: string;
+	title: string;
+	modified: Date;
+}
+
 /**
- * The sessions whose indexed title `rank`s best, scanned without reading any other session. `undefined` when
+ * Every titled session of `sessionDir` (else every project) from the index, reading no session. `undefined` when
  * the storage keeps no title index, so the caller lists the whole store instead.
  */
-export async function listSessionsByIndexedTitle(
-	rank: (title: string) => number | undefined,
+export async function listIndexedTitles(
 	sessionDir: string | undefined,
 	storage: SessionStorage,
-): Promise<SessionInfo[] | undefined> {
+): Promise<IndexedTitle[] | undefined> {
 	const titleOf = storage.getSessionTitleSync?.bind(storage);
 	if (!titleOf) return undefined;
 	try {
 		await storage.ensureIndexed?.(sessionDir ? { dir: sessionDir } : "all");
-		const files = storage.listFilesSync(sessionDir ?? getSessionsDir(), sessionDir ? "*.jsonl" : "*/*.jsonl");
-const ranked = new Map<number, string[]>();
-		for (const file of files) {
+		const titled: IndexedTitle[] = [];
+		for (const file of storage.listFilesSync(sessionDir ?? getSessionsDir(), sessionDir ? "*.jsonl" : "*/*.jsonl")) {
 			const title = titleOf(file);
-			const score = title === undefined ? undefined : rank(title);
-			if (score === undefined) continue;
-			const group = ranked.get(score);
-			if (group) group.push(file);
-			else ranked.set(score, [file]);
+			if (title !== undefined) titled.push({ path: file, title, modified: storage.statSync(file).mtime });
 		}
-		// Each scan is a round trip on a shared store, so weaker matches are read only when no better one opens.
-		for (const [, group] of [...ranked].sort(([a], [b]) => b - a)) {
-			const sessions = await collectSessionsFromFiles(group, storage, true);
-			const own = sessions.filter(session => !isForeignSession(session));
-			if (own.length) return own;
-		}
-		return [];
+		return titled;
 	} catch {
 		return [];
 	}

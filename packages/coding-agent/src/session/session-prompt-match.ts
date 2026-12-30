@@ -4,8 +4,9 @@ import { computeDefaultSessionDirAsync } from "./session-paths";
 import type { SessionStorage, SessionUserLine } from "./session-storage";
 import { resolveSessionStorage } from "./session-storage-env";
 
-/** Sessions asked about in one query, and queries in flight at once. */
-const BATCH = 100;
+/** Sessions asked about in one query (small at first: the newest usually hold the hit), and queries in flight. */
+const FIRST_BATCH = 15;
+const MAX_BATCH = 120;
 const WAVE = 4;
 
 enum PromptMatchKind {
@@ -91,11 +92,11 @@ async function searchFiles(
 		}
 	}
 	const newest = [...mtimes.keys()].sort((a, b) => mtimes.get(b)! - mtimes.get(a)!);
-	for (let start = 0; start < newest.length; start += BATCH * WAVE) {
+	for (let start = 0, size = FIRST_BATCH; start < newest.length; size = Math.min(size * 2, MAX_BATCH)) {
 		onProgress?.(start, newest.length);
 		const batches: string[][] = [];
-		for (let at = start; at < Math.min(start + BATCH * WAVE, newest.length); at += BATCH) {
-			batches.push(newest.slice(at, at + BATCH));
+for (let i = 0; i < WAVE && start < newest.length; i++, start += size) {
+			batches.push(newest.slice(start, start + size));
 		}
 		const kinds = new Map<string, PromptMatchKind>();
 		for (const lines of await Promise.all(batches.map(batch => userLines(batch, pattern, storage)))) {
