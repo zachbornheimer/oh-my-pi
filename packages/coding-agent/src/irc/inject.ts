@@ -10,7 +10,7 @@ import { daemonClient } from "../daemon/client";
 import { GLOBAL_SCOPE } from "../daemon/protocol";
 import { MAIN_AGENT_ID } from "../registry/agent-registry";
 import { probeSessionLeases } from "../session/lease-client";
-import { listSessions, resolveResumableSession } from "../session/session-listing";
+import { listSessions, resolveResumableSession, sessionIdFromSessionPath } from "../session/session-listing";
 import { FileSessionStorage } from "../session/session-storage";
 import {
 	AGENT_MESH_KIND,
@@ -56,7 +56,11 @@ async function sessionFamily(selector: string, sessionDir: string | undefined): 
 	}
 	const stored = await listSessions(path.dirname(target), new FileSessionStorage());
 	const picked = stored.find(session => session.path === target);
-	if (!picked) return new Set();
+	if (!picked) {
+		// A path from another machine, or one only the session store holds: its file name still names the session.
+		const id = sessionIdFromSessionPath(target);
+		return new Set(id ? [id] : []);
+	}
 	const byId = new Map(stored.map(session => [session.id, session]));
 	const family = new Set([picked.id]);
 	for (let at = picked.continuationOf; at && !family.has(at); at = byId.get(at)?.continuationOf) family.add(at);

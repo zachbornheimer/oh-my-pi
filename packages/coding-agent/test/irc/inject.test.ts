@@ -179,6 +179,18 @@ describe("--inject", () => {
 		await waitFor(() => original.lines.find(line => line.user), "injected prompt");
 	});
 
+	test("reaches the process when the named transcript is not on this disk", async () => {
+		const original = await start();
+		await joined(1);
+		const before = await transcripts();
+
+		const result = await inject(path.join(harness.dir, "elsewhere", path.basename(original.file)), "by remote path");
+
+		expect(result).toMatchObject({ code: 0, err: "" });
+		await waitFor(() => original.lines.find(line => line.user), "injected prompt");
+		expect(await transcripts()).toEqual(before);
+	});
+
 	test("reports a prompt the session could not run as not delivered", async () => {
 		const original = await start(undefined, { MESH_SESSION_NO_KEY: "1" });
 		await joined(1);
