@@ -1013,14 +1013,14 @@ export interface ExtensionLiveSession {
 }
 
 export interface ExtensionContext {
-	/** Effective session mode (ACP reports `always-ask` for the implicit `yolo` default), not a decision for a particular call; `undefined` without a session. */
-	getApprovalMode(): ApprovalMode | undefined;
 	/**
 	 * Register checks and start or attach to a native background task; never waits for the worker.
 	 * `{ refresh: false }` only reads the task already recorded under `spec.name`, settling its state from the
 	 * job (a failed worker surfaces as `status: "blocked"` with its `blocker`) and never starts a new one.
 	 */
 	task(spec: NativeTaskSpec, options?: NativeTaskOptions): Promise<NativeTaskResult>;
+	/** Effective session mode (ACP reports `always-ask` for the implicit `yolo` default), not a decision for a particular call; `undefined` without a session. */
+	getApprovalMode(): ApprovalMode | undefined;
 	/** UI methods for user interaction */
 	ui: ExtensionUIContext;
 	/** Current run mode. Use `"tui"` to guard terminal-only UI such as custom components. */
@@ -1123,11 +1123,17 @@ export interface ExtensionContext {
 	 */
 	agent: ExtensionAgentIdentity;
 	/**
-	 * Whether the current project/workspace is trusted. OMP performs no
-	 * project-trust gating — project-level settings and extensions load
-	 * unconditionally — so this always returns `true`. Exposed for
-	 * compatibility with extensions authored against upstream Pi, whose
-	 * `SettingsManager` accepts a `projectTrusted` flag.
+	 * Whether project-local inputs for the current working directory (extensions, settings,
+	 * skills, resources) are trusted. Upstream `@earendil-works/pi-coding-agent` (>=0.79) asks the
+	 * user once per directory before loading project-local inputs and exposes the saved decision
+	 * here; extensions written against that API (e.g. Plannotator) feature-detect this method to
+	 * decide whether project-local config is safe to load, and warn when it is absent.
+	 *
+	 * OMP has no equivalent per-directory trust gate: `.omp/extensions`, `.omp/config.yml`, and
+	 * other project-local inputs are already discovered and loaded unconditionally (see
+	 * `docs/extension-loading.md`). This method exists for compatibility with that upstream surface
+	 * and always returns `true`, truthfully reflecting that OMP already trusts project-local inputs
+	 * by default -- it does not narrow or widen OMP's own security model.
 	 */
 	isProjectTrusted(): boolean;
 	/** Get the current effective system prompt. */
@@ -1240,21 +1246,8 @@ export interface ExtensionContext {
 		options?: { signal?: AbortSignal; onUpdate?: AgentToolUpdateCallback<TDetails> },
 	): Promise<AgentToolResult<TDetails>>;
 
-	/**
-	 * Whether project-local inputs for the current working directory (extensions, settings,
-	 * skills, resources) are trusted. Upstream `@earendil-works/pi-coding-agent` (>=0.79) asks the
-	 * user once per directory before loading project-local inputs and exposes the saved decision
-	 * here; extensions written against that API (e.g. Plannotator) feature-detect this method to
-	 * decide whether project-local config is safe to load, and warn when it is absent.
-	 *
-	 * OMP has no equivalent per-directory trust gate: `.omp/extensions`, `.omp/config.yml`, and
-	 * other project-local inputs are already discovered and loaded unconditionally (see
-	 * `docs/extension-loading.md`). This method exists for compatibility with that upstream surface
-	 * and always returns `true`, truthfully reflecting that OMP already trusts project-local inputs
-	 * by default -- it does not narrow or widen OMP's own security model.
-	 */
-	isProjectTrusted(): boolean;
 }
+
 
 /**
  * Extended context for command handlers.
@@ -1264,17 +1257,11 @@ export interface ExtensionContext {
 // `switchSession` and `reload`, which hooks must not call to avoid
 // deadlocking the agent loop.
 export interface ExtensionCommandContext extends ExtensionContext, SessionControlContext {
-	/** Get current context usage for the active model. */
-	getContextUsage(): ContextUsage | undefined;
-
 	/** Switch to a different session file. */
 	switchSession(sessionPath: string): Promise<{ cancelled: boolean }>;
 
 	/** Reload the current session/runtime state. */
 	reload(): Promise<void>;
-
-	/** Compact the session context (interactive mode shows UI). */
-	compact(instructionsOrOptions?: string | CompactOptions): Promise<void>;
 }
 
 // ============================================================================
