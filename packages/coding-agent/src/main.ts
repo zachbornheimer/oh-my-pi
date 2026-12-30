@@ -1515,7 +1515,12 @@ export async function createSessionManager(
 			// A copy whose conversation moved to another machine continues as a fork.
 			return await forkIfMovedAway(manager, sessionDir);
 		}
-		const target = await findResumeTarget(storage, sessionArg, cwd, sessionDir);
+// A prompt search can read the whole store; say what is being waited on.
+		const progress = process.stderr.isTTY
+			? (step: string) => process.stderr.write(`\r\x1b[KResume: ${step}`)
+			: undefined;
+		const target = await findResumeTarget(storage, sessionArg, cwd, sessionDir, progress);
+		if (progress) process.stderr.write("\r\x1b[K");
 		if (target?.matchedTitle) options.onTitleMatch?.(target.matchedTitle);
 		if (!target) {
 			if (options.fallbackToPicker) {
