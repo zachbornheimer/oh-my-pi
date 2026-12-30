@@ -59,7 +59,6 @@ import { parseSlashCommand, parseSubcommand } from "../../slash-commands/helpers
 import { isTinyLocalModelKey } from "../../tiny/models";
 import { tinyTitleClient } from "../../tiny/title-client";
 import { resolveReadPath } from "../../tools/path-utils";
-import { shortenPath, TRUNCATE_LENGTHS, truncateToWidth } from "@oh-my-pi/pi-tui/render/render-utils";
 import { vocalizer } from "../../tts/vocalizer";
 import {
 	copyToClipboard,
@@ -155,6 +154,9 @@ interface PasteTarget {
 }
 
 /** Where a pasted image lands: the main editor's attachments, or a prompt that opted into images. */
+/** A URL scheme other than `file:`. Windows drive letters (`C:\`) lack the `//` and never match. */
+const NON_FILE_URL_SCHEME_REGEX = /^(?!file:)[a-z][a-z0-9+.-]+:\/\//i;
+
 interface ImagePasteSink {
 	attach(image: ImageContent, unsupportedMessage: string, sourcePath?: string): Promise<boolean>;
 	pasteText(text: string): void;
@@ -2767,6 +2769,12 @@ export class InputController {
 	}
 
 	async #pasteImagePath(path: string, sink: ImagePasteSink): Promise<void> {
+		// `screenshot://` and other non-file schemes are resolved by the `read` tool, never by this
+		// machine's filesystem; keep them as text without probing disk or the clipboard.
+		if (NON_FILE_URL_SCHEME_REGEX.test(path)) {
+			sink.pasteText(path);
+			return;
+		}
 		try {
 			if (isVideoPath(path)) {
 				if (sink.attachVideo) {
@@ -2807,27 +2815,10 @@ export class InputController {
 				// path on the *local* filesystem. The bytes may still be on the
 				// clipboard (Win+Shift+S), so try those before giving up.
 				if (await this.#tryPasteClipboardImage(sink)) return;
-				// Over SSH the clipboard lives on the remote host, so the path is
-				// genuinely unreachable; pasting it as text would look like the
-				// image was attached when nothing was sent. Surface an SSH-aware
-				// diagnostic instead. The pasted path is untrusted terminal input —
-				// strip control/ANSI/newlines, collapse home to `~`, and bound the
-				// displayed length before splicing it into the status string.
-				const env = process.env;
-				const overSsh = Boolean(env.SSH_CONNECTION || env.SSH_TTY || env.SSH_CLIENT);
-				const displayPath = truncateToWidth(
-					shortenPath(
-						sanitizeText(path)
-							.replace(/[\r\n\t]+/g, " ")
-							.trim(),
-					),
-					TRUNCATE_LENGTHS.CONTENT,
-				);
-				this.ctx.showStatus(
-					overSsh
-						? `Image not found at ${displayPath}. Over SSH this path is local to your terminal — paste the image directly (clipboard image-paste shortcut) to send its bytes.`
-						: `Image not found at ${displayPath}`,
-				);
+				// No local file and no clipboard bitmap: the path names a file on another
+				// machine (over SSH, the terminal's host). Keep it as text; the `read`
+				// tool resolves such paths, so there is nothing to report.
+				sink.pasteText(path);
 				return;
 			}
 			if (await this.#tryPasteClipboardImage(sink)) return;

@@ -1295,7 +1295,7 @@ describe("InputController image paste into an image-accepting prompt", () => {
 		expect(context.editor.getText()).toBe("");
 	});
 
-	it("recovers the clipboard bitmap for a vanished path and reports a missing one like the main editor (#2375)", async () => {
+	it("recovers the clipboard bitmap for a vanished path and keeps a missing one as text (#2375)", async () => {
 		const context = await createPromptContext();
 		const delivered: (string | undefined)[] = [];
 		const attached: ImageContent[] = [];
@@ -1323,14 +1323,15 @@ describe("InputController image paste into an image-accepting prompt", () => {
 		// Windows 11 Win+Shift+S: the pasted TempState path is already gone; the bitmap is on the clipboard.
 		await controller.handleImagePathPaste(tempDir.join("TempState", "gone.png"));
 		clipboardImage = null;
-		await controller.handleImagePathPaste(tempDir.join("missing.png"));
+		const missingPath = tempDir.join("missing.png");
+		await controller.handleImagePathPaste(missingPath);
 
-		expect(delivered).toEqual(["[Image #1]"]);
+		expect(delivered).toEqual(["[Image #1]", missingPath]);
 		expect(attached.map(image => imageAttachmentSource(image)?.path)).toEqual([
 			expect.stringMatching(/^local:\/\/pasted-image-[0-9a-f]+\.png$/),
 		]);
-		// The status shortens and truncates the path; the missing path is never pasted as text.
-		expect(context.ctx.showStatus).toHaveBeenCalledWith(expect.stringMatching(/^Image not found at /));
+		// A path missing on this machine may live on the terminal's host; the `read` tool resolves it.
+		expect(context.ctx.showStatus).not.toHaveBeenCalled();
 		expect(context.editor.pendingImages).toHaveLength(0);
 	});
 
