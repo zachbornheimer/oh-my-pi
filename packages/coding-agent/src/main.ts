@@ -310,8 +310,14 @@ async function printSessionDetailsAndExit(parsedArgs: Args, cwd: string): Promis
 		const target = await findResumeTarget(storage, key, cwd, parsedArgs.sessionDir, step => board.status(step));
 		file = target?.session.path;
 		if (target) {
-			const { id, cwd: directory, modified } = target.session;
-			board.fill({ Id: id, Directory: directory, Modified: modified.toISOString() });
+			const { id, cwd: directory, created, modified } = target.session;
+board.fill({
+				Name: sessionDisplayName(target.session),
+				Id: id,
+				Directory: directory,
+				Created: created.toISOString(),
+				Modified: modified.toISOString(),
+			});
 		}
 	}
 	board.status("reading the session");
