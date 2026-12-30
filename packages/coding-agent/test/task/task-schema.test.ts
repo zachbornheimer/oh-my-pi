@@ -102,6 +102,12 @@ describe("task schema (single-spawn)", () => {
 		}
 	});
 });
+it.each([false, true])("retains explicit local cwd per spawn (batch=%s)", batchEnabled => {
+	const schema = getTaskSchema({ batchEnabled, isolationEnabled: false });
+	const item = { task: "Repair owner", solutionSpace: "one repository", cwd: "/tmp/owner" };
+	const parsed = schema(batchEnabled ? { context: "shared", tasks: [item] } : item);
+	expect(parsed).toMatchObject(batchEnabled ? { tasks: [item] } : item);
+});
 
 describe("task schema per-call model field", () => {
 	it("advertises model only as one string when per-call model is enabled", () => {

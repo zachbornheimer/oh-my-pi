@@ -150,6 +150,7 @@ import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import type { ExtensionTheme } from "../../extensibility/extensions/render-types";
 import { extensionTheme } from "../../ui/extensions/render-output";
+import { recordHostLoad } from "../../session/host-events";
 
 const INVALID_TEXT_CURSOR_ERROR = "cursor must be an integer UTF-16 offset within text";
 
@@ -2306,9 +2307,21 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 		process.exit(0);
 	};
 
+<<<<<<< HEAD
 	// `--no-ui` hosts show no dialogs, so they cannot approve a plan (see `setPlanMode` below).
 	const hostFeatures: Record<SlashCommandHostFeature, boolean> = { plan: !options.headless, loop: true, goal: true };
 	const getAvailableCommands = async () => buildAvailableSlashCommands(session, hostFeatures);
+=======
+	const getAvailableCommands = async () => buildAvailableSlashCommands(session);
+	const reloadPluginState = async () => {
+		const cwd = session.sessionManager.getCwd();
+		const projectPath = await resolveActiveProjectRegistryPath(cwd);
+		clearPluginRootsAndCaches(projectPath ? [projectPath] : undefined);
+		await session.refreshSkillsAndCommands();
+		recordHostLoad(session.sessionManager, "skills", "reload-plugins");
+		await emitAvailableCommandsUpdate();
+	};
+>>>>>>> 3ff488b2436b228cc2dd78d083a25efde17a25c8
 	const emitAvailableCommandsUpdate = async () => {
 		output({ type: "available_commands_update", commands: await getAvailableCommands() });
 	};

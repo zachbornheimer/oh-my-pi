@@ -36,6 +36,15 @@ function warpEventSessionIds(writes: readonly unknown[][]): unknown[] {
 }
 
 describe("prepared extension rebinding", () => {
+	/** True when emitting on `bus` reaches listeners on `sessionBus` (identity or scoped delegation). */
+	function busReaches(bus: EventBus | undefined, sessionBus: EventBus): boolean {
+		if (bus === sessionBus) return true;
+		const seen: unknown[] = [];
+		const unsubscribe = sessionBus.on("probe-channel", event => seen.push(event));
+		bus?.emit("probe-channel", "probe");
+		unsubscribe();
+		return seen.includes("probe");
+	}
 	it("binds a fresh session extension without evaluating the module again", async () => {
 		await using dir = await TempDir.create("omp-prepared-extension-");
 		const directory = dir.path();
@@ -68,11 +77,17 @@ describe("prepared extension rebinding", () => {
 			const bindings = Reflect.get(globalThis, bindingsKey) as ExtensionAPI[];
 			expect(bindings).toHaveLength(2);
 			expect(bindings[0]).not.toBe(bindings[1]);
+<<<<<<< HEAD
 			const received: unknown[] = [];
 			bindings[0]!.events.on("probe", data => void received.push(data));
 			parentEventBus.emit("probe", "parent");
 			childEventBus.emit("probe", "child");
 			expect(received).toEqual(["parent"]);
+=======
+			// The binding's bus is a scoped view delegating to the session's own bus.
+			expect(busReaches(bindings[0]?.events, parentEventBus)).toBe(true);
+			expect(busReaches(bindings[1]?.events, childEventBus)).toBe(true);
+>>>>>>> 3ff488b2436b228cc2dd78d083a25efde17a25c8
 			// Print cwd via Bun, not `pwd`: on Windows Git-for-Windows' pwd.exe reports MSYS paths (`/tmp/...`).
 			const printCwd = ["-e", "process.stdout.write(process.cwd())"];
 			const [parentPwd, childPwd] = await Promise.all([
@@ -141,11 +156,17 @@ describe("prepared extension rebinding", () => {
 
 				// The SDK factory ran again, against the child's own ExtensionAPI.
 				expect(bindings).toHaveLength(2);
+<<<<<<< HEAD
 				const received: unknown[] = [];
 				bindings[1]!.events.on("probe", data => void received.push(data));
 				parentEventBus.emit("probe", "parent");
 				childEventBus.emit("probe", "child");
 				expect(received).toEqual(["child"]);
+=======
+				// The binding's bus is a scoped view delegating to the session's own bus.
+				expect(busReaches(bindings[0]?.events, parentEventBus)).toBe(true);
+				expect(busReaches(bindings[1]?.events, childEventBus)).toBe(true);
+>>>>>>> 3ff488b2436b228cc2dd78d083a25efde17a25c8
 				// Only the top-level session announced itself to Warp; the child never did.
 				expect(warpEventSessionIds(write.mock.calls)).toEqual([parent.sessionManager.getSessionId()]);
 			} finally {

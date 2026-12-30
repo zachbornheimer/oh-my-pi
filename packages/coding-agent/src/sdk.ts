@@ -573,6 +573,7 @@ import {
 	cfgSnapcompactToolResults,
 	cfgWorkspaceAdditionalDirectories,
 } from "./session/context-settings";
+<<<<<<< HEAD
 import {
 	cfgTaskBatch,
 	cfgTaskCrossInstance,
@@ -582,6 +583,11 @@ import {
 	cfgTaskPromptCacheFanout,
 	ovnfsCommand,
 } from "./task/settings";
+=======
+import { cfgTaskBatch, cfgTaskCrossInstance, cfgTaskDisabledAgents, cfgTaskEager, ovnfsCommand } from "./task/settings";
+import { resolveSessionStorage } from "./session/session-storage-env";
+import { takeStartTrigger } from "./session/host-events";
+>>>>>>> 3ff488b2436b228cc2dd78d083a25efde17a25c8
 
 const NON_DEOBFUSCATED_TOOLS = new Set(["task", "ask", "report_issue"]);
 
@@ -2613,6 +2619,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 
 	const sessionManager =
 		options.sessionManager ??
+<<<<<<< HEAD
 		(await logger.time("sessionManager", async () =>
 			SessionManager.create(cwd, await SessionManager.getDefaultSessionDirAsync(cwd, agentDir)),
 		));
@@ -2622,6 +2629,16 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 	if (path.resolve(agentDir) !== path.resolve(getAgentDir())) {
 		sessionManager.setRecapJournalPath(getHistoryDbPath(agentDir));
 	}
+=======
+		(await logger.time("sessionManager", async () => {
+			const storage = await resolveSessionStorage();
+			return SessionManager.create(
+				cwd,
+				await SessionManager.getDefaultSessionDirAsync(cwd, agentDir, storage),
+				storage,
+			);
+		}));
+>>>>>>> 3ff488b2436b228cc2dd78d083a25efde17a25c8
 	const configuredDirs = options.additionalDirectories
 		? options.additionalDirectories
 		: cfgWorkspaceAdditionalDirectories.get(settings);
@@ -2713,6 +2730,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 	let existingSession = logger.time("loadSessionContext", () => sessionManager.buildSessionContext());
 	await secrets.load(existingBranch, options.inheritedNamedSecrets);
 	const hasExistingSession = existingBranch.length > 0;
+<<<<<<< HEAD
 	// The host session's model preset decides its role models before any of them resolve.
 	const recordedModelPreset = sessionManager.getModelPreset();
 	let sessionModelPreset: SessionModelPreset | undefined;
@@ -2721,6 +2739,14 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		settings.setSessionModelPreset(sessionModelPreset);
 	}
 	const hasThinkingEntry = existingSession.hasSavedThinkingEntry;
+=======
+	if (hasExistingSession) {
+		// A binary hot reload restores the session in the new process; that is a reload, not a resume.
+		if (takeStartTrigger() === "hot-reload") sessionManager.appendHostEvent("omp", "hot-reload");
+		else sessionManager.appendHostEvent("resume", "cli");
+	}
+	const hasThinkingEntry = existingBranch.some(entry => entry.type === "thinking_level_change");
+>>>>>>> 3ff488b2436b228cc2dd78d083a25efde17a25c8
 	const hasServiceTierEntry = existingBranch.some(entry => entry.type === "service_tier_change");
 
 	// Saved model selectors use exact provider lookup, unlike configured model
@@ -3185,6 +3211,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			/** `find` hints frozen with the primary prompt; see `SessionTools.findHintVisible`. */
 			get findHintVisible() {
 				return session?.getFindHintVisible();
+			},
+			get seanceSourceArtifactsDir() {
+				return sessionManager.getSeanceSourceArtifactsDir() ?? undefined;
 			},
 			restrictToolNames,
 			allowRestrictedExtensionTools,
@@ -4659,6 +4688,10 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// from the built-in registry; captured before the ExtensionToolWrapper pass so the natives
 		// stay unwrapped. The extension runner exposes it to re-registered tools via createContext.
 		const nativeToolsByName = new Map<string, Tool>(toolSession.toolCommands?.tools ?? undefined);
+<<<<<<< HEAD
+=======
+
+>>>>>>> 3ff488b2436b228cc2dd78d083a25efde17a25c8
 		const registeredTools = admitsExtensionTools ? extensionRunner.getAllRegisteredTools() : [];
 		const initialRegisteredTools = new WeakSet(registeredTools);
 
@@ -7109,6 +7142,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				if (!initialRegisteredTools.has(registered)) await scheduleToolRegistration(registered);
 			}
 		}
+<<<<<<< HEAD
 		if (agentKind === "main") {
 			// Live skills/commands discovery settings: rediscover skills and file slash
 			// commands, rebuild the prompt, and notify command pickers (TUI/RPC/ACP).
@@ -7136,6 +7170,12 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				].map(extensionPath => resolvePath(extensionPath, cwd)),
 			);
 			const discoverGovernedExtensions = async (
+=======
+		if (!restrictToolNames) {
+			const loadCustomToolGeneration = async (
+				scopeCwd: string,
+				scopeKey: string,
+>>>>>>> 3ff488b2436b228cc2dd78d083a25efde17a25c8
 				roots: EffectiveExtensionRoots,
 				scopeCwd: string,
 			): Promise<Set<string>> => {
@@ -7453,6 +7493,17 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			throw new Error(`Agent "${resolvedAgentId}" was replaced during session initialization.`);
 		}
 		hasRegistered = true;
+
+		// Live skills/commands discovery settings: rediscover skills and file slash
+		// commands on change, while the session runs.
+		if (agentKind === "main") {
+			combine({
+				skills: cfgSkills,
+				commandsClaudeProject: cfgCommandsEnableClaudeProject,
+				commandsOpencodeProject: cfgCommandsEnableOpencodeProject,
+				disabledProviders: cfgDisabledProviders,
+			}).listen(session, () => session.refreshSkillsAndCommands());
+		}
 		// MCP notification bridge cleanup — assigned when the bridge is wired below,
 		// invoked from the dispose wrapper AND registered as a postmortem so both
 		// explicit-dispose (SDK embedders that reuse the process across sessions) and

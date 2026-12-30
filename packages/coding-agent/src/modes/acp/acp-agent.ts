@@ -144,6 +144,7 @@ import {
 import { cfgPlanEnabled } from "../../plan-mode/settings";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import { extensionTheme } from "../../ui/extensions/render-output";
+import { recordHostLoad } from "../../session/host-events";
 
 const ACP_DEFAULT_MODE_ID = "default";
 const ACP_PLAN_MODE_ID = "plan";
@@ -3215,7 +3216,28 @@ export class AcpAgent implements Agent {
 		});
 	}
 
+<<<<<<< HEAD
 	async #emitEndOfTurnUpdates(record: ManagedSessionRecord, promptTurn: PromptTurnState): Promise<void> {
+=======
+	/**
+	 * Reload plugin/registry state for an ACP session. Mirrors the interactive
+	 * `/reload-plugins` flow: invalidates the plugin-roots cache,
+	 * refreshes task agents, resets the capability cache, refreshes the
+	 * session's slash-command state, then re-advertises commands so the client
+	 * sees newly installed/disabled plugins.
+	 */
+	async #reloadPluginState(record: ManagedSessionRecord): Promise<void> {
+		const cwd = record.session.sessionManager.getCwd();
+		const projectPath = await resolveActiveProjectRegistryPath(cwd);
+		clearPluginRootsAndCaches(projectPath ? [projectPath] : undefined);
+		await refreshAgentDiscovery(cwd, record.session.effectiveExtensionRoots);
+		await record.session.refreshSkillsAndCommands();
+		recordHostLoad(record.session.sessionManager, "skills", "reload-plugins");
+		await this.#emitAvailableCommandsUpdate(record);
+	}
+
+	async #emitEndOfTurnUpdates(record: ManagedSessionRecord): Promise<void> {
+>>>>>>> 3ff488b2436b228cc2dd78d083a25efde17a25c8
 		const sessionId = record.protocolSessionId;
 
 		const contextUsage = record.session.getContextUsage();

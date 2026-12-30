@@ -65,6 +65,7 @@ import type {
 	ToolInfo,
 	TranscriptPresenter,
 } from "./types";
+import type { SessionGoalsProvider } from "../../session/host-events";
 import type { AssistantMessageHandlerOptions } from "./types";
 
 installLegacyPiSpecifierShim();
@@ -382,10 +383,17 @@ class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 		if (actions.has(name)) throw new Error(`Duplicate stop action ${name}`);
 		actions.set(name, execute);
 	}
+<<<<<<< HEAD
 
 	getLoadedSourceProvenance(moduleIds: readonly string[]): LoadedSourceProvenance {
 		return buildLoadedSourceProvenance(this.sourceSnapshot, moduleIds);
 	}
+=======
+	getLoadedSourceProvenance(moduleIds: readonly string[]): LoadedSourceProvenance {
+		return buildLoadedSourceProvenance(this.sourceSnapshot, moduleIds);
+	}
+
+>>>>>>> 3ff488b2436b228cc2dd78d083a25efde17a25c8
 	registerTool<TParams extends TSchema = TSchema, TDetails = unknown>(tool: ToolDefinition<TParams, TDetails>): void {
 		const registered = {
 			definition: tool,
@@ -540,6 +548,13 @@ class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 		(this.extension.todoBackends ??= new Map()).set(id, definition);
 	}
 
+	registerSessionGoals(provider: SessionGoalsProvider): void {
+		if (typeof provider !== "function") {
+			throw new TypeError(`registerSessionGoals expects a function, got ${typeof provider}`);
+		}
+		this.extension.sessionGoals = provider;
+	}
+
 	getFlag(name: string): boolean | string | undefined {
 		if (!this.extension.flags.has(name)) return undefined;
 		return this.#runtime.flagValues.get(name);
@@ -677,7 +692,7 @@ async function runExtensionFactory(
 export async function importExtensionModule(extensionPath: string, cwd: string): Promise<PreparedExtension> {
 	const resolvedPath = resolvePath(extensionPath, cwd);
 	try {
-		const loaded = await withHostGuard(() => loadLegacyPiModuleWithSourceSnapshot(resolvedPath));
+		const loaded = await withHostGuard(() => loadLegacyPiModuleWithSourceSnapshot(resolvedPath), resolvedPath);
 		const module = loaded.module as LoadedExtensionModule;
 		const factory = getExtensionFactory(module);
 
@@ -718,9 +733,16 @@ async function bindExtension(
 	// reload, a removal) can drop exactly its listeners.
 	try {
 		const extension = createExtension(extensionPath, imported.resolvedPath);
+<<<<<<< HEAD
 		await withHostGuard(() =>
 			bindFactory(extension, factory, cwd, eventBus, binding, imported.sourceSnapshot),
 		);
+=======
+		extension.disposeEventSubscriptions = () => scopedBus.disposeAll();
+		const api = new ConcreteExtensionAPI(extension, runtime, cwd, scopedBus, imported.sourceSnapshot);
+		await withHostGuard(() => runExtensionFactory(factory, api, runtime), imported.resolvedPath);
+
+>>>>>>> 3ff488b2436b228cc2dd78d083a25efde17a25c8
 		return { extension, error: null };
 	} catch (err) {
 		const message = err instanceof Error ? err.message : String(err);
