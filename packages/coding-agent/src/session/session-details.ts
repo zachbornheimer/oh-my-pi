@@ -109,7 +109,7 @@ export async function readSessionDetails(info: SessionInfo, storage: SessionStor
 
 /** Loads the header-level info for the session file at `sessionPath` and reads its details. */
 export async function readSessionDetailsFromPath(sessionPath: string): Promise<SessionDetails | undefined> {
-const storage = await resolveSessionStorage();
+	const storage = await resolveSessionStorage();
 	const info = await readSessionInfo(sessionPath, storage);
 	return info ? readSessionDetails(info, storage) : undefined;
 }
@@ -135,7 +135,7 @@ const STATUS_MEANING: Record<string, string> = {
 export function formatSessionDetails(details: SessionDetails): string {
 	const lines: string[] = [];
 	const row = (label: string, value: string | undefined) => {
-// Transcript text is printed to a terminal: its escape sequences must not run there.
+		// Transcript text is printed to a terminal: its escape sequences must not run there.
 		if (value) lines.push(`${`${label}:`.padEnd(12)}${sanitizeText(value)}`);
 	};
 	row("Name", details.name);

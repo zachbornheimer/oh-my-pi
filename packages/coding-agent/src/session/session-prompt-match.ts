@@ -29,7 +29,7 @@ function normalize(text: string): string {
  * in order, with anything between, so a prompt's line breaks still fit the spaces typed at the shell.
  */
 function storedLinePattern(query: string): string {
-// A `/skill:` prompt is stored as the skill's name and arguments, without the prefix.
+	// A `/skill:` prompt is stored as the skill's name and arguments, without the prefix.
 	const words = query
 		.trim()
 		.replace(/^\/skill:/i, "")
@@ -52,11 +52,9 @@ function typedText(line: string): string | undefined {
 	const message = entry.message;
 	if (entry.type !== "message" || message?.role !== "user") return undefined;
 	if (message.synthetic || message.attribution === "agent") return undefined;
-const content = message.content;
+	const content = message.content;
 	if (typeof content === "string") return content;
-	return Array.isArray(content)
-		? content.map(part => (part?.type === "text" ? part.text : "")).join(" ")
-		: undefined;
+	return Array.isArray(content) ? content.map(part => (part?.type === "text" ? part.text : "")).join(" ") : undefined;
 }
 
 /** How `line` fits `query`, when it is a prompt the user typed that carries it. */
@@ -109,7 +107,7 @@ async function searchFiles(
 	for (let start = 0, size = FIRST_BATCH; start < newest.length; size = Math.min(size * 2, MAX_BATCH)) {
 		onProgress?.(start, newest.length);
 		const batches: string[][] = [];
-for (let i = 0; i < WAVE && start < newest.length; i++, start += size) {
+		for (let i = 0; i < WAVE && start < newest.length; i++, start += size) {
 			batches.push(newest.slice(start, start + size));
 		}
 		const kinds = new Map<string, PromptMatchKind>();

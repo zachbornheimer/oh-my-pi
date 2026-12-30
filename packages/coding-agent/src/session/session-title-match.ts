@@ -4,9 +4,9 @@ import {
 	findSessionContinuation,
 	listAllSessions,
 	listSessions,
-isForeignSession,
+	isForeignSession,
 	listIndexedTitles,
-readSessionInfo,
+	readSessionInfo,
 	type ResumeTarget,
 	type SessionInfo,
 } from "./session-listing";
@@ -35,7 +35,7 @@ export interface SessionTitleMatch<T extends Titled = SessionInfo> {
 
 function normalizeTitle(value: string | undefined): string {
 	const firstLine = value?.split(/\r?\n/, 1)[0] ?? "";
-// Generated titles lead with an icon glyph; it is decoration, not the start of the name.
+	// Generated titles lead with an icon glyph; it is decoration, not the start of the name.
 	return firstLine
 		.replace(/^[\p{Co}\p{So}\p{Emoji_Modifier}\uFE0F\u200D\s]+/u, "")
 		.replace(/\s+/g, " ")
@@ -55,7 +55,7 @@ function compareMatches(a: SessionTitleMatch<Titled>, b: SessionTitleMatch<Title
 	return (
 		b.kind - a.kind ||
 		Number(b.sameDirectory) - Number(a.sameDirectory) ||
-b.session.modified.getTime() - a.session.modified.getTime() ||
+		b.session.modified.getTime() - a.session.modified.getTime() ||
 		b.coverage - a.coverage
 	);
 }
@@ -65,7 +65,7 @@ b.session.modified.getTime() - a.session.modified.getTime() ||
  *
  * A title matches when it equals the query, starts with it, contains it, or
  * contains every word of it (case and whitespace ignored). A closer kind of
-* match always wins. Within a kind, a session started in `cwd` leads, then
+ * match always wins. Within a kind, a session started in `cwd` leads, then
  * the most recently modified, then the title the query covers most. Sessions
  * without a title never match: a first prompt is not a name.
  */
@@ -106,7 +106,7 @@ export async function resolveResumeTargetByTitle(
 	sessionDir?: string,
 ): Promise<(ResumeTarget & { matchedTitle: string }) | undefined> {
 	const storage = await resolveSessionStorage();
-const indexed = await listIndexedTitles(sessionDir, storage);
+	const indexed = await listIndexedTitles(sessionDir, storage);
 	let best: SessionInfo | undefined;
 	if (indexed) {
 		// The index records no working directory, but the bucket a session sits in names it.

@@ -11,6 +11,8 @@
 - `archive.sessions`, `projects`, `search` and `prompts` on the durable archive no longer download every stored session body; a body is fetched only for the session being read.
 ### Added
 
+- `--resume <text>` now finds a session by a prompt you typed in it, and `--details` prints a saved session's summary, filling a live field list while it looks.
+- A title resume on a shared session store now reads only the best match instead of every candidate, and prefers the newest of equally good titles.
 - Added the `compat.supportsNoneToolChoice` boolean option to the `models.yml` schema for Anthropic-compatible endpoints that ignore `tool_choice: { type: "none" }` ([#21592](https://github.com/can1357/oh-my-pi/pull/21592) by [@eggpeat](https://github.com/eggpeat)).
 - Added `tools.approvalKeys: strict` so approval prompts ignore Enter and the arrow keys and answer only to a click, the approve key (Ctrl+Enter) or Esc ([#21419](https://github.com/can1357/oh-my-pi/issues/21419))
 - Added `agent://peers` details (cwd, session file and ID, last activity) and `agent://peers?json` ([#21567](https://github.com/can1357/oh-my-pi/issues/21567))

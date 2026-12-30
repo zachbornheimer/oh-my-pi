@@ -132,7 +132,7 @@ import {
 	resolveResumableSession,
 	type SessionContinuation,
 	SessionIdError,
-sessionDisplayName,
+	sessionDisplayName,
 	type ResumeTarget,
 	type SessionInfo,
 } from "./session/session-listing";
@@ -305,14 +305,14 @@ async function printSessionDetailsAndExit(parsedArgs: Args, cwd: string): Promis
 	const board = new SessionDetailsBoard(process.stdout, key);
 	const storage = await resolveSessionStorage();
 	let file: string | undefined;
-if (isSessionPathKey(key) && (await sessionPathExists(storage, key))) {
+	if (isSessionPathKey(key) && (await sessionPathExists(storage, key))) {
 		file = (await findSessionContinuation(key, storage))?.session.path ?? key;
 	} else {
 		const target = await findResumeTarget(storage, key, cwd, parsedArgs.sessionDir, step => board.status(step));
 		file = target?.session.path;
 		if (target) {
 			const { id, cwd: directory, created, modified } = target.session;
-board.fill({
+			board.fill({
 				Name: sessionDisplayName(target.session),
 				Id: id,
 				Directory: directory,
@@ -1110,7 +1110,7 @@ async function findResumeTarget(
 	key: string,
 	cwd: string,
 	sessionDir: string | undefined,
-onStep?: (step: string) => void,
+	onStep?: (step: string) => void,
 	searchPrompts = true,
 ): Promise<(ResumeTarget & { matchedTitle?: string }) | undefined> {
 	const byId = () => findAfterIndexRefresh(storage, key, () => resolveResumeTarget(key, cwd, sessionDir));
@@ -1126,7 +1126,7 @@ onStep?: (step: string) => void,
 	onStep?.("matching titles");
 	const titled = await findAfterIndexRefresh(storage, key, () => resolveResumeTargetByTitle(key, cwd, sessionDir));
 	if (titled) return titled;
-// A miss on a full id or a session file is a miss: opening whatever mentions it would resume the wrong work.
+	// A miss on a full id or a session file is a miss: opening whatever mentions it would resume the wrong work.
 	const namesOneSession = FULL_SESSION_ID.test(key) || key.endsWith(".jsonl");
 	let prompted: (ResumeTarget & { matchedTitle?: string }) | undefined;
 	if (searchPrompts && !namesOneSession) {
@@ -1529,13 +1529,13 @@ export async function createSessionManager(
 			// A copy whose conversation moved to another machine continues as a fork.
 			return await forkIfMovedAway(manager, sessionDir);
 		}
-// A prompt search can read the whole store; say what is being waited on.
+		// A prompt search can read the whole store; say what is being waited on.
 		const progress = process.stderr.isTTY
 			? (step: string) => process.stderr.write(`\r\x1b[KResume: ${step}`)
 			: undefined;
-// The watchdog's lines would cut into the progress line.
+		// The watchdog's lines would cut into the progress line.
 		if (progress) pauseStartupWatchdog();
-// `--restore` goes on with interrupted work unprompted, so it never picks a session by its prompts.
+		// `--restore` goes on with interrupted work unprompted, so it never picks a session by its prompts.
 		const target = await findResumeTarget(storage, sessionArg, cwd, sessionDir, progress, !parsed.restore);
 		if (progress) {
 			process.stderr.write("\r\x1b[K");

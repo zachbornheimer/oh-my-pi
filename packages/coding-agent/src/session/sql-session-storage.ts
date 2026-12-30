@@ -847,12 +847,10 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 		const list = paths.map((_, i) => (postgres ? `$${i + 1}` : "?")).join(", ");
 		const pattern = postgres ? `$${paths.length + 1}` : "?";
 		const fits = (column: string) =>
-			postgres
-				? `${column} ILIKE ${pattern} ESCAPE '!'`
-				: `lower(${column}) LIKE lower(${pattern}) ESCAPE '!'`;
+			postgres ? `${column} ILIKE ${pattern} ESCAPE '!'` : `lower(${column}) LIKE lower(${pattern}) ESCAPE '!'`;
 		const values = [...paths, likePattern];
 		const found = (await this.#client.unsafe(
-// `CASE` fixes the order: only a slice of the big tool results is ever read, never the whole value.
+			// `CASE` fixes the order: only a slice of the big tool results is ever read, never the whole value.
 			`SELECT path, line FROM ${this.#entriesTable} WHERE path IN (${list}) AND CASE WHEN substr(line, 1, 400) LIKE '{"type":"message"%"role":"user"%' OR substr(line, 1, 400) LIKE '{"type":"custom_message"%"skill-prompt"%' THEN ${fits("line")} ELSE FALSE END`,
 			values,
 		)) as SessionUserLine[];

@@ -4,7 +4,7 @@ import {
 	bucketChildKeyName,
 	directChildKeyName,
 	SessionWriteConflictError,
-type SessionIndexScope,
+	type SessionIndexScope,
 	type SessionUserLine,
 	type SessionStorage,
 	type SessionStorageStat,

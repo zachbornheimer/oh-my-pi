@@ -64,7 +64,7 @@ describe("rankSessionsByTitle", () => {
 		expect(ranked("OPTIM: Re", sessions)).toEqual(["prefix-elsewhere", "substring-here"]);
 	});
 
-it("ignores emoji decoration a title starts with, joiners and selectors included", () => {
+	it("ignores emoji decoration a title starts with, joiners and selectors included", () => {
 		for (const icon of ["\u{1F6E0}\uFE0F", "\u{1F469}\u200D\u{1F4BB}"]) {
 			const sessions = [
 				info(`${icon} RSM: Fix resume`, "/other", 1, "meant"),
@@ -74,14 +74,13 @@ it("ignores emoji decoration a title starts with, joiners and selectors included
 		}
 	});
 
-
 	it("breaks remaining ties by recency, then coverage", () => {
 		const sessions = [
 			info("OPTIM: Resume with a very long tail of words", "/other", 9, "long"),
 			info("OPTIM: Resume", "/other", 1, "short"),
 			info("OPTIM: Restart", "/other", 5, "restart"),
 		];
-expect(ranked("OPTIM: Re", sessions)).toEqual(["long", "restart", "short"]);
+		expect(ranked("OPTIM: Re", sessions)).toEqual(["long", "restart", "short"]);
 		const together = [info("OPTIM: Restart", "/other", 5, "restart"), info("OPTIM: Resume", "/other", 5, "short")];
 		expect(ranked("OPTIM: Re", together)).toEqual(["short", "restart"]);
 	});

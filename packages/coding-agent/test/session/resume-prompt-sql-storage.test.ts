@@ -60,7 +60,7 @@ describe("createSessionManager --resume <text> over SQL storage", () => {
 		const manager = SessionManager.create(root, sessionDir, storage);
 		for (const prompt of prompts) {
 			manager.appendMessage({ role: "user", content: prompt, timestamp: Date.now() });
-manager.appendMessage(assistantReply());
+			manager.appendMessage(assistantReply());
 			await manager.flush();
 			await storage.drain();
 		}
@@ -87,7 +87,7 @@ manager.appendMessage(assistantReply());
 		mkdirSync(root, { recursive: true });
 		const client = new SQL(`sqlite://${dbFile}`);
 		const storage = await SqlSessionStorage.create({ client });
-await seed(storage, "MISE: Fix", ["An older job with a shorter title"]);
+		await seed(storage, "MISE: Fix", ["An older job with a shorter title"]);
 		warned = await seed(storage, "\u{F03D4} MISE: Autoinstall missing versions", [
 			'Sometimes i get something like mise WARN missing "program@version" on cd',
 			"Now make the watchdog clean its stale lock too",
@@ -114,7 +114,7 @@ await seed(storage, "MISE: Fix", ["An older job with a shorter title"]);
 		expect(await resumed("watchdog clean its stale lock")).toBe(warned);
 	});
 
-it("never searches prompts for a full id or a session file that does not exist", async () => {
+	it("never searches prompts for a full id or a session file that does not exist", async () => {
 		const id = "0199f3c2-7a1e-7000-8000-1234567890ab";
 		const gone = path.join(sessionDir, "gone.jsonl");
 		const client = new SQL(`sqlite://${dbFile}`);
@@ -152,7 +152,6 @@ it("never searches prompts for a full id or a session file that does not exist",
 		await expect(resumed("expanded SKILL.md")).rejects.toThrow("not found");
 	});
 
-
 	it("does not match what only the assistant said", async () => {
 		await expect(resumed("flag shipped")).rejects.toThrow("not found");
 	});
@@ -160,7 +159,13 @@ it("never searches prompts for a full id or a session file that does not exist",
 	it("finds a prompt kept in a legacy whole-content row", async () => {
 		const file = path.join(sessionDir, "2026-06-01T00-00-00-000Z_0a0a0a0a-1111-7222-8333-444455556666.jsonl");
 		const content = [
-			{ type: "session", version: 3, id: "0a0a0a0a-1111-7222-8333-444455556666", timestamp: "2026-06-01", cwd: root },
+			{
+				type: "session",
+				version: 3,
+				id: "0a0a0a0a-1111-7222-8333-444455556666",
+				timestamp: "2026-06-01",
+				cwd: root,
+			},
 			{
 				type: "message",
 				id: "u1",

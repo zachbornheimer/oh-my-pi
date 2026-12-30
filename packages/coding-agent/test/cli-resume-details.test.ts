@@ -46,7 +46,7 @@ async function runDetails(temp: TempDir, ...args: string[]): Promise<{ code: num
 		USERPROFILE: home,
 		TMPDIR: Bun.env.TMPDIR,
 		NO_COLOR: "1",
-PI_TEST_RUNTIME: "1",
+		PI_TEST_RUNTIME: "1",
 		SESSIONS_DB_URL: storeUrl(temp),
 	};
 	const flags = ["--no-title", "--no-lsp", "--no-extensions", ...args];
@@ -111,7 +111,7 @@ async function writeSession(
 		},
 		{ type: "message", id: "a1", parentId: "u1", timestamp: TIMESTAMP, message: assistant },
 	];
-const transcript = `${entries.map(entry => JSON.stringify(entry)).join("\n")}\n`;
+	const transcript = `${entries.map(entry => JSON.stringify(entry)).join("\n")}\n`;
 	await withStore(temp, storage => storage.writeText(file, transcript));
 }
 
@@ -134,7 +134,7 @@ describe("omp --resume <session> --details", () => {
 		expect(await withStore(temp, storage => storage.readText(file))).toBe(before);
 	});
 
-test("a path describes the newest copy resume would open", async () => {
+	test("a path describes the newest copy resume would open", async () => {
 		using temp = TempDir.createSync("@omp-resume-details-");
 		const original = temp.join("2026-06-01T00-00-00-000Z_0aa11bb2-0000-4000-8000-000000000001.jsonl");
 		const moved = temp.join("2026-06-02T00-00-00-000Z_0aa11bb2-0000-4000-8000-000000000002.jsonl");
