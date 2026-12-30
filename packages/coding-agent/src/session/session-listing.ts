@@ -405,7 +405,7 @@ function skillInvocation(entry: {
 }
 
 /** {@link skillInvocation} of one transcript line. */
-function skillInvocationLine(line: string): string | undefined {
+export function skillInvocationLine(line: string): string | undefined {
 	if (!line.includes('"skill-prompt"')) return undefined;
 	try {
 		return skillInvocation(JSON.parse(line));

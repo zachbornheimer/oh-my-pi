@@ -853,7 +853,7 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 		const values = [...paths, likePattern];
 		const found = (await this.#client.unsafe(
 // `CASE` fixes the order: only a slice of the big tool results is ever read, never the whole value.
-			`SELECT path, line FROM ${this.#entriesTable} WHERE path IN (${list}) AND CASE WHEN substr(line, 1, 400) LIKE '{"type":"message"%"role":"user"%' THEN ${fits("line")} ELSE FALSE END`,
+			`SELECT path, line FROM ${this.#entriesTable} WHERE path IN (${list}) AND CASE WHEN substr(line, 1, 400) LIKE '{"type":"message"%"role":"user"%' OR substr(line, 1, 400) LIKE '{"type":"custom_message"%"skill-prompt"%' THEN ${fits("line")} ELSE FALSE END`,
 			values,
 		)) as SessionUserLine[];
 		// Sessions written before row storage keep their whole transcript in one column.

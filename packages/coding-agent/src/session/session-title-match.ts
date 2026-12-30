@@ -37,7 +37,7 @@ function normalizeTitle(value: string | undefined): string {
 	const firstLine = value?.split(/\r?\n/, 1)[0] ?? "";
 // Generated titles lead with an icon glyph; it is decoration, not the start of the name.
 	return firstLine
-		.replace(/^[\p{Co}\p{So}\s]+/u, "")
+		.replace(/^[\p{Co}\p{So}\p{Emoji_Modifier}\uFE0F\u200D\s]+/u, "")
 		.replace(/\s+/g, " ")
 		.trim()
 		.toLowerCase();

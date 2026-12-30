@@ -64,6 +64,17 @@ describe("rankSessionsByTitle", () => {
 		expect(ranked("OPTIM: Re", sessions)).toEqual(["prefix-elsewhere", "substring-here"]);
 	});
 
+it("ignores emoji decoration a title starts with, joiners and selectors included", () => {
+		for (const icon of ["\u{1F6E0}\uFE0F", "\u{1F469}\u200D\u{1F4BB}"]) {
+			const sessions = [
+				info(`${icon} RSM: Fix resume`, "/other", 1, "meant"),
+				info("QA: Review RSM: Fix resume patch", "/other", 9, "later"),
+			];
+			expect(ranked("RSM: Fix resume", sessions)[0]).toBe("meant");
+		}
+	});
+
+
 	it("breaks remaining ties by recency, then coverage", () => {
 		const sessions = [
 			info("OPTIM: Resume with a very long tail of words", "/other", 9, "long"),

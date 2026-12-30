@@ -1,3 +1,4 @@
+import { sanitizeText } from "@oh-my-pi/pi-utils";
 import { visitEntriesFromFile } from "./session-loader";
 import { readSessionInfo, sessionDisplayName, type SessionInfo } from "./session-listing";
 import type { SessionStorage } from "./session-storage";
@@ -134,7 +135,8 @@ const STATUS_MEANING: Record<string, string> = {
 export function formatSessionDetails(details: SessionDetails): string {
 	const lines: string[] = [];
 	const row = (label: string, value: string | undefined) => {
-		if (value) lines.push(`${`${label}:`.padEnd(12)}${value}`);
+// Transcript text is printed to a terminal: its escape sequences must not run there.
+		if (value) lines.push(`${`${label}:`.padEnd(12)}${sanitizeText(value)}`);
 	};
 	row("Name", details.name);
 	row("Id", details.id);

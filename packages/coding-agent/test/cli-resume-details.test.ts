@@ -24,6 +24,20 @@ async function withStore<T>(temp: TempDir, use: (storage: SqlSessionStorage) => 
 	}
 }
 
+/** Appends one user prompt to the session stored at `file`. */
+async function appendPrompt(temp: TempDir, file: string, text: string): Promise<void> {
+	await withStore(temp, async storage => {
+		const entry = {
+			type: "message",
+			id: "extra",
+			parentId: null,
+			timestamp: new Date().toISOString(),
+			message: { role: "user", content: text, timestamp: Date.now() },
+		};
+		await storage.writeText(file, `${await storage.readText(file)}${JSON.stringify(entry)}\n`);
+	});
+}
+
 async function runDetails(temp: TempDir, ...args: string[]): Promise<{ code: number; out: string; err: string }> {
 	const home = temp.join("home");
 	const env = {
@@ -118,6 +132,35 @@ describe("omp --resume <session> --details", () => {
 		expect(out).toContain("Last reply: Done: flag shipped.");
 		expect(out).toContain("1 prompts, 1 replies");
 		expect(await withStore(temp, storage => storage.readText(file))).toBe(before);
+	});
+
+test("a path describes the newest copy resume would open", async () => {
+		using temp = TempDir.createSync("@omp-resume-details-");
+		const original = temp.join("2026-06-01T00-00-00-000Z_0aa11bb2-0000-4000-8000-000000000001.jsonl");
+		const moved = temp.join("2026-06-02T00-00-00-000Z_0aa11bb2-0000-4000-8000-000000000002.jsonl");
+		await writeSession(temp, original, "/work/project", "stop");
+		await withStore(temp, async storage => {
+			const copy = (await storage.readText(original)).replace(
+				'"id":"0aa11bb2-0000-4000-8000-000000000001"',
+				'"id":"0aa11bb2-0000-4000-8000-000000000002","continuationOf":"0aa11bb2-0000-4000-8000-000000000001"',
+			);
+			await storage.writeText(moved, copy);
+		});
+		await appendPrompt(temp, moved, "Carry on in the sibling.");
+		const { code, out } = await runDetails(temp, "--resume", original, "--details");
+		expect(code).toBe(0);
+		expect(out).toContain("Id:         0aa11bb2-0000-4000-8000-000000000002");
+	});
+
+	test("terminal control sequences in a prompt are not replayed", async () => {
+		using temp = TempDir.createSync("@omp-resume-details-");
+		const file = temp.join("escapes.jsonl");
+		await writeSession(temp, file, "/work/project", "stop");
+		await appendPrompt(temp, file, "clear \x1b[2J and copy \x1b]52;c;aGk=\x07 now");
+		const { code, out } = await runDetails(temp, "--resume", file, "--details");
+		expect(code).toBe(0);
+		expect(out).toContain("and copy");
+		expect(out).not.toContain("\x1b");
 	});
 
 	test("an unfinished turn reads as interrupted", async () => {

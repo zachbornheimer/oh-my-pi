@@ -114,6 +114,45 @@ await seed(storage, "MISE: Fix", ["An older job with a shorter title"]);
 		expect(await resumed("watchdog clean its stale lock")).toBe(warned);
 	});
 
+it("never searches prompts for a full id or a session file that does not exist", async () => {
+		const id = "0199f3c2-7a1e-7000-8000-1234567890ab";
+		const gone = path.join(sessionDir, "gone.jsonl");
+		const client = new SQL(`sqlite://${dbFile}`);
+		const storage = await SqlSessionStorage.create({ client });
+		await seed(storage, "WHY: Investigate", [`why did ${id} crash?`, `and what wrote ${gone}?`]);
+		await client.end();
+		await expect(resumed(id)).rejects.toThrow("not found");
+		await expect(resumed(gone)).rejects.toThrow("not found");
+	});
+
+	it("--restore never picks a session by what was typed in it", async () => {
+		declared.resolveAfresh();
+		const args = { ...resumeArgs("watchdog clean its stale lock"), restore: true };
+		await expect(createSessionManager(args, "/work/elsewhere", stubSettings)).rejects.toThrow("not found");
+	});
+
+	it("finds a session started with a /skill: command by its arguments", async () => {
+		const client = new SQL(`sqlite://${dbFile}`);
+		const storage = await SqlSessionStorage.create({ client });
+		const manager = SessionManager.create(root, sessionDir, storage);
+		manager.appendCustomMessageEntry(
+			"skill-prompt",
+			"expanded SKILL.md body",
+			true,
+			{ name: "review", args: "check the auth flow" },
+			"user",
+		);
+		manager.appendMessage(assistantReply());
+		await manager.flush();
+		await storage.drain();
+		const file = manager.getSessionFile() as string;
+		await manager.close();
+		await client.end();
+		expect(await resumed("check the auth flow")).toBe(file);
+		await expect(resumed("expanded SKILL.md")).rejects.toThrow("not found");
+	});
+
+
 	it("does not match what only the assistant said", async () => {
 		await expect(resumed("flag shipped")).rejects.toThrow("not found");
 	});

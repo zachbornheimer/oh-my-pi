@@ -1,5 +1,11 @@
 import { getSessionsDir } from "@oh-my-pi/pi-utils/dirs";
-import { findSessionContinuation, isForeignSession, readSessionInfo, type ResumeTarget } from "./session-listing";
+import {
+	findSessionContinuation,
+	isForeignSession,
+	readSessionInfo,
+	type ResumeTarget,
+	skillInvocationLine,
+} from "./session-listing";
 import { computeDefaultSessionDirAsync } from "./session-paths";
 import type { SessionStorage, SessionUserLine } from "./session-storage";
 import { resolveSessionStorage } from "./session-storage-env";
@@ -23,13 +29,17 @@ function normalize(text: string): string {
  * in order, with anything between, so a prompt's line breaks still fit the spaces typed at the shell.
  */
 function storedLinePattern(query: string): string {
-	const words = query.trim().split(/\s+/);
+// A `/skill:` prompt is stored as the skill's name and arguments, without the prefix.
+	const words = query
+		.trim()
+		.replace(/^\/skill:/i, "")
+		.split(/\s+/);
 	return `%${words.map(word => JSON.stringify(word).slice(1, -1).replace(/[!%_]/g, "!$&")).join("%")}%`;
 }
 
-/** How `line` fits `query`, when it is a prompt the user typed that carries it. */
-function matchLine(line: string, query: string): PromptMatchKind | undefined {
-	if (!line.includes('"role":"user"')) return undefined;
+/** The text the user typed to make the stored message `line`, if it is one. */
+function typedText(line: string): string | undefined {
+	if (!line.includes('"role":"user"')) return skillInvocationLine(line);
 	let entry: {
 		type?: string;
 		message?: { role?: string; content?: unknown; synthetic?: boolean; attribution?: string };
@@ -42,14 +52,18 @@ function matchLine(line: string, query: string): PromptMatchKind | undefined {
 	const message = entry.message;
 	if (entry.type !== "message" || message?.role !== "user") return undefined;
 	if (message.synthetic || message.attribution === "agent") return undefined;
-	const content = message.content;
-	const text = normalize(
-		typeof content === "string"
-			? content
-			: Array.isArray(content)
-				? content.map(part => (part?.type === "text" ? part.text : "")).join(" ")
-				: "",
-	);
+const content = message.content;
+	if (typeof content === "string") return content;
+	return Array.isArray(content)
+		? content.map(part => (part?.type === "text" ? part.text : "")).join(" ")
+		: undefined;
+}
+
+/** How `line` fits `query`, when it is a prompt the user typed that carries it. */
+function matchLine(line: string, query: string): PromptMatchKind | undefined {
+	const typed = typedText(line);
+	if (typed === undefined) return undefined;
+	const text = normalize(typed);
 	if (text.startsWith(query)) return PromptMatchKind.StartsWith;
 	return text.includes(query) ? PromptMatchKind.Contains : undefined;
 }

@@ -305,8 +305,9 @@ async function printSessionDetailsAndExit(parsedArgs: Args, cwd: string): Promis
 	const board = new SessionDetailsBoard(process.stdout, key);
 	const storage = await resolveSessionStorage();
 	let file: string | undefined;
-	if (isSessionPathKey(key) && (await sessionPathExists(storage, key))) file = key;
-	else {
+if (isSessionPathKey(key) && (await sessionPathExists(storage, key))) {
+		file = (await findSessionContinuation(key, storage))?.session.path ?? key;
+	} else {
 		const target = await findResumeTarget(storage, key, cwd, parsedArgs.sessionDir, step => board.status(step));
 		file = target?.session.path;
 		if (target) {
@@ -342,7 +343,6 @@ board.fill({
 	const details = await readSessionDetails(info, storage);
 	board.close();
 	process.stdout.write(formatSessionDetails(details));
-	stopStartupWatchdog();
 	process.exit(0);
 }
 /** Writes `text` dimmed and quits: startup armed long-lived handles that would keep the process alive. */
@@ -1099,6 +1099,8 @@ async function findAfterIndexRefresh<T>(
 	return refound;
 }
 
+const FULL_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * The session a `--resume` key that is not a path names: an id (or file name) prefix, else the best-fitting title,
  * else the newest session where a prompt starts with or contains the text.
@@ -1108,7 +1110,8 @@ async function findResumeTarget(
 	key: string,
 	cwd: string,
 	sessionDir: string | undefined,
-	onStep?: (step: string) => void,
+onStep?: (step: string) => void,
+	searchPrompts = true,
 ): Promise<(ResumeTarget & { matchedTitle?: string }) | undefined> {
 	const byId = () => findAfterIndexRefresh(storage, key, () => resolveResumeTarget(key, cwd, sessionDir));
 	// A key with a space or punctuation cannot prefix an id. A plain word can, but looking one up as an id reads
@@ -1123,10 +1126,15 @@ async function findResumeTarget(
 	onStep?.("matching titles");
 	const titled = await findAfterIndexRefresh(storage, key, () => resolveResumeTargetByTitle(key, cwd, sessionDir));
 	if (titled) return titled;
-	onStep?.("searching your prompts");
-	const prompted = await resolveResumeTargetByPrompt(key, cwd, sessionDir, (searched, total) =>
-		onStep?.(`searching your prompts (${searched} of ${total} sessions)`),
-	);
+// A miss on a full id or a session file is a miss: opening whatever mentions it would resume the wrong work.
+	const namesOneSession = FULL_SESSION_ID.test(key) || key.endsWith(".jsonl");
+	let prompted: (ResumeTarget & { matchedTitle?: string }) | undefined;
+	if (searchPrompts && !namesOneSession) {
+		onStep?.("searching your prompts");
+		prompted = await resolveResumeTargetByPrompt(key, cwd, sessionDir, (searched, total) =>
+			onStep?.(`searching your prompts (${searched} of ${total} sessions)`),
+		);
+	}
 	return prompted || likelyId || !mayBeId ? prompted : byId();
 }
 
@@ -1527,7 +1535,8 @@ export async function createSessionManager(
 			: undefined;
 // The watchdog's lines would cut into the progress line.
 		if (progress) pauseStartupWatchdog();
-		const target = await findResumeTarget(storage, sessionArg, cwd, sessionDir, progress);
+// `--restore` goes on with interrupted work unprompted, so it never picks a session by its prompts.
+		const target = await findResumeTarget(storage, sessionArg, cwd, sessionDir, progress, !parsed.restore);
 		if (progress) {
 			process.stderr.write("\r\x1b[K");
 			resumeStartupWatchdog();
