@@ -1525,8 +1525,13 @@ export async function createSessionManager(
 		const progress = process.stderr.isTTY
 			? (step: string) => process.stderr.write(`\r\x1b[KResume: ${step}`)
 			: undefined;
+// The watchdog's lines would cut into the progress line.
+		if (progress) pauseStartupWatchdog();
 		const target = await findResumeTarget(storage, sessionArg, cwd, sessionDir, progress);
-		if (progress) process.stderr.write("\r\x1b[K");
+		if (progress) {
+			process.stderr.write("\r\x1b[K");
+			resumeStartupWatchdog();
+		}
 		if (target?.matchedTitle) options.onTitleMatch?.(target.matchedTitle);
 		if (!target) {
 			if (options.fallbackToPicker) {
