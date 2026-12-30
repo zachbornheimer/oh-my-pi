@@ -2045,6 +2045,25 @@ describe("AgentSession retry fallback", () => {
 		expect(lastAssistant(session).stopReason).toBe("stop");
 	});
 
+	it.each([
+		{ options: undefined, explicit: true },
+		{ options: { explicit: false }, explicit: false },
+	])(
+		"records explicit=$explicit on a session-only switch and still falls back when it fails",
+		async ({ options, explicit }) => {
+			const { session, sessionManager, requested } = h.fallback({
+				model: MINI,
+				chains: [SONNET],
+				respond: { [GPT4O]: HARD_ERROR },
+			});
+
+			await session.setModelTemporary(bundled(GPT4O), undefined, options);
+			expect(sessionManager.getBranch().at(-1)).toMatchObject({ type: "model_change", model: GPT4O, explicit });
+			await turn(session, "Fall back from the selected model");
+
+			expect(requested).toEqual([GPT4O, MINI]);
+		},
+	);
 	it("surfaces a non-retryable error without same-model retries when no fallback candidate has a credential", async () => {
 		const getApiKey = h.registry.getApiKey.bind(h.registry);
 		vi.spyOn(h.registry, "getApiKey").mockImplementation((model, ...rest) =>
