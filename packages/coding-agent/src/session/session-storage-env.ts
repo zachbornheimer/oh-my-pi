@@ -24,6 +24,7 @@ import { parseSessionPathPrefixAlias } from "./session-path-alias";
 import { sessionDirForCwd } from "./session-paths";
 import type { SessionStorage } from "./session-storage";
 import { SqlSessionStorage } from "./sql-session-storage";
+import { SessionCatalogError } from "./session-storage-errors";
 
 /** Required connection URL of the machine's session transcript store. */
 export const SESSIONS_DB_URL_ENV = "SESSIONS_DB_URL";
@@ -31,6 +32,9 @@ export const SESSIONS_DB_URL_ENV = "SESSIONS_DB_URL";
 const SESSIONS_DB_TABLE_ENV = "SESSIONS_DB_TABLE";
 /** `"<localPrefix>=<storagePrefix>"`: rewrites row keys between this machine's home prefix and the canonical one. */
 const SESSION_PATH_PREFIX_ALIAS_ENV = "OMP_SESSION_PATH_PREFIX_ALIAS";
+/** `1` bounds every catalog read. Off until all-project listings page through the store. */
+const SESSION_CATALOG_GUARD_ENV = "OMP_SESSION_CATALOG_GUARD";
+const CATALOG_BUDGET = { maxRows: 5_000, maxBytes: 4_000_000 };
 
 /**
  * Waits between connection attempts of one {@link resolveSessionStorage} call.
@@ -206,12 +210,14 @@ async function createSqlSessionStorage(url: string): Promise<SqlSessionStorage> 
 				table,
 				pathAlias,
 				startupIndexDir: sessionDirForCwd(getProjectDir()),
+				catalogBudget: process.env[SESSION_CATALOG_GUARD_ENV] === "1" ? CATALOG_BUDGET : undefined,
 				// A shared server store must not collect throwaway runs; an embedded file is its own scratch.
 				localTempPaths: isServerSqlUrl(url),
 			});
 		} catch (error) {
 			// A failed client never serves a caller; release its pool.
 			await client.close().catch(() => undefined);
+			if (error instanceof SessionCatalogError) throw error;
 			const delay = SQL_CONNECT_RETRY_DELAYS_MS[attempt];
 			if (delay === undefined) throw new SessionStoreUnreachableError(SESSIONS_DB_URL_ENV, url, error);
 			await sleep(delay);

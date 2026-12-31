@@ -26,6 +26,7 @@ import { resolveSessionStorage } from "./session-storage-env";
 import { listSessionTitles, lookupSessionTitle, recordSessionTitle, recordSessionTitles } from "./session-index";
 import { overlapsWindow, type TimeWindow } from "./time-window";
 import { fillIndexedSessionCwds } from "./transcript-index";
+import { SessionCatalogError } from "./session-storage-errors";
 
 /**
  * Coarse lifecycle status of a session, derived from its last persisted message.
@@ -817,7 +818,8 @@ async function scanSessionDir(
 	try {
 		const files = await listSessionDirFiles(sessionDir, storage);
 		return await collectSessionsFromFiles(files, storage, withStatus);
-	} catch {
+	} catch (error) {
+		if (error instanceof SessionCatalogError) throw error;
 		return [];
 	}
 }
@@ -831,7 +833,8 @@ async function scanSessionDirReadOnly(
 		await storage.ensureIndexed?.({ dir: sessionDir });
 		const files = storage.listFilesSync(sessionDir, "*.jsonl");
 		return await collectSessionsFromFiles(files, storage, withStatus);
-	} catch {
+	} catch (error) {
+		if (error instanceof SessionCatalogError) throw error;
 		return [];
 	}
 }
@@ -872,7 +875,8 @@ async function scanAllSessions(
 				? await dedupeRealPaths(await scanBucketFiles(sessionsRoot, "*.jsonl"))
 				: storage.listFilesSync(sessionsRoot, "*/*.jsonl");
 		return await collectSessionsFromFiles(files, storage, true);
-	} catch {
+	} catch (error) {
+		if (error instanceof SessionCatalogError) throw error;
 		return [];
 	}
 }
@@ -911,7 +915,8 @@ export async function listIndexedTitles(
 			if (title !== undefined) titled.push({ path: file, title, modified: storage.statSync(file).mtime });
 		}
 		return titled;
-	} catch {
+	} catch (error) {
+		if (error instanceof SessionCatalogError) throw error;
 		return [];
 	}
 }
@@ -965,7 +970,8 @@ export async function listSessionsForPicker(
 	let files: string[];
 	try {
 		files = await listSessionDirFiles(sessionDir, storage, siblingDirs);
-	} catch {
+	} catch (error) {
+		if (error instanceof SessionCatalogError) throw error;
 		return settledListing([]);
 	}
 	return pickerListing(files, storage, pinnedIds);
@@ -996,7 +1002,8 @@ export async function listAllSessionsForPicker(
 			storage instanceof FileSessionStorage
 				? await scanBucketFiles(sessionsRoot, "*.jsonl")
 				: storage.listFilesSync(sessionsRoot, "*/*.jsonl");
-	} catch {
+	} catch (error) {
+		if (error instanceof SessionCatalogError) throw error;
 		return settledListing([]);
 	}
 	return pickerListing(files, storage, pinnedIds, true);
@@ -1848,7 +1855,8 @@ async function newestSessionFiles(
 				path.join(root, name),
 			);
 		}
-	} catch {
+	} catch (error) {
+		if (error instanceof SessionCatalogError) throw error;
 		return [];
 	}
 	if (slash >= 0 && storage instanceof FileSessionStorage) files = await dedupeRealPaths(files);
@@ -1991,7 +1999,8 @@ export async function listSessionFiles(
 			return await statNewestFirst(storage.listFilesSync(sessionsRoot, "*/*.jsonl"), storage);
 		}
 		return await statNewestFirst(await scanBucketFiles(sessionsRoot, "*.jsonl"));
-	} catch {
+	} catch (error) {
+		if (error instanceof SessionCatalogError) throw error;
 		return [];
 	}
 }

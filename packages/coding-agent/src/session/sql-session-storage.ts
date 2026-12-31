@@ -6,7 +6,7 @@ import {
 } from "./indexed-session-storage";
 import { SessionPathAliasBackend, type SessionPathPrefixAlias } from "./session-path-alias";
 import { type SessionUserLine, SessionWriteConflictError } from "./session-storage";
-import { enoent } from "./session-storage-errors";
+import { enoent, SessionCatalogError } from "./session-storage-errors";
 import { TempSessionPathBackend } from "./session-temp-paths";
 import type { SessionTitleUpdate } from "./session-title-slot";
 
@@ -80,6 +80,11 @@ export interface SqlSessionStorageOptions {
 	 * used. Callers of the synchronous queries must `ensureIndexed` first. Unset indexes every file.
 	 */
 	startupIndexDir?: string;
+	/**
+	 * Bound every index read: an unfiltered one is refused before dispatch, and a narrowed one past either limit
+	 * fails whole. Unset reads without bounds.
+	 */
+	catalogBudget?: { maxRows: number; maxBytes: number };
 	/** Keep sessions under a temp directory on local disk instead of in this store. */
 	localTempPaths?: boolean;
 }
@@ -762,6 +767,7 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 	readonly #entriesTable: string;
 	readonly #q: DialectQueries;
 	readonly #createTable: boolean;
+	readonly #catalogBudget: SqlSessionStorageOptions["catalogBudget"];
 
 	constructor(options: SqlSessionStorageOptions) {
 		this.#client = options.client;
@@ -775,6 +781,7 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 		this.#entriesTable = entriesTable;
 		this.#q = buildQueries(this.#adapter, table, entriesTable);
 		this.#createTable = options.createTable !== false;
+		this.#catalogBudget = options.catalogBudget;
 	}
 
 	get adapter(): SqlSessionStorageAdapter {
@@ -822,6 +829,10 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 	}
 
 	async loadIndex(filter?: SessionIndexFilter): Promise<SessionStorageIndexEntry[]> {
+		const budget = this.#catalogBudget;
+		if (budget && !filter) {
+			throw new SessionCatalogError("SESSION_CATALOG_UNBOUNDED", "refused to read the whole session catalog");
+		}
 		let query = this.#q.loadIndex;
 		let values: string[] | undefined;
 		if (filter) {
@@ -830,8 +841,9 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 			const value = "prefix" in filter ? filter.prefix : filter.nameContains;
 			values = Array.from({ length: binds }, () => value);
 		}
+		if (budget) query = joinSql(query, " LIMIT ", String(budget.maxRows + 1));
 		const rows = (await this.#client.unsafe(query, values)) as IndexRow[];
-		return rows.map(row => ({
+		const entries = rows.map(row => ({
 			path: row.path,
 			size: rowNumber(row.byte_len),
 			mtimeMs: rowNumber(row.mtime_ms),
@@ -839,6 +851,13 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 			titleSource: rowTitleSource(row.title_source),
 			titleUpdatedAt: row.title_updated_at ?? undefined,
 		}));
+		if (budget && (entries.length > budget.maxRows || Buffer.byteLength(JSON.stringify(entries)) > budget.maxBytes)) {
+			throw new SessionCatalogError(
+				"SESSION_CATALOG_BUDGET",
+				`session catalog read exceeds ${budget.maxRows} rows or ${budget.maxBytes} bytes`,
+			);
+		}
+		return entries;
 	}
 
 	async userLines(paths: readonly string[], likePattern: string): Promise<SessionUserLine[]> {
