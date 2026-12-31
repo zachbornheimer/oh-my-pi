@@ -8,9 +8,7 @@ import { embedOpenAI, EmbeddingApiError } from "@oh-my-pi/pi-ai/embeddings";
 import type { Api, Model } from "@oh-my-pi/pi-catalog/types";
 import type { Settings } from "../../config/settings";
 import { getRetryFallbackChains } from "../../session/retry-fallback-chains";
-
-export const ARCHIVE_EMBEDDING_MODEL = "openai/text-embedding-3-small";
-export const ARCHIVE_EMBEDDING_DIMENSION = 1536;
+import { ARCHIVE_EMBEDDING_DIMENSION, ARCHIVE_EMBEDDING_MODEL } from "./openrouter";
 /** How long a route that refused or failed is skipped: a spent budget, then an outage. */
 export const ARCHIVE_EMBED_COOLDOWN_MS = 300_000;
 export const ARCHIVE_EMBED_OUTAGE_COOLDOWN_MS = 30_000;

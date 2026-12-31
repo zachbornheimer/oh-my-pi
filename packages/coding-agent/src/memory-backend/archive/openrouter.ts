@@ -13,6 +13,9 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ArchiveHit, ArchiveJudge } from "./search";
 
+/** The model and width of the stored vectors; a query vector only compares within the same space. */
+export const ARCHIVE_EMBEDDING_MODEL = "openai/text-embedding-3-small";
+export const ARCHIVE_EMBEDDING_DIMENSION = 1536;
 export const ARCHIVE_JEV_MODEL = "~typesafe/jev-latest";
 export const ARCHIVE_JEV_URL = "https://openrouter.ai/api/v1/systemone";
 export const ARCHIVE_JEV_MAX_QUESTIONS = 26;

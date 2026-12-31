@@ -6,11 +6,11 @@ import { createArchiveBackend } from "../../src/memory-backend/archive/backend";
 import type { ArchiveClient } from "../../src/memory-backend/archive/client";
 import {
 	ARCHIVE_EMBED_COOLDOWN_MS,
-	ARCHIVE_EMBEDDING_DIMENSION,
 	ArchiveEmbeddingUnavailableError,
 	type ArchiveEmbedHost,
 	openArchiveEmbedder,
 } from "../../src/memory-backend/archive/embedder";
+import { ARCHIVE_EMBEDDING_DIMENSION } from "../../src/memory-backend/archive/openrouter";
 import { ARCHIVE_REPAIR_BATCH, archiveRepairChunks, archiveWriteChunks } from "../../src/memory-backend/archive/retain";
 
 const MODEL = "openai/text-embedding-3-small";
