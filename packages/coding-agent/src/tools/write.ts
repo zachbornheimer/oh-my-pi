@@ -666,10 +666,10 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 			const verbatim = policy?.payload === "verbatim";
 			const { text: cleanContent, stripped } =
 				verbatim || exact
-				? { text: content, stripped: false }
-				: stripWriteContent(this.session, content, {
-						targetPath: target ? undefined : resolveToCwd(path, this.session.cwd),
-					});
+					? { text: content, stripped: false }
+					: stripWriteContent(this.session, content, {
+							targetPath: target ? undefined : resolveToCwd(path, this.session.cwd),
+						});
 			const cleanBytes = Buffer.byteLength(cleanContent, "utf8");
 			assertWriteTargetAddressable(path, router);
 			if (target) {
