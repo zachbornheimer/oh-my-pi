@@ -297,7 +297,7 @@ export function createArchiveBackend(options: ArchiveBackendOptions = {}): Memor
 					: unavailable
 					? {
 							degraded: "embedding_unavailable" as const,
-							message: `semantic search did not run (${result.vector.reason ?? "no embedder"})${searchOptions?.keywordOnly ? "; keyword matches only" : ""}`,
+							message: `semantic search did not run (${result.vector.reason ?? "no embedder"})${result.lexical.used ? (searchOptions?.keywordOnly ? "; keyword matches only" : "") : `; ${result.lexical.reason ?? "no result"}`}`,
 						}
 						: {}),
 			};
