@@ -2,10 +2,10 @@
  * Inject-test mesh peer: advertise one session, record inject deliveries,
  * answer receipts, then stay alive until the test fixture kills it.
  */
-import { daemonClient } from "../../src/daemon/client.ts";
-import { GLOBAL_SCOPE } from "../../src/daemon/protocol.ts";
-import { AGENT_MESH_KIND, AGENT_MESH_ROOM_KEY, lineReader } from "../../src/irc/mesh-protocol.ts";
-import { MAIN_AGENT_ID } from "../../src/registry/agent-registry.ts";
+import { daemonClient } from "../../src/daemon/client";
+import { GLOBAL_SCOPE } from "../../src/daemon/protocol";
+import { AGENT_MESH_KIND, AGENT_MESH_ROOM_KEY, lineReader } from "../../src/irc/mesh-protocol";
+import { MAIN_AGENT_ID } from "../../src/registry/agent-registry";
 import { isRecord } from "@oh-my-pi/pi-utils";
 
 interface MeshLine {
