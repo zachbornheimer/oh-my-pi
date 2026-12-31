@@ -9,10 +9,7 @@ import {
 	resetSessionStorageForTesting,
 	resolveSessionStorage,
 } from "@oh-my-pi/pi-coding-agent/session/session-storage-env";
-import {
-	SqlSessionStorage,
-	type SqlSessionStorageClient,
-} from "@oh-my-pi/pi-coding-agent/session/sql-session-storage";
+import { SqlSessionStorage, type SqlSessionStorageClient } from "@oh-my-pi/pi-coding-agent/session/sql-session-storage";
 import { getSessionsDir } from "@oh-my-pi/pi-utils";
 import { SQL } from "bun";
 
@@ -121,7 +118,7 @@ describe("SQL session catalog guard", () => {
 		).rejects.toMatchObject(rejected);
 	});
 
-it("fails a load past the byte budget", async () => {
+	it("fails a load past the byte budget", async () => {
 		await expect(
 			SqlSessionStorage.create({
 				client,
@@ -131,7 +128,7 @@ it("fails a load past the byte budget", async () => {
 		).rejects.toMatchObject({ code: "SESSION_CATALOG_BUDGET" });
 	});
 
-it("keeps another writer's late lower-clock commit, rename and delete correct under the guard", async () => {
+	it("keeps another writer's late lower-clock commit, rename and delete correct under the guard", async () => {
 		const reader = await open(7);
 		const writer = await open(7);
 		const file = (name: string) => path.join(projectDir(7), `${name}.jsonl`);
@@ -147,9 +144,7 @@ it("keeps another writer's late lower-clock commit, rename and delete correct un
 		await reader.refresh();
 		expect([reader.existsSync(file("late")), reader.existsSync(file("moved"))]).toEqual([false, true]);
 
-		await expect(
-			reader.writeTextAtomic(file("moved"), `${body}stale\n`, { expectedSize: 1 }),
-		).rejects.toThrow();
+		await expect(reader.writeTextAtomic(file("moved"), `${body}stale\n`, { expectedSize: 1 })).rejects.toThrow();
 		await reader.writeTextAtomic(file("moved"), `${body}next\n`, { expectedSize: Buffer.byteLength(body) });
 		await writer.refresh();
 		expect(writer.statSync(file("moved")).size).toBe(Buffer.byteLength(`${body}next\n`));
