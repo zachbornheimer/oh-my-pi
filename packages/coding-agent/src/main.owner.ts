@@ -12,7 +12,6 @@ import {
 	APP_NAME,
 	directoryIsMissing,
 	getAgentDir,
-	getLogPath,
 	getProjectDir,
 	normalizePathForComparison,
 	setProjectDir,
@@ -147,6 +146,12 @@ import { sessionDirForCwd } from "./session/session-paths";
 import { forkIfMovedAway } from "./session/session-transfer";
 import { shouldShowStartupSplash } from "./startup-splash";
 import { startParentWatchdog } from "./subprocess/parent-watchdog";
+import {
+	pauseStartupWatchdog,
+	resumeStartupWatchdog,
+	startStartupWatchdog,
+	stopStartupWatchdog,
+} from "./subprocess/startup-watchdog";
 import { discoverTitleSystemPromptFile, resolvePromptInput } from "./system-prompt";
 import type { RestoreOutcome } from "./task/restore";
 import { createTelemetryExportConfig, initTelemetryExport, isTelemetryExportEnabled } from "./telemetry-export";
@@ -381,45 +386,6 @@ export async function readPipedInput(): Promise<string | undefined> {
 	} finally {
 		clearTimeout(notice);
 	}
-}
-
-// Startup watchdog: until a mode runner takes over, report the deepest in-flight startup
-// phase on stderr every 10s so an indefinite hang diagnoses itself.
-const STARTUP_WATCHDOG_INTERVAL_MS = 10_000;
-let startupWatchdogTimer: NodeJS.Timeout | undefined;
-let startupWatchdogActive = false;
-let startupWatchdogStartedAt = 0;
-
-function startStartupWatchdog(): void {
-	startupWatchdogActive = true;
-	startupWatchdogStartedAt = Date.now();
-	resumeStartupWatchdog();
-}
-
-/** Resume after an interactive prompt, if startup is still being watched. */
-function resumeStartupWatchdog(): void {
-	if (isBunTestRuntime() || !startupWatchdogActive || startupWatchdogTimer) return;
-	startupWatchdogTimer = setInterval(() => {
-		const elapsed = Math.round((Date.now() - startupWatchdogStartedAt) / 1000);
-		const phase = logger.openSpanPath().join(" > ") || "module load / pre-phase work";
-		process.stderr.write(
-			`${chalk.yellow(`Still starting after ${elapsed}s`)}${chalk.dim(` — phase: ${phase}`)}\n` +
-				`${chalk.dim(`  logs: ${getLogPath()} · re-run with PI_DEBUG_STARTUP=1 for streaming phase markers`)}\n`,
-		);
-	}, STARTUP_WATCHDOG_INTERVAL_MS);
-	startupWatchdogTimer.unref?.();
-}
-
-/** Pause while an interactive prompt legitimately waits on the user. */
-function pauseStartupWatchdog(): void {
-	clearInterval(startupWatchdogTimer);
-	startupWatchdogTimer = undefined;
-}
-
-/** Permanently stop watching: a mode runner now owns the terminal. */
-function stopStartupWatchdog(): void {
-	startupWatchdogActive = false;
-	pauseStartupWatchdog();
 }
 
 export interface InteractiveModeNotify {
