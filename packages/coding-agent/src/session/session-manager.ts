@@ -25,6 +25,7 @@ import {
 	isEnotempty,
 	isFsError,
 	isRecord,
+	isRetryableError,
 	logger,
 	normalizePathForComparison,
 	pathIsWithin,
@@ -1268,6 +1269,18 @@ export class SessionPersistenceIndeterminateError extends AggregateError {
 	}
 }
 
+/** Waits between close()'s publish attempts while the store is down: about two minutes in all. */
+const STORE_OUTAGE_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000, 30_000];
+
+/** Store-side conditions that pass on their own, beyond the network errors {@link isRetryableError} knows. */
+const STORE_OUTAGE_PATTERN =
+	/server_login_retry|database system is|server conn crashed|out of memory|cannot allocate memory|connection (?:closed|terminated)|too many (?:clients|connections)/i;
+
+function isStoreOutage(failure: unknown): boolean {
+	// An indeterminate report carries this attempt's write failure first.
+	const cause = failure instanceof SessionPersistenceIndeterminateError ? failure.recoveryErrors[0] : failure;
+	return isRetryableError(cause) || (cause instanceof Error && STORE_OUTAGE_PATTERN.test(cause.message));
+}
 /**
  * This session moved to a new file and keeps saving there. Not a failure:
  * nothing is latched. Delivered through {@link SessionManager.onPersistenceNotice}.
@@ -4084,6 +4097,38 @@ export class SessionManager {
 		}
 	}
 
+	/**
+	 * Terminal publish of the whole transcript. The process may end after
+	 * close(), so a store that is only down for the moment is waited out instead
+	 * of losing the entries. Failures stay latched for close() to throw.
+	 */
+	async #publishBeforeExit(operationError: Error): Promise<void> {
+		for (let attempt = 0; ; attempt++) {
+			let failure: unknown;
+			await this.#scheduleDiskWork(
+				async () => {
+					const sessionFile = this.#sessionFile;
+					if (!sessionFile) return;
+					try {
+						await this.#publishAuthoritativeBody(sessionFile, operationError);
+					} catch (error) {
+						failure = error;
+						throw error;
+					}
+					this.#clearDiskError();
+				},
+				{ ignorePriorError: true },
+			).catch(() => undefined);
+			const delayMs = STORE_OUTAGE_RETRY_DELAYS_MS[attempt];
+			if (delayMs === undefined || !isStoreOutage(failure)) return;
+			logger.warn("Session store unavailable at close; retrying", {
+				sessionFile: this.#sessionFile,
+				delayMs,
+				error: toError(failure).message,
+			});
+			await Bun.sleep(delayMs);
+		}
+	}
 	/** Flush, then close the append writer. */
 	async close(): Promise<void> {
 		using _writer = this.#moveWriter.enter();
@@ -4097,6 +4142,8 @@ export class SessionManager {
 		// A prior `flushSync` can self-conflict with this manager's own
 		// unconfirmed deferred publish; drain despite the latch so that
 		// publish can still confirm before we give up on the transcript.
+		// A failure here latches `#diskFailure` and must not end close(): the
+		// terminal publish below is what still saves those entries.
 		await this.#scheduleDiskWork(
 			async () => {
 				const hadWriter = this.#writer !== undefined;
@@ -4105,7 +4152,7 @@ export class SessionManager {
 					this.#fileIsCurrent = true;
 			},
 			{ ignorePriorError: true },
-		);
+		).catch(() => undefined);
 		await this.#pendingArtifactCopy?.done;
 		await this.#dropIfEmptyAndNoDraft();
 		// Wait for any queued backing writes (IndexedSessionStorage per-path
@@ -4116,7 +4163,7 @@ export class SessionManager {
 				await this.#storage.drain();
 			},
 			{ ignorePriorError: true },
-		);
+		).catch(() => undefined);
 		if (
 			(this.#diskFailure || this.#sealSupersededWaitingEntries) &&
 			this.#sessionFile &&
@@ -4133,14 +4180,10 @@ export class SessionManager {
 			const operationError =
 				this.#diskFailure ?? new Error("Session entries recorded during a superseded rewrite were not saved.");
 			this.#sealSupersededWaitingEntries = false;
-			const sessionFile = this.#sessionFile;
-			await this.#scheduleDiskWork(
-				async () => {
-					await this.#publishAuthoritativeBody(sessionFile, operationError);
-					this.#clearDiskError();
-				},
-				{ ignorePriorError: true },
-			).catch(() => undefined);
+			const latched = this.#diskFailure;
+			await this.#publishBeforeExit(operationError);
+			// Hosts match what close() throws against what their observer received.
+			if (this.#diskFailure && latched) this.#diskFailure = latched;
 		}
 		if (this.#diskFailure) throw this.#diskFailure;
 	}

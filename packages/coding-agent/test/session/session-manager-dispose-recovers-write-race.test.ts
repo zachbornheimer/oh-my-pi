@@ -5,7 +5,7 @@
  * `#expectedDiskSize` only after the async confirm, so the second rewrite conflicts locally.
  * `close()` must drain and retry the terminal rewrite instead of refusing on the latched failure.
  */
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import {
 	IndexedSessionStorage,
 	type SessionStorageBackend,
@@ -89,6 +89,8 @@ describe("SessionManager seal()+close() recovers a sync-rewrite conflict against
 		backend.writeFull = (): Promise<void> => {
 			throw new Error("connection reset");
 		};
+		// A reset connection is waited out; skip the waits.
+		using _sleep = spyOn(Bun, "sleep").mockResolvedValue(undefined);
 		await expect(manager.close()).rejects.toThrow();
 	});
 
