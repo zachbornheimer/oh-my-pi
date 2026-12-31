@@ -18,6 +18,7 @@ import {
 	titleUpdateFromSlot,
 } from "./session-title-slot";
 import { purgeDeletedSessionRows } from "./session-db-purge";
+import { SessionReadMeter } from "./session-read-meter";
 
 export interface SessionStorageIndexEntry {
 	path: string;
@@ -149,6 +150,7 @@ export class IndexedSessionStorage implements SessionStorage {
 		}
 	}
 
+	#readMeter = new SessionReadMeter();
 	constructor(backend: SessionStorageBackend) {
 		this.#backend = backend;
 	}
@@ -171,6 +173,7 @@ export class IndexedSessionStorage implements SessionStorage {
 	}
 
 	async drain(): Promise<void> {
+		this.#readMeter.flush();
 		// Quiesce EVERY pending backend operation, not just the drain-tracked
 		// fire-and-forget publishes: an atomic write whose commit guard passed
 		// just before a terminal seal is still on the wire with
@@ -283,6 +286,7 @@ export class IndexedSessionStorage implements SessionStorage {
 		await this.#awaitPath(path);
 		const content = await this.#backend.readFull(path);
 		if (content === null) throw enoent(path);
+		this.#readMeter.record("full", path, entry.size, entry.mtimeMs, Buffer.byteLength(content));
 		const title = titleUpdateForIndex(entry);
 		return title ? overlayTitleSlotContent(content, title) : content;
 	}
@@ -295,6 +299,8 @@ export class IndexedSessionStorage implements SessionStorage {
 		if (prefixLimit === 0 && suffixLimit === 0) return ["", ""];
 		await this.#awaitPath(path);
 		const [prefix, suffix] = await this.#backend.readSlices(path, prefixLimit, suffixLimit);
+		const bytes = Buffer.byteLength(prefix) + Buffer.byteLength(suffix);
+		this.#readMeter.record("slices", path, entry.size, entry.mtimeMs, bytes);
 		const title = titleUpdateForIndex(entry);
 		return [title ? overlayTitleSlotPrefix(prefix, prefixLimit, title) : prefix, suffix];
 	}
