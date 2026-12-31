@@ -7,6 +7,42 @@ import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { createUserMessage } from "./helpers";
 
 describe("abort while a tool ignores its signal", () => {
+	it("keeps waiting for a tool that bounds its own cancellation", async () => {
+		const started = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const cleaning: AgentTool = {
+			name: "cleaning",
+			label: "Cleaning",
+			description: "settles only after its own cleanup",
+			parameters: type({}),
+			awaitOnAbort: true,
+			async execute() {
+				started.resolve();
+				await release.promise;
+				return { content: [{ type: "text", text: "cleaned up" }], details: {} };
+			},
+		};
+		const mock = createMockModel({
+			responses: [{ content: [{ type: "toolCall", name: "cleaning", arguments: {} }] }],
+		});
+		const context: AgentContext = { systemPrompt: [""], messages: [], tools: [cleaning] };
+		const config: AgentLoopConfig = { model: mock.model, convertToLlm: messages => messages as Message[] };
+		const controller = new AbortController();
+		const stream = agentLoop([createUserMessage("go")], context, config, controller.signal, mock.stream);
+
+		await started.promise;
+		vi.useFakeTimers();
+		try {
+			controller.abort();
+			vi.advanceTimersByTime(60_000);
+		} finally {
+			vi.useRealTimers();
+		}
+		release.resolve();
+
+		const results = (await stream.result()).filter(message => message.role === "toolResult");
+		expect(JSON.stringify(results[0]?.content)).toContain("cleaned up");
+	});
 	it("ends the run and reports the call as possibly still running", async () => {
 		const started = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();

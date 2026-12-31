@@ -1240,6 +1240,11 @@ export interface AgentTool<
 	 */
 	handlesToolInterrupt?: boolean;
 	/**
+	 * The loop abandons a tool that has not settled shortly after the run is aborted. Set this when the tool bounds
+	 * its own cancellation and must finish it: abandoning it would lose its result or let it write after the turn.
+	 */
+	awaitOnAbort?: boolean;
+	/**
 	 * Controls how the INTENT_FIELD (`i`) is handled for this tool.
 	 * - `"require"` (default): `i` is injected and required in the parameter schema.
 	 * - `"optional"`: `i` is injected as an optional/nullable field.

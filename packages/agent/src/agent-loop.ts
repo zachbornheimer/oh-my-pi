@@ -4107,7 +4107,7 @@ async function executeToolCalls(
 						},
 						toolContext,
 					);
-					rawResult = await settleOrAbandon(execution, signal, () => {
+					rawResult = await settleOrAbandon(execution, tool.awaitOnAbort ? undefined : signal, () => {
 						abandoned = true;
 					});
 				} finally {

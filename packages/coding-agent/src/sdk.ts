@@ -1865,6 +1865,7 @@ const CAPTURE_DROPPED_KEYS = [
 	"speculation",
 	"interruptible",
 	"handlesToolInterrupt",
+	"awaitOnAbort",
 	"matcherDigest",
 	"matcherPaths",
 	"matcherEntries",

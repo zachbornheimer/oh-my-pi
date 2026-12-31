@@ -833,6 +833,8 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 	readonly summary = "Spawn subagents to complete delegated tasks";
 	readonly strict = false;
 	readonly loadMode = "essential";
+	// Child cleanup and the isolated merge must finish inside the turn; the executor bounds cleanup itself.
+	readonly awaitOnAbort = true;
 	// Arktype validates model calls against the active wire schema, but the flat
 	// single-spawn schema carries `"+": "delete"`: a batch `{ context, tasks[] }`
 	// payload has those keys stripped, then can fail on a missing flat-form field.
