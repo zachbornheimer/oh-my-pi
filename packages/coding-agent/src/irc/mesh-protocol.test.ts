@@ -23,7 +23,10 @@ describe("lineReader", () => {
 
 		read(new TextEncoder().encode('{"t":"roster","peers":[]}\n\n   \n{"t":"peer","peer":{"pid":7}}\n'));
 
-		expect(seen).toEqual([{ t: "roster", peers: [] }, { t: "peer", peer: { pid: 7 } }]);
+		expect(seen).toEqual([
+			{ t: "roster", peers: [] },
+			{ t: "peer", peer: { pid: 7 } },
+		]);
 	});
 
 	it("buffers partial lines across chunks and decodes split multi-byte UTF-8", () => {
@@ -46,7 +49,7 @@ describe("lineReader", () => {
 		const seen: unknown[] = [];
 		const read = lineReader(message => seen.push(message));
 
-		read(new TextEncoder().encode("not json\n{\"t\":\"receipt\"}\n{broken\n{\"t\":\"peer\"}\n"));
+		read(new TextEncoder().encode('not json\n{"t":"receipt"}\n{broken\n{"t":"peer"}\n'));
 
 		expect(seen).toEqual([{ t: "receipt" }, { t: "peer" }]);
 	});
@@ -76,21 +79,12 @@ describe("peer addresses", () => {
 		expect(parsePeerAddress("007")).toEqual({ pid: 7 });
 	});
 
-	it.each([
-		"",
-		"main",
-		"-1",
-		"12a",
-		"/abc",
-		"12/",
-		"12/a/b",
-		"12/a b",
-		"12/a:b",
-		" 12",
-		"12 ",
-	])("rejects %j as a remote address", address => {
-		expect(parsePeerAddress(address)).toBeUndefined();
-	});
+	it.each(["", "main", "-1", "12a", "/abc", "12/", "12/a/b", "12/a b", "12/a:b", " 12", "12 "])(
+		"rejects %j as a remote address",
+		address => {
+			expect(parsePeerAddress(address)).toBeUndefined();
+		},
+	);
 
 	it("formats an address back to its wire text", () => {
 		expect(formatPeerAddress({ pid: 4321 })).toBe("4321");

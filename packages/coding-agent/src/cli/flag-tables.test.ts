@@ -129,10 +129,7 @@ describe("restartArgv", () => {
 	});
 
 	it("leaves an unrecognized long option and its value untouched while dropping a value-like inline form", () => {
-		expect(restartArgv(["--extension-flag", "value", "--inject", "prompt"])).toEqual([
-			"--extension-flag",
-			"value",
-		]);
+		expect(restartArgv(["--extension-flag", "value", "--inject", "prompt"])).toEqual(["--extension-flag", "value"]);
 		expect(restartArgv(["--extension-flag=value", "--inject", "prompt"])).toEqual(["--extension-flag=value"]);
 	});
 });
