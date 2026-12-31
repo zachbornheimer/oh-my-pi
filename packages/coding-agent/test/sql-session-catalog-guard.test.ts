@@ -153,6 +153,27 @@ describe("SQL session catalog guard", () => {
 		await reader.refresh();
 		expect(reader.existsSync(file("moved"))).toBe(false);
 	});
+	it("keeps both writers' concurrent appends and their exact UTF-8 size under the guard", async () => {
+		const file = path.join(projectDir(7), "shared.jsonl");
+		const header = '{"type":"session","cwd":"é日本"}\n';
+		const first = await open(7);
+		await first.writeText(file, header);
+		const second = await open(7);
+		const writers = [first, second].map(storage => storage.openWriter(file, { flags: "a" }));
+		const lines = Array.from({ length: 20 }, (_, i) => `{"n":${i},"text":"ü🎼"}\n`);
+		await Promise.all(lines.map((line, i) => writers[i % 2]!.append(line)));
+		for (const writer of writers) await writer.close();
+
+		const reader = await open(7);
+		const stored = await reader.readText(file);
+		expect(stored.split("\n").sort()).toEqual([header, ...lines].join("").split("\n").sort());
+		expect(reader.statSync(file).size).toBe(Buffer.byteLength([header, ...lines].join("")));
+		// A replace sized from before the other writer's appends must not drop them.
+		await expect(reader.writeTextAtomic(file, header, { expectedSize: Buffer.byteLength(header) })).rejects.toThrow();
+		expect(await reader.readText(file)).toBe(stored);
+		await reader.unlink(file);
+	});
+
 	it("enables the guard on the ordinary store only when OMP_SESSION_CATALOG_GUARD=1", async () => {
 		const saved = { url: process.env.SESSIONS_DB_URL, guard: process.env.OMP_SESSION_CATALOG_GUARD };
 		try {
