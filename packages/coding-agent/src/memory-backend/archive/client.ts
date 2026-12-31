@@ -23,22 +23,20 @@ export const ARCHIVE_POOL_OPTIONS = { max: 2, idleTimeout: 5, connectionTimeout:
 /**
  * Server-side `statement_timeout` of one archive statement. The store's own default is 0, and a caller that stops
  * waiting cancels nothing, so without it an abandoned read runs for minutes. It is the longest client deadline on this
- * client (`SESSION_DEADLINE_MS` of session recall).
+ * client (`SESSION_DEADLINE_MS` of session recall). No statement may raise it: a read too large for it is paged.
  */
 export const ARCHIVE_STATEMENT_LIMIT_MS = 25_000;
-/** The limit of the background reads that list or load whole transcripts and every embedded fact. */
-export const ARCHIVE_MAINTENANCE_LIMIT_MS = 300_000;
 export interface ArchiveClient {
 	/** The store in use; absent when no connection string was found. */
 	readonly url?: string;
 	/** Query rows; throws when the store refuses or times out. */
-	query<T>(text: string, values?: readonly unknown[], limitMs?: number): Promise<T[]>;
+	query<T>(text: string, values?: readonly unknown[]): Promise<T[]>;
 	/** Close the pool; safe to call twice. */
 	end(): Promise<void>;
 }
 
 type SqlClient = {
-	unsafe<T = unknown>(text: string, values?: readonly unknown[], limitMs?: number): Promise<T[]>;
+	unsafe<T = unknown>(text: string, values?: readonly unknown[]): Promise<T[]>;
 	/** `timeout` is in seconds; without it Bun waits for every pending query, forever if the server never answers. */
 	end?: (options?: { timeout: number }) => Promise<void>;
 };
@@ -61,9 +59,9 @@ type BunSqlClient = Pick<SqlClient, "unsafe" | "end"> & {
  */
 function limited(sql: BunSqlClient): SqlClient {
 	return {
-		unsafe: <T>(text: string, values?: readonly unknown[], limitMs = ARCHIVE_STATEMENT_LIMIT_MS) =>
+		unsafe: <T>(text: string, values?: readonly unknown[]) =>
 			sql.begin(async tx => {
-				await tx.unsafe(`set local statement_timeout = ${limitMs}`);
+				await tx.unsafe(`set local statement_timeout = ${ARCHIVE_STATEMENT_LIMIT_MS}`);
 				return tx.unsafe<T>(text, values);
 			}),
 		end: async options => sql.end?.(options),
@@ -108,9 +106,9 @@ export function openArchiveClient(options: ArchiveClientOptions = {}): ArchiveCl
 	let closed = false;
 	return {
 		url,
-		async query<T>(text: string, values?: readonly unknown[], limitMs?: number): Promise<T[]> {
+		async query<T>(text: string, values?: readonly unknown[]): Promise<T[]> {
 			if (closed) return [];
-			return connect().unsafe<T>(text, values, limitMs);
+			return connect().unsafe<T>(text, values);
 		},
 		async end() {
 			if (closed) return;

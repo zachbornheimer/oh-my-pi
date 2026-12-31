@@ -27,7 +27,6 @@ import {
 	type ArchiveFactCombiner,
 	type ArchiveOpenRouterOptions,
 } from "./openrouter";
-import { ARCHIVE_MAINTENANCE_LIMIT_MS } from "./client";
 
 /** Minimum cosine similarity (`1 - cosine_distance`) for two facts to link into the same cluster. */
 export const ARCHIVE_CONSOLIDATE_SIMILARITY = 0.86;
@@ -40,10 +39,21 @@ export const ARCHIVE_CONSOLIDATE_CONCURRENCY = 5;
 /** Minimum interval between automatic background consolidations (24 hours). */
 export const ARCHIVE_CONSOLIDATE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
-const ALL_EMBEDDED_FACTS_SQL = `select id, embedding::text as embedding
-    from public.memory_chunks
-   where kind = 'fact' and embedding is not null
-   order by occurred_at asc, id asc`;
+/** Embedded facts per statement: 500 took up to 3.8 s on the shared store, where all 17,000 at once took 376 s. */
+const EMBEDDED_FACTS_PAGE = 500;
+
+// The page is chosen on the keys alone, so the sort never carries the embeddings; `occurred_at` goes back as text
+// because a `Date` drops its microseconds.
+const EMBEDDED_FACTS_PAGE_SQL = `with page as materialized (
+    select id, occurred_at
+      from public.memory_chunks
+     where kind = 'fact' and embedding is not null and (occurred_at, id) > ($1::timestamptz, $2)
+     order by occurred_at asc, id asc
+     limit $3
+  )
+  select f.id, f.embedding::text as embedding, page.occurred_at::text as occurred_at
+    from page join public.memory_chunks f on f.id = page.id
+   order by page.occurred_at asc, page.id asc`;
 
 const UNEMBEDDED_FACTS_SQL = `select id, body
     from public.memory_chunks
@@ -329,11 +339,17 @@ export async function archiveConsolidateFacts(options: ArchiveConsolidateOptions
 		}
 	}
 
-	const embeddedRows = await options.client.query<ArchiveEmbeddedFactRow>(
-		ALL_EMBEDDED_FACTS_SQL,
-		undefined,
-		ARCHIVE_MAINTENANCE_LIMIT_MS,
-	);
+	const embeddedRows: ArchiveEmbeddedFactRow[] = [];
+	for (let after = ["-infinity", ""]; ;) {
+		const page = await options.client.query<ArchiveEmbeddedFactRow & { occurred_at: string }>(
+			EMBEDDED_FACTS_PAGE_SQL,
+			[...after, EMBEDDED_FACTS_PAGE],
+		);
+		for (const row of page) embeddedRows.push(row);
+		if (page.length < EMBEDDED_FACTS_PAGE) break;
+		const last = page[page.length - 1]!;
+		after = [last.occurred_at, last.id];
+	}
 	const edges = archiveFindSimilarityEdges(embeddedRows, similarity);
 	const allClusters = archiveClusterFacts(edges);
 	const targetClusters =

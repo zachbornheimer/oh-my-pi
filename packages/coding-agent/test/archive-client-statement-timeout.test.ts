@@ -22,20 +22,10 @@ describe("openArchiveClient query", () => {
 		try {
 			const client = openArchiveClient({ env: { SESSIONS_DB_URL: "postgres://store.invalid/db" } });
 			expect(await client.query<{ n: number }>("select $1", ["x"])).toEqual([{ n: 1 }]);
-			await client.query("select 2", undefined, 600_000);
 		} finally {
 			bun.SQL = realSql;
 		}
 
-		expect(sent).toEqual([
-			"begin",
-			"set local statement_timeout = 25000",
-			'select $1 ["x"]',
-			"commit",
-			"begin",
-			"set local statement_timeout = 600000",
-			"select 2",
-			"commit",
-		]);
+		expect(sent).toEqual(["begin", "set local statement_timeout = 25000", 'select $1 ["x"]', "commit"]);
 	});
 });

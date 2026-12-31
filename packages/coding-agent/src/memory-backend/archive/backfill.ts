@@ -27,23 +27,89 @@ import {
 	archiveScopeOf,
 	archiveWriteChunks,
 } from "./retain";
-import { ARCHIVE_MAINTENANCE_LIMIT_MS } from "./client";
 
-/** Transcript rows whose file is newer than the last chunk stored for it (or that have no chunk at all), newest first. */
-const CANDIDATES_SQL = `select f.path, f.mtime_ms::text as mtime_ms
-    from public.omp_session_files f
-    left join (
-      select session_path, max(occurred_at) as last_at
+// Every read here is paged so that it ends well inside the server's statement limit.
+const CANDIDATES_PAGE = 500;
+const ENTRIES_PAGE = 500;
+/** A page of entries stops after the row that reaches this many bytes. */
+const ENTRIES_PAGE_BYTES = 4_000_000;
+/** Characters of a transcript row's own `content` per statement. */
+const HEAD_PAGE_CHARS = 4_000_000;
+
+/** One page of transcript rows by path; `stale` is a file newer than its last stored chunk, or with no chunk. */
+const CANDIDATES_PAGE_SQL = `select p.path, p.mtime_ms::text as mtime_ms,
+         coalesce(p.mtime_ms > (extract(epoch from m.last_at) * 1000)::bigint, true) as stale
+    from (
+      select path, mtime_ms
+        from public.omp_session_files
+       where mtime_ms >= $1::bigint and path > $2
+       order by path
+       limit $3
+    ) p
+    left join lateral (
+      select max(occurred_at) as last_at
         from public.memory_chunks
-       where kind = 'chunk'
-       group by session_path
-    ) m on m.session_path = f.path
-   where f.mtime_ms >= $1::bigint
-     and (m.last_at is null or f.mtime_ms > (extract(epoch from m.last_at) * 1000)::bigint)
-   order by f.mtime_ms desc`;
+       where session_path = p.path and kind = 'chunk'
+    ) m on true
+   order by p.path`;
 
-const TRANSCRIPT_CONTENT_SQL =
-	"select coalesce((select string_agg(e.line, '' order by e.seq asc) from public.omp_session_files_entries e where e.path = s.path), '') || (select content from public.omp_session_files where path = s.path) as content from public.omp_session_files s where s.path = $1";
+const TRANSCRIPT_STAMP_SQL = `select mtime_ms::text as mtime_ms, next_seq::text as next_seq, length(content) as head_chars
+    from public.omp_session_files
+   where path = $1`;
+
+const TRANSCRIPT_ENTRIES_SQL = `select seq::text as seq, line
+    from (
+      select seq, line, sum(byte_len) over (order by seq) - byte_len as bytes_before
+        from (
+          select seq, line, byte_len
+            from public.omp_session_files_entries
+           where path = $1 and seq > $2::bigint
+           order by seq
+           limit $3
+        ) page
+    ) sized
+   where bytes_before < $4::bigint
+   order by sized.seq`;
+
+const TRANSCRIPT_HEAD_SQL = `select substr(content, $2::int, $3::int) as part
+    from public.omp_session_files
+   where path = $1`;
+
+interface TranscriptStamp {
+	mtime_ms: string;
+	next_seq: string;
+	head_chars: number;
+}
+
+/**
+ * A transcript's appended entries, then the row's own `content`. The pages are separate snapshots, so a transcript
+ * written meanwhile throws; it is newer than its chunks and the next run takes it.
+ */
+async function loadTranscript(client: ArchiveClient, path: string): Promise<string> {
+	const [before] = await client.query<TranscriptStamp>(TRANSCRIPT_STAMP_SQL, [path]);
+	if (before === undefined) throw new Error("the transcript row was deleted after it was listed");
+	const parts: string[] = [];
+	for (let after = "0"; ;) {
+		const page = await client.query<{ seq: string; line: string }>(TRANSCRIPT_ENTRIES_SQL, [
+			path,
+			after,
+			ENTRIES_PAGE,
+			ENTRIES_PAGE_BYTES,
+		]);
+		if (page.length === 0) break;
+		for (const row of page) parts.push(row.line);
+		after = page[page.length - 1]!.seq;
+	}
+	for (let from = 1; from <= before.head_chars; from += HEAD_PAGE_CHARS) {
+		const [row] = await client.query<{ part: string }>(TRANSCRIPT_HEAD_SQL, [path, from, HEAD_PAGE_CHARS]);
+		if (row !== undefined) parts.push(row.part);
+	}
+	const [after] = await client.query<TranscriptStamp>(TRANSCRIPT_STAMP_SQL, [path]);
+	if (after?.mtime_ms !== before.mtime_ms || after.next_seq !== before.next_seq) {
+		throw new Error("the transcript changed while it was read");
+	}
+	return parts.join("");
+}
 
 /** Session directories that hold scratch work, not a project: omp names them after the working directory. */
 const NOISE_SESSION_DIRECTORY = /^(?:-tmp|--private-tmp-|-empty)(?:-.*)?$/;
@@ -174,11 +240,19 @@ export async function archiveBackfill(options: ArchiveBackfillOptions): Promise<
 		report.skipped[reason] = (report.skipped[reason] ?? 0) + 1;
 	};
 	const since = options.since === undefined ? 0 : options.since.getTime();
-	const candidates = await client.query<{ path: string; mtime_ms: string }>(
-		CANDIDATES_SQL,
-		[String(since)],
-		ARCHIVE_MAINTENANCE_LIMIT_MS,
-	);
+	const candidates: { path: string; mtime_ms: string }[] = [];
+	for (let after = ""; ;) {
+		const page = await client.query<{ path: string; mtime_ms: string; stale: boolean }>(CANDIDATES_PAGE_SQL, [
+			String(since),
+			after,
+			CANDIDATES_PAGE,
+		]);
+		for (const row of page) if (row.stale) candidates.push(row);
+		if (page.length < CANDIDATES_PAGE) break;
+		after = page[page.length - 1]!.path;
+	}
+	// Newest first: `limit` takes the most recent work.
+	candidates.sort((a, b) => Number(b.mtime_ms) - Number(a.mtime_ms));
 	report.listed = candidates.length;
 
 	for (const { path } of candidates) {
@@ -190,13 +264,7 @@ export async function archiveBackfill(options: ArchiveBackfillOptions): Promise<
 		}
 		let counted = false;
 		try {
-			const [row] = await client.query<{ content: string }>(
-				TRANSCRIPT_CONTENT_SQL,
-				[path],
-				ARCHIVE_MAINTENANCE_LIMIT_MS,
-			);
-			if (row === undefined) throw new Error("the transcript row was deleted after it was listed");
-			const { cwd, messages } = archiveParseTranscript(row.content);
+			const { cwd, messages } = archiveParseTranscript(await loadTranscript(client, path));
 			if (cwd !== undefined && NOISE_WORKING_DIRECTORIES.some(directory => `${cwd}/`.startsWith(directory))) {
 				skip("scratch-cwd");
 				continue;

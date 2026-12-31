@@ -387,7 +387,7 @@ describe("archiveClusterFacts and archiveConsolidateFacts", () => {
 			connect: () => ({
 				unsafe: async <T>(text: string, values: readonly unknown[] = []) => {
 					executed.push({ text, values });
-					if (text.includes("select id, embedding::text as embedding")) {
+					if (text.includes("select f.id, f.embedding::text as embedding")) {
 						return [
 							{ id: "f1", embedding: "[1,0]" },
 							{ id: "f2", embedding: "[0.98,0.198]" },
@@ -528,7 +528,7 @@ describe("archiveClusterFacts and archiveConsolidateFacts", () => {
 			connect: () => ({
 				unsafe: async <T>(text: string) => {
 					executed.push(text);
-					if (text.includes("select id, embedding::text as embedding")) {
+					if (text.includes("select f.id, f.embedding::text as embedding")) {
 						return [
 							{ id: "f1", embedding: "[1,0]" },
 							{ id: "f2", embedding: "[0.99,0.1]" },
@@ -707,17 +707,29 @@ const archiveFake = (
 		connect: () => ({
 			unsafe: async <T>(text: string, values: readonly unknown[] = []) => {
 				if (failure.error) throw failure.error;
-				if (text.includes("from public.omp_session_files f")) {
+				if (text.includes("coalesce(p.mtime_ms")) {
 					const since = Number(values[0]);
 					return [...files.entries()]
-						.filter(([path, file]) => file.mtime >= since && (lastAt(path) < 0 || file.mtime > lastAt(path)))
-						.sort((a, b) => b[1].mtime - a[1].mtime)
-						.map(([path, file]) => ({ path, mtime_ms: String(file.mtime) })) as T[];
+						.filter(([path, file]) => file.mtime >= since && path > String(values[1]))
+						.sort((a, b) => a[0].localeCompare(b[0]))
+						.map(([path, file]) => ({
+							path,
+							mtime_ms: String(file.mtime),
+							stale: lastAt(path) < 0 || file.mtime > lastAt(path),
+						})) as T[];
 				}
-				if (text.includes("select content from public.omp_session_files")) {
+				if (text.includes("length(content) as head_chars")) {
 					if (failure.contentOf === values[0]) throw new Error("content refused");
 					const file = files.get(String(values[0]));
-					return (file === undefined ? [] : [{ content: file.content }]) as T[];
+					return (
+						file === undefined
+							? []
+							: [{ mtime_ms: String(file.mtime), next_seq: "1", head_chars: file.content.length }]
+					) as T[];
+				}
+				if (text.includes("from public.omp_session_files_entries")) return [] as T[];
+				if (text.includes("select substr(content")) {
+					return [{ part: files.get(String(values[0]))?.content ?? "" }] as T[];
 				}
 				if (text.includes("select chunk_index, occurred_at, id")) {
 					const rows = stored
