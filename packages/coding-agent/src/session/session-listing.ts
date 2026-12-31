@@ -28,6 +28,7 @@ import {
 	type SessionOrigin,
 	resolveSessionLeafId,
 } from "./session-entries";
+import { sessionIdFromSessionPath } from "./session-header-id";
 import { visitEntriesFromFile } from "./session-loader";
 import { computeDefaultSessionDirAsync } from "./session-paths";
 import {
@@ -1709,15 +1710,6 @@ function sessionCreatedFromSessionPath(file: string): Date | undefined {
 	if (!match) return undefined;
 	const created = new Date(`${match[1]}:${match[2]}:${match[3]}.${match[4]}Z`);
 	return Number.isNaN(created.getTime()) ? undefined : created;
-}
-
-/** Session id embedded in a `<file-safe-timestamp>_<id>.jsonl` filename, if present. */
-export function sessionIdFromSessionPath(file: string): string | undefined {
-	const base = path.basename(file);
-	if (!base.endsWith(".jsonl")) return undefined;
-	const sep = base.lastIndexOf("_");
-	if (sep <= 0) return undefined;
-	return base.slice(sep + 1, -".jsonl".length) || undefined;
 }
 
 /**

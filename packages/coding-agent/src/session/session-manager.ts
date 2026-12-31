@@ -4050,11 +4050,16 @@ export class SessionManager {
 		using _writer = this.#moveWriter.enter();
 		if (!this.#persist) return;
 		// Closing gives up this process's ownership claims, those that switches in flight hold
-		// included; a later write reclaims the session.
-		SessionManager.#giveUpClaim(this.#sessionClaim);
-		this.#sessionClaim = undefined;
-		for (const claim of this.#switchClaims.values()) SessionManager.#giveUpClaim(claim);
-		this.#switchClaims.clear();
+		// included; a later write reclaims the session. Only once the queued writes have landed:
+		// a process that claims the session earlier reads it without them.
+		using _claims = {
+			[Symbol.dispose]: () => {
+				SessionManager.#giveUpClaim(this.#sessionClaim);
+				this.#sessionClaim = undefined;
+				for (const claim of this.#switchClaims.values()) SessionManager.#giveUpClaim(claim);
+				this.#switchClaims.clear();
+			},
+		};
 		// A prior `flushSync` can self-conflict with this manager's own
 		// unconfirmed deferred publish; drain despite the latch so that
 		// publish can still confirm before we give up on the transcript.

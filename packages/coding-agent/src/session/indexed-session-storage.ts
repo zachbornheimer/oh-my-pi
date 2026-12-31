@@ -1,7 +1,7 @@
 import * as path from "node:path";
 import { getSessionsDir, toError } from "@oh-my-pi/pi-utils";
 import { claimLease, localLeaseHeld, probeSessionLeases } from "./lease-client";
-import { sessionIdFromSessionPath } from "./session-listing";
+import { sessionIdFromSessionPath } from "./session-header-id";
 import {
 	directChildKeyName,
 	SessionWriteConflictError,

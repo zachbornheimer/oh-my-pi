@@ -10,7 +10,8 @@ import { daemonClient } from "../daemon/client";
 import { GLOBAL_SCOPE } from "../daemon/protocol";
 import { MAIN_AGENT_ID } from "../registry/agent-registry";
 import { probeSessionLeases } from "../session/lease-client";
-import { resolveResumableSession, sessionIdFromSessionPath } from "../session/session-listing";
+import { sessionIdFromSessionPath } from "../session/session-header-id";
+import { resolveResumableSession } from "../session/session-listing";
 import { SessionManager } from "../session/session-manager";
 import {
 	AGENT_MESH_KIND,

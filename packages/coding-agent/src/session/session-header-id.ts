@@ -1,3 +1,4 @@
+import * as path from "node:path";
 import { jsonContainerEnd, peekFile, peekFileSync, tryParseJson } from "@oh-my-pi/pi-utils";
 import type { FileEntry, SessionHeader } from "./session-entries";
 import { parseTitleSlotLine } from "./session-title-slot";
@@ -19,6 +20,14 @@ export interface SessionHeaderPrefix {
 }
 
 /** Parse the first record after the optional title slot, including pretty-printed headers. */
+/** Session id embedded in a `<file-safe-timestamp>_<id>.jsonl` filename, if present. */
+export function sessionIdFromSessionPath(file: string): string | undefined {
+	const base = path.basename(file);
+	if (!base.endsWith(".jsonl")) return undefined;
+	const sep = base.lastIndexOf("_");
+	if (sep <= 0) return undefined;
+	return base.slice(sep + 1, -".jsonl".length) || undefined;
+}
 export function sessionHeaderFromPrefix(prefix: Uint8Array): SessionHeaderPrefix | undefined {
 	let offset = 0;
 	const newline = prefix.indexOf(0x0a);
