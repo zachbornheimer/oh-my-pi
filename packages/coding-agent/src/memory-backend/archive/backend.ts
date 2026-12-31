@@ -279,11 +279,13 @@ export function createArchiveBackend(options: ArchiveBackendOptions = {}): Memor
 				...(options.judge === undefined ? {} : { judge: options.judge }),
 				threshold: options.threshold ?? ARCHIVE_RELEVANCE_THRESHOLD,
 			});
+			const unavailable = result.skipped === undefined && !result.vector.used;
+			const hits = unavailable && !searchOptions?.keywordOnly ? [] : result.hits;
 			return {
 				backend: "archive",
 				query,
-				count: result.hits.length,
-				items: result.hits.map(hit => ({
+				count: hits.length,
+				items: hits.map(hit => ({
 					id: hit.id,
 					content: hit.body,
 					...(hit.source === undefined ? {} : { source: hit.source }),
@@ -292,10 +294,10 @@ export function createArchiveBackend(options: ArchiveBackendOptions = {}): Memor
 				})),
 ...(result.skipped !== undefined
 	? { message: result.skipped }
-	: !result.vector.used
+					: unavailable
 					? {
 							degraded: "embedding_unavailable" as const,
-							message: `semantic search did not run (${result.vector.reason ?? "no embedder"}); ${result.lexical.used ? "keyword matches only" : (result.lexical.reason ?? "no result")}`,
+							message: `semantic search did not run (${result.vector.reason ?? "no embedder"})${searchOptions?.keywordOnly ? "; keyword matches only" : ""}`,
 						}
 						: {}),
 			};

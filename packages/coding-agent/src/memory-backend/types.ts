@@ -37,6 +37,8 @@ export interface MemoryBackendSearchOptions {
 	limit?: number;
 	/** Best-effort abort signal. Backends may only observe it before/after an underlying recall call. */
 	signal?: AbortSignal;
+	/** Return keyword matches when the semantic arm cannot run, instead of an empty `degraded` result. */
+	keywordOnly?: boolean;
 }
 
 export interface MemoryBackendSearchItem {
@@ -53,7 +55,7 @@ export interface MemoryBackendSearchResult {
 	count: number;
 	items: MemoryBackendSearchItem[];
 	message?: string;
-	/** The semantic arm did not run, so `items` are keyword matches only; `message` says why. */
+	/** The semantic arm did not run; `message` says why, and `items` is empty unless the caller set `keywordOnly`. */
 	degraded?: "embedding_unavailable";
 }
 
