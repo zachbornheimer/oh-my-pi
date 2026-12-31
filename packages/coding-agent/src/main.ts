@@ -5,7 +5,7 @@ import type { ThinkingLevel } from "@oh-my-pi/pi-agent-core/thinking";
 import type { ImageContent, Model } from "@oh-my-pi/pi-ai";
 import { getModelPricingStatus, modelsAreEqual, routedModelsAreEqual } from "@oh-my-pi/pi-catalog/models";
 import type { ModelKind } from "@oh-my-pi/pi-catalog/types";
-import { ensureSqliteLockShim, errorMessage, isEnoent, isEnotdir } from "@oh-my-pi/pi-utils";
+import { ensureSqliteLockShim, errorMessage, isEnoent, isEnotdir, sanitizeText } from "@oh-my-pi/pi-utils";
 import { bindAgentMesh } from "./irc/mesh";
 import {
 	APP_NAME,
@@ -52,6 +52,7 @@ import { applyModelPresetOverrides, applyPresetLaunchThinkingLevel } from "./con
 import { formatModelSelectorValue } from "./config/model-selector";
 import { registerDebugSignal } from "./debug/debug-request";
 import { type ConfiguredThinkingLevel, sanitizeDisplayWarnings } from "./utils/render-utils";
+import { resumeCommand } from "./utils/resume-command";
 import {
 	disabledProviderIds,
 	expandRoleAlias,
@@ -2234,6 +2235,7 @@ export async function runRootCommand(
 			}
 		};
 		const foreignSource = await exitOnSessionResolutionError(() => resolveForeignSessionSource(parsedArgs));
+		let dropPickedSessionHint: (() => void) | undefined;
 		let sessionManager = await exitOnSessionResolutionError(() =>
 			foreignSource
 				? importForeignSession(foreignSource)
@@ -2321,6 +2323,14 @@ export async function runRootCommand(
 			});
 			resumeStartupWatchdog();
 			if (!picked) exitWithNotice(parsedArgs, "No session selected");
+			// Name the pick before any read: a large session takes minutes to open, and a crash has to say which it was.
+			const pickedName =
+				sanitizeText((picked.title || picked.firstMessage).split("\n", 1)[0]!).slice(0, 80) || "untitled";
+			process.stderr.write(chalk.dim(`Resuming "${pickedName}" (${picked.id})\n`));
+			dropPickedSessionHint = postmortem.registerFatalRecoveryHint(() => ({
+				label: `Selected "${pickedName}"`,
+				command: resumeCommand(picked.id),
+			}));
 			// A preliminary row (indexed title, no content read) lacks the recorded cwd the stranded check needs.
 			const selected = (await readSessionInfo(picked.path, pickerStorage)) ?? picked;
 			const continuation = await findSessionContinuation(selected.path, pickerStorage);
@@ -2453,6 +2463,8 @@ export async function runRootCommand(
 		const createSession = async (options: CreateAgentSessionOptions): Promise<CreateAgentSessionResult> => {
 			const createAgentSessionImpl = deps.createAgentSession ?? (await loadStartupSessionCreator());
 			const result = await logger.time("createAgentSession", createAgentSessionImpl, options);
+			// The session now owns its own recovery hint.
+			dropPickedSessionHint?.();
 			// Background discovery would contend with createAgentSession's parallel arms; interactive startup
 			// defers it further, behind the first frame.
 			if (!isInteractive) modelRegistry.refreshInBackground();

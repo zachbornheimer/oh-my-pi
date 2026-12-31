@@ -8,6 +8,7 @@ import { SessionPathAliasBackend, type SessionPathPrefixAlias } from "./session-
 import { type SessionUserLine, SessionWriteConflictError } from "./session-storage";
 import { enoent } from "./session-storage-errors";
 import { TempSessionPathBackend } from "./session-temp-paths";
+import { PAGED_READ_BYTES, type PagedReadQueries, readTranscriptPaged } from "./sql-session-paged-read";
 import type { SessionTitleUpdate } from "./session-title-slot";
 
 /**
@@ -76,6 +77,11 @@ export interface SqlSessionStorageOptions {
 	 */
 	createTable?: boolean;
 	/**
+	 * PostgreSQL: a wider, short-lived client that one large transcript read is split across and then ends.
+	 * Unset reads large transcripts over `client`, one range at a time.
+	 */
+	openBulkReader?: () => SqlSessionStorageClient;
+	/**
 	 * Narrow the startup index to the files under this directory and index other directories when first
 	 * used. Callers of the synchronous queries must `ensureIndexed` first. Unset indexes every file.
 	 */
@@ -128,6 +134,8 @@ interface DialectQueries {
 	contentMatches?: string;
 	/** Read the full content for the async `readText` surface. */
 	readFull: string;
+	/** Read a transcript `readFull` will not aggregate; absent on MySQL, whose `readFull` returns rows. */
+	pagedRead?: PagedReadQueries;
 	/** Read bounded byte windows from the head and tail of the content. */
 	readSlices: string;
 	/**
@@ -146,10 +154,6 @@ interface IndexRow {
 	title?: string | null;
 	title_source?: string | null;
 	title_updated_at?: string | null;
-}
-
-interface ContentRow {
-	content: string;
 }
 
 interface SliceRow {
@@ -570,16 +574,20 @@ function buildQueries(adapter: SqlSessionStorageAdapter, table: string, entriesT
 		contentMatches:
 			adapter === "postgres"
 				? joinSql(
-						"WITH body AS (SELECT substring(convert_to(COALESCE((SELECT string_agg(e.line, '' ORDER BY e.seq ASC) FROM ",
+						"WITH body AS (SELECT CASE WHEN f.byte_len + octet_length(f.content) <= ",
+						String(PAGED_READ_BYTES),
+						" THEN substring(convert_to(COALESCE((SELECT string_agg(e.line, '' ORDER BY e.seq ASC) FROM ",
 						entriesTable,
-						" e WHERE e.path = f.path), '') || f.content, 'UTF8') from $2::int + 1) AS tail FROM ",
+						" e WHERE e.path = f.path), '') || f.content, 'UTF8') from $2::int + 1) END AS tail FROM ",
 						table,
-						" f WHERE f.path = $1) SELECT CASE WHEN octet_length(tail) = $3::int AND md5(tail) = $4 THEN 1 ELSE 0 END AS same FROM body",
+						" f WHERE f.path = $1) SELECT CASE WHEN tail IS NULL THEN NULL WHEN octet_length(tail) = $3::int AND md5(tail) = $4 THEN 1 ELSE 0 END AS same FROM body",
 					)
 				: joinSql(
-						"SELECT coalesce(substr(cast(coalesce((SELECT group_concat(line, '') FROM (SELECT line FROM ",
+						"SELECT CASE WHEN f.byte_len + length(cast(f.content AS blob)) <= ",
+						String(PAGED_READ_BYTES),
+						" THEN coalesce(substr(cast(coalesce((SELECT group_concat(line, '') FROM (SELECT line FROM ",
 						entriesTable,
-						" e WHERE e.path = f.path ORDER BY e.seq ASC)), '') || f.content AS blob), ? + 1), x'') = cast(? AS blob) AS same FROM ",
+						" e WHERE e.path = f.path ORDER BY e.seq ASC)), '') || f.content AS blob), ? + 1), x'') = cast(? AS blob) END AS same FROM ",
 						table,
 						" f WHERE f.path = ?",
 					),
@@ -616,27 +624,53 @@ function buildQueries(adapter: SqlSessionStorageAdapter, table: string, entriesT
 			" AS byte_len, title, title_source, title_updated_at FROM ",
 			table,
 		),
+		pagedRead: {
+			file: joinSql(
+				"SELECT f.content, (SELECT max(e.seq) FROM ",
+				entriesTable,
+				" e WHERE e.path = f.path) AS last_seq FROM ",
+				table,
+				" f WHERE f.path = ",
+				placeholder(1),
+			),
+			page: joinSql(
+				"SELECT line FROM ",
+				entriesTable,
+				" WHERE path = ",
+				placeholder(1),
+				" AND seq >= ",
+				placeholder(2),
+				" AND seq < ",
+				placeholder(3),
+				" ORDER BY seq",
+			),
+		},
+		// NULL content: the transcript is too large to aggregate, see `readTranscriptPaged`.
 		readFull:
 			adapter === "postgres"
 				? joinSql(
-						"SELECT COALESCE((SELECT string_agg(e.line, '' ORDER BY e.seq ASC) FROM ",
+						"SELECT CASE WHEN byte_len + octet_length(content) <= ",
+						String(PAGED_READ_BYTES),
+						" THEN COALESCE((SELECT string_agg(e.line, '' ORDER BY e.seq ASC) FROM ",
 						entriesTable,
 						" e WHERE e.path = ",
 						table,
 						".path), '') || ",
 						table,
-						".content AS content FROM ",
+						".content END AS content FROM ",
 						table,
 						" WHERE path = $1",
 					)
 				: joinSql(
-						"SELECT COALESCE((SELECT group_concat(line, '') FROM (SELECT line FROM ",
+						"SELECT CASE WHEN byte_len + length(cast(content AS blob)) <= ",
+						String(PAGED_READ_BYTES),
+						" THEN COALESCE((SELECT group_concat(line, '') FROM (SELECT line FROM ",
 						entriesTable,
 						" e WHERE e.path = ",
 						table,
 						".path ORDER BY e.seq ASC)), '') || ",
 						table,
-						".content AS content FROM ",
+						".content END AS content FROM ",
 						table,
 						" WHERE path = ?",
 					),
@@ -762,6 +796,7 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 	readonly #entriesTable: string;
 	readonly #q: DialectQueries;
 	readonly #createTable: boolean;
+	readonly #openBulkReader: (() => SqlSessionStorageClient) | undefined;
 
 	constructor(options: SqlSessionStorageOptions) {
 		this.#client = options.client;
@@ -775,6 +810,7 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 		this.#entriesTable = entriesTable;
 		this.#q = buildQueries(this.#adapter, table, entriesTable);
 		this.#createTable = options.createTable !== false;
+		this.#openBulkReader = options.openBulkReader;
 	}
 
 	get adapter(): SqlSessionStorageAdapter {
@@ -886,12 +922,26 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 	}
 
 	async readFull(path: string): Promise<string | null> {
-		const rows = (await this.#client.unsafe(this.#q.readFull, [path])) as ContentRow[];
-		return rows.length ? rows.map(row => row.content).join("") : null;
+		const rows = (await this.#client.unsafe(this.#q.readFull, [path])) as { content: string | null }[];
+		if (!rows.length) return null;
+		// MySQL returns one row per line and never NULL; the others answer NULL instead of aggregating a huge body.
+		if (rows[0]!.content === null && this.#q.pagedRead) {
+			return readTranscriptPaged(
+				{
+					client: this.#client,
+					openBulkReader: this.#openBulkReader,
+					snapshots: this.#adapter === "postgres",
+					queries: this.#q.pagedRead,
+				},
+				path,
+			);
+		}
+		return rows.map(row => row.content).join("");
 	}
 
 	async contentMatches(path: string, expected: string, skipBytes: number): Promise<boolean | null> {
-		if (!this.#q.contentMatches) {
+		// The in-database comparison aggregates the body too, so a large one is compared here.
+		if (!this.#q.contentMatches || skipBytes + Buffer.byteLength(expected, "utf8") > PAGED_READ_BYTES) {
 			const content = await this.readFull(path);
 			if (content === null) return null;
 			return Buffer.from(content).subarray(skipBytes).toString() === expected;
