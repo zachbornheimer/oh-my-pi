@@ -8,7 +8,7 @@ import {
 	runRootCommand,
 	SessionResolutionError,
 	writeStartupNotice,
-} from "./main.owner";
+} from "./main";
 
 const SESSION_ID = "019e84ed-b4cc-7000-9c87-5afe6df992c1";
 
