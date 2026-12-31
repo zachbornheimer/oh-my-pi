@@ -813,7 +813,7 @@ async function buildBuiltinToolPlan(
 		) {
 			requestedTools.push("ast_edit");
 		}
-		if (["hindsight", "mnemopi"].includes(cfgMemoryBackend.get(session.settings))) {
+		if (["hindsight", "mnemopi", "archive"].includes(cfgMemoryBackend.get(session.settings))) {
 			for (const name of ["recall", "retain", "reflect"]) {
 				if (!requestedTools.includes(name)) requestedTools.push(name);
 			}
@@ -833,7 +833,7 @@ async function buildBuiltinToolPlan(
 		if (cfgAutolearnEnabled.get(session.settings) && (session.taskDepth ?? 0) === 0) {
 			if (!requestedTools.includes("autolearn_manage_skill")) requestedTools.push("autolearn_manage_skill");
 			if (
-				["hindsight", "mnemopi", "local"].includes(cfgMemoryBackend.get(session.settings)) &&
+				["hindsight", "mnemopi", "local", "archive"].includes(cfgMemoryBackend.get(session.settings)) &&
 				!requestedTools.includes("autolearn_learn")
 			) {
 				requestedTools.push("autolearn_learn");
@@ -883,9 +883,10 @@ async function buildBuiltinToolPlan(
 				cfgLaunchEnabled.get(session.settings)
 			);
 		}
-		if (name === "retain" || name === "recall" || name === "reflect") {
-			return ["hindsight", "mnemopi"].includes(cfgMemoryBackend.get(session.settings));
+		if (name === "retain" || name === "recall") {
+			return ["hindsight", "mnemopi", "archive"].includes(cfgMemoryBackend.get(session.settings));
 		}
+		if (name === "reflect") return ["hindsight", "mnemopi"].includes(cfgMemoryBackend.get(session.settings));
 		if (name === "memory_edit") return cfgMemoryBackend.get(session.settings) === "mnemopi";
 		if (name === "autolearn_manage_skill")
 			return (
@@ -896,7 +897,7 @@ async function buildBuiltinToolPlan(
 			return (
 				cfgAutolearnEnabled.get(session.settings) &&
 				((session.taskDepth ?? 0) === 0 || requestedTools !== undefined) &&
-				["hindsight", "mnemopi", "local"].includes(cfgMemoryBackend.get(session.settings))
+				["hindsight", "mnemopi", "local", "archive"].includes(cfgMemoryBackend.get(session.settings))
 			);
 		}
 		if (name === "task") return canUseTaskTool(session);

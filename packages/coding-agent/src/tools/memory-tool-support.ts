@@ -2,8 +2,10 @@
 import { logger, toError } from "@oh-my-pi/pi-utils";
 import { isHindsightConfigured, loadHindsightConfig } from "../hindsight/config";
 import type { HindsightSessionState } from "../hindsight/state";
+import { resolveMemoryBackend } from "../memory-backend/resolve";
 import { cfgMemoryBackend } from "../memory-backend/settings";
 import type { MnemopiBankTarget, MnemopiSessionState } from "../mnemopi/state";
+import { isLocalAgentSession } from "../session/agent-session-handle";
 import type { ToolSession } from "./registry";
 
 /** Whether the session's memory backend serves retain/recall/reflect: Mnemopi, or a configured Hindsight. */
@@ -11,6 +13,43 @@ export function hasRecallBackend(session: ToolSession): boolean {
 	const backend = cfgMemoryBackend.get(session.settings);
 	if (backend === "mnemopi") return true;
 	return backend === "hindsight" && isHindsightConfigured(loadHindsightConfig(session.settings));
+}
+
+/** Whether the session has `retain` and `recall`: the archive, which has no `reflect`, or a {@link hasRecallBackend}. */
+export function hasRetainRecallBackend(session: ToolSession): boolean {
+	return cfgMemoryBackend.get(session.settings) === "archive" || hasRecallBackend(session);
+}
+
+/** The archive backend and the context its `search` and `save` take; the live session supplies its embedder. */
+export async function openArchiveMemory(session: ToolSession) {
+	const agentSession = session.getAgentSession?.();
+	return {
+		backend: await resolveMemoryBackend(session.settings),
+		context: {
+			agentDir: session.settings.getAgentDir(),
+			cwd: session.cwd,
+			session: agentSession && isLocalAgentSession(agentSession) ? agentSession : undefined,
+		},
+	};
+}
+
+/** The error for a `retain` batch that stopped at `index`: why, what was kept, and what was never tried. */
+export function partialRetainError(
+	store: string,
+	index: number,
+	count: number,
+	storedIds: readonly string[],
+	error: unknown,
+): Error {
+	const reason = error instanceof Error ? error.message : String(error);
+	const kept =
+		storedIds.length === 0
+			? "Nothing was stored."
+			: `Stored before the failure and kept: ${storedIds.map((id, i) => `item ${i + 1} (id ${id})`).join(", ")}.`;
+	const untried = index + 1 < count ? " Later items were not attempted." : "";
+	return new Error(`${store} did not store item ${index + 1} of ${count}: ${reason}. ${kept}${untried}`, {
+		cause: error,
+	});
 }
 
 /** The session's Mnemopi state, or the error a tool reports when it is missing. */

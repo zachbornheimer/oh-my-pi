@@ -9,7 +9,13 @@ import { localBackend } from "../memory-backend/local-backend";
 import { cfgMemoryBackend } from "../memory-backend/settings";
 import learnDescription from "../prompts/tools/learn.md" with { type: "text" };
 import type { ToolSession } from ".";
-import { hasRecallBackend, rememberToolFact, requireHindsight, requireMnemopi } from "./memory-tool-support";
+import {
+	hasRecallBackend,
+	openArchiveMemory,
+	rememberToolFact,
+	requireHindsight,
+	requireMnemopi,
+} from "./memory-tool-support";
 
 const lessonFields = {
 	memory: type("string").describe("the durable, self-contained lesson to remember (what, when, why)"),
@@ -144,11 +150,21 @@ export class LearnTool implements AgentTool<LearnSchema> {
 			}
 			return "Lesson stored";
 		}
-		if (backend === "local") {
-			const result = await localBackend.save?.(
-				{ agentDir: this.session.settings.getAgentDir(), cwd: this.session.cwd },
-				{ content: params.memory, context: params.context, source: "coding-agent-learn", importance: 0.8 },
-			);
+		if (backend === "local" || backend === "archive") {
+			const store =
+				backend === "archive"
+					? await openArchiveMemory(this.session)
+					: {
+							backend: localBackend,
+							context: { agentDir: this.session.settings.getAgentDir(), cwd: this.session.cwd },
+						};
+			const result = await store.backend.save?.(store.context, {
+				content: params.memory,
+				context: params.context,
+				source: "coding-agent-learn",
+				importance: 0.8,
+				scope: params.scope === "global" ? "global" : undefined,
+			});
 			if (!result || result.stored === 0) throw new Error("Lesson was empty after sanitization; nothing stored.");
 			return "Lesson stored";
 		}

@@ -6,7 +6,14 @@ import retainDescription from "../prompts/tools/retain.md" with { type: "text" }
 import type { ToolSession } from ".";
 import { isGlobalMemoryScopeAvailable } from "../memory-backend/global-scope";
 import { cfgMemoryBackend } from "../memory-backend/settings";
-import { hasRecallBackend, rememberToolFact, requireHindsight, requireMnemopi } from "./memory-tool-support";
+import {
+	hasRetainRecallBackend,
+	openArchiveMemory,
+	partialRetainError,
+	rememberToolFact,
+	requireHindsight,
+	requireMnemopi,
+} from "./memory-tool-support";
 
 const retainItem = {
 	content: type("string").describe("information to remember"),
@@ -52,13 +59,33 @@ export class MemoryRetainTool implements AgentTool<MemoryRetainSchema, MemoryRet
 	constructor(private readonly session: ToolSession) {}
 
 	static createIf(session: ToolSession): MemoryRetainTool | null {
-		return hasRecallBackend(session) ? new MemoryRetainTool(session) : null;
+		return hasRetainRecallBackend(session) ? new MemoryRetainTool(session) : null;
 	}
 
 	async execute(toolCallId: string, params: MemoryRetainParams): Promise<AgentToolResult<MemoryRetainDetails>> {
 		const { items } = params;
 		const count = items.length;
 		const anyGlobal = items.some(item => item.scope === "global");
+		if (cfgMemoryBackend.get(this.session.settings) === "archive") {
+			const { backend, context } = await openArchiveMemory(this.session);
+			const storedIds: string[] = [];
+			for (const [index, item] of items.entries()) {
+				try {
+					const saved = await backend.save?.(context, {
+						content: item.content,
+						context: item.context,
+						// The archive stores any other value verbatim; omitted means this directory's scope.
+						scope: item.scope === "global" ? "global" : undefined,
+						source: "coding-agent-retain",
+					});
+					if (!saved?.stored) throw new Error("the item was empty after sanitization");
+					storedIds.push(...(saved.ids ?? []));
+				} catch (error) {
+					throw partialRetainError("Archive", index, count, storedIds, error);
+				}
+			}
+			return { content: [{ type: "text", text: `${formatCount("memory", count)} stored.` }], details: { count } };
+		}
 		if (cfgMemoryBackend.get(this.session.settings) === "mnemopi") {
 			const state = requireMnemopi(this.session);
 			return withLoopPhase("mnemopi.retain", () => {
@@ -73,15 +100,7 @@ export class MemoryRetainTool implements AgentTool<MemoryRetainSchema, MemoryRet
 						const fact = { tool: "retain", importance: 0.75, context: item.context } as const;
 						storedIds.push(rememberToolFact(state, item.content, fact, target));
 					} catch (error) {
-						const reason = error instanceof Error ? error.message : String(error);
-						const kept =
-							storedIds.length === 0
-								? "Nothing was stored."
-								: `Stored before the failure and kept: ${storedIds.map((id, i) => `item ${i + 1} (id ${id})`).join(", ")}.`;
-						const untried = index + 1 < count ? " Later items were not attempted." : "";
-						throw new Error(`Mnemopi did not store item ${index + 1} of ${count}: ${reason}. ${kept}${untried}`, {
-							cause: error,
-						});
+						throw partialRetainError("Mnemopi", index, count, storedIds, error);
 					}
 				}
 				return { content: [{ type: "text", text: `${formatCount("memory", count)} stored.` }], details: { count } };
