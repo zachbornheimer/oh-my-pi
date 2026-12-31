@@ -4088,11 +4088,13 @@ async function executeToolCalls(
 						: observableArgs;
 					if (abortBeforeToolExecution()) return;
 					record.executionStarted = true;
-					rawResult = await tool.execute(
+					let abandoned = false;
+					const execution = tool.execute(
 						toolCall.id,
 						privateArgs,
 						record.signal,
 						partialResult => {
+							if (abandoned) return;
 							const event: Extract<AgentEvent, { type: "tool_execution_update" }> = {
 								type: "tool_execution_update",
 								toolCallId: toolCall.id,
@@ -4105,6 +4107,9 @@ async function executeToolCalls(
 						},
 						toolContext,
 					);
+					rawResult = await settleOrAbandon(execution, signal, () => {
+						abandoned = true;
+					});
 				} finally {
 					await streamSession?.discard("outer tool completed without committing stream speculation");
 				}
@@ -4497,6 +4502,40 @@ function createAbortedToolResult(
 	return toolResultMessage;
 }
 
+/** How long a tool may take to settle after the run is aborted before the loop stops waiting for it. */
+const TOOL_ABORT_GRACE_MS = 5_000;
+
+/**
+ * Await a tool's execution, but never let a tool that ignores its signal hold an aborted run open. A promise
+ * cannot be killed, so the abandoned work may continue; the error says so.
+ */
+async function settleOrAbandon<T>(
+	execution: T | PromiseLike<T>,
+	signal: AbortSignal | undefined,
+	onAbandon: () => void,
+): Promise<T> {
+	if (!signal) return execution;
+	const abandoned = Promise.withResolvers<never>();
+	let timer: NodeJS.Timeout | undefined;
+	const arm = (): void => {
+		timer = setTimeout(() => {
+			onAbandon();
+			abandoned.reject(
+				new Error(
+					`Tool did not stop within ${TOOL_ABORT_GRACE_MS / 1000}s of the abort and was abandoned. It may still be running; check its effects before repeating it.`,
+				),
+			);
+		}, TOOL_ABORT_GRACE_MS);
+	};
+	if (signal.aborted) arm();
+	else signal.addEventListener("abort", arm, { once: true });
+	try {
+		return await Promise.race([execution, abandoned.promise]);
+	} finally {
+		clearTimeout(timer);
+		signal.removeEventListener("abort", arm);
+	}
+}
 function createToolSignalAbortedResult(signal: AbortSignal): AgentToolResult<unknown> {
 	const reason = abortReasonText(signal);
 	return {

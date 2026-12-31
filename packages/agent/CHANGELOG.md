@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Fixed Esc/abort leaving a session working when a running tool ignored the cancellation: the turn now ends after 5s and the tool call is reported as possibly still running.
 - Fixed an issue where cancelling conversation compaction could still trigger a follow-up summary request ([#24620](https://github.com/can1357/oh-my-pi/pull/24620) by [@eggpeat](https://github.com/eggpeat)).
 
 ## [19.8.15] - 2026-12-27
