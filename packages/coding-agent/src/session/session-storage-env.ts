@@ -23,6 +23,7 @@ import { getProjectDir } from "@oh-my-pi/pi-utils";
 import { parseSessionPathPrefixAlias } from "./session-path-alias";
 import { sessionDirForCwd } from "./session-paths";
 import type { SessionStorage } from "./session-storage";
+import { PAGED_READ_CONNECTIONS } from "./sql-session-paged-read";
 import { SqlSessionStorage } from "./sql-session-storage";
 
 /** Required connection URL of the machine's session transcript store. */
@@ -208,6 +209,9 @@ async function createSqlSessionStorage(url: string): Promise<SqlSessionStorage> 
 				startupIndexDir: sessionDirForCwd(getProjectDir()),
 				// A shared server store must not collect throwaway runs; an embedded file is its own scratch.
 				localTempPaths: isServerSqlUrl(url),
+				openBulkReader: isServerSqlUrl(url)
+					? () => new SQL(url, { ...sqlPoolOptions(url), max: PAGED_READ_CONNECTIONS })
+					: undefined,
 			});
 		} catch (error) {
 			// A failed client never serves a caller; release its pool.

@@ -65,6 +65,8 @@
 - Historical `/seance` consultations use SQL-only source resolution, restricted read-only forks and cold revival. Source transcripts remain in the shared store; source artifact bytes are read in place and their spill IDs are reserved in consult forks.
 ### Fixed
 
+- Fixed resuming a very large session from a PostgreSQL session store failing with `out of memory`: transcripts over 64 MiB are now read in pieces over several connections.
+- Fixed a session picked from `omp --resume` not being named: the chosen session is now printed, and a crash while opening it lists its `--resume` command.
 - Detached `task` calls now return each worker's own verification receipt (`backend`, `status`, `executionCwd`, `taskId`) with the call result and again with that worker's `async-result`, including workers restored by a resumed parent, so caller acceptance checks no longer fail with a missing native receipt. The call waits for each started worker to claim before returning.
 - Extension handlers now share a five-minute default from the registered timeout setting, including configured tool-call handlers and invalid-value fallbacks; explicit positive finite overrides still apply.
 
