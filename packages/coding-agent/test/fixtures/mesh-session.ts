@@ -10,6 +10,7 @@ import { bindAgentMesh } from "@oh-my-pi/pi-coding-agent/irc/mesh";
 import { AgentSession } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { FileSessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-storage";
 
 type FixtureFlags = {
 	root: string;
@@ -40,7 +41,7 @@ function writeJsonLine(line: object): void {
 	process.stdout.write(`${JSON.stringify(line)}\n`);
 }
 
-function userText(content: string | ReadonlyArray<{ text?: string }>): string {
+function userText(content: string | ReadonlyArray<{ type: string; text?: string }>): string {
 	if (typeof content === "string") return content;
 	return content.map(part => ("text" in part ? part.text : "")).join("");
 }
@@ -58,8 +59,8 @@ async function startScriptedSession(flags: FixtureFlags): Promise<StartedSession
 	await daemonClient();
 	const sessions = path.join(flags.root, "sessions");
 	const sessionManager = flags.resumeFile
-		? await SessionManager.open(flags.resumeFile, sessions)
-		: SessionManager.create(flags.root, sessions);
+		? await SessionManager.open(flags.resumeFile, sessions, new FileSessionStorage())
+		: SessionManager.create(flags.root, sessions, new FileSessionStorage());
 	const modelRegistry = new ModelRegistry(authStorage, path.join(flags.root, "models.yml"));
 	const mock = createMockModel({ handler: () => ({ content: ["ok"] }) });
 	const session = new AgentSession({
