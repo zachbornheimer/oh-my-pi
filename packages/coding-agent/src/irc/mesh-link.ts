@@ -1,12 +1,5 @@
-/**
- * Instance side of the agent mesh (see `mesh-protocol.ts`): joins the
- * daemon's global room, mirrors its roster, sends messages to agents of other
- * omp instances (any project) and hands theirs to the local {@link IrcBus}.
- *
- * Bound to the interactive or RPC main session's settings by {@link bindAgentMesh};
- * without a daemon (or one lacking the `agents` module) the mesh stays empty
- * and every remote send fails with a clear receipt.
- */
+/** Instance side of the agent mesh: joins the daemon's global room, mirrors the roster, sends to other
+ * instances, and hands inbound deliveries to the local IrcBus. Admission order lives in admitInjectedPrompt. */
 import type { IrcDeliveryReceipt } from "./irc-types";
 import { isRecord, logger, toError } from "@oh-my-pi/pi-utils";
 import type { AgentSession } from "../session/agent-session";
@@ -338,74 +331,98 @@ export class AgentMesh {
 	}
 
 	async #deliver(message: Extract<MeshDown, { t: "deliver" }>): Promise<void> {
-		let receipt: IrcDeliveryReceipt;
+		const receipt = await this.#receiptFor(message);
+		this.#emit({ t: "receipt", id: message.id, receipt });
+	}
+
+	async #receiptFor(message: Extract<MeshDown, { t: "deliver" }>): Promise<IrcDeliveryReceipt> {
 		// Every `--inject` run is a new pid, so agent-run ones share one budget.
 		if (!message.progress && !this.#wakes.spend(message.inject === "agent" ? AGENT_INJECT_KEY : message.fromPid)) {
-			receipt = {
+			return {
 				to: message.to,
 				outcome: "failed",
 				error: `Refused: instance ${process.pid} accepts at most ${WAKE_BUDGET} messages per ${WAKE_WINDOW_MS / 60_000} minutes from one peer until its user types.`,
 			};
-		} else if (message.inject) {
-			try {
-				const outcome = this.#session.isStreaming ? "injected" : "woken";
-				// `prompt` resolves only when the turn it starts ends, and admission precedes the model and
-				// credential checks: answer once the prompt is queued or its message is in the transcript.
-				const taken = Promise.withResolvers<void>();
-				const unsubscribe = this.#session.subscribe(event => {
-					if (
-						event.type === "message_start" &&
-						event.message.role === "user" &&
-						event.message.attribution === message.inject
-					) {
-						taken.resolve();
-					}
-				});
-				this.#session
-					.prompt(message.body, {
-						attribution: message.inject,
-						userInitiated: message.inject === "user",
-						expandPromptTemplates: false,
-						runCommands: false,
-						streamingBehavior: "steer",
-						throwOnDrop: true,
-						onPromptQueued: () => taken.resolve(),
-					})
-					.then(
-						() => taken.reject(new Error("the session did not take the prompt")),
-						error => {
-							logger.debug("injected prompt failed", { error: toError(error).message });
-							taken.reject(error);
-						},
-					);
-				try {
-					await taken.promise;
-				} finally {
-					unsubscribe();
-				}
-				receipt = { to: message.to, outcome };
-			} catch (error) {
-				receipt = { to: message.to, outcome: "failed", error: toError(error).message };
-			}
-		} else {
-			const sender: PeerAddress = {
-				pid: message.fromPid,
-				...(message.from === MAIN_AGENT_ID ? {} : { id: message.from }),
-			};
-			const fromLabel = this.label(sender);
-			try {
-				receipt = await IrcBus.global().send({
-					from: formatPeerAddress(sender),
-					...(fromLabel ? { fromLabel } : {}),
-					to: message.to,
-					body: message.body,
-					localOnly: true,
-					...(message.progress ? { progress: true } : {}),
-				});
-			} catch (error) {
-				receipt = { to: message.to, outcome: "failed", error: toError(error).message };
-			}
 		}
-		this.#emit({ t: "receipt", id: message.id, receipt });
+		if (message.inject) return this.#inject(message, message.inject);
+		return this.#forwardToBus(message);
 	}
+
+	async #inject(
+		message: Extract<MeshDown, { t: "deliver" }>,
+		attribution: "user" | "agent",
+	): Promise<IrcDeliveryReceipt> {
+		try {
+			const outcome = await admitInjectedPrompt(this.#session, { body: message.body, attribution });
+			return { to: message.to, outcome };
+		} catch (error) {
+			return { to: message.to, outcome: "failed", error: toError(error).message };
+		}
+	}
+
+	async #forwardToBus(message: Extract<MeshDown, { t: "deliver" }>): Promise<IrcDeliveryReceipt> {
+		const sender: PeerAddress = {
+			pid: message.fromPid,
+			...(message.from === MAIN_AGENT_ID ? {} : { id: message.from }),
+		};
+		const fromLabel = this.label(sender);
+		try {
+			return await IrcBus.global().send({
+				from: formatPeerAddress(sender),
+				...(fromLabel ? { fromLabel } : {}),
+				to: message.to,
+				body: message.body,
+				localOnly: true,
+				...(message.progress ? { progress: true } : {}),
+			});
+		} catch (error) {
+			return { to: message.to, outcome: "failed", error: toError(error).message };
+		}
+	}
+}
+
+interface InjectedPrompt {
+	body: string;
+	attribution: "user" | "agent";
+}
+
+/**
+ * Wait until the session takes an injected prompt: `prompt` settles at turn end, and admission precedes
+ * the model and credential checks, so answer once queued or once its message is in the transcript.
+ */
+async function admitInjectedPrompt(session: AgentSession, request: InjectedPrompt): Promise<"injected" | "woken"> {
+	const outcome = session.isStreaming ? "injected" : "woken";
+	const taken = Promise.withResolvers<void>();
+	const unsubscribe = session.subscribe(event => {
+		if (
+			event.type === "message_start" &&
+			event.message.role === "user" &&
+			event.message.attribution === request.attribution
+		) {
+			taken.resolve();
+		}
+	});
+	session
+		.prompt(request.body, {
+			attribution: request.attribution,
+			userInitiated: request.attribution === "user",
+			expandPromptTemplates: false,
+			runCommands: false,
+			streamingBehavior: "steer",
+			throwOnDrop: true,
+			onPromptQueued: () => taken.resolve(),
+		})
+		.then(
+			() => taken.reject(new Error("the session did not take the prompt")),
+			error => {
+				logger.debug("injected prompt failed", { error: toError(error).message });
+				taken.reject(error);
+			},
+		);
+	try {
+		await taken.promise;
+	} finally {
+		unsubscribe();
+	}
+	return outcome;
 }
