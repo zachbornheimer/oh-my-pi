@@ -154,6 +154,10 @@ export class SessionPathAliasBackend implements SessionStorageBackend {
 		return prefixes;
 	}
 
+	async titleLines(likePattern: string): Promise<SessionUserLine[]> {
+		const lines = (await this.#backend.titleLines?.(likePattern)) ?? [];
+		return lines.map(({ path, line }) => ({ path: this.#alias.localPath(path), line }));
+	}
 	async userLines(callerPaths: readonly string[], likePattern: string): Promise<SessionUserLine[]> {
 		const keys = callerPaths.map(callerPath => this.#alias.storageKey(callerPath));
 		const lines = (await this.#backend.userLines?.(keys, likePattern)) ?? [];

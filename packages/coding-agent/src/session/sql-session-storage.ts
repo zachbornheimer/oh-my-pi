@@ -86,6 +86,8 @@ export interface SqlSessionStorageOptions {
 
 interface DialectQueries {
 	createTable: string;
+	/** Partial index behind {@link SqlSessionStorageBackend.titleLines}; only Postgres has one. */
+	createTitleIndex?: string;
 	createEntriesTable: string;
 	/** Add metadata and entry-index columns to existing tables created before they existed. */
 	addSchemaColumns: readonly string[];
@@ -160,6 +162,11 @@ interface SliceRow {
 const READ_PREFIX_CHUNK = 256;
 /** Entry rows bound per multi-row `INSERT ... ON CONFLICT (path, seq)` batch during full writes. */
 const WRITE_ENTRIES_BATCH = 200;
+/**
+ * The stored rename records. The partial index and its query must spell this alike. `byte_len` comes first: it is
+ * inline in the row, so no oversized (TOASTed) line is ever fetched just to be rejected.
+ */
+const TITLE_CHANGE_ROWS = `byte_len <= 2048 AND line LIKE '{"type":"title_change"%'`;
 
 interface PrefixRow {
 	path: string;
@@ -373,6 +380,17 @@ function buildQueries(adapter: SqlSessionStorageAdapter, table: string, entriesT
 			mtimeType,
 			" NOT NULL, line TEXT NOT NULL, byte_len INTEGER NOT NULL, PRIMARY KEY (path, seq))",
 		),
+		createTitleIndex:
+			adapter === "postgres"
+				? joinSql(
+						"CREATE INDEX IF NOT EXISTS ",
+						entriesTable,
+						"_title_change ON ",
+						entriesTable,
+						" (path) WHERE ",
+						TITLE_CHANGE_ROWS,
+					)
+				: undefined,
 		addSchemaColumns: [
 			joinSql("ALTER TABLE ", table, " ADD COLUMN byte_len ", mtimeType, " NOT NULL DEFAULT 0"),
 			joinSql("ALTER TABLE ", table, " ADD COLUMN next_seq ", mtimeType, " NOT NULL DEFAULT 1"),
@@ -793,6 +811,7 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 		if (!this.#createTable || (await this.#hasSchemaColumns())) return;
 		await this.#client.unsafe(this.#q.createTable);
 		await this.#client.unsafe(this.#q.createEntriesTable);
+		if (this.#q.createTitleIndex) await this.#client.unsafe(this.#q.createTitleIndex);
 		// ALTER TABLE takes the table's exclusive lock before it can see the column exists, so on a
 		// shared store every startup would queue all readers and writers behind in-flight writes.
 		if (await this.#hasSchemaColumns()) return;
@@ -841,15 +860,42 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 		}));
 	}
 
+	/** Case-insensitive `column LIKE <pattern> ESCAPE '!'` in this dialect. */
+	#fits(column: string, pattern: string): string {
+		return this.#adapter === "postgres"
+			? joinSql(column, " ILIKE ", pattern, " ESCAPE '!'")
+			: joinSql("lower(", column, ") LIKE lower(", pattern, ") ESCAPE '!'");
+	}
+
+	async titleLines(likePattern: string): Promise<SessionUserLine[]> {
+		const pattern = this.#adapter === "postgres" ? "$1" : "?";
+		// Without the partial index this reads every stored line; a store that has not built it is not searched.
+		if (this.#adapter === "postgres") {
+			const indexed = (await this.#client.unsafe(
+				"SELECT 1 AS ok FROM pg_index WHERE indexrelid = to_regclass($1) AND indisvalid",
+				[`${this.#entriesTable}_title_change`],
+			)) as unknown[];
+			if (!indexed.length) return [];
+		}
+		// Transcripts stored whole in `content` (before row storage) are not searched: that would read all of them.
+		return (await this.#client.unsafe(
+			joinSql(
+				"SELECT path, line FROM ",
+				this.#entriesTable,
+				" WHERE ",
+				TITLE_CHANGE_ROWS,
+				" AND ",
+				this.#fits("line", pattern),
+			),
+			[likePattern],
+		)) as SessionUserLine[];
+	}
 	async userLines(paths: readonly string[], likePattern: string): Promise<SessionUserLine[]> {
 		if (paths.length === 0) return [];
 		const postgres = this.#adapter === "postgres";
 		const list = paths.map((_, i) => (postgres ? `$${i + 1}` : "?")).join(", ");
 		const pattern = postgres ? `$${paths.length + 1}` : "?";
-		const fits = (column: string) =>
-			postgres
-				? joinSql(column, " ILIKE ", pattern, " ESCAPE '!'")
-				: joinSql("lower(", column, ") LIKE lower(", pattern, ") ESCAPE '!'");
+		const fits = (column: string) => this.#fits(column, pattern);
 		const values = [...paths, likePattern];
 		const found = (await this.#client.unsafe(
 			// `CASE` fixes the order: only a slice of the big tool results is ever read, never the whole value.

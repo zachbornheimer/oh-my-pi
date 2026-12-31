@@ -248,6 +248,11 @@ export interface SessionStorage {
 	 * store without transferring the sessions. `undefined` when this storage cannot search; read the files then.
 	 */
 	findUserLines?(paths: readonly string[], likePattern: string): Promise<SessionUserLine[] | undefined>;
+	/**
+	 * Every stored `title_change` line matching `likePattern` (`LIKE`, escape `!`), so a session is found by a
+	 * name it had before a rename. `undefined` when this storage cannot search.
+	 */
+	findTitleLines?(likePattern: string): Promise<SessionUserLine[] | undefined>;
 	/** Whether `readText(path)` would return exactly `lines` joined, decided without transferring the content. */
 	matchesText?(path: string, lines: readonly (string | Uint8Array)[]): Promise<boolean>;
 	writeText(path: string, content: string): Promise<void>;

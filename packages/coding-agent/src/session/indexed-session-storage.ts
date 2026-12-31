@@ -54,6 +54,8 @@ export interface SessionStorageBackend {
 	readPrefixes?(paths: readonly string[], prefixBytes: number): Promise<Map<string, string>>;
 	/** See {@link SessionStorage.findUserLines}; paths are already flushed. */
 	userLines?(paths: readonly string[], likePattern: string): Promise<SessionUserLine[]>;
+	/** See {@link SessionStorage.findTitleLines}. */
+	titleLines?(likePattern: string): Promise<SessionUserLine[]>;
 	/**
 	 * Replace content, atomically rejecting when the shared backend's current
 	 * UTF-8 byte length differs from `expectedSize`.
@@ -876,6 +878,9 @@ export class IndexedSessionStorage implements SessionStorage {
 		return this.#pathPending.get(path) ?? RESOLVED;
 	}
 
+	async findTitleLines(likePattern: string): Promise<SessionUserLine[] | undefined> {
+		return this.#backend.titleLines?.(likePattern);
+	}
 	async findUserLines(paths: readonly string[], likePattern: string): Promise<SessionUserLine[] | undefined> {
 		if (!this.#backend.userLines) return undefined;
 		await Promise.all(paths.map(path => this.#awaitPath(path)));

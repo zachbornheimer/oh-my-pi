@@ -2196,7 +2196,8 @@ function resumeSessionInfo(
 	};
 }
 
-async function readResumeSession(file: string, storage: SessionStorage): Promise<SessionInfo | undefined> {
+/** The session in `file` from its header alone: enough to resume it, without reading the transcript. */
+export async function readResumeSession(file: string, storage: SessionStorage): Promise<SessionInfo | undefined> {
 	try {
 		const stat = storage.statSync(file);
 		const [prefix] = await storage.readTextSlices(file, SESSION_LIST_PREFIX_BYTES, 0);

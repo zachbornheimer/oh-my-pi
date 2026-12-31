@@ -136,6 +136,10 @@ export class TempSessionPathBackend implements SessionStorageBackend {
 		return prefixes;
 	}
 
+	/** Former names of throwaway local sessions are not searched: nobody resumes scratch work by an old name. */
+	async titleLines(likePattern: string): Promise<SessionUserLine[]> {
+		return (await this.#remote.titleLines?.(likePattern)) ?? [];
+	}
 	async userLines(files: readonly string[], likePattern: string): Promise<SessionUserLine[]> {
 		const remote = files.filter(file => !isTempPath(file));
 		const lines = (await this.#remote.userLines?.(remote, likePattern)) ?? [];
