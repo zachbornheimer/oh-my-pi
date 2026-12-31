@@ -427,7 +427,7 @@ class ConcreteExtensionAPI implements ExtensionAPI, IExtensionRuntime {
 			return interjectionToCustomMessage({ ...interjection, deliverAs: undefined }).message;
 		}
 		const { message, options } = interjectionToCustomMessage(interjection);
-		this.runtime.sendMessage(message, options);
+		this.sendMessage(message, options);
 	}
 
 	sendUserMessage(content: string | (TextContent | ImageContent)[], options?: SendUserMessageOptions): Promise<void> {
