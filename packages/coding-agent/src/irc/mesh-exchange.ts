@@ -1,5 +1,5 @@
 /**
- * One-shot agent-mesh exchange: attach to the mesh room, wait for its roster,
+ * One-shot agent-mesh exchange: attach to the mesh room, observe its roster,
  * deliver prompts, and correlate receipts with a deadline.
  */
 import { isRecord } from "@oh-my-pi/pi-utils";
@@ -19,8 +19,9 @@ import {
 
 const ROSTER_WAIT_MS = 5_000;
 const RECEIPT_WAIT_MS = 40_000;
-/** How long a session that holds its lease gets to (re)join the mesh, as after a daemon restart. */
-const LATE_PEER_MS = 2_000;
+const LATE_JOIN_GRACE_MS = 2_000;
+const MESH_CLOSED = "agent mesh connection closed";
+const RECEIPT_TIMEOUT = "delivery unconfirmed (timed out)";
 
 export interface AgentMesh {
 	roster(options: { extendWhen(peers: readonly MeshPeer[]): boolean }): Promise<readonly MeshPeer[]>;
@@ -28,28 +29,29 @@ export interface AgentMesh {
 	close(): Promise<void>;
 }
 
-type Waiters = Map<string, (error: string | undefined) => void>;
+type ReceiptWaiter = (error: string | undefined) => void;
 
-interface RoomWatch {
-	peers: () => MeshPeer[];
+interface MeshWatch {
+	peers(): readonly MeshPeer[];
 	readonly roster: Promise<void>;
-	readonly waiters: Waiters;
 	readonly attached: boolean;
+	waitForReceipt(id: string): Promise<string | undefined>;
+	settleReceipt(id: string, error: string | undefined): void;
+	onPeers(listener: () => void): () => void;
+	onStop(listener: () => void): () => void;
 	stop(): void;
 }
 
 export async function openAgentMesh(): Promise<AgentMesh> {
 	const client = await daemonClient();
-	// An incompatible mesh reaches nobody; the lease check in the caller still sees what runs.
-	const room =
-		client.welcome.caps[AGENT_MESH_KIND] === AGENT_MESH_VERSION
-			? await client.open({
-					kind: AGENT_MESH_KIND,
-					scope: GLOBAL_SCOPE,
-					key: AGENT_MESH_ROOM_KEY,
-					label: "agent mesh",
-				})
-			: undefined;
+	const room = meshCapable(client)
+		? await client.open({
+				kind: AGENT_MESH_KIND,
+				scope: GLOBAL_SCOPE,
+				key: AGENT_MESH_ROOM_KEY,
+				label: "agent mesh",
+			})
+		: undefined;
 	const tunnel = room ? await client.attach(room.unit.id) : undefined;
 	const watch = watchRoom(tunnel);
 	return {
@@ -59,81 +61,63 @@ export async function openAgentMesh(): Promise<AgentMesh> {
 	};
 }
 
+function meshCapable(client: DaemonClient): boolean {
+	return client.welcome.caps[AGENT_MESH_KIND] === AGENT_MESH_VERSION;
+}
+
 async function readRoster(
-	watch: RoomWatch,
+	watch: MeshWatch,
 	extendWhen: (peers: readonly MeshPeer[]) => boolean,
 ): Promise<readonly MeshPeer[]> {
 	await watch.roster;
-	if (watch.attached && extendWhen(watch.peers())) await Bun.sleep(LATE_PEER_MS);
+	if (watch.attached) await awaitLateJoins(watch, extendWhen);
 	return watch.peers();
+}
+
+async function awaitLateJoins(
+	watch: MeshWatch,
+	extendWhen: (peers: readonly MeshPeer[]) => boolean,
+): Promise<void> {
+	if (!extendWhen(watch.peers())) return;
+	await new Promise<void>(resolve => {
+		let done = false;
+		const finish = (): void => {
+			if (done) return;
+			done = true;
+			clearTimeout(timer);
+			unsubscribe();
+			unsubscribeStop();
+			resolve();
+		};
+		const timer = setTimeout(finish, LATE_JOIN_GRACE_MS);
+		const unsubscribe = watch.onPeers(() => {
+			if (!extendWhen(watch.peers())) finish();
+		});
+		const unsubscribeStop = watch.onStop(finish);
+	});
 }
 
 async function deliverAll(
 	tunnel: DaemonTunnel | undefined,
-	watch: RoomWatch,
+	watch: MeshWatch,
 	peers: readonly MeshPeer[],
 	body: string,
 	attribution: InjectAttribution,
 ): Promise<PeerReceipt[]> {
 	if (!tunnel) throw new Error("agent mesh is not attached");
-	return Promise.all(peers.map(peer => confirmInject(tunnel, watch.waiters, peer, body, attribution)));
-}
-
-async function closeMesh(
-	client: DaemonClient,
-	lease: string | undefined,
-	tunnel: DaemonTunnel | undefined,
-	watch: RoomWatch,
-): Promise<void> {
-	watch.stop();
-	tunnel?.close();
-	if (lease) await client.release(lease);
-}
-
-function watchRoom(tunnel: DaemonTunnel | undefined): RoomWatch {
-	const peers = new Map<number, MeshPeer>();
-	const waiters: Waiters = new Map();
-	const roster = Promise.withResolvers<void>();
-	tunnel?.start(
-		lineReader(message => {
-			if (!isRecord(message)) return;
-			const down = message as unknown as MeshDown;
-			if (down.t === "roster") {
-				for (const peer of down.peers) peers.set(peer.pid, peer);
-				roster.resolve();
-			} else if (down.t === "peer") {
-				peers.set(down.peer.pid, down.peer);
-			} else if (down.t === "receipt") {
-				waiters.get(down.id)?.(
-					down.receipt.outcome === "failed" ? (down.receipt.error ?? "delivery failed") : undefined,
-				);
-			}
-		}),
-		() => {
-			roster.reject(new Error("agent mesh connection closed"));
-			for (const settle of waiters.values()) settle("agent mesh connection closed");
-		},
-	);
-	if (!tunnel) roster.resolve();
-	const timer = setTimeout(() => roster.reject(new Error("agent mesh sent no roster")), ROSTER_WAIT_MS);
-	void roster.promise.then(
-		() => clearTimeout(timer),
-		() => clearTimeout(timer),
-	);
-	return { peers: () => [...peers.values()], roster: roster.promise, waiters, attached: tunnel !== undefined, stop: () => clearTimeout(timer) };
+	return Promise.all(peers.map(peer => confirmInject(tunnel, watch, peer, body, attribution)));
 }
 
 async function confirmInject(
 	tunnel: DaemonTunnel,
-	waiters: Waiters,
+	watch: MeshWatch,
 	peer: MeshPeer,
 	body: string,
 	attribution: InjectAttribution,
 ): Promise<PeerReceipt> {
 	const id = crypto.randomUUID();
-	const { promise, resolve } = Promise.withResolvers<string | undefined>();
-	const timer = setTimeout(() => resolve("delivery unconfirmed (timed out)"), RECEIPT_WAIT_MS);
-	waiters.set(id, resolve);
+	const pending = watch.waitForReceipt(id);
+	const timer = setTimeout(() => watch.settleReceipt(id, RECEIPT_TIMEOUT), RECEIPT_WAIT_MS);
 	const send: MeshUp = {
 		t: "send",
 		id,
@@ -144,8 +128,103 @@ async function confirmInject(
 		inject: attribution,
 	};
 	tunnel.send(`${JSON.stringify(send)}\n`);
-	const error = await promise;
-	clearTimeout(timer);
-	waiters.delete(id);
-	return error ? { pid: peer.pid, sessionId: peer.sessionId, error } : { pid: peer.pid, sessionId: peer.sessionId };
+	try {
+		const error = await pending;
+		return error
+			? { pid: peer.pid, sessionId: peer.sessionId, error }
+			: { pid: peer.pid, sessionId: peer.sessionId };
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+async function closeMesh(
+	client: DaemonClient,
+	lease: string | undefined,
+	tunnel: DaemonTunnel | undefined,
+	watch: MeshWatch,
+): Promise<void> {
+	watch.stop();
+	tunnel?.close();
+	if (lease) await client.release(lease);
+}
+
+function watchRoom(tunnel: DaemonTunnel | undefined): MeshWatch {
+	const peers = new Map<number, MeshPeer>();
+	const waiters = new Map<string, ReceiptWaiter>();
+	const peerListeners = new Set<() => void>();
+	const stopListeners = new Set<() => void>();
+	const roster = Promise.withResolvers<void>();
+	const notifyPeers = (): void => {
+		for (const listener of peerListeners) listener();
+	};
+	const failWaiters = (error: string): void => {
+		for (const settle of waiters.values()) settle(error);
+		waiters.clear();
+	};
+	tunnel?.start(
+		lineReader(message => {
+			const down = parseMeshDown(message);
+			if (!down) return;
+			if (down.t === "roster") {
+				peers.clear();
+				for (const peer of down.peers) peers.set(peer.pid, peer);
+				roster.resolve();
+				notifyPeers();
+			} else if (down.t === "peer") {
+				peers.set(down.peer.pid, down.peer);
+				notifyPeers();
+			} else if (down.t === "receipt") {
+				const error = down.receipt.outcome === "failed" ? (down.receipt.error ?? "delivery failed") : undefined;
+				waiters.get(down.id)?.(error);
+			}
+		}),
+		() => {
+			roster.reject(new Error(MESH_CLOSED));
+			failWaiters(MESH_CLOSED);
+			for (const listener of stopListeners) listener();
+		},
+	);
+	if (!tunnel) roster.resolve();
+	const timer = setTimeout(() => roster.reject(new Error("agent mesh sent no roster")), ROSTER_WAIT_MS);
+	void roster.promise.then(
+		() => clearTimeout(timer),
+		() => clearTimeout(timer),
+	);
+	return {
+		peers: () => [...peers.values()],
+		roster: roster.promise,
+		attached: tunnel !== undefined,
+		waitForReceipt(id) {
+			const { promise, resolve: settleReceipt } = Promise.withResolvers<string | undefined>();
+			waiters.set(id, error => {
+				waiters.delete(id);
+				settleReceipt(error);
+			});
+			return promise;
+		},
+		settleReceipt(id, error) {
+			waiters.get(id)?.(error);
+		},
+		onPeers(listener) {
+			peerListeners.add(listener);
+			return () => peerListeners.delete(listener);
+		},
+		onStop(listener) {
+			stopListeners.add(listener);
+			return () => stopListeners.delete(listener);
+		},
+		stop() {
+			clearTimeout(timer);
+			roster.reject(new Error(MESH_CLOSED));
+			failWaiters(MESH_CLOSED);
+			for (const listener of stopListeners) listener();
+			stopListeners.clear();
+		},
+	};
+}
+
+function parseMeshDown(message: unknown): MeshDown | undefined {
+	if (!isRecord(message) || typeof message.t !== "string") return undefined;
+	return message as unknown as MeshDown;
 }

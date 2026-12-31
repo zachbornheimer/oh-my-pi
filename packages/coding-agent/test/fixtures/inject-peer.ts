@@ -1,96 +1,39 @@
 /**
- * A minimal mesh peer on the wire: advertises one session, records inject
- * deliveries, and answers receipts. Tests arrange peers through startPeer.
+ * Spawn the typed inject-test peer, collect its stdout facts, and stop children
+ * this fixture started.
  */
-import { spawn as launchProcess } from "node:child_process";
+import { spawn as launchProcess, type ChildProcess } from "node:child_process";
+import * as path from "node:path";
 import { createInterface } from "node:readline";
 import type { Readable } from "node:stream";
-import * as path from "node:path";
 import { waitFor } from "./daemon-harness";
 
 const PACKAGE_DIR = path.resolve(import.meta.dir, "..", "..");
+const PROGRAM = path.resolve(import.meta.dir, "inject-peer-program.ts");
 
-/** A minimal mesh peer on the wire: advertises one session and answers inject deliveries. */
-const PEER_SCRIPT = `
-import { daemonClient } from "./src/daemon/client.ts";
-import { AGENT_MESH_KIND, AGENT_MESH_ROOM_KEY, lineReader } from "./src/irc/mesh-protocol.ts";
-import { GLOBAL_SCOPE } from "./src/daemon/protocol.ts";
-import { MAIN_AGENT_ID } from "./src/registry/agent-registry.ts";
+export interface PeerDelivery {
+	body: string;
+	inject: string;
+	to: string;
+	from: string;
+}
 
-const mode = process.env.PEER_MODE ?? "ok";
-const sessionId = process.env.PEER_SESSION_ID;
-const continuationOf = process.env.PEER_CONTINUATION_OF || undefined;
-const client = await daemonClient();
-const opened = await client.open({
-	kind: AGENT_MESH_KIND,
-	scope: GLOBAL_SCOPE,
-	key: AGENT_MESH_ROOM_KEY,
-	label: "inject test peer",
-});
-const tunnel = await client.attach(opened.unit.id);
-const probeId = crypto.randomUUID();
-const { promise: ready, resolve: markReady } = Promise.withResolvers();
-tunnel.start(
-	lineReader(message => {
-		if (!message || typeof message !== "object") return;
-		if (message.t === "deliver") {
-			if (message.inject !== undefined) {
-				process.stdout.write(
-					JSON.stringify({
-						delivered: {
-							body: message.body,
-							inject: message.inject,
-							to: message.to,
-							from: message.from,
-						},
-					}) + "\\n",
-				);
-			}
-			const receipt =
-				mode === "fail"
-					? { to: message.to, outcome: "failed", error: "peer refused" }
-					: { to: message.to, outcome: "injected" };
-			tunnel.send(JSON.stringify({ t: "receipt", id: message.id, receipt }) + "\\n");
-		} else if (message.t === "receipt" && message.id === probeId) {
-			markReady();
-		}
-	}),
-	() => {},
-);
-const state = {
-	project: process.cwd(),
-	sessionFile: null,
-	...(sessionId ? { sessionId } : {}),
-	...(continuationOf ? { continuationOf } : {}),
-	status: "idle",
-	agents: [],
-};
-tunnel.send(JSON.stringify({ t: "state", state }) + "\\n");
-tunnel.send(
-	JSON.stringify({
-		t: "send",
-		id: probeId,
-		toPid: process.pid,
-		to: MAIN_AGENT_ID,
-		from: MAIN_AGENT_ID,
-		body: "probe",
-	}) + "\\n",
-);
-await ready;
-process.stdout.write(JSON.stringify({ ready: true, pid: process.pid }) + "\\n");
-setInterval(() => {}, 1_000);
-`;
+export interface PeerLine {
+	ready?: boolean;
+	pid?: number;
+	delivered?: PeerDelivery;
+}
+
+export interface PeerConfig {
+	sessionId?: string;
+	continuationOf?: string;
+	mode?: "ok" | "fail";
+}
 
 interface SpawnedProcess {
 	pid: number;
 	kill(): void;
 	exited: Promise<number>;
-}
-
-/** One JSON line the peer script writes to stdout. */
-export interface PeerLine {
-	ready?: boolean;
-	delivered?: { body: string; inject: string; to: string; from: string };
 }
 
 export interface StartedPeer {
@@ -101,51 +44,23 @@ export interface StartedPeer {
 
 const spawned: SpawnedProcess[] = [];
 
-export function startPeer(
-	config: { sessionId?: string; continuationOf?: string; mode?: "ok" | "fail" } = {},
-): Promise<StartedPeer> {
-	const env: Record<string, string> = { ...(process.env as Record<string, string>), PEER_MODE: config.mode ?? "ok" };
-	if (config.sessionId) env.PEER_SESSION_ID = config.sessionId;
-	else delete env.PEER_SESSION_ID;
-	if (config.continuationOf) env.PEER_CONTINUATION_OF = config.continuationOf;
-	else delete env.PEER_CONTINUATION_OF;
-	const child = launchProcess(process.execPath, ["-e", PEER_SCRIPT], {
+export function startPeer(config: PeerConfig = {}): Promise<StartedPeer> {
+	const child = launchProcess(process.execPath, [PROGRAM], {
 		cwd: PACKAGE_DIR,
-		env,
+		env: peerEnvironment(config),
 		stdio: ["ignore", "pipe", "pipe"],
 	});
-	const { promise: exited, resolve: markExited } = Promise.withResolvers<number>();
-	child.once("exit", code => markExited(code ?? 1));
-	const proc: SpawnedProcess = { pid: child.pid ?? 0, kill: () => void child.kill(), exited };
-	spawned.push(proc);
+	const proc = remember(child);
 	const lines: PeerLine[] = [];
-	let stderr = "";
-	const readLines = (stream: Readable | null, onLine: (line: string) => void) => {
-		if (!stream) return;
-		const reader = createInterface({ input: stream });
-		reader.on("line", text => {
-			const line = text.trim();
-			if (line) onLine(line);
-		});
-	};
-	readLines(child.stdout, line => {
-		try {
-			lines.push(JSON.parse.call(JSON, line) as PeerLine);
-		} catch {
-			// Ignore non-JSON diagnostics.
-		}
-	});
-	readLines(child.stderr, line => {
-		stderr += `${line}\n`;
-	});
+	const stderr = captureText(child.stderr);
+	captureJson(child.stdout, lines);
 	return waitFor(() => lines.find(line => line.ready === true), "test peer ready", 30_000).then(() => ({
 		proc,
 		lines,
-		stderr: () => stderr,
+		stderr,
 	}));
 }
 
-/** Stop every peer this fixture started, awaiting their exits. */
 export async function stopPeers(): Promise<void> {
 	for (const proc of spawned.splice(0)) {
 		try {
@@ -153,6 +68,63 @@ export async function stopPeers(): Promise<void> {
 		} catch {
 			// Already exited.
 		}
-		await proc.exited.catch(() => {});
+		await proc.exited.catch(() => undefined);
+	}
+}
+
+function peerEnvironment(config: PeerConfig): NodeJS.ProcessEnv {
+	const env: NodeJS.ProcessEnv = { ...process.env, PEER_MODE: config.mode ?? "ok" };
+	assignOrDelete(env, "PEER_SESSION_ID", config.sessionId);
+	assignOrDelete(env, "PEER_CONTINUATION_OF", config.continuationOf);
+	return env;
+}
+
+function assignOrDelete(env: NodeJS.ProcessEnv, key: string, value: string | undefined): void {
+	if (value) env[key] = value;
+	else delete env[key];
+}
+
+function remember(child: ChildProcess): SpawnedProcess {
+	const { promise: exited, resolve: markExited } = Promise.withResolvers<number>();
+	child.once("exit", code => markExited(code ?? 1));
+	const proc: SpawnedProcess = {
+		pid: child.pid ?? 0,
+		kill: () => {
+			child.kill();
+		},
+		exited,
+	};
+	spawned.push(proc);
+	return proc;
+}
+
+function captureJson(stream: Readable | null, lines: PeerLine[]): void {
+	readLines(stream, line => {
+		const parsed = parsePeerLine(line);
+		if (parsed) lines.push(parsed);
+	});
+}
+
+function captureText(stream: Readable | null): () => string {
+	let text = "";
+	readLines(stream, line => {
+		text += `${line}\n`;
+	});
+	return () => text;
+}
+
+function readLines(stream: Readable | null, onLine: (line: string) => void): void {
+	if (!stream) return;
+	createInterface({ input: stream }).on("line", text => {
+		const line = text.trim();
+		if (line) onLine(line);
+	});
+}
+
+function parsePeerLine(line: string): PeerLine | undefined {
+	try {
+		return JSON.parse(line) as PeerLine;
+	} catch {
+		return undefined;
 	}
 }
