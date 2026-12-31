@@ -286,8 +286,8 @@ export class IndexedSessionStorage implements SessionStorage {
 		await this.#awaitPath(path);
 		const content = await this.#backend.readFull(path);
 		if (content === null) throw enoent(path);
-		this.#readMeter.record("full", path, entry.size, entry.mtimeMs, Buffer.byteLength(content));
 		const title = titleUpdateForIndex(entry);
+		this.#readMeter.record("full", path, entry.size, entry.mtimeMs, Buffer.byteLength(content));
 		return title ? overlayTitleSlotContent(content, title) : content;
 	}
 
