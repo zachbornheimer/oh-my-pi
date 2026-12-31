@@ -74,10 +74,7 @@ async function readRoster(
 	return watch.peers();
 }
 
-async function awaitLateJoins(
-	watch: MeshWatch,
-	extendWhen: (peers: readonly MeshPeer[]) => boolean,
-): Promise<void> {
+async function awaitLateJoins(watch: MeshWatch, extendWhen: (peers: readonly MeshPeer[]) => boolean): Promise<void> {
 	if (!extendWhen(watch.peers())) return;
 	await new Promise<void>(resolve => {
 		let done = false;
@@ -130,9 +127,7 @@ async function confirmInject(
 	tunnel.send(`${JSON.stringify(send)}\n`);
 	try {
 		const error = await pending;
-		return error
-			? { pid: peer.pid, sessionId: peer.sessionId, error }
-			: { pid: peer.pid, sessionId: peer.sessionId };
+		return error ? { pid: peer.pid, sessionId: peer.sessionId, error } : { pid: peer.pid, sessionId: peer.sessionId };
 	} finally {
 		clearTimeout(timer);
 	}

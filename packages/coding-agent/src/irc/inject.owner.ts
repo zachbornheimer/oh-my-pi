@@ -86,8 +86,8 @@ export async function deliverSessionInject(request: SessionInjectRequest): Promi
 	try {
 		const peers = await mesh.roster({
 			extendWhen: current =>
-				heldWithoutPeer(current, family, request.selector, process.pid, probeSessionLeases([...family]).held).length >
-				0,
+				heldWithoutPeer(current, family, request.selector, process.pid, probeSessionLeases([...family]).held)
+					.length > 0,
 		});
 		const plan = planSessionInject(
 			family,

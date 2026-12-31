@@ -10,13 +10,7 @@ import { injectAttribution, injectIntoRunningSession } from "./inject";
 
 setDefaultTimeout(120_000);
 
-
-
-async function writeSessionFile(
-	dir: string,
-	id: string,
-	options: { continuationOf?: string } = {},
-): Promise<string> {
+async function writeSessionFile(dir: string, id: string, options: { continuationOf?: string } = {}): Promise<string> {
 	const file = path.join(dir, `2026-01-01T00-00-00-000Z_${id}.jsonl`);
 	const header = {
 		type: "session",
@@ -179,7 +173,11 @@ describe("injectIntoRunningSession", () => {
 		expect(bodyCalls).toBe(1);
 		expect(stderr).toBe("");
 		expect(stdout).toBe(`Injected into session ${sessionId} (pid ${peer.proc.pid}).\n`);
-		const delivered = await waitFor(() => peer.lines.find(line => line.delivered)?.delivered, "inject delivery", 10_000);
+		const delivered = await waitFor(
+			() => peer.lines.find(line => line.delivered)?.delivered,
+			"inject delivery",
+			10_000,
+		);
 		expect(delivered.body).toBe("by prefix");
 	});
 
@@ -229,7 +227,11 @@ describe("injectIntoRunningSession", () => {
 		expect(bodyCalls).toBe(1);
 		expect(stderr).toBe("");
 		expect(stdout).toBe(`Injected into session ${copyId} (pid ${peer.proc.pid}).\n`);
-		const delivered = await waitFor(() => peer.lines.find(line => line.delivered)?.delivered, "inject delivery", 10_000);
+		const delivered = await waitFor(
+			() => peer.lines.find(line => line.delivered)?.delivered,
+			"inject delivery",
+			10_000,
+		);
 		expect(delivered.body).toBe("to the copy");
 	});
 
@@ -278,7 +280,11 @@ describe("injectIntoRunningSession", () => {
 		expect(stdout).toBe(`Injected into session ${rootId} (pid ${okPeer.proc.pid}).\n`);
 		expect(stderr).toBe(`--inject: pid ${failPeer.proc.pid}: peer refused\n`);
 		for (const peer of [okPeer, failPeer]) {
-			const delivered = await waitFor(() => peer.lines.find(line => line.delivered)?.delivered, "inject delivery", 10_000);
+			const delivered = await waitFor(
+				() => peer.lines.find(line => line.delivered)?.delivered,
+				"inject delivery",
+				10_000,
+			);
 			expect(delivered.body).toBe("mixed");
 		}
 	});

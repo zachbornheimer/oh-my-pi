@@ -31,7 +31,7 @@ function closeContinuation(stored: readonly SessionInfo[], root: string): Set<st
 	for (let at = byId.get(root)?.continuationOf; at && !family.has(at); at = byId.get(at)?.continuationOf) {
 		family.add(at);
 	}
-	for (let grew = true; grew; ) {
+	for (let grew = true; grew;) {
 		grew = false;
 		for (const session of stored) {
 			if (family.has(session.id) || !session.continuationOf || !family.has(session.continuationOf)) continue;
