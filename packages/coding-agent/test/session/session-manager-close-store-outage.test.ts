@@ -8,7 +8,11 @@ import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manage
 /** A store whose every data operation rejects while `outage` is set, as a pooler with a cached login failure does. */
 async function openOutageStore(message: string) {
 	const rows = new Map<string, string>();
-	const state = { outage: undefined as Error | undefined, rejected: 0 };
+	const state = {
+		outage: undefined as Error | undefined,
+		rejected: 0,
+		hold: undefined as (() => Promise<void>) | undefined,
+	};
 	const guard = async () => {
 		if (!state.outage) return;
 		state.rejected++;
@@ -26,6 +30,7 @@ async function openOutageStore(message: string) {
 			return ["", ""];
 		},
 		writeFull: async (path, content) => {
+			await state.hold?.();
 			await guard();
 			rows.set(path, content);
 		},
@@ -97,6 +102,37 @@ describe("SessionManager close() during a session store outage", () => {
 		expect(waitedMs).toBeLessThanOrEqual(180_000);
 	});
 
+	it("throws the failure it reported when only a superseded entry is unsaved", async () => {
+		const { manager, state } = await openOutageStore(LOGIN_REFUSED);
+		spyOn(Bun, "sleep").mockImplementation(async () => {});
+		const observed: Error[] = [];
+		manager.onPersistenceError(error => observed.push(error));
+
+		// Park a rewrite in the store, record an entry behind it, then seal: nothing has failed yet.
+		const entered = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		state.hold = () => {
+			state.hold = undefined;
+			entered.resolve();
+			return release.promise;
+		};
+		const rewrite = manager.rewriteEntries();
+		await entered.promise;
+		manager.appendMessage({ role: "user", content: "behind the rewrite", timestamp: 2 });
+		manager.seal();
+		release.resolve();
+		await rewrite;
+		expect(observed).toEqual([]);
+		state.outage = new Error(LOGIN_REFUSED);
+
+		const thrown = await manager.close().then(
+			() => undefined,
+			(error: Error) => error,
+		);
+
+		expect(observed).toHaveLength(1);
+		expect(thrown).toBe(observed[0]!);
+	});
 	it("fails at once on an error that waiting cannot fix", async () => {
 		const { manager, goDown } = await openOutageStore('permission denied for table "omp_session_files"');
 		const sleep = spyOn(Bun, "sleep").mockImplementation(async () => {});
