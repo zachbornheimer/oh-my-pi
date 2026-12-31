@@ -99,3 +99,4 @@ local/resume-inject-before-split
 fix/legacy-registry-skips-asset-exports
 local/relay-zys-15946-7b3b1d5db1
 fix/abort-unresponsive-tool
+local/bounded-archive-close
