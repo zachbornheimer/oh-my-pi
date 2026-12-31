@@ -31,7 +31,8 @@ export interface ArchiveClient {
 
 type SqlClient = {
 	unsafe<T = unknown>(text: string, values?: readonly unknown[]): Promise<T[]>;
-	end?: () => Promise<void>;
+	/** `timeout` is in seconds; without it Bun waits for every pending query, forever if the server never answers. */
+	end?: (options?: { timeout: number }) => Promise<void>;
 };
 
 export interface ArchiveClientOptions {
@@ -88,7 +89,7 @@ export function openArchiveClient(options: ArchiveClientOptions = {}): ArchiveCl
 		async end() {
 			if (closed) return;
 			closed = true;
-			await client?.end?.().catch(() => {});
+			await client?.end?.({ timeout: 1 }).catch(() => {});
 			client = undefined;
 		},
 	};

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed session-archive searches hanging indefinitely when a database query never answered.
 ### Changed
 
 - Startup on a SQL session store now indexes only the current project's sessions; other projects' sessions are indexed when first listed or resumed.
