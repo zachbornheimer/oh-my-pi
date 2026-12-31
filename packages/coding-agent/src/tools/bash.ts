@@ -1109,6 +1109,9 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			hasPty: this.#ptyAvailable || this.#launchEnabled,
 			// The embedded shell's session env is the shell config env (see bash-executor).
 			builtins: shellBuiltins(shellConfig.env),
+			blockedRules: this.session
+				.blockingRules?.(this.name)
+				.map(rule => ({ name: rule.name, instead: rule.replacement ?? rule.description })),
 		});
 	}
 	/** Schema variant for the live `launch.enabled` setting, PTY availability, and `tools.maxTimeout`. */

@@ -3116,6 +3116,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 			skillRediscoveryHost: () => session.skillRediscoveryHost(),
 			rules: allRules,
 			activeRules: [...rulebookRules, ...alwaysApplyRules, ...ttsrManager.getRules()],
+			blockingRules: toolName => ttsrManager.blockingRules(toolName),
 			eventBus,
 			subagentEventBus,
 			outputSchema: options.outputSchema,

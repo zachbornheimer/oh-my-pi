@@ -266,6 +266,8 @@ export interface ToolSession {
 	 * only from the top-level session's process-global snapshot.
 	 */
 	activeRules?: readonly Rule[];
+	/** Rules that reject a matching `toolName` call, so the tool's description can name the alternatives up front. */
+	blockingRules?: (toolName: string) => Rule[];
 	/**
 	 * Pre-discovered extension source paths. Forwarded to subagents so they
 	 * skip the FS scan but still re-bind extensions to their own session-scoped

@@ -286,6 +286,7 @@ export class TtsrCoordinator {
 					path: this.#displayRulePath(rule.path),
 					matched:
 						matched[rule.name] === undefined ? undefined : escapeHarnessTags(JSON.stringify(matched[rule.name])),
+					replacement: rule.replacement,
 					content: rule.content,
 				}),
 			)
@@ -457,6 +458,7 @@ export class TtsrCoordinator {
 					path: this.#displayRulePath(rule.path),
 					matched:
 						matched[rule.name] === undefined ? undefined : escapeHarnessTags(JSON.stringify(matched[rule.name])),
+					replacement: rule.replacement,
 					content: rule.content,
 				}),
 			)

@@ -237,6 +237,7 @@ After rule discovery in `createAgentSession` (`sdk.ts`), `bucketRules(...)` appl
 
 - A `condition` token that looks like a file glob becomes `tool:edit(<glob>)` and `tool:write(<glob>)` scope entries plus catch-all condition `.*`; `astCondition` tokens never trigger this shorthand.
 - `interruptMode` can override the global TTSR interrupt mode for the rule.
+- `replacement` names what to do instead of the blocked call. The bash tool description lists every regex rule that interrupts bash calls as `name: replacement` (or `name: description`), and the interrupt reminder repeats it as `Use instead: …`.
 - `repeatMode` can override the global TTSR repeat mode for the rule; `always` (rule-level only) re-arms the rule after each turn but never fires on the retry or continuation its own reminder spawned (see `ttsr-injection-lifecycle.md` §5).
 
 ## 7. System prompt inclusion path

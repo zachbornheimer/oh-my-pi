@@ -6,6 +6,12 @@ Run finite commands directly (default deadline {{defaultTimeoutSec}}s). Need the
 {% if strictJobScope %}Unnamed work needs a finite deadline here, including `&`; set `timeout` for long jobs.{% else %}An omitted `timeout` limits the foreground command, not the children it leaves. Supply a positive `timeout` for a finite background job; `0` removes the deadline unless `tools.maxTimeout` caps it.{% endif %}
 `notify` reports matching output lines once backgrounded; it does not background a call. Match only lines you'd act on: too many matches switch it off.
 Don't trunc output by habit, result will be summarized and saved as an artifact.
+{% if blockedRules|length > 0 %}
+Session rules reject these calls; take the named route first:
+{% for rule in blockedRules %}
+- {{ rule.name }}: {{ rule.instead }}
+{% endfor %}
+{% endif %}
 {% if approvalPatternsActive %}
 `bash.patterns` allow rules auto-approve only one plain, parseable command. These force a prompt: unquoted `|`, `;`, `&`, `<`, `>`, `(`, `)`, `{a,b}`, `#` comments or line breaks; `$` expansions (`$VAR`, `${…}`, `$(…)`, `$((…))`) or backticks outside single quotes; a `!`/`time` prefix; a glob in the command name{% if allowCompoundCommands %}. Exception: a one-line `&&` chain of literal commands that each match an allow rule (no globs, leading `~`, `cd`/`export`/other shell-state builtins, or `sh`/`env`/`sudo`-style wrappers){% endif %}. `$'…'` counts as literal. Prefer separate or parallel calls over pipes, loops and redirects; pass multi-line text single-quoted, not via heredoc or `$(…)`.
 {% endif %}

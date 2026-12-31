@@ -190,6 +190,7 @@ function buildRule(
 		globs,
 		alwaysApply: frontmatter.alwaysApply === true,
 		description: typeof frontmatter.description === "string" ? frontmatter.description : undefined,
+		replacement: typeof frontmatter.replacement === "string" ? frontmatter.replacement : undefined,
 		condition,
 		astCondition,
 		question,

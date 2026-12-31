@@ -61,6 +61,8 @@ export interface Rule {
 	alwaysApply?: boolean;
 	/** Description (for agent-requested rules) */
 	description?: string;
+	/** The sanctioned alternative to what a TTSR rule blocks: listed in the blocked tool's description and repeated on rejection. */
+	replacement?: string;
 	/** Regex condition(s) that can trigger TTSR interruption. */
 	condition?: string[];
 	/** ast-grep pattern condition(s) that can trigger TTSR interruption (edit/write streams only). */

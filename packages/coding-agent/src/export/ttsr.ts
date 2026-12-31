@@ -856,22 +856,28 @@ export class TtsrManager {
 		}
 		const tool = toolName.trim().toLowerCase();
 		for (const entry of this.#rules.values()) {
-			if (
-				entry.question ||
-				entry.conditions.length === 0 ||
-				!this.#canTrigger(entry.rule) ||
-				!this.interrupts(entry.rule, "tool")
-			) {
-				continue;
-			}
-			if (
-				entry.scope.allowAnyTool ||
-				entry.scope.toolScopes.some(scope => !scope.toolName || scope.toolName === tool)
-			) {
-				return true;
-			}
+			if (this.#canTrigger(entry.rule) && this.#blocksTool(entry, tool)) return true;
 		}
 		return false;
+	}
+
+	/** Regex rules that interrupt a `toolName` call on a match (path globs aside), in registration order. */
+	blockingRules(toolName: string): Rule[] {
+		if (!this.#settings.enabled) return [];
+		const rules: Rule[] = [];
+		for (const entry of this.#rules.values()) {
+			if (this.#blocksTool(entry, toolName)) rules.push(entry.rule);
+		}
+		return rules;
+	}
+
+	#blocksTool(entry: TtsrEntry, tool: string): boolean {
+		return (
+			!entry.question &&
+			entry.conditions.length > 0 &&
+			this.interrupts(entry.rule, "tool") &&
+			(entry.scope.allowAnyTool || entry.scope.toolScopes.some(scope => !scope.toolName || scope.toolName === tool))
+		);
 	}
 
 	#streamBuffer(context: TtsrMatchContext): StreamBuffer {
