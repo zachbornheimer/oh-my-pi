@@ -24,7 +24,8 @@ export const ARCHIVE_JEV_SNIPPET_CHARS = 3600;
 
 const DEFAULT_JEV_ROUTE = "openrouter/~typesafe/jev-latest";
 const DEFAULT_HAIKU_ROUTE = "openrouter/anthropic/claude-haiku-4.5";
-const JEV_TIMEOUT_MS = 6000;
+/** Per route: short enough that a hung first route leaves time for a fallback inside the 6 s recall budget. */
+const JEV_TIMEOUT_MS = 2500;
 const HAIKU_TIMEOUT_MS = 25_000;
 
 export interface ArchiveModelOptions {

@@ -2,11 +2,13 @@ import { describe, expect, it } from "bun:test";
 import { EmbeddingApiError } from "@oh-my-pi/pi-ai/embeddings";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Settings } from "../../src/config/settings";
+import { createArchiveBackend } from "../../src/memory-backend/archive/backend";
 import type { ArchiveClient } from "../../src/memory-backend/archive/client";
 import { maybeScheduleDailyConsolidation } from "../../src/memory-backend/archive/consolidate";
 import { openArchiveHaikuCombiner, openArchiveJevJudge } from "../../src/memory-backend/archive/openrouter";
 import { ARCHIVE_REPAIR_BATCH, archiveRepairChunks } from "../../src/memory-backend/archive/retain";
 import type { ArchiveHit } from "../../src/memory-backend/archive/search";
+import type { AgentSession } from "../../src/session/agent-session";
 
 const BASE = "http://gateway.test/v1";
 
@@ -73,6 +75,40 @@ describe("archive Jev and Haiku on a host with only the gateway", () => {
 		const scores = await openArchiveJevJudge(chained, { fetch: gw.fetch })("query", [hit]);
 		expect(scores.get("a")).toBe(0.7);
 		expect(gw.asked.map(call => call.model)).toEqual(["typesafe/jev-latest", "backup/jev-latest"]);
+	});
+	it("reaches the fallback when the first Jev route hangs", async () => {
+		let calls = 0;
+		const fetch = ((_url: string | URL | Request, init?: RequestInit) => {
+			if (++calls > 1) {
+				return Promise.resolve(Response.json({ model: "jev", answers: { m_0: { type: "noul", noul: 0.6 } } }));
+			}
+			return new Promise<Response>((_resolve, reject) => {
+				init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+			});
+		}) as typeof globalThis.fetch;
+		const chained = host(["typesafe/jev-latest", "backup/jev-latest"], ["gw/backup/jev-latest"]);
+		const hit = { id: "a", body: "a", kind: "fact" } as ArchiveHit;
+		const recallBudget = AbortSignal.timeout(6000);
+		const scores = await openArchiveJevJudge(chained, { fetch })("query", [hit], recallBudget);
+		expect(scores.get("a")).toBe(0.6);
+	}, 10_000);
+
+	it("judges a backend search with the model built from the calling session", async () => {
+		const row = { id: "a", body: "deploy window", occurred_at: "2026-01-01T00:00:00Z", kind: "fact" };
+		const client: ArchiveClient = { url: "fake", query: async <T>() => [row] as T[], end: async () => {} };
+		const hosts: unknown[] = [];
+		const backend = createArchiveBackend({
+			client,
+			embed: async () => [1],
+			openJudge: built => async (_query, candidates) => {
+				hosts.push(built);
+				return new Map(candidates.map(candidate => [candidate.id, 0.9]));
+			},
+		});
+		const session = {} as AgentSession;
+		const found = await backend.search!({ agentDir: "/a", cwd: "/tmp/repo", session }, "deploy window");
+		expect(found.items.map(item => item.score)).toEqual([0.9]);
+		expect(hosts).toEqual([session]);
 	});
 	it("merges facts with the memory role's Haiku model", async () => {
 		const chunk = (choice: object) =>
