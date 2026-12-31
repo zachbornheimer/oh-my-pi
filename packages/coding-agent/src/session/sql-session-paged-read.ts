@@ -49,34 +49,50 @@ export async function readTranscriptPaged(source: PagedReadSource, path: string)
 			const pages = Array.from<string>({
 				length: file.last_seq === null ? 0 : Math.floor(Number(file.last_seq) / PAGE_SPAN) + 1,
 			});
+			const fetchPage = async (run: SqlSessionStorageTransaction, page: number): Promise<void> => {
+				const values = [path, page * PAGE_SPAN, (page + 1) * PAGE_SPAN];
+				const rows = (await run.unsafe(queries.page, values)) as { line: string }[];
+				pages[page] = rows.map(row => row.line).join("");
+			};
 			let next = 0;
 			const pull = async (run: SqlSessionStorageTransaction): Promise<void> => {
-				for (let page = next++; page < pages.length; page = next++) {
-					const values = [path, page * PAGE_SPAN, (page + 1) * PAGE_SPAN];
-					const rows = (await run.unsafe(queries.page, values)) as { line: string }[];
-					pages[page] = rows.map(row => row.line).join("");
-				}
+				for (let page = next++; page < pages.length; page = next++) await fetchPage(run, page);
 			};
-			const helpers: Promise<void>[] = [];
+			// Helpers only add bandwidth: the leader never waits for one that has no connection yet.
+			const working: Promise<void>[] = [];
 			if (bulk && pages.length > 1) {
 				const [exported] = (await leader.unsafe("SELECT pg_export_snapshot() AS id")) as { id: string }[];
 				// `SET TRANSACTION SNAPSHOT` takes no bound parameter, so the server's own id is checked first.
 				const id = exported?.id ?? "";
 				if (!SNAPSHOT_ID_RE.test(id)) throw new Error(`Unexpected PostgreSQL snapshot id ${JSON.stringify(id)}`);
+				const help = async (run: SqlSessionStorageTransaction): Promise<void> => {
+					await run.unsafe(SNAPSHOT_ISOLATION);
+					await run.unsafe(`SET TRANSACTION SNAPSHOT '${id}'`);
+					await pull(run);
+				};
 				for (let helper = 1; helper < PAGED_READ_CONNECTIONS; helper++) {
-					helpers.push(
-						bulk.transaction(async run => {
-							await run.unsafe(SNAPSHOT_ISOLATION);
-							await run.unsafe(`SET TRANSACTION SNAPSHOT '${id}'`);
-							await pull(run);
-						}),
-					);
+					bulk
+						.transaction(async run => {
+							// With every page claimed, the leader may have ended and taken the snapshot with it.
+							if (next >= pages.length) return;
+							const work = help(run);
+							working.push(work);
+							await work;
+							// A helper's failure costs speed only: the leader reads whatever page it left.
+						})
+						.catch(() => {});
 				}
 			}
-			// The snapshot lives as long as this transaction, so every reader settles before it ends.
-			const settled = await Promise.allSettled([pull(leader), ...helpers]);
-			const failed = settled.find(result => result.status === "rejected");
-			if (failed) throw failed.reason;
+			try {
+				await pull(leader);
+			} finally {
+				// The snapshot lives as long as this transaction, so started helpers settle before it ends.
+				next = pages.length;
+				await Promise.allSettled(working);
+			}
+			for (let page = 0; page < pages.length; page++) {
+				if (pages[page] === undefined) await fetchPage(leader, page);
+			}
 			body = pages.join("") + file.content;
 		});
 	} finally {
