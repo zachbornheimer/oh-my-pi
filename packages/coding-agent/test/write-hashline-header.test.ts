@@ -76,10 +76,12 @@ describe("write tool hashline header", () => {
 
 	it("omits the header outside hashline mode and reports UTF-8 bytes, not string length", async () => {
 		cfgEditMode.set(session.settings, "replace");
-		expect(await write(path.join(tmpDir, "plain.txt"), "no anchors here\n")).toBe(
+		expect((await write(path.join(tmpDir, "plain.txt"), "no anchors here\n")).split("\n")[0]).toBe(
 			"Successfully wrote 16 bytes to plain.txt",
 		);
-		expect(await write(path.join(tmpDir, "notes.txt"), "café\n")).toBe("Successfully wrote 6 bytes to notes.txt");
+		expect((await write(path.join(tmpDir, "notes.txt"), "café\n")).split("\n")[0]).toBe(
+			"Successfully wrote 6 bytes to notes.txt",
+		);
 	});
 
 	it("writes numbered data verbatim but still strips copied read rows", async () => {

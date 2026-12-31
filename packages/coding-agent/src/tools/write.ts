@@ -85,6 +85,8 @@ const REFORMATTED_NOTE =
 	"Note: the file on disk was reformatted on write and differs from what was sent (LSP format-on-write or the editor's format-on-save); read it again before anchoring further edits on it.";
 const CHANGED_ON_DISK_NOTE =
 	"Note: the file on disk changed after write and differs from what was sent; read it again before anchoring further edits on it.";
+const PENDING_FORMAT_NOTE =
+	"Note: LSP format-on-write runs with the last write or edit of this message, so this digest may not be final.";
 const URI_LIKE_WRITE_PATH_RE = /^([a-z][a-z0-9+.-]*):\/{1,2}(.*)$/i;
 /** Bytes read per step while looking for a first line break past the binary sniff window. */
 const LINE_BREAK_SCAN_BYTES = 64 * 1024;
@@ -142,6 +144,7 @@ async function assertNotReadSelectorMisfire(target: string, content: string, cwd
 const writeSchema = type({
 	path: "string",
 	content: "string",
+	"exact?": "boolean",
 });
 
 /**
@@ -243,6 +246,14 @@ async function assertCompleteReadProjection(
 			? `Refusing to overwrite '${displayPath}' with an incomplete read projection: the content ends with an omp read column-cap notice, so its cut lines would replace the full ones. Re-read the cut lines in raw mode and write the complete file, or use edit for a partial change.`
 			: `Refusing to overwrite '${displayPath}' with an incomplete read projection: the content ends with an omp read truncation notice and covers less than the current source, so it would discard unseen content. Re-read the omitted ranges and write the complete file, or use edit for a partial change.`,
 	);
+}
+
+/** Byte length and SHA-256 of the file as it now is on disk; `undefined` when it cannot be read back. */
+async function digestFile(absolutePath: string): Promise<{ bytes: number; sha256: string } | undefined> {
+	const data = await Bun.file(absolutePath)
+		.bytes()
+		.catch(() => undefined);
+	return data && { bytes: data.length, sha256: new Bun.CryptoHasher("sha256").update(data).digest("hex") };
 }
 
 /** Append a note line to the first text block of `result` (mutated in place). */
@@ -454,15 +465,20 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 	}
 
 	/** Resolves the LSP writethrough from the current `lsp.*` settings so changes apply to the next write. */
-	#lspWritethrough(): { writethrough: WritethroughCallback; deferred: DeferredDiagnostics | undefined } {
+	#lspWritethrough(exact: boolean): {
+		writethrough: WritethroughCallback;
+		deferred: DeferredDiagnostics | undefined;
+		formats: boolean;
+	} {
 		const { settings } = this.session;
 		if (!(this.session.enableLsp ?? true) || !cfgLspEnabled.get(settings)) {
-			return { writethrough: writethroughNoop, deferred: undefined };
+			return { writethrough: writethroughNoop, deferred: undefined, formats: false };
 		}
+		const enableFormat = !exact && cfgLspFormatOnWrite.get(settings);
 		const enableDiagnostics = cfgLspDiagnosticsOnWrite.get(settings);
 		const dedup = enableDiagnostics && cfgLspDiagnosticsDeduplicate.get(settings);
 		const writethrough = createLspWritethrough(this.session.cwd, {
-			enableFormat: cfgLspFormatOnWrite.get(settings),
+			enableFormat,
 			enableDiagnostics,
 			transformDiagnostics: dedup
 				? (path, result) => getDiagnosticsLedger(this.session).reduce(path, result)
@@ -470,7 +486,11 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 			requestTimeoutSec: cfgLspRequestTimeout.get(settings),
 			sourcePolicy: cfgOperatorLspSources.get(settings),
 		});
-		return { writethrough, deferred: enableDiagnostics ? this.#deferredDiagnostics : undefined };
+		return {
+			writethrough,
+			deferred: enableDiagnostics ? this.#deferredDiagnostics : undefined,
+			formats: enableFormat,
+		};
 	}
 
 	/** First `archive:member` split whose archive exists as a file, else the last split as a new archive. */
@@ -611,7 +631,7 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 
 	async execute(
 		toolCallId: string,
-		{ path: rawPath, content }: WriteToolInput,
+		{ path: rawPath, content, exact = false }: WriteToolInput,
 		signal?: AbortSignal,
 		onUpdate?: AgentToolUpdateCallback<WriteToolDetails>,
 		context?: AgentToolContext,
@@ -642,9 +662,10 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 			});
 		return untilAborted(signal, async () => {
 			// Text payloads lose hashline display prefixes copied from read output; verbatim payloads
-			// (messages, stdin, setting values, conflict directives) reach their handler as written.
+			// (messages, stdin, setting values, conflict directives) and `exact` writes land as written.
 			const verbatim = policy?.payload === "verbatim";
-			const { text: cleanContent, stripped } = verbatim
+			const { text: cleanContent, stripped } =
+				verbatim || exact
 				? { text: content, stripped: false }
 				: stripWriteContent(this.session, content, {
 						targetPath: target ? undefined : resolveToCwd(path, this.session.cwd),
@@ -761,7 +782,7 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 				bridge.writeTextFile !== undefined &&
 				(await shouldRouteWriteThroughBridge(this.session, path, absolutePath));
 			const convention =
-				existing?.isFile() && !editorOwnsFile
+				existing?.isFile() && !editorOwnsFile && !exact
 					? await readTextFileConvention(absolutePath, existing.size, signal).catch(() => undefined)
 					: undefined;
 			// `untilAborted` has already rejected the call if it was cancelled during the scan; don't write.
@@ -771,17 +792,18 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 			emitWriteProgress(writeBytes, displayPath, absolutePath);
 
 			const before = this.session.recordFileChange ? await readSnapshot(absolutePath) : undefined;
-			const fileResult = (
+			const fileResult = async (
 				finalContent: string,
-				bytes: number,
 				madeExecutable: boolean,
 				options: {
 					conventionNote?: string;
 					diagnostics?: WriteToolDetails["diagnostics"];
 					reformatted?: boolean;
 					changedOnDisk?: boolean;
+					pendingFormat?: boolean;
+					reformattedPeers?: string[];
 				} = {},
-			): AgentToolResult<WriteToolDetails> => {
+			): Promise<AgentToolResult<WriteToolDetails>> => {
 				const { conventionNote, diagnostics, reformatted = false, changedOnDisk = false } = options;
 				if (before) {
 					this.session.recordFileChange?.({
@@ -791,18 +813,36 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 						after: finalContent,
 					});
 				}
+				const onDisk = await digestFile(absolutePath);
+				// An exact write succeeds only if the supplied bytes are what landed.
+				if (exact && onDisk && onDisk.sha256 !== new Bun.CryptoHasher("sha256").update(content).digest("hex")) {
+					throw new ToolError(
+						`Exact write to ${displayPath} did not hold: the file now has ${onDisk.bytes} bytes (sha256: ${onDisk.sha256}) that differ from the supplied content. Something else rewrote it; read it before writing again.`,
+					);
+				}
+				const peerNotes = await Promise.all(
+					(options.reformattedPeers ?? []).map(async peer => {
+						const digest = await digestFile(peer);
+						const state = digest ? ` (${digest.bytes} bytes, sha256: ${digest.sha256})` : "";
+						return `Note: LSP format-on-write also reformatted ${formatPathRelativeToCwd(peer, this.session.cwd)}${state}; read it again before anchoring further edits on it.`;
+					}),
+				);
 				const lines = [
 					maybeWriteSnapshotHeader(this.session, absolutePath, finalContent, displayPath),
-					`Successfully wrote ${bytes} bytes to ${displayPath}`,
+					`Successfully wrote ${onDisk?.bytes ?? Buffer.byteLength(finalContent, "utf8")} bytes to ${displayPath}`,
+					onDisk ? `sha256: ${onDisk.sha256}` : "sha256: unavailable (the file could not be read back)",
 					stripped ? STRIPPED_NOTE : undefined,
 					conventionNote,
 					reformatted ? REFORMATTED_NOTE : changedOnDisk ? CHANGED_ON_DISK_NOTE : undefined,
+					options.pendingFormat ? PENDING_FORMAT_NOTE : undefined,
+					...peerNotes,
 					madeExecutable ? EXECUTABLE_NOTICE : undefined,
 				];
 				return {
 					content: [{ type: "text", text: lines.filter(Boolean).join("\n") }],
 					details: {
 						resolvedPath: absolutePath,
+						sha256: onDisk?.sha256,
 						madeExecutable: madeExecutable || undefined,
 						...(diagnostics && {
 							diagnostics,
@@ -815,19 +855,20 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 			};
 
 			// Editor-visible paths go through the ACP bridge; internal artifacts (local:// plans) are OMP's.
-			const bridgeWrite = await routeWriteThroughBridge(this.session, path, absolutePath, cleanContent, signal);
+			// An editor may format on save, so an exact write goes straight to disk.
+			const bridgeWrite = exact
+				? undefined
+				: await routeWriteThroughBridge(this.session, path, absolutePath, cleanContent, signal);
 			if (bridgeWrite) {
 				// Key the header and executable bit on the verified post-write content so a drifted
 				// write (client format-on-save) still hands back a tag that matches the disk.
 				const madeExecutable = await maybeMarkExecutableForShebang(absolutePath, bridgeWrite.text);
-				const bridgeBytes =
-					bridgeWrite.text === cleanContent ? cleanBytes : Buffer.byteLength(bridgeWrite.text, "utf8");
-				return fileResult(bridgeWrite.text, bridgeBytes, madeExecutable, {
+				return fileResult(bridgeWrite.text, madeExecutable, {
 					reformatted: bridgeWrite.driftedFromRequest,
 				});
 			}
 
-			const { writethrough, deferred } = this.#lspWritethrough();
+			const { writethrough, deferred, formats } = this.#lspWritethrough(exact);
 			// Linters read a shebang's execute bits (Ruff's EXE001), so they are set once the final
 			// bytes land, before the writethrough collects diagnostics for them.
 			let madeExecutable = false;
@@ -857,17 +898,18 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 				this.session.bumpFileMutationVersion?.(absolutePath);
 			}
 			const { finalContent } = result;
-			const finalBytes = finalContent === writeContent ? writeBytes : Buffer.byteLength(finalContent, "utf8");
 			// A non-final batch entry returns before the batch's formatter runs: claim nothing yet.
 			const conventionNote =
 				batchRequest?.flush === false ? undefined : textFileConventionNote(applied, finalContent);
 			const changedOnWrite = batchRequest?.flush !== false && finalContent !== writeContent;
 			const reformatted = changedOnWrite && Boolean(result.formatted);
-			return fileResult(finalContent, finalBytes, madeExecutable, {
+			return fileResult(finalContent, madeExecutable, {
 				conventionNote,
 				diagnostics: result.diagnostics,
 				reformatted,
 				changedOnDisk: changedOnWrite && !reformatted,
+				pendingFormat: formats && batchRequest?.flush === false,
+				reformattedPeers: result.reformattedPeers,
 			});
 		});
 	}

@@ -21,6 +21,7 @@
 | --------- | -------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `path`    | `string` | Yes                       | Target path. Plain paths write files. Writable internal URLs delegate to their handler. `archive.ext:inner/path` writes an archive entry for `.zip` and ZIP-format aliases (`.jar`, `.war`, `.ear`, `.apk`, …), `.tar`, `.tar.gz`/`.tgz`, `.tar.zst`/`.tzst`, or `.asar`. `db.sqlite:table` inserts a row; `db.sqlite:table:key` updates/deletes one. `conflict://<id>` resolves a registered conflict and `conflict://*` performs a bulk resolution. A copied `[path#TAG]` wrapper is accepted and removed. |
 | `content` | `string` | Yes                       | Full replacement file/archive/internal-resource content, conflict replacement, or SQLite row payload. Ignored for `/kill`. SQLite non-delete writes must parse as a JSON5 object; empty or whitespace-only content deletes a keyed row.                                                                                                                                                                                                                                                                           |
+| `exact`   | `boolean` | No                      | Land `content` byte for byte in a plain file: no LSP format-on-write, editor bridge, line-ending/BOM carry-over or hashline-prefix stripping. Diagnostics still run. The call fails if the file on disk differs when it returns. Archive and SQLite writes only skip prefix stripping. |
 
 Worked examples:
 
@@ -44,7 +45,8 @@ content: "{name: 'Ada', active: true}"
 Single-shot result.
 
 - Success always returns at least one text block.
-   - Plain file write: `Successfully wrote <bytes> bytes to <relative-path>` (UTF-8 byte length of the final formatted content; the ACP bridge receipt counts the submitted content).
+   - Plain file write: `Successfully wrote <bytes> bytes to <relative-path>`, then `sha256: <hex>`, both read back from the file on disk (`details.sha256`). A note follows when formatting or the editor changed what was sent.
+   - In a message with several writes, LSP formatting runs with the last `write`/`edit`: earlier write results say their digest may not be final, and a last `write` lists each earlier file it reformatted with that file's bytes and `sha256`.
    - Internal URL write: handler-provided receipt/status text when present; otherwise `Successfully wrote <bytes> bytes to <url>`. File-backed URL writes (`local://`, `vault://`) name the URL too, never the backing path.
    - Archive write: `Successfully wrote <bytes> bytes to <relative-archive-path>:<entry-path>` (UTF-8 member-content size).
    - SQLite write: one of `Inserted row into <table>`, `Updated row '<key>' in <table>`, `No row updated ...`, `Deleted row ...`, `No row deleted ...`.

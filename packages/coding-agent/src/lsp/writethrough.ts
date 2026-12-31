@@ -124,6 +124,8 @@ export interface WritethroughResult {
 	finalContent: string;
 	/** True when formatting altered this call's target file before committing it. */
 	formatted?: boolean;
+	/** Files earlier calls of the batch wrote that this call's flush reformatted. */
+	reformattedPeers?: string[];
 }
 
 /**
@@ -170,6 +172,8 @@ interface PendingWritethrough {
 	 * back to these when that read is denied.
 	 */
 	content: string;
+	/** Whether the call that wrote this entry asked for formatting; a flush never formats one that did not. */
+	enableFormat: boolean;
 	/** The batch's {@link LspWritethroughBatchRequest.onFormatted} of the call that wrote this entry. */
 	onFormatted?: WritethroughFormatHook;
 }
@@ -203,7 +207,6 @@ const writethroughBatches = new Map<string, LspWritethroughBatchState>();
 function getOrCreateWritethroughBatch(id: string, options: ResolvedWritethroughOptions): LspWritethroughBatchState {
 	const existing = writethroughBatches.get(id);
 	if (existing) {
-		existing.options.enableFormat ||= options.enableFormat;
 		existing.options.enableDiagnostics ||= options.enableDiagnostics;
 		existing.options.transformDiagnostics ??= options.transformDiagnostics;
 		existing.options.deferredWaitMs = Math.max(existing.options.deferredWaitMs, options.deferredWaitMs);
@@ -687,6 +690,7 @@ async function flushWritethroughBatch(
 	const results: Array<FileDiagnosticsResult | undefined> = [];
 	const finalContents = new Map<string, string>();
 	let requestedFormatted = false;
+	const reformattedPeers: string[] = [];
 	for (const entry of batch) {
 		const bundle = getDeferred?.(entry.dst);
 		let content: string;
@@ -712,7 +716,7 @@ async function flushWritethroughBatch(
 			entry.dst,
 			content,
 			cwd,
-			options,
+			{ ...options, enableFormat: entry.enableFormat },
 			entry.changeType,
 			signal,
 			entry.file,
@@ -724,7 +728,10 @@ async function flushWritethroughBatch(
 		if (diag.formatted) {
 			// The requested entry's caller journals its own final bytes from the returned result.
 			if (entry.dst === requestedDst) requestedFormatted = true;
-			else entry.onFormatted?.(content, diag.finalContent);
+			else {
+				reformattedPeers.push(entry.dst);
+				entry.onFormatted?.(content, diag.finalContent);
+			}
 		}
 		bundle?.finalize(diag.diagnostics);
 		results.push(diag.diagnostics);
@@ -736,6 +743,7 @@ async function flushWritethroughBatch(
 		finalContent,
 		diagnostics: mergeDiagnostics(results, options),
 		...(requestedFormatted ? { formatted: true } : {}),
+		...(reformattedPeers.length > 0 ? { reformattedPeers } : {}),
 	};
 }
 
@@ -811,7 +819,14 @@ export function createLspWritethrough(cwd: string, options?: WritethroughOptions
 		}
 
 		const state = getOrCreateWritethroughBatch(batch.id, resolvedOptions);
-		state.entries.set(dst, { dst, file, changeType, content, onFormatted: batch.onFormatted });
+		state.entries.set(dst, {
+			dst,
+			file,
+			changeType,
+			content,
+			enableFormat: resolvedOptions.enableFormat,
+			onFormatted: batch.onFormatted,
+		});
 		if (!batch.flush) {
 			// The flush formats and diagnoses this entry after this call returns, so
 			// these bytes are the call's result: run its hook on them now.
