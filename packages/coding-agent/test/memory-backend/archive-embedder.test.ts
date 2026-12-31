@@ -175,6 +175,12 @@ describe("text-only search", () => {
 		expect(result.message).toContain("no embedding route available");
 	});
 
+it("does not call the deliberate <memories> recall skip an embedding outage", async () => {
+	const backend = createArchiveBackend({ client, embed: async () => vector() });
+	const result = await backend.search!(context, "<memories>deploy window</memories>");
+	expect(result.degraded).toBeUndefined();
+	expect(result.message).toBe("recalled by onUserPromptSubmit");
+});
 	it("embeds the text itself and reports no degradation", async () => {
 		const embedded: string[] = [];
 		const backend = createArchiveBackend({

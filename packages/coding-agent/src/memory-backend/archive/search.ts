@@ -134,6 +134,8 @@ export interface ArchiveRecall {
 	lexical: { used: boolean; count: number; reason?: string };
 	vector: { used: boolean; count: number; reason?: string };
 	judge?: { used: boolean; shortlisted: number; kept: number; threshold: number; reason?: string };
+	/** Why no arm was asked to run; unset when recall searched. */
+	skipped?: string;
 }
 
 interface Row {
@@ -266,6 +268,12 @@ const asHit = (row: Row, score: number): ArchiveHit => ({
 	body: row.body.length <= ARCHIVE_EVIDENCE_CHARS ? row.body : `${row.body.slice(0, ARCHIVE_EVIDENCE_CHARS)}…`,
 });
 
+const skippedRecall = (reason: string): ArchiveRecall => ({
+	hits: [],
+	lexical: { used: false, count: 0, reason },
+	vector: { used: false, count: 0, reason },
+	skipped: reason,
+});
 /** Balanced shortlist of up to `max` hits so single-arm facts cannot crowd out top chunks before Jev judges them. */
 export function buildJudgeShortlist(hits: readonly ArchiveHit[], max: number = ARCHIVE_JUDGE_SHORTLIST): ArchiveHit[] {
 	if (hits.length <= max) return [...hits];
@@ -302,16 +310,14 @@ export async function archiveRecall(
 		options.limit === undefined ? undefined : Math.min(Math.max(Math.floor(options.limit), 1), ARCHIVE_MAX_LIMIT);
 	const limit = explicitLimit ?? ARCHIVE_DEFAULT_LIMIT;
 	if (trimmed === "") {
-		const reason = "empty query";
-		return { hits: [], lexical: { used: false, count: 0, reason }, vector: { used: false, count: 0, reason } };
+		return skippedRecall("empty query");
 	}
 	if (
 		trimmed.includes("<memories>") ||
 		trimmed.includes("<memories ") ||
 		trimmed.includes('source="extension/onUserPromptSubmit"')
 	) {
-		const reason = "recalled by onUserPromptSubmit";
-		return { hits: [], lexical: { used: false, count: 0, reason }, vector: { used: false, count: 0, reason } };
+		return skippedRecall("recalled by onUserPromptSubmit");
 	}
 	const depth = Math.max(limit, ARCHIVE_ARM_DEPTH);
 	const chunkWindow = Math.max(1, Math.floor(options.chunkWindow ?? ARCHIVE_CHUNK_WINDOW));
