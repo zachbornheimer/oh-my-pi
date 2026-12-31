@@ -11,9 +11,13 @@ import { SessionManager } from "./session-manager";
 
 export async function sessionFamily(selector: string, sessionDir: string | undefined): Promise<Set<string>> {
 	const cwd = getProjectDir();
-	// Run for a path too: it opens the session store that SessionManager.list reads.
-	const match = await resolveResumableSession(selector, cwd, sessionDir);
-	const target = isSessionPathArg(selector) ? path.resolve(cwd, selector) : match?.session.path;
+	const file = isSessionPathArg(selector) ? path.resolve(cwd, selector) : undefined;
+	// Run for a path too: it opens the session store that SessionManager.list reads. A path names its
+	// directory, so it never searches the rest of the store.
+	const match = file
+		? await resolveResumableSession(sessionIdFromSessionPath(file) ?? selector, cwd, path.dirname(file))
+		: await resolveResumableSession(selector, cwd, sessionDir);
+	const target = file ?? match?.session.path;
 	if (!target) return new Set();
 	const stored = await SessionManager.list(cwd, path.dirname(target));
 	const picked = stored.find(session => session.path === target);

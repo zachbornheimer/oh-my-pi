@@ -4,6 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { IsolatedDaemon, waitFor } from "../../test/fixtures/daemon-harness";
 import { startPeer, stopPeers } from "../../test/fixtures/inject-peer";
+import { getAgentDir, setAgentDir } from "@oh-my-pi/pi-utils";
 import { MAIN_AGENT_ID } from "../registry/agent-registry";
 import { tryAcquireSessionLease } from "../session/lease-client";
 import { injectAttribution, injectIntoRunningSession } from "./inject";
@@ -206,6 +207,42 @@ describe("injectIntoRunningSession", () => {
 		expect(stderr).toContain(idA);
 		expect(stderr).toContain(idB);
 		expect(stderr.endsWith("\n")).toBe(true);
+	});
+
+	it("reaches a running session with no stored turn without searching other project directories", async () => {
+		const agentDir = path.join(tempRoot, "agent");
+		const previousAgentDir = getAgentDir();
+		setAgentDir(agentDir);
+		try {
+			const prefix = `fresh-${crypto.randomUUID()}`;
+			const elsewhere = path.join(agentDir, "sessions", "-elsewhere");
+			await fs.mkdir(elsewhere, { recursive: true });
+			await writeSessionFile(elsewhere, `${prefix}-stored`);
+			const liveId = `${prefix}-live`;
+			// A session with no turn yet has a transcript path but no transcript.
+			const sessionFile = path.join(agentDir, "sessions", "-live", `2026-01-01T00-00-00-000Z_${liveId}.jsonl`);
+			const peer = await startPeer({ sessionId: liveId, sessionFile });
+
+			const code = await injectIntoRunningSession({ selector: prefix, body: async () => "first prompt" });
+
+			expect(code).toBe(0);
+			expect(stdout).toBe(`Injected into session ${liveId} (pid ${peer.proc.pid}).\n`);
+		} finally {
+			setAgentDir(previousAgentDir);
+		}
+	});
+
+	it("reports a prefix of two unrelated running sessions that have no stored turn as ambiguous", async () => {
+		const prefix = `twin-${crypto.randomUUID()}`;
+		for (const id of [`${prefix}-a`, `${prefix}-b`]) {
+			await startPeer({ sessionId: id, sessionFile: path.join(tempRoot, id, `2026-01-01T00-00-00-000Z_${id}.jsonl`) });
+		}
+
+		const code = await injectIntoRunningSession({ selector: prefix, body: async () => "unused" });
+
+		expect(code).toBe(1);
+		expect(stdout).toBe("");
+		expect(stderr).toContain("matches several running sessions");
 	});
 
 	it("keeps the filename session id for an unstored path and reaches a continuation copy", async () => {

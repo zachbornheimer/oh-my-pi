@@ -19,7 +19,7 @@ interface MeshLine {
 
 interface SessionAdvertisement {
 	project: string;
-	sessionFile: null;
+	sessionFile: string | null;
 	sessionId?: string;
 	continuationOf?: string;
 	status: "idle";
@@ -107,7 +107,7 @@ function noteProbe(message: MeshLine): void {
 function advertisedState(): SessionAdvertisement {
 	return {
 		project: process.cwd(),
-		sessionFile: null,
+		sessionFile: process.env.PEER_SESSION_FILE ?? null,
 		...(sessionId ? { sessionId } : {}),
 		...(continuationOf ? { continuationOf } : {}),
 		status: "idle",

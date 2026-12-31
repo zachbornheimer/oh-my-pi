@@ -80,10 +80,29 @@ export function planSessionInject(
 	return { kind: "deliver", missing, targets };
 }
 
+/**
+ * The family of a selector, read from a running instance's own directory when its session id matches.
+ * A session with no turn yet is stored nowhere, so searching the whole store for it outlasts any caller.
+ */
+async function familyFor(
+	peers: readonly MeshPeer[],
+	selector: string,
+	sessionDir: string | undefined,
+): Promise<Set<string>> {
+	const matches = peers.filter(peer => peer.pid !== process.pid && peer.sessionId?.startsWith(selector));
+	const live = matches.find(peer => peer.sessionId === selector) ?? matches[0];
+	if (sessionDir || !live?.sessionFile) return sessionFamily(selector, sessionDir);
+	const family = await sessionFamily(live.sessionFile, undefined);
+	// A prefix naming unrelated running sessions has no family: the plan reports it as ambiguous.
+	const one = live.sessionId === selector || matches.every(peer => family.has(peer.sessionId ?? ""));
+	return one ? family : new Set();
+}
+
 export async function deliverSessionInject(request: SessionInjectRequest): Promise<SessionInjectFact> {
-	const family = await sessionFamily(request.selector, request.sessionDir);
 	const mesh = await openAgentMesh();
 	try {
+		const running = await mesh.roster({ extendWhen: () => false });
+		const family = await familyFor(running, request.selector, request.sessionDir);
 		const peers = await mesh.roster({
 			extendWhen: current =>
 				heldWithoutPeer(current, family, request.selector, process.pid, probeSessionLeases([...family]).held)

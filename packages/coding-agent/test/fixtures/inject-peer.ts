@@ -27,6 +27,7 @@ export interface PeerLine {
 export interface PeerConfig {
 	sessionId?: string;
 	continuationOf?: string;
+	sessionFile?: string;
 	mode?: "ok" | "fail";
 }
 
@@ -76,6 +77,7 @@ function peerEnvironment(config: PeerConfig): NodeJS.ProcessEnv {
 	const env: NodeJS.ProcessEnv = { ...process.env, PEER_MODE: config.mode ?? "ok" };
 	assignOrDelete(env, "PEER_SESSION_ID", config.sessionId);
 	assignOrDelete(env, "PEER_CONTINUATION_OF", config.continuationOf);
+	assignOrDelete(env, "PEER_SESSION_FILE", config.sessionFile);
 	return env;
 }
 
