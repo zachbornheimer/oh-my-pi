@@ -1,5 +1,7 @@
 import * as path from "node:path";
-import { toError } from "@oh-my-pi/pi-utils";
+import { getSessionsDir, toError } from "@oh-my-pi/pi-utils";
+import { claimLease, localLeaseHeld, probeSessionLeases } from "./lease-client";
+import { sessionIdFromSessionPath } from "./session-listing";
 import {
 	directChildKeyName,
 	SessionWriteConflictError,
@@ -153,6 +155,21 @@ export class IndexedSessionStorage implements SessionStorage {
 		this.#backend = backend;
 	}
 
+	/**
+	 * Cross-process ownership by session id, so resume and the lease probes see a
+	 * running session. No header check and no move enrollment: the journal lives
+	 * in the store, not in a local file.
+	 */
+	claimSession(sessionId: string): (() => void) | null {
+		return claimLease(getSessionsDir(), `session:${sessionId}`, { share: true })?.release ?? null;
+	}
+	isSessionOwnedElsewhere(sessionPath: string): boolean {
+		const sessionId = sessionIdFromSessionPath(sessionPath);
+		const profile = getSessionsDir();
+		if (sessionId === undefined || localLeaseHeld(profile, `session:${sessionId}`)) return false;
+		const { held, unknown } = probeSessionLeases([sessionId], profile);
+		return held.length !== 0 || unknown.length !== 0;
+	}
 	async initialize(): Promise<void> {
 		await this.#backend.init();
 		await this.refresh();
