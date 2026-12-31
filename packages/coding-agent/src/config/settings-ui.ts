@@ -30,6 +30,7 @@ function isMemoryBackend(settings: Settings, expected: string): boolean {
 	return current === expected;
 }
 
+
 const CONDITIONS: Record<string, () => boolean> = {
 	macOS: () => process.platform === "darwin",
 	hasImageProtocol: () => !!TERMINAL.imageProtocol,

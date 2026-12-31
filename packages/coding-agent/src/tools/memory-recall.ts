@@ -58,7 +58,7 @@ export class MemoryRecallTool implements AgentTool<typeof memoryRecallSchema> {
 						};
 					}
 					const formatted = items
-						.map(item => {
+						.map((item) => {
 							const meta = [item.id ? `id:${item.id}` : undefined, item.source, item.timestamp]
 								.filter(Boolean)
 								.join(" · ");

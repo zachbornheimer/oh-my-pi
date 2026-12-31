@@ -273,7 +273,7 @@ export function createArchiveBackend(options: ArchiveBackendOptions = {}): Memor
 				backend: "archive",
 				query,
 				count: result.hits.length,
-				items: result.hits.map(hit => ({
+				items: result.hits.map((hit) => ({
 					id: hit.id,
 					content: hit.body,
 					...(hit.source === undefined ? {} : { source: hit.source }),
@@ -286,10 +286,7 @@ export function createArchiveBackend(options: ArchiveBackendOptions = {}): Memor
 			};
 		},
 
-		async save(
-			context: MemoryBackendOperationContext,
-			input: MemoryBackendSaveInput,
-		): Promise<MemoryBackendSaveResult> {
+		async save(context: MemoryBackendOperationContext, input: MemoryBackendSaveInput): Promise<MemoryBackendSaveResult> {
 			const state = context.session ? states.get(context.session) : undefined;
 			const client = state?.client ?? clientOf();
 			const repository = state?.context.repository ?? archiveRepositoryOf(context.cwd);

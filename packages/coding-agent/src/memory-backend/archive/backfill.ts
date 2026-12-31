@@ -60,13 +60,13 @@ export function archiveBackfillSkipOf(path: string): ArchiveBackfillSkip | undef
 	const segments = path.split("/");
 	const name = segments[segments.length - 1] ?? "";
 	if (name.startsWith(ADVISOR_TRANSCRIPT_PREFIX)) return "advisor";
-	if (NOISE_WORKING_DIRECTORIES.some(directory => path.startsWith(directory))) return "scratch-directory";
+	if (NOISE_WORKING_DIRECTORIES.some((directory) => path.startsWith(directory))) return "scratch-directory";
 	const sessions = path.indexOf(SESSIONS_SEGMENT);
 	if (sessions >= 0) {
 		const projectDirectory = path.slice(sessions + SESSIONS_SEGMENT.length).split("/")[0] ?? "";
 		if (NOISE_SESSION_DIRECTORY.test(projectDirectory)) return "scratch-directory";
 	}
-	if (segments.slice(0, -1).some(segment => SESSION_DIRECTORY.test(segment))) return "subagent";
+	if (segments.slice(0, -1).some((segment) => SESSION_DIRECTORY.test(segment))) return "subagent";
 	return undefined;
 }
 
@@ -154,9 +154,7 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 export async function archiveBackfill(options: ArchiveBackfillOptions): Promise<ArchiveBackfillReport> {
 	const { client } = options;
 	if (client.url === undefined) {
-		throw new Error(
-			"archive backfill: no connection string (set SESSIONS_DB_URL or write the dev-env session store url)",
-		);
+		throw new Error("archive backfill: no connection string (set SESSIONS_DB_URL or write the dev-env session store url)");
 	}
 	const dryRun = options.dryRun === true;
 	const home = options.home ?? homedir();
@@ -189,7 +187,7 @@ export async function archiveBackfill(options: ArchiveBackfillOptions): Promise<
 			const [row] = await client.query<{ content: string }>(TRANSCRIPT_CONTENT_SQL, [path]);
 			if (row === undefined) throw new Error("the transcript row was deleted after it was listed");
 			const { cwd, messages } = archiveParseTranscript(row.content);
-			if (cwd !== undefined && NOISE_WORKING_DIRECTORIES.some(directory => `${cwd}/`.startsWith(directory))) {
+			if (cwd !== undefined && NOISE_WORKING_DIRECTORIES.some((directory) => `${cwd}/`.startsWith(directory))) {
 				skip("scratch-cwd");
 				continue;
 			}

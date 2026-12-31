@@ -1151,7 +1151,7 @@ mod tests {
 			},
 		)
 		.expect("no failure");
-		assert_eq!(found.map(|window| window.id).as_deref(), Some("7"));
+		assert_eq!(id(found).as_deref(), Some("7"));
 		assert_eq!(polls.get(), SETTLE_POLLS);
 	}
 

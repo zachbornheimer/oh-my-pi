@@ -276,6 +276,7 @@ describe("Mnemopi tool factories", () => {
 		expect(MemoryEditTool.createIf(session)).toBeInstanceOf(MemoryEditTool);
 	});
 
+
 	it("retain/recall/learn factories return tool instances when memory.backend === archive, while reflect/edit return null", () => {
 		const settings = Settings.isolated({ "memory.backend": "archive", "autolearn.enabled": true });
 		const session = makeSession(settings);

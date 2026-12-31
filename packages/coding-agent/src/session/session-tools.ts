@@ -926,7 +926,8 @@ export class SessionTools {
 	activateRegisteredToolForForce(name: string): string | undefined {
 		if (this.getActiveToolNames().includes(name)) return name;
 		const tool =
-			this.getToolByName(name) ?? (name.includes("-") ? this.getToolByName(name.replaceAll("-", "_")) : undefined);
+			this.getToolByName(name) ??
+			(name.includes("-") ? this.getToolByName(name.replaceAll("-", "_")) : undefined);
 		if (!tool) return undefined;
 		const canonical = tool.name;
 		if (!this.getActiveToolNames().includes(canonical)) {
@@ -2579,7 +2580,11 @@ export class SessionTools {
 	/** Replaces memory-backend tools while preserving unrelated selections. */
 	replaceMemoryTools(tools: AgentTool[]): Promise<void> {
 		return this.runToolRegistryMutation(async () => {
-			const memoryToolNames = new Set<string>([...MEMORY_BACKEND_TOOL_NAMES, "learn", "autolearn_learn"]);
+			const memoryToolNames = new Set<string>([
+				...MEMORY_BACKEND_TOOL_NAMES,
+				"learn",
+				"autolearn_learn",
+			]);
 			const removed = new Set<string>([...memoryToolNames].filter(name => this.#builtInToolNames.has(name)));
 			const nextActive = this.getEnabledToolNames().filter(name => !removed.has(name));
 			for (const name of removed) {

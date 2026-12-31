@@ -161,7 +161,9 @@ export function archiveTermsOf(query: string): string {
 	for (const word of query.toLowerCase().match(/[a-z0-9][a-z0-9_+#.'\u2019-]*/g) ?? []) {
 		const term = word.replace(/[.+#-]+$/, "").replace(/['\u2019]+$/, "");
 		if (term.length < 2 && !/^[0-9]+$/.test(term)) continue;
-		const subparts = /[_.-]/.test(term) ? term.split(/[_.-]+/).filter(p => p.length >= 2 || /^[0-9]+$/.test(p)) : [];
+		const subparts = /[_.-]/.test(term)
+			? term.split(/[_.-]+/).filter((p) => p.length >= 2 || /^[0-9]+$/.test(p))
+			: [];
 		const parts = subparts.length > 0 ? [term, ...subparts] : [term];
 		for (const part of parts) {
 			if (seen.has(part)) continue;
@@ -271,9 +273,9 @@ export function buildJudgeShortlist(hits: readonly ArchiveHit[], max: number = A
 	if (hits.length <= max) return [...hits];
 	const factQuota = Math.ceil(max * 0.58);
 	const chunkQuota = max - factQuota;
-	const topFacts = hits.filter(hit => hit.kind === "fact").slice(0, factQuota);
-	const topChunks = hits.filter(hit => hit.kind !== "fact").slice(0, chunkQuota);
-	const picked = new Set<string>([...topFacts, ...topChunks].map(hit => hit.id));
+	const topFacts = hits.filter((hit) => hit.kind === "fact").slice(0, factQuota);
+	const topChunks = hits.filter((hit) => hit.kind !== "fact").slice(0, chunkQuota);
+	const picked = new Set<string>([...topFacts, ...topChunks].map((hit) => hit.id));
 	const combined = [...topFacts, ...topChunks];
 	for (const hit of hits) {
 		if (combined.length >= max) break;
@@ -299,7 +301,9 @@ export async function archiveRecall(
 ): Promise<ArchiveRecall> {
 	const trimmed = query.trim();
 	const explicitLimit =
-		options.limit === undefined ? undefined : Math.min(Math.max(Math.floor(options.limit), 1), ARCHIVE_MAX_LIMIT);
+		options.limit === undefined
+			? undefined
+			: Math.min(Math.max(Math.floor(options.limit), 1), ARCHIVE_MAX_LIMIT);
 	const limit = explicitLimit ?? ARCHIVE_DEFAULT_LIMIT;
 	if (trimmed === "") {
 		const reason = "empty query";
@@ -333,10 +337,10 @@ export async function archiveRecall(
 	for (const row of [...lexical.rows, ...vector.rows]) if (!rows.has(row.id)) rows.set(row.id, row);
 
 	const fused = archiveFuse([
-		lexical.rows.filter(row => row.kind === "fact").map(row => row.id),
-		lexical.rows.filter(row => row.kind !== "fact").map(row => row.id),
-		vector.rows.filter(row => row.kind === "fact").map(row => row.id),
-		vector.rows.filter(row => row.kind !== "fact").map(row => row.id),
+		lexical.rows.filter((row) => row.kind === "fact").map((row) => row.id),
+		lexical.rows.filter((row) => row.kind !== "fact").map((row) => row.id),
+		vector.rows.filter((row) => row.kind === "fact").map((row) => row.id),
+		vector.rows.filter((row) => row.kind !== "fact").map((row) => row.id),
 	]);
 	const hits: ArchiveHit[] = [];
 	for (const [id, rawScore] of fused) {
@@ -354,17 +358,14 @@ export async function archiveRecall(
 		try {
 			const scores = await options.judge(trimmed, shortlist, options.signal);
 			const kept = shortlist
-				.map(hit => {
+				.map((hit) => {
 					const confidence = scores.get(hit.id);
-					return confidence === undefined ? undefined : { ...hit, confidence: Number(confidence.toFixed(5)) };
+					return confidence === undefined
+						? undefined
+						: { ...hit, confidence: Number(confidence.toFixed(5)) };
 				})
-				.filter(
-					(hit): hit is ArchiveHit & { confidence: number } => hit !== undefined && hit.confidence >= threshold,
-				)
-				.sort(
-					(left, right) =>
-						right.confidence - left.confidence || right.score - left.score || right.at.localeCompare(left.at),
-				);
+				.filter((hit): hit is ArchiveHit & { confidence: number } => hit !== undefined && hit.confidence >= threshold)
+				.sort((left, right) => right.confidence - left.confidence || right.score - left.score || right.at.localeCompare(left.at));
 			const finalHits = explicitLimit === undefined ? kept : kept.slice(0, explicitLimit);
 			return {
 				hits: finalHits,

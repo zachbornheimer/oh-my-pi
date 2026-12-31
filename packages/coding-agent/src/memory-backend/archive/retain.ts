@@ -99,7 +99,8 @@ function splitText(text: string, limit: number): string[] {
  * Strips runtime-injected `<system-context>...</system-context>` and `<memories>...</memories>` blocks
  * before chunking so recalled memories and tool suggestions are never re-retained into the archive.
  */
-const INJECTED_CONTEXT_BLOCKS_RE = /\n*<(system-context|memories)\b[^>]*>[\s\S]*?<\/\1>\n*/g;
+const INJECTED_CONTEXT_BLOCKS_RE =
+	/\n*<(system-context|memories)\b[^>]*>[\s\S]*?<\/\1>\n*/g;
 
 export function stripInjectedContextBlocks(text: string): string {
 	return text.replace(INJECTED_CONTEXT_BLOCKS_RE, "\n").trim();
@@ -169,12 +170,15 @@ export async function archiveCursorOf(client: ArchiveClient, sessionPath: string
 }
 
 /** The chunks of `messages` that `cursor` says are not stored yet. */
-export function archiveFreshChunks(messages: readonly HindsightMessage[], cursor: ArchiveCursor): ArchiveChunk[] {
+export function archiveFreshChunks(
+	messages: readonly HindsightMessage[],
+	cursor: ArchiveCursor,
+): ArchiveChunk[] {
 	if (cursor.index < 0) return archiveChunksOf(messages);
-	if (cursor.native) return archiveChunksOf(messages).filter(chunk => chunk.index > cursor.index);
+	if (cursor.native) return archiveChunksOf(messages).filter((chunk) => chunk.index > cursor.index);
 	const after = cursor.at === undefined ? Number.NEGATIVE_INFINITY : Date.parse(cursor.at);
 	return archiveChunksOf(
-		messages.filter(message => message.timestamp !== undefined && Date.parse(message.timestamp) > after),
+		messages.filter((message) => message.timestamp !== undefined && Date.parse(message.timestamp) > after),
 		cursor.index + 1,
 	);
 }
@@ -266,7 +270,7 @@ export async function archiveWriteFact(
 	const body = contextText === "" ? content : `[context: ${contextText}]\n${content}`;
 	const source = (input.source?.trim() || "retain").toLowerCase();
 	const sessionPath = input.sessionPath?.trim() || `${source}:${cwd}`;
-	const scope = input.scope === "global" ? "global" : (input.scope ?? archiveScopeOf(cwd));
+	const scope = input.scope === "global" ? "global" : input.scope ?? archiveScopeOf(cwd);
 	const id = archiveFactId(source, sessionPath, body);
 	const embedding = await embedChunk(body, options.embed);
 	const occurredAt = (options.now?.() ?? new Date()).toISOString();

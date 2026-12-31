@@ -1098,29 +1098,14 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions = {}):
 	const injectedAlwaysApplyRules = dedupeAlwaysApplyRules(alwaysApplyRules, promptSources);
 
 	// Each context file rendered with the work it governs, and any fence left open is closed at its end.
-	const promptContextFiles = contextFiles.map(file => ({
-		...file,
-		content: prompt.closeCodeFence(file.content),
-		governs: file.level === undefined ? undefined : contextFileGoverns(file),
-	}));
+	const promptContextFiles = contextFiles.map(file => ({...file, content: prompt.closeCodeFence(file.content), governs: file.level === undefined ? undefined : contextFileGoverns(file)}));
 	// Each `{{#each}}` iteration over a context file or skill records where that source landed.
 	const sourceItems = [...promptContextFiles, ...filteredSkills];
 	const sourceIdentities: SourceIdentity[] = [
-		...promptContextFiles.map((file, index) => ({
-			id: `instruction-${index}`,
-			kind: "instruction-files" as const,
-			label: file.path,
-		})),
-		...filteredSkills.map((skill, index) => ({
-			id: `skill-${index}`,
-			kind: "skills" as const,
-			label: skill.name,
-			path: skill.filePath,
-		})),
+		...promptContextFiles.map((file, index) => ({id: `instruction-${index}`, kind: "instruction-files" as const, label: file.path})),
+		...filteredSkills.map((skill, index) => ({id: `skill-${index}`, kind: "skills" as const, label: skill.name, path: skill.filePath})),
 	];
-	const selectedTemplate = resolvedCustomPrompt
-		? customSystemPromptTemplate
-		: (resolvedSystemPromptTemplate ?? systemPromptTemplate);
+	const selectedTemplate = resolvedCustomPrompt ? customSystemPromptTemplate : (resolvedSystemPromptTemplate ?? systemPromptTemplate);
 	const environment = getEnvironmentInfo();
 	const data = {
 		systemPromptCustomization: effectiveSystemPromptCustomization,

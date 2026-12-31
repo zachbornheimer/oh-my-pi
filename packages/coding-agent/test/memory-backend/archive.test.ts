@@ -57,9 +57,9 @@ describe("archiveRepositoryOf", () => {
 		expect(archiveRepositoryOf("/Users/x/Developer/Personal/Oh-My-Pi")).toBe("oh-my-pi");
 	});
 	it("labels a worktree by the branch directory, not the main checkout", () => {
-		expect(archiveRepositoryOf("/Users/x/Developer/Personal/.worktrees/oh-my-pi-feat-archive-memory-backend")).toBe(
-			"oh-my-pi-feat-archive-memory-backend",
-		);
+		expect(
+			archiveRepositoryOf("/Users/x/Developer/Personal/.worktrees/oh-my-pi-feat-archive-memory-backend"),
+		).toBe("oh-my-pi-feat-archive-memory-backend");
 	});
 	it("returns undefined for an empty path", () => {
 		expect(archiveRepositoryOf("")).toBeUndefined();
@@ -88,10 +88,7 @@ describe("archiveTermsOf", () => {
 
 describe("archiveFuse", () => {
 	it("scores agreement between arms above one arm's top hit", () => {
-		const fused = archiveFuse([
-			["a", "b"],
-			["b", "c"],
-		]);
+		const fused = archiveFuse([["a", "b"], ["b", "c"]]);
 		expect(fused.get("b")).toBeGreaterThan(fused.get("a") ?? 0);
 		expect(fused.get("b")).toBeGreaterThan(fused.get("c") ?? 0);
 	});
@@ -117,9 +114,7 @@ describe("archiveContextBoost", () => {
 		expect(named).toBeGreaterThan(plain);
 	});
 	it("matches a touched file by its last two segments", () => {
-		expect(
-			archiveContextBoost(hit({ body: "see memory/backend.ts" }), { files: ["src/memory/backend.ts"] }),
-		).toBeGreaterThan(1);
+		expect(archiveContextBoost(hit({ body: "see memory/backend.ts" }), { files: ["src/memory/backend.ts"] })).toBeGreaterThan(1);
 	});
 	it("is 1 with no context", () => {
 		expect(archiveContextBoost(hit(), {})).toBe(1);
@@ -133,14 +128,8 @@ describe("archiveContextBlock", () => {
 	it("renders <memories><memory relevance=...> tags and stays inside the budget", () => {
 		const block = archiveContextBlock(
 			[
-				{
-					...hit({ repository: "zyins", kind: "fact", body: "the fix was x", score: 0.84256 }),
-					confidence: 0.84256,
-				},
-				{
-					...hit({ id: "id-2", repository: "webmaster", kind: "chunk", body: "y", score: 0.71 }),
-					confidence: 0.71,
-				},
+				{ ...hit({ repository: "zyins", kind: "fact", body: "the fix was x", score: 0.84256 }), confidence: 0.84256 },
+				{ ...hit({ id: "id-2", repository: "webmaster", kind: "chunk", body: "y", score: 0.71 }), confidence: 0.71 },
 			],
 			500,
 		);
@@ -310,7 +299,7 @@ describe("archiveRecall", () => {
 			{ repository: "oh-my-pi" },
 			{
 				threshold: 0.65,
-				judge: async (_query, candidates) => new Map(candidates.map(c => [c.id, 0.12])),
+				judge: async (_query, candidates) => new Map(candidates.map((c) => [c.id, 0.12])),
 			},
 		);
 		expect(noneRelevant.hits).toEqual([]);
@@ -435,7 +424,7 @@ describe("archiveClusterFacts and archiveConsolidateFacts", () => {
 
 		const report = await archiveConsolidateFacts({
 			client,
-			combine: async facts => `[context: merged]\n${facts.map(f => f.body).join(" + ")}`,
+			combine: async (facts) => `[context: merged]\n${facts.map((f) => f.body).join(" + ")}`,
 			embed: async () => [0.25, 0.75],
 		});
 		expect(report).toMatchObject({
@@ -447,12 +436,12 @@ describe("archiveClusterFacts and archiveConsolidateFacts", () => {
 		});
 		expect(report.clusters[0]?.canonicalId).toBe("f3");
 		expect(report.clusters[0]?.supersededIds).toEqual(["f1", "f2"]);
-		const embedBackfillCall = executed.find(call =>
+		const embedBackfillCall = executed.find((call) =>
 			call.text.includes("where id = $1 and kind = 'fact' and embedding is null"),
 		);
 		expect(embedBackfillCall?.values).toEqual(["unembedded-1", "[0.25,0.75]"]);
-		const updateCall = executed.find(call => call.text.includes("set body = $2"));
-		const deleteCall = executed.find(call => call.text.startsWith("delete from public.memory_chunks"));
+		const updateCall = executed.find((call) => call.text.includes("set body = $2"));
+		const deleteCall = executed.find((call) => call.text.startsWith("delete from public.memory_chunks"));
 		expect(updateCall?.values[0]).toBe("f3");
 		expect(String(updateCall?.values[1])).toContain("i-06e7c0292483e95d6");
 		expect(String(updateCall?.values[1])).toContain("100.92.190.20");
@@ -461,55 +450,15 @@ describe("archiveClusterFacts and archiveConsolidateFacts", () => {
 	it("partitions clusters by character budget and refuses merges that drop concrete identifiers", async () => {
 		const partitioned = archivePartitionByCharBudget(
 			[
-				{
-					id: "r1",
-					source: "omp",
-					session_path: "/s",
-					repository: "r",
-					scope: "personal",
-					occurred_at: "2026-11-11T01:00:00Z",
-					body: "a".repeat(3000),
-				},
-				{
-					id: "r2",
-					source: "omp",
-					session_path: "/s",
-					repository: "r",
-					scope: "personal",
-					occurred_at: "2026-11-11T02:00:00Z",
-					body: "b".repeat(3000),
-				},
-				{
-					id: "r3",
-					source: "omp",
-					session_path: "/s",
-					repository: "r",
-					scope: "personal",
-					occurred_at: "2026-11-11T03:00:00Z",
-					body: "c".repeat(3000),
-				},
-				{
-					id: "r4",
-					source: "omp",
-					session_path: "/s",
-					repository: "r",
-					scope: "personal",
-					occurred_at: "2026-11-11T04:00:00Z",
-					body: "d".repeat(3000),
-				},
-				{
-					id: "huge",
-					source: "omp",
-					session_path: "/s",
-					repository: "r",
-					scope: "personal",
-					occurred_at: "2026-11-11T05:00:00Z",
-					body: "x".repeat(9000),
-				},
+				{ id: "r1", source: "omp", session_path: "/s", repository: "r", scope: "personal", occurred_at: "2026-11-11T01:00:00Z", body: "a".repeat(3000) },
+				{ id: "r2", source: "omp", session_path: "/s", repository: "r", scope: "personal", occurred_at: "2026-11-11T02:00:00Z", body: "b".repeat(3000) },
+				{ id: "r3", source: "omp", session_path: "/s", repository: "r", scope: "personal", occurred_at: "2026-11-11T03:00:00Z", body: "c".repeat(3000) },
+				{ id: "r4", source: "omp", session_path: "/s", repository: "r", scope: "personal", occurred_at: "2026-11-11T04:00:00Z", body: "d".repeat(3000) },
+				{ id: "huge", source: "omp", session_path: "/s", repository: "r", scope: "personal", occurred_at: "2026-11-11T05:00:00Z", body: "x".repeat(9000) },
 			],
 			7000,
 		);
-		expect(partitioned.map(batch => batch.map(r => r.id))).toEqual([
+		expect(partitioned.map((batch) => batch.map((r) => r.id))).toEqual([
 			["r1", "r2"],
 			["r3", "r4"],
 		]);
@@ -562,8 +511,7 @@ describe("archiveClusterFacts and archiveConsolidateFacts", () => {
 
 		const report = await archiveConsolidateFacts({
 			client,
-			combine: async () =>
-				"[context: dropped ip]\nCombined fact with i-06e7c0292483e95d6 and sg-02761bac2b11499cd only",
+			combine: async () => "[context: dropped ip]\nCombined fact with i-06e7c0292483e95d6 and sg-02761bac2b11499cd only",
 			embed: async () => [0.5, 0.5],
 		});
 		expect(report).toMatchObject({
@@ -572,7 +520,7 @@ describe("archiveClusterFacts and archiveConsolidateFacts", () => {
 			clustersRefusedMissingIdentifiers: 1,
 			factsRemoved: 0,
 		});
-		expect(executed.some(sql => sql.startsWith("delete from public.memory_chunks"))).toBe(false);
+		expect(executed.some((sql) => sql.startsWith("delete from public.memory_chunks"))).toBe(false);
 	});
 
 	it("schedules daily consolidation at most once per 24h interval", async () => {
@@ -632,7 +580,7 @@ describe("archiveChunksOf", () => {
 		];
 		const chunks = archiveChunksOf(messages);
 		expect(chunks.length).toBeGreaterThan(2);
-		expect(chunks.map(chunk => chunk.index)).toEqual(chunks.map((_, i) => i));
+		expect(chunks.map((chunk) => chunk.index)).toEqual(chunks.map((_, i) => i));
 		for (const chunk of chunks) expect(chunk.body.length).toBeLessThanOrEqual(ARCHIVE_RETAIN_CHUNK_CHARS);
 		expect(chunks[0]?.body).toBe("[role: user]\nshort question");
 		expect(archiveChunksOf(messages)).toEqual(chunks);
@@ -642,7 +590,7 @@ describe("archiveChunksOf", () => {
 		const leaked = `${provider}_${"a1".repeat(18)}`;
 		const chunks = archiveChunksOf([{ role: "user", content: `${"word ".repeat(900)}${leaked} tail` }]);
 		expect(chunks.length).toBeGreaterThan(1);
-		const stored = chunks.map(chunk => chunk.body).join("");
+		const stored = chunks.map((chunk) => chunk.body).join("");
 		expect(stored).toContain("[REDACTED]");
 		expect(stored).not.toContain("a1a1a1a1a1");
 	});
@@ -694,7 +642,7 @@ const archiveFake = (
 	const inserts: Statement[] = [];
 	const failure: { error?: Error; contentOf?: string } = {};
 	const lastAt = (path: string) =>
-		Math.max(-1, ...stored.filter(chunk => chunk.session_path === path).map(chunk => Date.parse(chunk.occurred_at)));
+		Math.max(-1, ...stored.filter((chunk) => chunk.session_path === path).map((chunk) => Date.parse(chunk.occurred_at)));
 	const client = openArchiveClient({
 		env: { SESSIONS_DB_URL: "postgres://stub/db" },
 		connect: () => ({
@@ -714,24 +662,16 @@ const archiveFake = (
 				}
 				if (text.includes("select chunk_index, occurred_at, id")) {
 					const rows = stored
-						.filter(chunk => chunk.session_path === values[0])
+						.filter((chunk) => chunk.session_path === values[0])
 						.sort((a, b) => a.chunk_index - b.chunk_index);
-					const first = rows.find(chunk => chunk.chunk_index === 0);
+					const first = rows.find((chunk) => chunk.chunk_index === 0);
 					const last = rows[rows.length - 1];
-					return [...new Set([first, last])].filter(chunk => chunk !== undefined) as T[];
+					return [...new Set([first, last])].filter((chunk) => chunk !== undefined) as T[];
 				}
 				if (text.includes("insert into public.memory_chunks")) {
 					inserts.push({ text, values });
-					const [id, , sessionPath, , , occurredAt, chunkIndex] = values as [
-						string,
-						string,
-						string,
-						unknown,
-						unknown,
-						string,
-						number,
-					];
-					if (stored.some(chunk => chunk.id === id)) return [] as T[];
+					const [id, , sessionPath, , , occurredAt, chunkIndex] = values as [string, string, string, unknown, unknown, string, number];
+					if (stored.some((chunk) => chunk.id === id)) return [] as T[];
 					stored.push({ id, session_path: sessionPath, chunk_index: chunkIndex, occurred_at: occurredAt });
 					return [{ id }] as T[];
 				}
@@ -753,13 +693,7 @@ const legacyChunks = (path: string, times: string[]): StoredChunk[] =>
 const transcriptOf = (cwd: string | undefined, turns: [string, string, string][]): string =>
 	`${[
 		JSON.stringify({ type: "title", v: 1, title: "" }),
-		JSON.stringify({
-			type: "session",
-			version: 3,
-			id: "s",
-			timestamp: "2026-11-09T10:00:00.000Z",
-			...(cwd === undefined ? {} : { cwd }),
-		}),
+		JSON.stringify({ type: "session", version: 3, id: "s", timestamp: "2026-11-09T10:00:00.000Z", ...(cwd === undefined ? {} : { cwd }) }),
 		...turns.flatMap(([role, text, at]) => [
 			JSON.stringify({
 				type: "message",
@@ -767,12 +701,7 @@ const transcriptOf = (cwd: string | undefined, turns: [string, string, string][]
 				timestamp: at,
 				message: role === "user" ? { role, content: text } : { role, content: [{ type: "text", text }] },
 			}),
-			JSON.stringify({
-				type: "message",
-				id: `${at}-tool`,
-				timestamp: at,
-				message: { role: "toolResult", content: [{ type: "text", text: "tool output nobody keeps" }] },
-			}),
+			JSON.stringify({ type: "message", id: `${at}-tool`, timestamp: at, message: { role: "toolResult", content: [{ type: "text", text: "tool output nobody keeps" }] } }),
 		]),
 	].join("\n")}\n`;
 
@@ -862,7 +791,7 @@ describe("ArchiveRetainer", () => {
 	it("writes only the chunks past what the store already holds for a resumed session", async () => {
 		const entries = six();
 		const store = archiveFake({
-			chunks: [0, 1, 2, 3].map(index => ({
+			chunks: [0, 1, 2, 3].map((index) => ({
 				id: archiveChunkId(SESSION_PATH, index),
 				session_path: SESSION_PATH,
 				chunk_index: index,
@@ -870,7 +799,7 @@ describe("ArchiveRetainer", () => {
 			})),
 		});
 		expect(await retainer(store, fakeSession(entries)).retain()).toBe(2);
-		expect(store.inserts.map(write => write.values[6])).toEqual([4, 5]);
+		expect(store.inserts.map((write) => write.values[6])).toEqual([4, 5]);
 	});
 
 	it("continues a transcript earlier ingestion already cut, by turn time and without renumbering", async () => {
@@ -878,8 +807,8 @@ describe("ArchiveRetainer", () => {
 		const stamp = (index: number) => (entries[index] as { timestamp: string }).timestamp;
 		const store = archiveFake({ chunks: legacyChunks(SESSION_PATH, [stamp(1), stamp(3)]) });
 		expect(await retainer(store, fakeSession(entries)).retain()).toBe(2);
-		expect(store.inserts.map(write => write.values[6])).toEqual([2, 3]);
-		expect(store.inserts.map(write => String(write.values[7]))).toEqual([
+		expect(store.inserts.map((write) => write.values[6])).toEqual([2, 3]);
+		expect(store.inserts.map((write) => String(write.values[7]))).toEqual([
 			"[role: user]\nthird question",
 			"[role: assistant]\nthird answer",
 		]);
@@ -895,10 +824,10 @@ describe("ArchiveRetainer", () => {
 				throw new Error("no model");
 			},
 		}).retain();
-		expect(failing.inserts.map(write => write.values[8])).toEqual([null, null]);
+		expect(failing.inserts.map((write) => write.values[8])).toEqual([null, null]);
 		const working = archiveFake();
 		await retainer(working, fakeSession(entries), { everyNTurns: () => 1, embed: async () => [0.5, -1] }).retain();
-		expect(working.inserts.map(write => write.values[8])).toEqual(["[0.5,-1]", "[0.5,-1]"]);
+		expect(working.inserts.map((write) => write.values[8])).toEqual(["[0.5,-1]", "[0.5,-1]"]);
 	});
 
 	it("writes nothing when retention is switched off or the session has no transcript file", async () => {
@@ -971,7 +900,7 @@ describe("archive backend retention wiring", () => {
 	it("retains a settled turn when the archive backend is selected", async () => {
 		const store = await settleTurn({ "memory.backend": "archive" });
 		expect(store.inserts).toHaveLength(2);
-		expect(store.inserts.every(write => write.values[2] === SESSION_PATH)).toBe(true);
+		expect(store.inserts.every((write) => write.values[2] === SESSION_PATH)).toBe(true);
 	});
 
 	it("retains nothing when another backend is selected, when archive.autoRetain is off, or in a subagent", async () => {
@@ -984,18 +913,14 @@ describe("archive backend retention wiring", () => {
 describe("archiveBackfillSkipOf", () => {
 	const sessions = "/Users/x/.omp/agent/sessions";
 	it("keeps a project's own transcript", () => {
-		expect(
-			archiveBackfillSkipOf(`${sessions}/-Developer-Personal-oh-my-pi/2026-11-09T10-00-00-000Z_abc.jsonl`),
-		).toBeUndefined();
+		expect(archiveBackfillSkipOf(`${sessions}/-Developer-Personal-oh-my-pi/2026-11-09T10-00-00-000Z_abc.jsonl`)).toBeUndefined();
 	});
 	it("names why each kind of noise is dropped", () => {
 		const dir = `${sessions}/-Developer-Personal-oh-my-pi`;
 		const parent = "2026-11-09T10-00-00-000Z_01a1c3a3-e7b9";
 		expect(archiveBackfillSkipOf("/tmp/probe/s/2026-11-02T17-38-36-574Z_abc.jsonl")).toBe("scratch-directory");
 		expect(archiveBackfillSkipOf(`${sessions}/-tmp/2026-11-09T10-00-00-000Z_abc.jsonl`)).toBe("scratch-directory");
-		expect(archiveBackfillSkipOf(`${sessions}/--private-tmp--/2026-11-09T10-00-00-000Z_abc.jsonl`)).toBe(
-			"scratch-directory",
-		);
+		expect(archiveBackfillSkipOf(`${sessions}/--private-tmp--/2026-11-09T10-00-00-000Z_abc.jsonl`)).toBe("scratch-directory");
 		expect(archiveBackfillSkipOf(`${sessions}/-empty/2026-11-09T10-00-00-000Z_abc.jsonl`)).toBe("scratch-directory");
 		expect(archiveBackfillSkipOf(`${dir}/${parent}/__advisor.default.jsonl`)).toBe("advisor");
 		expect(archiveBackfillSkipOf(`${dir}/${parent}/ScopeRepair.jsonl`)).toBe("subagent");
@@ -1030,28 +955,17 @@ describe("archiveBackfill", () => {
 		["assistant", "second answer", "2026-11-09T10:01:05.000Z"],
 	];
 	const MTIME = Date.parse("2026-11-09T10:02:00.000Z");
-	const file = (
-		turns: [string, string, string][],
-		cwd: string | undefined = `${HOME}/Developer/Personal/oh-my-pi`,
-	) => ({
+	const file = (turns: [string, string, string][], cwd: string | undefined = `${HOME}/Developer/Personal/oh-my-pi`) => ({
 		content: transcriptOf(cwd, turns),
 		mtime: MTIME,
 	});
 	const nativeChunks = (path: string, times: string[]): StoredChunk[] =>
-		times.map((at, index) => ({
-			id: archiveChunkId(path, index),
-			session_path: path,
-			chunk_index: index,
-			occurred_at: at,
-		}));
+		times.map((at, index) => ({ id: archiveChunkId(path, index), session_path: path, chunk_index: index, occurred_at: at }));
 
 	it("writes nothing for a transcript that is already fully chunked", async () => {
 		const store = archiveFake({
 			files: { [PATH]: file(four) },
-			chunks: nativeChunks(
-				PATH,
-				four.map(([, , at]) => at),
-			),
+			chunks: nativeChunks(PATH, four.map(([, , at]) => at)),
 		});
 		const report = await archiveBackfill({ client: store.client, home: HOME });
 		expect(store.inserts).toEqual([]);
@@ -1062,14 +976,11 @@ describe("archiveBackfill", () => {
 		const cwd = `${HOME}/Developer/Software-Automation-Holdings/zyins-api`;
 		const store = archiveFake({
 			files: { [PATH]: file(four, cwd) },
-			chunks: nativeChunks(
-				PATH,
-				four.slice(0, 2).map(([, , at]) => at),
-			),
+			chunks: nativeChunks(PATH, four.slice(0, 2).map(([, , at]) => at)),
 		});
 		const report = await archiveBackfill({ client: store.client, home: HOME });
 		expect(report).toMatchObject({ considered: 1, chunks: 2, sessionsWritten: 1, failed: 0 });
-		expect(store.inserts.map(write => write.values[6])).toEqual([2, 3]);
+		expect(store.inserts.map((write) => write.values[6])).toEqual([2, 3]);
 		for (const write of store.inserts) {
 			expect(write.text).toContain("$8");
 			expect(write.values[2]).toBe(PATH);
@@ -1077,8 +988,8 @@ describe("archiveBackfill", () => {
 			expect(write.values[4]).toBe("sah");
 			expect(write.values[8]).toBeNull();
 		}
-		expect(store.inserts.map(write => write.values[0])).toEqual([archiveChunkId(PATH, 2), archiveChunkId(PATH, 3)]);
-		expect(store.inserts.map(write => String(write.values[7]))).toEqual([
+		expect(store.inserts.map((write) => write.values[0])).toEqual([archiveChunkId(PATH, 2), archiveChunkId(PATH, 3)]);
+		expect(store.inserts.map((write) => String(write.values[7]))).toEqual([
 			"[role: user]\nsecond question",
 			"[role: assistant]\nsecond answer",
 		]);
@@ -1090,8 +1001,8 @@ describe("archiveBackfill", () => {
 			chunks: legacyChunks(PATH, ["2026-11-09T10:00:05.000Z"]),
 		});
 		await archiveBackfill({ client: store.client, home: HOME });
-		expect(store.inserts.map(write => write.values[6])).toEqual([1, 2]);
-		expect(store.inserts.map(write => String(write.values[7]).split("\n")[1])).toEqual([
+		expect(store.inserts.map((write) => write.values[6])).toEqual([1, 2]);
+		expect(store.inserts.map((write) => String(write.values[7]).split("\n")[1])).toEqual([
 			"second question",
 			"second answer",
 		]);
@@ -1109,21 +1020,15 @@ describe("archiveBackfill", () => {
 				`${dir}/${parent}/__advisor.default.jsonl`,
 				`${dir}/${parent}/ScopeRepair.jsonl`,
 				"__sync__/dev-profile-reconciled.bundle.b64",
-			].map(path => [path, file(four)]),
+			].map((path) => [path, file(four)]),
 		);
 		const store = archiveFake({ files });
 		const scratchCwd = `${sessions}/-Developer-Personal-other/2026-11-09T11-00-00-000Z_def.jsonl`;
 		store.files.set(scratchCwd, file(four, "/private/tmp/scratch"));
 		const report = await archiveBackfill({ client: store.client, home: HOME });
-		expect(report.skipped).toEqual({
-			"scratch-directory": 3,
-			advisor: 1,
-			subagent: 1,
-			"not-transcript": 1,
-			"scratch-cwd": 1,
-		});
+		expect(report.skipped).toEqual({ "scratch-directory": 3, advisor: 1, subagent: 1, "not-transcript": 1, "scratch-cwd": 1 });
 		expect(report).toMatchObject({ listed: 8, considered: 1, sessionsWritten: 1, chunks: 4 });
-		expect(new Set(store.inserts.map(write => write.values[2]))).toEqual(new Set([PATH]));
+		expect(new Set(store.inserts.map((write) => write.values[2]))).toEqual(new Set([PATH]));
 	});
 
 	it("reports what it would write on a dry run and writes nothing, then writes nothing new on a rerun", async () => {
@@ -1143,17 +1048,10 @@ describe("archiveBackfill", () => {
 
 	it("honours --limit and --since, newest transcript first", async () => {
 		const older = `${dir}/2026-11-08T10-00-00-000Z_old.jsonl`;
-		const store = archiveFake({
-			files: { [PATH]: file(four), [older]: { ...file(four), mtime: MTIME - 86_400_000 } },
-		});
+		const store = archiveFake({ files: { [PATH]: file(four), [older]: { ...file(four), mtime: MTIME - 86_400_000 } } });
 		const limited = await archiveBackfill({ client: store.client, home: HOME, dryRun: true, limit: 1 });
 		expect(limited).toMatchObject({ considered: 1, chunks: 4 });
-		const recent = await archiveBackfill({
-			client: store.client,
-			home: HOME,
-			dryRun: true,
-			since: new Date(MTIME - 1000),
-		});
+		const recent = await archiveBackfill({ client: store.client, home: HOME, dryRun: true, since: new Date(MTIME - 1000) });
 		expect(recent).toMatchObject({ listed: 1, considered: 1 });
 	});
 
@@ -1163,7 +1061,7 @@ describe("archiveBackfill", () => {
 		store.failure.contentOf = PATH;
 		const report = await archiveBackfill({ client: store.client, home: HOME });
 		expect(report).toMatchObject({ considered: 2, failed: 1, sessionsWritten: 1, chunks: 4 });
-		expect(new Set(store.inserts.map(write => write.values[2]))).toEqual(new Set([other]));
+		expect(new Set(store.inserts.map((write) => write.values[2]))).toEqual(new Set([other]));
 	});
 
 	it("refuses with a clear error when there is no store to read", async () => {

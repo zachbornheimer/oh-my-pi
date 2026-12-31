@@ -147,9 +147,7 @@ function parseVector(raw: string | readonly number[]): Float32Array | undefined 
  */
 export function archiveExtractConcreteTokens(text: string): string[] {
 	const found = new Set<string>();
-	for (const match of text.matchAll(
-		/\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b|\b(?:i|sg|vpc|subnet|vol|ami|at)-[0-9a-z]{6,}\b/gi,
-	)) {
+	for (const match of text.matchAll(/\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b|\b(?:i|sg|vpc|subnet|vol|ami|at)-[0-9a-z]{6,}\b/gi)) {
 		found.add(match[0]!.toLowerCase());
 	}
 	for (const match of text.matchAll(/`((?:~\/|\/[a-zA-Z0-9_.-]+\/|packages\/|src\/)[a-zA-Z0-9_./-]+)`/g)) {
@@ -170,7 +168,7 @@ export function archiveMissingIdentifiersOf(inputs: readonly string[], combinedB
 			required.add(token);
 		}
 	}
-	return [...required].filter(token => !lowerCombined.includes(token));
+	return [...required].filter((token) => !lowerCombined.includes(token));
 }
 
 /**
@@ -289,7 +287,9 @@ const instantOf = (value: Date | string): string =>
  * each cluster within `maxInputChars`, merges via Haiku, verifies concrete-identifier retention,
  * updates the newest row in the batch, and deletes the older rows.
  */
-export async function archiveConsolidateFacts(options: ArchiveConsolidateOptions): Promise<ArchiveConsolidateReport> {
+export async function archiveConsolidateFacts(
+	options: ArchiveConsolidateOptions,
+): Promise<ArchiveConsolidateReport> {
 	const similarity = Math.min(Math.max(options.similarity ?? ARCHIVE_CONSOLIDATE_SIMILARITY, 0.5), 0.999);
 	const maxInputChars = Math.max(1000, Math.floor(options.maxInputChars ?? ARCHIVE_CONSOLIDATE_MAX_INPUT_CHARS));
 	const dryRun = options.dryRun === true;
@@ -348,7 +348,7 @@ export async function archiveConsolidateFacts(options: ArchiveConsolidateOptions
 		for (const batchRows of batches) {
 			const combined = (
 				await combine(
-					batchRows.map(row => ({
+					batchRows.map((row) => ({
 						id: row.id,
 						repository: row.repository ?? undefined,
 						at: instantOf(row.occurred_at),
@@ -361,7 +361,7 @@ export async function archiveConsolidateFacts(options: ArchiveConsolidateOptions
 				throw new Error("combiner returned empty or too-short body");
 			}
 			const missing = archiveMissingIdentifiersOf(
-				batchRows.map(row => row.body),
+				batchRows.map((row) => row.body),
 				combined,
 			);
 			if (missing.length > 0) {
@@ -369,7 +369,7 @@ export async function archiveConsolidateFacts(options: ArchiveConsolidateOptions
 				continue;
 			}
 			const canonical = batchRows[batchRows.length - 1]!;
-			const supersededIds = batchRows.slice(0, -1).map(row => row.id);
+			const supersededIds = batchRows.slice(0, -1).map((row) => row.id);
 			const inputChars = batchRows.reduce((sum, row) => sum + row.body.length, 0);
 
 			if (!dryRun) {
@@ -402,7 +402,7 @@ export async function archiveConsolidateFacts(options: ArchiveConsolidateOptions
 
 	for (let offset = 0; offset < targetClusters.length; offset += concurrency) {
 		const batch = targetClusters.slice(offset, offset + concurrency);
-		const outcomes = await Promise.allSettled(batch.map(clusterIds => processOneCluster(clusterIds)));
+		const outcomes = await Promise.allSettled(batch.map((clusterIds) => processOneCluster(clusterIds)));
 		for (const outcome of outcomes) {
 			if (outcome.status === "fulfilled") {
 				report.clustersSkippedOversized += outcome.value.skippedOversized;
@@ -459,7 +459,7 @@ export function maybeScheduleDailyConsolidation(
 		return false;
 	}
 	const task = options.run ?? (() => archiveConsolidateFacts({ client }));
-	void task().catch(error => {
+	void task().catch((error) => {
 		logger.debug("archive: daily consolidation failed", { error: String(error) });
 	});
 	return true;

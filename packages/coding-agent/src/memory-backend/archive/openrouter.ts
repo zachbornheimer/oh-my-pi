@@ -72,7 +72,7 @@ function readEnvFileKey(filePath: string, keyName: string): string | undefined {
 }
 
 function readKeychainKey(): Promise<string | undefined> {
-	return new Promise(resolve => {
+	return new Promise((resolve) => {
 		execFile(
 			"security",
 			["find-generic-password", "-s", "openrouter-api-key", "-w"],
@@ -226,7 +226,8 @@ export function openArchiveHaikuCombiner(options: ArchiveOpenRouterOptions = {})
 			"4. Output ONLY the combined fact text, with no preamble or markdown code fences.",
 			"",
 			...facts.map(
-				(fact, idx) => `--- Fact ${idx + 1} (${fact.at}, repo: ${fact.repository ?? "unknown"}) ---\n${fact.body}`,
+				(fact, idx) =>
+					`--- Fact ${idx + 1} (${fact.at}, repo: ${fact.repository ?? "unknown"}) ---\n${fact.body}`,
 			),
 		].join("\n\n");
 
