@@ -102,7 +102,6 @@ local/bounded-archive-close
 local/relay-zys-16005-b9d101a392
 perf/resume-title-01a2cce3
 local/relay-zys-16072-eccb3e6db6
-local/relay-zys-15961-resume-inject-pinned
 fix/resume-inject-format
 fix/interject-runtime-access
 fix/indexed-session-claims
