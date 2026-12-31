@@ -645,6 +645,7 @@ export async function bindPreparedExtensions(
 		if (error) {
 			errors.push({ path: prepared.path, error });
 			const failed = createExtension(prepared.path, prepared.resolvedPath);
+			failed.loadError = error;
 			registerCompletionHook(
 				failed,
 				{

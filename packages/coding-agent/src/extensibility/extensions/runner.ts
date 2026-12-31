@@ -1400,6 +1400,10 @@ export class ExtensionRunner {
 		return this.#loadOrder ?? this.extensions;
 	}
 
+	/** Whether the module at `extensionPath` itself loaded, as opposed to its load-failure stand-in. */
+	isExtensionLoaded(extensionPath: string): boolean {
+		return this.extensions.some(ext => ext.path === extensionPath && ext.loadError === undefined);
+	}
 	/** Whether the extension loaded from `extensionPath` is present and not suspended. */
 	isExtensionActive(extensionPath: string): boolean {
 		return this.extensions.some(

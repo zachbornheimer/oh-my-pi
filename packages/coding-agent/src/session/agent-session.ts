@@ -202,6 +202,7 @@ import { runStopObligationAction } from "./stop-obligation-action";
 import { settleStopPass } from "./stop-obligation-pass";
 import {
 	cancelStopObligations,
+	clearIssuerObligations,
 	EMPTY_STOP_OBLIGATION_STATE,
 	parseStopObligationState,
 	STOP_OBLIGATIONS_CUSTOM_TYPE,
@@ -6855,6 +6856,17 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.sessionManager.appendCustomEntry(STOP_OBLIGATIONS_CUSTOM_TYPE, state);
 	}
 
+	/** A load failure is answered by the load itself, whatever the repaired extension registers. */
+	#releaseRecoveredExtensionLoads(runner: ExtensionRunner): void {
+		const saved = this.#readStopObligationState();
+		let state = saved;
+		for (const { issuer, id } of saved.records) {
+			if (id === "extension-load" && runner.isExtensionLoaded(issuer.replace(/#stop:\d+$/, ""))) {
+				state = clearIssuerObligations(state, issuer);
+			}
+		}
+		if (state !== saved) this.#writeStopObligationState(state);
+	}
 	/** True when a hidden corrective turn was queued. An unfinished pass remains unaccepted. */
 	async #emitSessionStopEvent(
 		messages: AgentMessage[],
@@ -6866,7 +6878,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			return false;
 		}
 		const runner = this.#extensionRunner;
-		if (!runner?.hasHandlers("session_stop")) return false;
+		if (!runner) return false;
+		// Before the handler check: the repaired extension may register no stop handler at all.
+		this.#releaseRecoveredExtensionLoads(runner);
+		if (!runner.hasHandlers("session_stop")) return false;
 		const generation = this.#promptGeneration;
 		const epoch = this.#runEpoch;
 		const signal = this.#postPromptTasksAbortController.signal;

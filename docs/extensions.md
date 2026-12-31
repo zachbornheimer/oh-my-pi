@@ -164,7 +164,7 @@ pi.register({
 
 - **Questions.** `questions` name files relative to the extension's own directory. The host answers every gate's questions in one batch before the hooks run and passes each hook its answers in `answers`.
 - **Decision.** Only an explicit `{ decision: "allow" }` lets the answer through, and it clears only that gate. `{ decision: "block", message?, obligation? }` holds the answer; `message` is shown to the agent as hidden context.
-- **Failure is never permission.** A throw, a missing or malformed return, an unanswered question, and a hook that has not answered within 5 minutes all block as unavailable. An extension that fails to load keeps a blocking gate.
+- **Failure is never permission.** A throw, a missing or malformed return, an unanswered question, and a hook that has not answered within 5 minutes all block as unavailable. An extension that fails to load keeps a blocking gate; a later run that loads it releases that obligation, whether or not it registers a stop hook.
 - **What a block does.** A main session stays incomplete: print and RPC modes report that completion was not accepted. A subagent returns a failed task result in place of its answer.
 - **Not a tool.** A gate never enters the model's tool list.
 ### Keyboard shortcuts

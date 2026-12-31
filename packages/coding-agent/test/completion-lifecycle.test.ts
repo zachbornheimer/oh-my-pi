@@ -1,10 +1,13 @@
 import { afterEach, expect, it, vi } from "bun:test";
 import { type } from "@oh-my-pi/omptype";
+import * as path from "node:path";
 import type { SessionStopEventResult } from "@oh-my-pi/pi-coding-agent/extensibility/extensions";
 import {
 	COMPLETION_HOOK_TIMEOUT_MS,
 	testSetCompletionHookTimeoutMs,
 } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/completion-hooks";
+import { loadExtensions } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
+import { ExtensionRunner } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/runner";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { useSessionHarness } from "./helpers/agent-session-9";
 
@@ -12,6 +15,31 @@ const h = useSessionHarness();
 afterEach(() => {
 	testSetCompletionHookTimeoutMs(COMPLETION_HOOK_TIMEOUT_MS);
 	vi.restoreAllMocks();
+});
+
+const BROKEN_EXTENSION = "const twice = 1;\nconst twice = 2;\nexport default () => {};";
+
+it.each([
+	["releases", "loads with only a session_stop handler", `export default pi => pi.on("session_stop", () => {});`],
+	["releases", "loads without any stop handler", "export default () => {};"],
+	["keeps", "still fails to load", BROKEN_EXTENSION],
+	["keeps", "is no longer loaded at all", undefined],
+] as const)("%s the extension-load obligation when a resumed session's extension %s", async (verdict, _, repaired) => {
+	const manager = SessionManager.inMemory();
+	const cwd = h.dir.path();
+	const file = path.join(cwd, "gate.ts");
+	const turn = async (source: string | undefined) => {
+		if (source !== undefined) await Bun.write(file, source);
+		const loaded = await loadExtensions(source === undefined ? [] : [file], cwd);
+		const runner = new ExtensionRunner(loaded.extensions, loaded.runtime, cwd, manager, h.registry);
+		const { session } = h.create({ extensionRunner: runner, sessionManager: manager });
+		await session.prompt("Finish");
+		await session.waitForIdle();
+		return session.stopObligations;
+	};
+	const owed = [{ issuer: `${file}#stop:0`, id: "extension-load", status: "paused" }];
+	expect(await turn(BROKEN_EXTENSION)).toMatchObject(owed);
+	expect(await turn(repaired)).toMatchObject(verdict === "releases" ? [] : owed);
 });
 
 it("does not accept a blocked answer when its corrective turn cannot dispatch", async () => {
