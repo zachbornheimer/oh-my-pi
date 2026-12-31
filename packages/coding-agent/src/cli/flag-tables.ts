@@ -1,4 +1,11 @@
-/** Built-in argv flag catalog and consume predicates, shared by parseArgs, the profile bootstrap, and subcommand detection. No runtime @oh-my-pi/pi-utils imports: env.ts loads .env at module init, racing profile bootstrap; type-only imports are safe. Setters receive runtime dependencies through ParseDeps. */
+/**
+ * Single source of truth for argv flag classification, shared by `parseArgs`, the profile bootstrap,
+ * and subcommand detection, which all derive their flag sets from these records.
+ *
+ * IMPORT RULE: no runtime imports from `@oh-my-pi/pi-utils` (direct or transitive): its `env.ts`
+ * loads `.env` files at module init, racing the profile bootstrap. Type-only imports are safe;
+ * setters receive runtime dependencies through {@link ParseDeps}.
+ */
 
 import { isServiceTierOpenAISettingValue, SERVICE_TIER_OPENAI_VALUES } from "../config/service-tier";
 import { parseMaxFps } from "../config/frame-rate";
