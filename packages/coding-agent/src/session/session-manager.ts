@@ -4103,6 +4103,8 @@ export class SessionManager {
 	 * of losing the entries. Failures stay latched for close() to throw.
 	 */
 	async #publishBeforeExit(operationError: Error): Promise<void> {
+		// Hosts match what close() throws against the failure their observer got: the first one.
+		let reported = this.#diskFailure;
 		for (let attempt = 0; ; attempt++) {
 			let failure: unknown;
 			await this.#scheduleDiskWork(
@@ -4119,6 +4121,8 @@ export class SessionManager {
 				},
 				{ ignorePriorError: true },
 			).catch(() => undefined);
+			reported ??= this.#diskFailure;
+			if (this.#diskFailure) this.#diskFailure = reported;
 			const delayMs = STORE_OUTAGE_RETRY_DELAYS_MS[attempt];
 			if (delayMs === undefined || !isStoreOutage(failure)) return;
 			logger.warn("Session store unavailable at close; retrying", {
@@ -4180,10 +4184,7 @@ export class SessionManager {
 			const operationError =
 				this.#diskFailure ?? new Error("Session entries recorded during a superseded rewrite were not saved.");
 			this.#sealSupersededWaitingEntries = false;
-			const latched = this.#diskFailure;
 			await this.#publishBeforeExit(operationError);
-			// Hosts match what close() throws against what their observer received.
-			if (this.#diskFailure && latched) this.#diskFailure = latched;
 		}
 		if (this.#diskFailure) throw this.#diskFailure;
 	}
