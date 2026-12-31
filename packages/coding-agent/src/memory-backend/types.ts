@@ -53,6 +53,8 @@ export interface MemoryBackendSearchResult {
 	count: number;
 	items: MemoryBackendSearchItem[];
 	message?: string;
+	/** The semantic arm did not run, so `items` are keyword matches only; `message` says why. */
+	degraded?: "embedding_unavailable";
 }
 
 export interface MemoryBackendSaveInput {

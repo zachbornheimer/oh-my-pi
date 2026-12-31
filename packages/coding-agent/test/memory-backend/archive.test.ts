@@ -15,12 +15,7 @@ import {
 	archivePartitionByCharBudget,
 	maybeScheduleDailyConsolidation,
 } from "../../src/memory-backend/archive/consolidate";
-import {
-	ARCHIVE_EMBEDDING_DIMENSION,
-	openArchiveEmbedder,
-	openArchiveHaikuCombiner,
-	openArchiveJevJudge,
-} from "../../src/memory-backend/archive/openrouter";
+import { openArchiveHaikuCombiner, openArchiveJevJudge } from "../../src/memory-backend/archive/openrouter";
 import {
 	ARCHIVE_RETAIN_CHUNK_CHARS,
 	ArchiveRetainer,
@@ -319,21 +314,8 @@ describe("archiveRecall", () => {
 	});
 });
 
-describe("openArchiveEmbedder, openArchiveJevJudge, and openArchiveHaikuCombiner", () => {
-	it("calls OpenRouter embeddings, Jev systemone, and Haiku chat endpoints and parses responses", async () => {
-		const embed = openArchiveEmbedder({
-			apiKey: "test-key",
-			fetch: (async () =>
-				new Response(
-					JSON.stringify({
-						data: [{ index: 0, embedding: Array.from({ length: ARCHIVE_EMBEDDING_DIMENSION }, () => 0.125) }],
-					}),
-					{ status: 200 },
-				)) as unknown as typeof fetch,
-		});
-		const vector = await embed("test query");
-		expect(vector).toHaveLength(ARCHIVE_EMBEDDING_DIMENSION);
-
+describe("openArchiveJevJudge and openArchiveHaikuCombiner", () => {
+	it("calls Jev systemone and Haiku chat endpoints and parses responses", async () => {
 		const judge = openArchiveJevJudge({
 			apiKey: "test-key",
 			fetch: (async () =>
@@ -595,7 +577,7 @@ describe("archiveClusterFacts and archiveConsolidateFacts", () => {
 		const start = (apiKey = "key") => {
 			// Every starter is a throwaway box: its own HOME, empty of any earlier state.
 			const env = { HOME: `/nonexistent/host-${hosts++}` };
-			return maybeScheduleDailyConsolidation(host(), { openRouter: { env, apiKey }, run });
+			return maybeScheduleDailyConsolidation(host(), async () => undefined, { openRouter: { env, apiKey }, run });
 		};
 		try {
 			// A host that cannot merge leaves the day's slot for one that can.

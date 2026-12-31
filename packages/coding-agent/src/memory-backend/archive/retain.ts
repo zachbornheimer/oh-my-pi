@@ -25,6 +25,7 @@ import type { SessionEntry } from "../../session/session-entries";
 import type { AgentSessionEvent } from "../../session/agent-session";
 import { redactMemorySecrets } from "../redact";
 import type { ArchiveClient } from "./client";
+import { ArchiveEmbeddingUnavailableError } from "./embedder";
 
 /** A chunk's ceiling in characters, header included; matches the ceiling a recalled hit shows whole. */
 export const ARCHIVE_RETAIN_CHUNK_CHARS = 4000;
@@ -62,6 +63,19 @@ const INSERT_FACT_SQL = `insert into public.memory_chunks
     occurred_at = excluded.occurred_at,
     body = excluded.body,
     embedding = coalesce(excluded.embedding, public.memory_chunks.embedding)`;
+
+/** Vectorless chunks one retention repairs, so a turn never pays for a backlog. */
+export const ARCHIVE_REPAIR_BATCH = 16;
+
+/** A null `embedding` is the repair queue. Scoped to one transcript, so it reads through the path index only. */
+const UNEMBEDDED_CHUNKS_SQL = `select id, body from public.memory_chunks
+   where session_path = $1 and kind = 'chunk' and embedding is null
+   order by chunk_index desc
+   limit $2::int`;
+
+const REPAIR_EMBEDDING_SQL = `update public.memory_chunks set embedding = $2::vector
+   where id = $1 and embedding is null
+  returning id`;
 
 /** The scope label for a directory: `sah`, `zysys`, else `personal`. Case-insensitive, like the disk. */
 export function archiveScopeOf(cwd: string, home: string = homedir()): string {
@@ -221,8 +235,10 @@ export async function archiveWriteChunks(
 	options: ArchiveWriteOptions = {},
 ): Promise<number> {
 	let landed = 0;
+	let unembedded = 0;
 	for (const chunk of chunks) {
 		const embedding = await embedChunk(chunk.body, options.embed);
+		if (embedding === undefined) unembedded += 1;
 		const rows = await client.query(INSERT_CHUNK_SQL, [
 			archiveChunkId(target.sessionPath, chunk.index),
 			ARCHIVE_RETAIN_SOURCE,
@@ -236,7 +252,37 @@ export async function archiveWriteChunks(
 		]);
 		landed += rows.length;
 	}
+	if (options.embed !== undefined && unembedded > 0) {
+		logger.warn("archive: chunks stored without a vector, awaiting repair", { count: unembedded });
+	}
 	return landed;
+}
+
+/**
+ * Embeds up to `ARCHIVE_REPAIR_BATCH` of one transcript's vectorless chunks and resolves with how many it filled.
+ * An unavailable embedder leaves the rest queued; a text a route rejects is skipped so it cannot block the others.
+ */
+export async function archiveRepairChunks(
+	client: ArchiveClient,
+	sessionPath: string,
+	embed: NonNullable<ArchiveWriteOptions["embed"]>,
+): Promise<number> {
+	const pending = await client.query<{ id: string; body: string }>(UNEMBEDDED_CHUNKS_SQL, [
+		sessionPath,
+		ARCHIVE_REPAIR_BATCH,
+	]);
+	let repaired = 0;
+	for (const row of pending) {
+		try {
+			const vector = await embed(row.body);
+			if (vector === undefined || vector.length === 0) continue;
+			repaired += (await client.query(REPAIR_EMBEDDING_SQL, [row.id, `[${vector.join(",")}]`])).length;
+		} catch (error) {
+			logger.debug("archive: chunk repair failed", { id: row.id, error: messageOf(error) });
+			if (error instanceof ArchiveEmbeddingUnavailableError) break;
+		}
+	}
+	return repaired;
 }
 
 export interface ArchiveFactInput {
@@ -355,6 +401,7 @@ export class ArchiveRetainer {
 				this.#options,
 			);
 			this.#lastRetainedTurn = turns;
+			if (this.#options.embed) await archiveRepairChunks(client, sessionPath, this.#options.embed);
 			return landed;
 		} catch (error) {
 			logger.warn("archive: retention failed", { error: messageOf(error) });

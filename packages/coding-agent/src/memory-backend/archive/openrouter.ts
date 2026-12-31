@@ -1,12 +1,10 @@
 /**
- * OpenRouter providers for the `archive` memory backend:
- *  - `openArchiveEmbedder`: 1536-dim vectors via `openai/text-embedding-3-small` (`/api/v1/embeddings`).
+ * OpenRouter providers for the `archive` memory backend (embeddings live in `./embedder`):
  *  - `openArchiveJevJudge`: calibrated [0, 1] relevance probabilities via `~typesafe/jev-latest` (`/api/v1/systemone`).
  *  - `openArchiveHaikuCombiner`: merges a chronological cluster of similar facts into one canonical
  *    fact via `anthropic/claude-haiku-4.5` (`/api/v1/chat/completions`).
  *
- * All three resolve the API key once per process from `OPENROUTER_API_KEY` / `SYSTEM_ONE_API_KEY`,
- * `~/.cache/ai/keys.env`, or the macOS Keychain (`openrouter-api-key`).
+ * Both resolve the API key once per process from `OPENROUTER_API_KEY` / `SYSTEM_ONE_API_KEY`,
  */
 
 import { execFile } from "node:child_process";
@@ -14,10 +12,6 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ArchiveHit, ArchiveJudge } from "./search";
-
-export const ARCHIVE_EMBEDDING_MODEL = "openai/text-embedding-3-small";
-export const ARCHIVE_EMBEDDING_DIMENSION = 1536;
-export const ARCHIVE_EMBEDDINGS_URL = "https://openrouter.ai/api/v1/embeddings";
 
 export const ARCHIVE_JEV_MODEL = "~typesafe/jev-latest";
 export const ARCHIVE_JEV_URL = "https://openrouter.ai/api/v1/systemone";
@@ -29,7 +23,6 @@ export const ARCHIVE_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions";
 
 const KEY_CACHE_FAILURE_MS = 120_000;
 const KEYCHAIN_TIMEOUT_MS = 2000;
-const EMBED_TIMEOUT_MS = 8000;
 const JEV_TIMEOUT_MS = 6000;
 const HAIKU_TIMEOUT_MS = 25_000;
 
@@ -113,41 +106,6 @@ export async function resolveArchiveOpenRouterKey(options: ArchiveOpenRouterOpti
 	}
 	cachedFailureAt = Date.now();
 	return undefined;
-}
-
-/** Embeds a single query or chunk with `openai/text-embedding-3-small` on OpenRouter. */
-export function openArchiveEmbedder(
-	options: ArchiveOpenRouterOptions = {},
-): (text: string, signal?: AbortSignal) => Promise<readonly number[] | undefined> {
-	const send = options.fetch ?? globalThis.fetch;
-	return async (text, signal) => {
-		const trimmed = text.trim();
-		if (trimmed === "") return undefined;
-		const key = await resolveArchiveOpenRouterKey(options);
-		if (!key) return undefined;
-		const timeout = AbortSignal.timeout(EMBED_TIMEOUT_MS);
-		const response = await send(ARCHIVE_EMBEDDINGS_URL, {
-			method: "POST",
-			headers: {
-				Authorization: `Bearer ${key}`,
-				"Content-Type": "application/json",
-			},
-			body: JSON.stringify({
-				model: ARCHIVE_EMBEDDING_MODEL,
-				input: [trimmed.slice(0, 8000)],
-			}),
-			signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-		});
-		if (!response.ok) {
-			throw new Error(`OpenRouter embeddings HTTP ${response.status}`);
-		}
-		const body = (await response.json()) as { data?: { embedding?: unknown }[] };
-		const vector = body.data?.[0]?.embedding;
-		if (!Array.isArray(vector) || vector.length !== ARCHIVE_EMBEDDING_DIMENSION) {
-			throw new Error(`OpenRouter embeddings returned invalid vector`);
-		}
-		return vector as number[];
-	};
 }
 
 /** Scores candidate memories against the prompt in one batched Jev (`~typesafe/jev-latest`) call. */

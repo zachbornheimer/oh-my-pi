@@ -21,12 +21,12 @@
 import { logger } from "@oh-my-pi/pi-utils";
 import type { ArchiveClient } from "./client";
 import {
-	openArchiveEmbedder,
 	openArchiveHaikuCombiner,
 	resolveArchiveOpenRouterKey,
 	type ArchiveFactCombiner,
 	type ArchiveOpenRouterOptions,
 } from "./openrouter";
+import type { ArchiveEmbed } from "./embedder";
 import { ARCHIVE_MAINTENANCE_LIMIT_MS } from "./client";
 
 /** Minimum cosine similarity (`1 - cosine_distance`) for two facts to link into the same cluster. */
@@ -124,7 +124,7 @@ export interface ArchiveConsolidateOptions {
 	concurrency?: number;
 	dryRun?: boolean;
 	combine?: ArchiveFactCombiner;
-	embed?: (text: string, signal?: AbortSignal) => Promise<readonly number[] | undefined>;
+	embed: ArchiveEmbed;
 	signal?: AbortSignal;
 }
 
@@ -312,7 +312,7 @@ export async function archiveConsolidateFacts(options: ArchiveConsolidateOptions
 	const dryRun = options.dryRun === true;
 	const concurrency = Math.max(1, Math.floor(options.concurrency ?? ARCHIVE_CONSOLIDATE_CONCURRENCY));
 	const combine = options.combine ?? openArchiveHaikuCombiner();
-	const embed = options.embed ?? openArchiveEmbedder();
+	const { embed } = options;
 
 	if (!dryRun) {
 		const unembedded = await options.client.query<{ id: string; body: string }>(UNEMBEDDED_FACTS_SQL);
@@ -454,6 +454,7 @@ export async function archiveConsolidateFacts(options: ArchiveConsolidateOptions
  */
 export async function maybeScheduleDailyConsolidation(
 	client: ArchiveClient,
+	embed: ArchiveEmbed,
 	options: {
 		intervalMs?: number;
 		openRouter?: ArchiveOpenRouterOptions;
@@ -474,7 +475,7 @@ export async function maybeScheduleDailyConsolidation(
 		failed(error);
 		return false;
 	}
-	const task = options.run ?? (() => archiveConsolidateFacts({ client }));
+	const task = options.run ?? (() => archiveConsolidateFacts({ client, embed }));
 	void task().catch(failed);
 	return true;
 }

@@ -37,7 +37,8 @@ import { cfgMemoryBackend } from "../settings";
 import type { ArchiveClient } from "./client";
 import { openArchiveClient } from "./client";
 import { maybeScheduleDailyConsolidation } from "./consolidate";
-import { openArchiveEmbedder, openArchiveJevJudge } from "./openrouter";
+import { type ArchiveEmbed, type ArchiveEmbedHost, openArchiveEmbedder } from "./embedder";
+import { openArchiveJevJudge } from "./openrouter";
 import { ArchiveRetainer, archiveScopeOf, archiveWriteFact } from "./retain";
 import {
 	ARCHIVE_RELEVANCE_THRESHOLD,
@@ -87,6 +88,8 @@ export interface ArchiveBackendOptions {
 	embed?: (query: string, signal?: AbortSignal) => Promise<readonly number[] | undefined>;
 	/** Embeds each raw turn chunk `ArchiveRetainer` writes; absent, or answering undefined, the row lands without a vector. */
 	embedChunks?: (chunk: string, signal?: AbortSignal) => Promise<readonly number[] | undefined>;
+	/** Builds the embedder from a session's models; `embed` and `embedChunks` override it. */
+	openEmbedder?: (host: ArchiveEmbedHost) => ArchiveEmbed;
 	/** Scores shortlisted hits against the query; keeps all hits >= `threshold`. */
 	judge?: ArchiveJudge;
 	/** Minimum relevance confidence ([0, 1]) when `judge` is active. Default 0.65. */
@@ -145,6 +148,8 @@ async function recallFor(
 }
 
 export function createArchiveBackend(options: ArchiveBackendOptions = {}): MemoryBackend {
+	const embedderFor = (session: ArchiveEmbedHost | undefined): ArchiveEmbed | undefined =>
+		options.embed ?? (session && options.openEmbedder?.(session));
 	let sharedClient: ArchiveClient | undefined = options.client;
 	const clientOf = (): ArchiveClient => {
 		sharedClient ??= openArchiveClient();
@@ -163,6 +168,8 @@ export function createArchiveBackend(options: ArchiveBackendOptions = {}): Memor
 				);
 				retainers.get(startOptions.session)?.detach();
 				if (startOptions.taskDepth === 0) {
+					const hosted = options.openEmbedder?.(startOptions.session);
+					const embedChunks = options.embedChunks ?? hosted;
 					const retainer = new ArchiveRetainer({
 						client,
 						session: startOptions.session,
@@ -173,13 +180,14 @@ export function createArchiveBackend(options: ArchiveBackendOptions = {}): Memor
 							cfgMemoryBackend.get(startOptions.settings) === "archive" &&
 							cfgArchiveAutoRetain.get(startOptions.settings) === true,
 						everyNTurns: () => cfgArchiveRetainEveryNTurns.get(startOptions.settings),
-						...(options.embedChunks === undefined ? {} : { embed: options.embedChunks }),
+						...(embedChunks === undefined ? {} : { embed: embedChunks }),
 						...(options.now === undefined ? {} : { now: options.now }),
 					});
 					retainers.set(startOptions.session, retainer);
 					retainer.attach();
-					if (options.dailyConsolidation) {
-						void maybeScheduleDailyConsolidation(client);
+					const embed = options.embed ?? hosted;
+					if (options.dailyConsolidation && embed) {
+						void maybeScheduleDailyConsolidation(client, embed);
 					}
 				}
 				void client.query("select 1").catch(() => {});
@@ -208,7 +216,8 @@ export function createArchiveBackend(options: ArchiveBackendOptions = {}): Memor
 				state.recalled = true;
 				return undefined;
 			}
-			const hits = await recallFor(state, promptText, limit, options);
+			const embed = embedderFor(session);
+			const hits = await recallFor(state, promptText, limit, { ...options, ...(embed && { embed }) });
 			const context = archiveContextBlock(hits);
 			if (context === undefined) {
 				state.recalled = true;
@@ -262,13 +271,15 @@ export function createArchiveBackend(options: ArchiveBackendOptions = {}): Memor
 				cwd: context.cwd,
 				repository: archiveRepositoryOf(context.cwd),
 			};
+			const embed = embedderFor(context.session);
 			const result = await archiveRecall(client, query, archiveContext, {
 				...(searchOptions?.limit === undefined ? {} : { limit: searchOptions.limit }),
 				...(searchOptions?.signal === undefined ? {} : { signal: searchOptions.signal }),
-				...(options.embed === undefined ? {} : { embed: options.embed }),
+				...(embed === undefined ? {} : { embed }),
 				...(options.judge === undefined ? {} : { judge: options.judge }),
 				threshold: options.threshold ?? ARCHIVE_RELEVANCE_THRESHOLD,
 			});
+			const keywordOnly = query.trim() !== "" && !result.vector.used;
 			return {
 				backend: "archive",
 				query,
@@ -280,8 +291,11 @@ export function createArchiveBackend(options: ArchiveBackendOptions = {}): Memor
 					timestamp: hit.at,
 					score: hit.confidence ?? hit.score,
 				})),
-				...(result.hits.length === 0 && !result.lexical.used && !result.vector.used
-					? { message: result.lexical.reason ?? result.vector.reason ?? "no result" }
+				...(keywordOnly
+					? {
+							degraded: "embedding_unavailable" as const,
+							message: `semantic search did not run (${result.vector.reason ?? "no embedder"}); ${result.lexical.used ? "keyword matches only" : (result.lexical.reason ?? "no result")}`,
+						}
 					: {}),
 			};
 		},
@@ -294,6 +308,7 @@ export function createArchiveBackend(options: ArchiveBackendOptions = {}): Memor
 			const client = state?.client ?? clientOf();
 			const repository = state?.context.repository ?? archiveRepositoryOf(context.cwd);
 			const sessionPath = context.session?.sessionManager.getSessionFile();
+			const embed = embedderFor(context.session);
 			const result = await archiveWriteFact(
 				client,
 				context.cwd,
@@ -306,7 +321,7 @@ export function createArchiveBackend(options: ArchiveBackendOptions = {}): Memor
 					sessionPath,
 				},
 				{
-					...(options.embed === undefined ? {} : { embed: options.embed }),
+					...(embed === undefined ? {} : { embed }),
 					...(options.now === undefined ? {} : { now: options.now }),
 				},
 			);
@@ -319,11 +334,9 @@ export function createArchiveBackend(options: ArchiveBackendOptions = {}): Memor
 	};
 }
 
-/** The singleton the resolver hands out: wired with OpenRouter embeddings, Jev judging, and lazy daily consolidation. */
-const archiveEmbedder = openArchiveEmbedder();
+/** The singleton the resolver hands out: the session's embedding routes, Jev judging, and lazy daily consolidation. */
 export const archiveBackend: MemoryBackend = createArchiveBackend({
-	embed: archiveEmbedder,
-	embedChunks: archiveEmbedder,
+	openEmbedder: openArchiveEmbedder,
 	judge: openArchiveJevJudge(),
 	dailyConsolidation: true,
 });
