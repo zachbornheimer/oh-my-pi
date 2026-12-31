@@ -400,6 +400,10 @@
 			"types": "./src/markit/*.ts",
 			"import": "./src/markit/*.ts"
 		},
+		"./main": {
+			"types": "./src/main/index.ts",
+			"import": "./src/main/index.ts"
+		},
 		"./mcp": {
 			"types": "./src/mcp/index.ts",
 			"import": "./src/mcp/index.ts"

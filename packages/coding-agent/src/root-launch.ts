@@ -12,7 +12,6 @@ import {
 	APP_NAME,
 	directoryIsMissing,
 	getAgentDir,
-	getLogPath,
 	getProjectDir,
 	normalizePathForComparison,
 	setProjectDir,
@@ -147,11 +146,16 @@ import { sessionDirForCwd } from "./session/session-paths";
 import { forkIfMovedAway } from "./session/session-transfer";
 import { shouldShowStartupSplash } from "./startup-splash";
 import { startParentWatchdog } from "./subprocess/parent-watchdog";
+import {
+	pauseStartupWatchdog,
+	resumeStartupWatchdog,
+	startStartupWatchdog,
+	stopStartupWatchdog,
+} from "./subprocess/startup-watchdog";
 import { discoverTitleSystemPromptFile, resolvePromptInput } from "./system-prompt";
 import type { RestoreOutcome } from "./task/restore";
 import { createTelemetryExportConfig, initTelemetryExport, isTelemetryExportEnabled } from "./telemetry-export";
 import { cfgTelemetryOtlpExportEnabled } from "./telemetry-settings";
-import { registerLocalInferenceApi } from "./tiny/local-inference-api";
 import { automaticThinkingLevel, concreteThinkingLevel, parseConfiguredThinkingLevel } from "./thinking/levels";
 import type { LspStartupServerInfo } from "./tools";
 import { getChangelogPath, readLastChangelogVersion, resolveStartupChangelogForDisplay } from "./utils/changelog";
@@ -384,45 +388,6 @@ export async function readPipedInput(): Promise<string | undefined> {
 	}
 }
 
-// Startup watchdog: until a mode runner takes over, report the deepest in-flight startup
-// phase on stderr every 10s so an indefinite hang diagnoses itself.
-const STARTUP_WATCHDOG_INTERVAL_MS = 10_000;
-let startupWatchdogTimer: NodeJS.Timeout | undefined;
-let startupWatchdogActive = false;
-let startupWatchdogStartedAt = 0;
-
-function startStartupWatchdog(): void {
-	startupWatchdogActive = true;
-	startupWatchdogStartedAt = Date.now();
-	resumeStartupWatchdog();
-}
-
-/** Resume after an interactive prompt, if startup is still being watched. */
-function resumeStartupWatchdog(): void {
-	if (isBunTestRuntime() || !startupWatchdogActive || startupWatchdogTimer) return;
-	startupWatchdogTimer = setInterval(() => {
-		const elapsed = Math.round((Date.now() - startupWatchdogStartedAt) / 1000);
-		const phase = logger.openSpanPath().join(" > ") || "module load / pre-phase work";
-		process.stderr.write(
-			`${chalk.yellow(`Still starting after ${elapsed}s`)}${chalk.dim(` — phase: ${phase}`)}\n` +
-				`${chalk.dim(`  logs: ${getLogPath()} · re-run with PI_DEBUG_STARTUP=1 for streaming phase markers`)}\n`,
-		);
-	}, STARTUP_WATCHDOG_INTERVAL_MS);
-	startupWatchdogTimer.unref?.();
-}
-
-/** Pause while an interactive prompt legitimately waits on the user. */
-function pauseStartupWatchdog(): void {
-	clearInterval(startupWatchdogTimer);
-	startupWatchdogTimer = undefined;
-}
-
-/** Permanently stop watching: a mode runner now owns the terminal. */
-function stopStartupWatchdog(): void {
-	startupWatchdogActive = false;
-	pauseStartupWatchdog();
-}
-
 export interface InteractiveModeNotify {
 	kind: "warn" | "error" | "info";
 	message: string;
@@ -528,7 +493,7 @@ interface AcpSessionHandle {
 
 type AcpSessionFactory = (cwd: string, options?: { interactivePrompts?: boolean }) => Promise<AcpSessionHandle>;
 
-const API_KEY_REQUIRES_MODEL =
+const REQUIRES_MODEL_MESSAGE =
 	"--api-key requires a model to be specified via --model, --provider/--model, or --models";
 
 export interface AcpSessionFactoryOptions {
@@ -569,7 +534,7 @@ async function resolveAcpApiKeyProvider(
 	);
 	if (keyTarget.model) return { provider: keyTarget.model.provider };
 	const declaredScope = parsed.models ?? cfgEnabledModels.get(settings);
-	if (declaredScope.length === 0) return { error: API_KEY_REQUIRES_MODEL };
+	if (declaredScope.length === 0) return { error: REQUIRES_MODEL_MESSAGE };
 	// Without a stored credential the scope matches nothing available, but it still names its provider.
 	const disabled = disabledProviderIds(settings);
 	const catalog = {
@@ -600,7 +565,7 @@ export function createAcpSessionFactory(args: AcpSessionFactoryOptions): AcpSess
 	// explicit CLI pattern names it, by the model it resolves to at session creation.
 	let apiKeyProvider = args.apiKeyProvider ?? args.baseOptions.model?.provider;
 	const bindApiKey = (provider: string | undefined, key: string) => {
-		if (!provider) throw new CliUsageError(API_KEY_REQUIRES_MODEL);
+		if (!provider) throw new CliUsageError(REQUIRES_MODEL_MESSAGE);
 		// Auth storage is shared by every session/new. Never copy one CLI key to a second provider.
 		if (apiKeyProvider && apiKeyProvider !== provider) {
 			throw new CliUsageError(`--api-key is bound to ${apiKeyProvider}, not ${provider}`);
@@ -628,7 +593,7 @@ export function createAcpSessionFactory(args: AcpSessionFactoryOptions): AcpSess
 			applyStartupScopedModels(nextOptions, args.parsedArgs, scope, nextSettings, false);
 		}
 		if (apiKey) {
-			if (!apiKeyProvider && !nextOptions.modelPattern) throw new CliUsageError(API_KEY_REQUIRES_MODEL);
+			if (!apiKeyProvider && !nextOptions.modelPattern) throw new CliUsageError(REQUIRES_MODEL_MESSAGE);
 			if (nextOptions.model) bindApiKey(nextOptions.model.provider, apiKey);
 		}
 
@@ -1804,7 +1769,7 @@ export async function disposeSessionQuietly(session: AgentSession): Promise<void
 	await session.dispose().catch(() => undefined);
 }
 
-export async function runRootCommand(
+export async function runLaunchCommand(
 	parsedArgs: Args,
 	rawArgs: string[],
 	deps: RunRootCommandDependencies = {},
@@ -2307,7 +2272,7 @@ export async function runRootCommand(
 								settingsInstance,
 								hydrateLaunchModelCaches,
 							)
-						: { error: API_KEY_REQUIRES_MODEL };
+						: { error: REQUIRES_MODEL_MESSAGE };
 				if ("error" in launchKey) exitWithError(launchKey.error);
 				apiKeyProvider = launchKey.provider;
 			}
@@ -2805,10 +2770,4 @@ export async function runRootCommand(
 		stopStartupWatchdog();
 		throw error;
 	}
-}
-
-export async function main(args: string[]): Promise<void> {
-	registerLocalInferenceApi();
-	const { runCli } = await import("./cli");
-	await runCli(args.length === 0 ? ["launch"] : args);
 }
