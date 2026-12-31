@@ -94,4 +94,7 @@ local/relay-zys-15500-9d5f342a00
 local/archive-neon-egress
 local/session-superseded-row-history
 local/neon-session-reads
-feat/resume-inject
+# ZYS-15961: feat/resume-inject pinned at 4bcf5b4b35; its main.ts split conflicts with earlier topics. Restore once it assembles.
+local/relay-zys-15961-resume-inject-pinned
+fix/legacy-registry-skips-asset-exports
+local/relay-zys-15946-7b3b1d5db1
