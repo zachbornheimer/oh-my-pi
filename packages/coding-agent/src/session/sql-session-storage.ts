@@ -8,7 +8,7 @@ import { SessionPathAliasBackend, type SessionPathPrefixAlias } from "./session-
 import { type SessionUserLine, SessionWriteConflictError } from "./session-storage";
 import { enoent } from "./session-storage-errors";
 import { TempSessionPathBackend } from "./session-temp-paths";
-import { PAGED_READ_BYTES, readTranscriptPaged } from "./sql-session-paged-read";
+import { PAGED_READ_BYTES, type PagedReadQueries, readTranscriptPaged } from "./sql-session-paged-read";
 import type { SessionTitleUpdate } from "./session-title-slot";
 
 /**
@@ -134,6 +134,8 @@ interface DialectQueries {
 	contentMatches?: string;
 	/** Read the full content for the async `readText` surface. */
 	readFull: string;
+	/** Read a transcript `readFull` will not aggregate; absent on MySQL, whose `readFull` returns rows. */
+	pagedRead?: PagedReadQueries;
 	/** Read bounded byte windows from the head and tail of the content. */
 	readSlices: string;
 	/**
@@ -622,6 +624,27 @@ function buildQueries(adapter: SqlSessionStorageAdapter, table: string, entriesT
 			" AS byte_len, title, title_source, title_updated_at FROM ",
 			table,
 		),
+		pagedRead: {
+			file: joinSql(
+				"SELECT f.content, (SELECT max(e.seq) FROM ",
+				entriesTable,
+				" e WHERE e.path = f.path) AS last_seq FROM ",
+				table,
+				" f WHERE f.path = ",
+				placeholder(1),
+			),
+			page: joinSql(
+				"SELECT line FROM ",
+				entriesTable,
+				" WHERE path = ",
+				placeholder(1),
+				" AND seq >= ",
+				placeholder(2),
+				" AND seq < ",
+				placeholder(3),
+				" ORDER BY seq",
+			),
+		},
 		// NULL content: the transcript is too large to aggregate, see `readTranscriptPaged`.
 		readFull:
 			adapter === "postgres"
@@ -902,14 +925,13 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 		const rows = (await this.#client.unsafe(this.#q.readFull, [path])) as { content: string | null }[];
 		if (!rows.length) return null;
 		// MySQL returns one row per line and never NULL; the others answer NULL instead of aggregating a huge body.
-		if (rows[0]!.content === null && this.#adapter !== "mysql") {
+		if (rows[0]!.content === null && this.#q.pagedRead) {
 			return readTranscriptPaged(
 				{
 					client: this.#client,
 					openBulkReader: this.#openBulkReader,
-					adapter: this.#adapter,
-					table: this.#table,
-					entriesTable: this.#entriesTable,
+					snapshots: this.#adapter === "postgres",
+					queries: this.#q.pagedRead,
 				},
 				path,
 			);

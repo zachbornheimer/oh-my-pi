@@ -15,29 +15,33 @@ const PAGE_SPAN = 256;
 const SNAPSHOT_ISOLATION = "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY";
 const SNAPSHOT_ID_RE = /^[0-9A-F]+-[0-9A-F]+-\d+$/i;
 
+/** The two statements a paged read issues, built with the dialect's other queries. */
+export interface PagedReadQueries {
+	/** One row per file: its legacy `content` and the highest entry `seq` as `last_seq`. Binds the path. */
+	file: string;
+	/** Entry lines in `seq` order. Binds the path, the first `seq` and the `seq` past the last. */
+	page: string;
+}
+
 export interface PagedReadSource {
 	client: SqlSessionStorageClient;
 	/** Opens the wider, short-lived pool one PostgreSQL read is split across; unset reads over `client`. */
 	openBulkReader?: () => SqlSessionStorageClient;
-	adapter: "postgres" | "sqlite";
-	table: string;
-	entriesTable: string;
+	/** PostgreSQL: the ranges are read from one snapshot, which `openBulkReader` connections share. */
+	snapshots: boolean;
+	queries: PagedReadQueries;
 }
 
 /** The whole transcript at `path` (entry rows in `seq` order, then legacy `content`), or `null` when absent. */
 export async function readTranscriptPaged(source: PagedReadSource, path: string): Promise<string | null> {
-	const { adapter, table, entriesTable } = source;
-	const postgres = adapter === "postgres";
-	const [first, second, third] = postgres ? ["$1", "$2", "$3"] : ["?", "?", "?"];
-	const fileQuery = `SELECT f.content, (SELECT max(e.seq) FROM ${entriesTable} e WHERE e.path = f.path) AS last_seq FROM ${table} f WHERE f.path = ${first}`;
-	const pageQuery = `SELECT line FROM ${entriesTable} WHERE path = ${first} AND seq >= ${second} AND seq < ${third} ORDER BY seq`;
-	const bulk = postgres ? source.openBulkReader?.() : undefined;
+	const { snapshots, queries } = source;
+	const bulk = snapshots ? source.openBulkReader?.() : undefined;
 	const reader = bulk ?? source.client;
 	let body: string | null = null;
 	try {
 		await reader.transaction(async leader => {
-			if (postgres) await leader.unsafe(SNAPSHOT_ISOLATION);
-			const [file] = (await leader.unsafe(fileQuery, [path])) as {
+			if (snapshots) await leader.unsafe(SNAPSHOT_ISOLATION);
+			const [file] = (await leader.unsafe(queries.file, [path])) as {
 				content: string;
 				last_seq: number | bigint | string | null;
 			}[];
@@ -49,7 +53,7 @@ export async function readTranscriptPaged(source: PagedReadSource, path: string)
 			const pull = async (run: SqlSessionStorageTransaction): Promise<void> => {
 				for (let page = next++; page < pages.length; page = next++) {
 					const values = [path, page * PAGE_SPAN, (page + 1) * PAGE_SPAN];
-					const rows = (await run.unsafe(pageQuery, values)) as { line: string }[];
+					const rows = (await run.unsafe(queries.page, values)) as { line: string }[];
 					pages[page] = rows.map(row => row.line).join("");
 				}
 			};
