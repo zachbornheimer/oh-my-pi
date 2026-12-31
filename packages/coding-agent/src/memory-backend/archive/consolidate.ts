@@ -7,7 +7,7 @@
  *    Overwriting on write drops whichever detail was only in the earlier fact.
  *  - Connected-component clustering over cosine similarity (`1 - (a.embedding <=> b.embedding) >= 0.86`)
  *    groups multi-fact chains (2–8 facts) across all `kind = 'fact'` rows and hands each
- *    chronological cluster to Haiku (`anthropic/claude-haiku-4.5`), which merges them into one
+ *    chronological cluster to Haiku (see `./openrouter`), which merges them into one
  *    canonical fact preserving every identifier, path, IP, SHA, command, and number while resolving
  *    contradictions to the newest timestamp.
  *  - Every merge is gated by two hard invariants before any row is deleted:
@@ -20,13 +20,8 @@
 
 import { logger } from "@oh-my-pi/pi-utils";
 import type { ArchiveClient } from "./client";
-import {
-	openArchiveHaikuCombiner,
-	resolveArchiveOpenRouterKey,
-	type ArchiveFactCombiner,
-	type ArchiveOpenRouterOptions,
-} from "./openrouter";
-import type { ArchiveEmbed } from "./embedder";
+import { hasArchiveHaikuRoute, openArchiveHaikuCombiner, type ArchiveFactCombiner } from "./openrouter";
+import type { ArchiveEmbed, ArchiveEmbedHost } from "./embedder";
 import { ARCHIVE_MAINTENANCE_LIMIT_MS } from "./client";
 
 /** Minimum cosine similarity (`1 - cosine_distance`) for two facts to link into the same cluster. */
@@ -123,7 +118,7 @@ export interface ArchiveConsolidateOptions {
 	/** Concurrent cluster merges (default 5). */
 	concurrency?: number;
 	dryRun?: boolean;
-	combine?: ArchiveFactCombiner;
+	combine: ArchiveFactCombiner;
 	embed: ArchiveEmbed;
 	signal?: AbortSignal;
 }
@@ -311,8 +306,7 @@ export async function archiveConsolidateFacts(options: ArchiveConsolidateOptions
 	const maxInputChars = Math.max(1000, Math.floor(options.maxInputChars ?? ARCHIVE_CONSOLIDATE_MAX_INPUT_CHARS));
 	const dryRun = options.dryRun === true;
 	const concurrency = Math.max(1, Math.floor(options.concurrency ?? ARCHIVE_CONSOLIDATE_CONCURRENCY));
-	const combine = options.combine ?? openArchiveHaikuCombiner();
-	const { embed } = options;
+	const { combine, embed } = options;
 
 	if (!dryRun) {
 		const unembedded = await options.client.query<{ id: string; body: string }>(UNEMBEDDED_FACTS_SQL);
@@ -449,23 +443,26 @@ export async function archiveConsolidateFacts(options: ArchiveConsolidateOptions
 /**
  * Claims the fleet-wide consolidation slot in the store and, on winning it, starts
  * `archiveConsolidateFacts` in the background: at most one run starts per `intervalMs` (default 24h)
- * across every host and HOME. A host with no OpenRouter key cannot merge, so it claims nothing.
+ * across every host and HOME. A host with no Haiku route cannot merge, so it claims nothing.
  * Resolves `true` when this caller started the run; never rejects.
  */
 export async function maybeScheduleDailyConsolidation(
 	client: ArchiveClient,
 	embed: ArchiveEmbed,
 	options: {
+		host: ArchiveEmbedHost;
 		intervalMs?: number;
-		openRouter?: ArchiveOpenRouterOptions;
 		run?: () => Promise<unknown>;
-	} = {},
+	},
 ): Promise<boolean> {
 	const failed = (error: unknown): void => {
 		logger.debug("archive: daily consolidation failed", { error: String(error) });
 	};
 	try {
-		if (!(await resolveArchiveOpenRouterKey(options.openRouter))) return false;
+		if (!(await hasArchiveHaikuRoute(options.host))) {
+			logger.warn("archive: daily consolidation skipped, no Haiku route has a model and a credential");
+			return false;
+		}
 		await client.query(CREATE_CLAIMS_SQL);
 		const claimed = await client.query(CLAIM_CONSOLIDATION_SQL, [
 			options.intervalMs ?? ARCHIVE_CONSOLIDATE_INTERVAL_MS,
@@ -475,7 +472,9 @@ export async function maybeScheduleDailyConsolidation(
 		failed(error);
 		return false;
 	}
-	const task = options.run ?? (() => archiveConsolidateFacts({ client, embed }));
+	const task =
+		options.run ??
+		(() => archiveConsolidateFacts({ client, embed, combine: openArchiveHaikuCombiner(options.host) }));
 	void task().catch(failed);
 	return true;
 }

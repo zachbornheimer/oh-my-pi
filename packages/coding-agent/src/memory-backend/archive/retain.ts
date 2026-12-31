@@ -25,6 +25,7 @@ import type { SessionEntry } from "../../session/session-entries";
 import type { AgentSessionEvent } from "../../session/agent-session";
 import { redactMemorySecrets } from "../redact";
 import type { ArchiveClient } from "./client";
+import { EmbeddingApiError } from "@oh-my-pi/pi-ai/embeddings";
 import { ArchiveEmbeddingUnavailableError } from "./embedder";
 
 /** A chunk's ceiling in characters, header included; matches the ceiling a recalled hit shows whole. */
@@ -259,6 +260,14 @@ export async function archiveWriteChunks(
 }
 
 /**
+ * Ids whose text a route refused as input, per transcript. Held for the life of the process, so a restart asks once
+ * more; the row keeps its null vector in the store.
+ */
+const rejectedChunks = new Map<string, Set<string>>();
+/** A 400 or 422 counts only when it names the input: a route that serves no such model answers 400 too. */
+const REJECTED_INPUT = /input|token|too (long|large)|context length/i;
+
+/**
  * Embeds up to `ARCHIVE_REPAIR_BATCH` of one transcript's vectorless chunks and resolves with how many it filled.
  * An unavailable embedder leaves the rest queued; a text a route rejects is skipped so it cannot block the others.
  */
@@ -267,12 +276,15 @@ export async function archiveRepairChunks(
 	sessionPath: string,
 	embed: NonNullable<ArchiveWriteOptions["embed"]>,
 ): Promise<number> {
+	const rejected = rejectedChunks.get(sessionPath) ?? new Set<string>();
 	const pending = await client.query<{ id: string; body: string }>(UNEMBEDDED_CHUNKS_SQL, [
 		sessionPath,
-		ARCHIVE_REPAIR_BATCH,
+		// Rejected rows still match the query, so read past them to reach the rows behind.
+		ARCHIVE_REPAIR_BATCH + rejected.size,
 	]);
 	let repaired = 0;
 	for (const row of pending) {
+		if (rejected.has(row.id)) continue;
 		try {
 			const vector = await embed(row.body);
 			if (vector === undefined || vector.length === 0) continue;
@@ -280,6 +292,17 @@ export async function archiveRepairChunks(
 		} catch (error) {
 			logger.debug("archive: chunk repair failed", { id: row.id, error: messageOf(error) });
 			if (error instanceof ArchiveEmbeddingUnavailableError) break;
+			if (
+				error instanceof EmbeddingApiError &&
+				(error.status === 413 ||
+					((error.status === 400 || error.status === 422) && REJECTED_INPUT.test(error.message)))
+			) {
+				rejectedChunks.set(sessionPath, rejected.add(row.id));
+				logger.warn("archive: embedder rejected a chunk, not retrying it in this process", {
+					id: row.id,
+					status: error.status,
+				});
+			}
 		}
 	}
 	return repaired;
