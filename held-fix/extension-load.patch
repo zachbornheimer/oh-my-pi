@@ -1,0 +1,11 @@
+--- a/packages/coding-agent/src/session/stop-obligation-pass.ts
++++ b/packages/coding-agent/src/session/stop-obligation-pass.ts
+@@ -91,6 +91,8 @@
+ 		if (!blocked) {
+ 			// A runner that reports no handler runs cannot attribute blocks; their next clean pass clears them.
+ 			state = clearIssuerObligations(state, UNATTRIBUTED_STOP_ISSUER);
++			// A load-failure stub blocks every stop while its file is broken, so none is left to answer for these.
++			for (const { id, issuer } of state.records) if (id === "extension-load") state = clearIssuerObligations(state, issuer);
+ 			const holds = host.openHolds?.() ?? [];
+ 			const reconciled = reconcileHostHolds(state, holds);
+ 			state = reconciled.state;
