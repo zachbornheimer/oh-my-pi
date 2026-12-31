@@ -9,59 +9,28 @@ import {
 	SqlSessionStorage,
 	type SqlSessionStorageTransaction,
 } from "@oh-my-pi/pi-coding-agent/session/sql-session-storage";
+import { getSessionsDir } from "@oh-my-pi/pi-utils";
 import { SQL } from "bun";
+import { daemonClient } from "../../src/daemon/client";
+import { SESSION_LEASES_KIND } from "../../src/session/move-control";
 import { IsolatedDaemon } from "../fixtures/daemon-harness";
 import { createAssistantMessage as assistant } from "../helpers/agent-session-setup";
 
-const STORAGE = path.join(import.meta.dir, "../../src/session/session-storage.ts");
-
-/** The ids among `[id]` that a separate omp process sees as held. */
+/** The ids among `[id]` the daemon reports as held, asked over a connection of its own like another omp. */
 async function heldElsewhere(id: string): Promise<string[]> {
-	const child = Bun.spawn(
-		[
-			process.execPath,
-			"-e",
-			`
-import { probeSessionLeases } from ${JSON.stringify(STORAGE)};
-process.stdout.write(JSON.stringify(probeSessionLeases([process.argv.at(-1)]).held));`,
-			id,
-		],
-		{ env: process.env, stdin: "ignore", stdout: "pipe", stderr: "pipe" },
-	);
-	const [code, stdout, stderr] = await Promise.all([
-		child.exited,
-		new Response(child.stdout).text(),
-		new Response(child.stderr).text(),
-	]);
-	if (code !== 0) throw new Error(`Probe process failed: ${stderr}`);
-	return JSON.parse(stdout) as string[];
+	const daemon = await daemonClient();
+	const [held] = await daemon.call<boolean[]>(SESSION_LEASES_KIND, "probe", { profile: getSessionsDir(), ids: [id] });
+	return held ? [id] : [];
 }
 
-/** A separate omp process that holds `id` until its stdin closes. */
+/** Holds `id` from that other connection until disposed. */
 async function holder(id: string) {
-	const child = Bun.spawn(
-		[
-			process.execPath,
-			"-e",
-			`
-import { tryAcquireSessionLease } from ${JSON.stringify(STORAGE)};
-const lease = tryAcquireSessionLease(process.argv.at(-1));
-process.stdout.write(lease ? "held" : "refused");
-for await (const _ of console) {}
-lease?.release();`,
-			id,
-		],
-		{ env: process.env, stdin: "pipe", stdout: "pipe", stderr: "pipe" },
-	);
-	const { value } = await child.stdout.getReader().read();
-	if (new TextDecoder().decode(value) !== "held") {
-		child.stdin.end();
-		throw new Error(`Could not hold ${id}: ${await new Response(child.stderr).text()}`);
-	}
+	const daemon = await daemonClient();
+	const params = { profile: getSessionsDir(), key: `session:${id}` };
+	if (!(await daemon.call<boolean>(SESSION_LEASES_KIND, "claim", params))) throw new Error(`Could not hold ${id}`);
 	return {
 		async [Symbol.asyncDispose]() {
-			child.stdin.end();
-			await child.exited;
+			await daemon.call(SESSION_LEASES_KIND, "release", params);
 		},
 	};
 }
