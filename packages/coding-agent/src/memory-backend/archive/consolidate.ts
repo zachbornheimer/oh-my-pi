@@ -27,6 +27,7 @@ import {
 	type ArchiveFactCombiner,
 	type ArchiveOpenRouterOptions,
 } from "./openrouter";
+import { ARCHIVE_MAINTENANCE_LIMIT_MS } from "./client";
 
 /** Minimum cosine similarity (`1 - cosine_distance`) for two facts to link into the same cluster. */
 export const ARCHIVE_CONSOLIDATE_SIMILARITY = 0.86;
@@ -328,7 +329,11 @@ export async function archiveConsolidateFacts(options: ArchiveConsolidateOptions
 		}
 	}
 
-	const embeddedRows = await options.client.query<ArchiveEmbeddedFactRow>(ALL_EMBEDDED_FACTS_SQL);
+	const embeddedRows = await options.client.query<ArchiveEmbeddedFactRow>(
+		ALL_EMBEDDED_FACTS_SQL,
+		undefined,
+		ARCHIVE_MAINTENANCE_LIMIT_MS,
+	);
 	const edges = archiveFindSimilarityEdges(embeddedRows, similarity);
 	const allClusters = archiveClusterFacts(edges);
 	const targetClusters =

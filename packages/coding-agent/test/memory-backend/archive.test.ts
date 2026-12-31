@@ -188,6 +188,9 @@ describe("openArchiveClient", () => {
 			async unsafe() {
 				return [];
 			}
+			async begin(run: (tx: this) => Promise<unknown>) {
+				return run(this);
+			}
 		};
 		try {
 			const client = openArchiveClient({ env: { SESSIONS_DB_URL: "postgres://stub/db" } });

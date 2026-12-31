@@ -20,17 +20,25 @@ export const ARCHIVE_DSN_FILE = "~/.config/dev-env/runtime/omp-session-db-url";
  */
 export const ARCHIVE_POOL_OPTIONS = { max: 2, idleTimeout: 5, connectionTimeout: 15 } as const;
 
+/**
+ * Server-side `statement_timeout` of one archive statement. The store's own default is 0, and a caller that stops
+ * waiting cancels nothing, so without it an abandoned read runs for minutes. It is the longest client deadline on this
+ * client (`SESSION_DEADLINE_MS` of session recall).
+ */
+export const ARCHIVE_STATEMENT_LIMIT_MS = 25_000;
+/** The limit of the background reads that list or load whole transcripts and every embedded fact. */
+export const ARCHIVE_MAINTENANCE_LIMIT_MS = 300_000;
 export interface ArchiveClient {
 	/** The store in use; absent when no connection string was found. */
 	readonly url?: string;
 	/** Query rows; throws when the store refuses or times out. */
-	query<T>(text: string, values?: readonly unknown[]): Promise<T[]>;
+	query<T>(text: string, values?: readonly unknown[], limitMs?: number): Promise<T[]>;
 	/** Close the pool; safe to call twice. */
 	end(): Promise<void>;
 }
 
 type SqlClient = {
-	unsafe<T = unknown>(text: string, values?: readonly unknown[]): Promise<T[]>;
+	unsafe<T = unknown>(text: string, values?: readonly unknown[], limitMs?: number): Promise<T[]>;
 	/** `timeout` is in seconds; without it Bun waits for every pending query, forever if the server never answers. */
 	end?: (options?: { timeout: number }) => Promise<void>;
 };
@@ -43,6 +51,24 @@ export interface ArchiveClientOptions {
 	connect?: (url: string) => SqlClient;
 }
 
+type BunSqlClient = Pick<SqlClient, "unsafe" | "end"> & {
+	begin<T>(run: (tx: Pick<SqlClient, "unsafe">) => Promise<T>): Promise<T>;
+};
+
+/**
+ * Each statement in its own transaction under `set local statement_timeout`: the pooled host refuses the setting as a
+ * startup option and Bun ignores `connection`, and `set local` ends with the transaction on a shared connection.
+ */
+function limited(sql: BunSqlClient): SqlClient {
+	return {
+		unsafe: <T>(text: string, values?: readonly unknown[], limitMs = ARCHIVE_STATEMENT_LIMIT_MS) =>
+			sql.begin(async tx => {
+				await tx.unsafe(`set local statement_timeout = ${limitMs}`);
+				return tx.unsafe<T>(text, values);
+			}),
+		end: async options => sql.end?.(options),
+	};
+}
 function dsnFromFile(path: string): string | undefined {
 	try {
 		const absolute = path.startsWith("~/") ? `${process.env.HOME ?? ""}/${path.slice(2)}` : path;
@@ -74,17 +100,17 @@ export function openArchiveClient(options: ArchiveClientOptions = {}): ArchiveCl
 			return client;
 		}
 		// `Bun.SQL` is present in every omp runtime (it is how sessions reach Postgres today).
-		const BunSql = (globalThis as { Bun?: { SQL?: new (url: string, options?: object) => SqlClient } }).Bun?.SQL;
+		const BunSql = (globalThis as { Bun?: { SQL?: new (url: string, options?: object) => BunSqlClient } }).Bun?.SQL;
 		if (!BunSql) throw new Error("Bun.SQL is unavailable in this runtime");
-		client = new BunSql(url, ARCHIVE_POOL_OPTIONS);
+		client = limited(new BunSql(url, ARCHIVE_POOL_OPTIONS));
 		return client;
 	};
 	let closed = false;
 	return {
 		url,
-		async query<T>(text: string, values?: readonly unknown[]): Promise<T[]> {
+		async query<T>(text: string, values?: readonly unknown[], limitMs?: number): Promise<T[]> {
 			if (closed) return [];
-			return connect().unsafe<T>(text, values);
+			return connect().unsafe<T>(text, values, limitMs);
 		},
 		async end() {
 			if (closed) return;

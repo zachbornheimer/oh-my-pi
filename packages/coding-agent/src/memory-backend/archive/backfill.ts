@@ -27,6 +27,7 @@ import {
 	archiveScopeOf,
 	archiveWriteChunks,
 } from "./retain";
+import { ARCHIVE_MAINTENANCE_LIMIT_MS } from "./client";
 
 /** Transcript rows whose file is newer than the last chunk stored for it (or that have no chunk at all), newest first. */
 const CANDIDATES_SQL = `select f.path, f.mtime_ms::text as mtime_ms
@@ -173,7 +174,11 @@ export async function archiveBackfill(options: ArchiveBackfillOptions): Promise<
 		report.skipped[reason] = (report.skipped[reason] ?? 0) + 1;
 	};
 	const since = options.since === undefined ? 0 : options.since.getTime();
-	const candidates = await client.query<{ path: string; mtime_ms: string }>(CANDIDATES_SQL, [String(since)]);
+	const candidates = await client.query<{ path: string; mtime_ms: string }>(
+		CANDIDATES_SQL,
+		[String(since)],
+		ARCHIVE_MAINTENANCE_LIMIT_MS,
+	);
 	report.listed = candidates.length;
 
 	for (const { path } of candidates) {
@@ -185,7 +190,11 @@ export async function archiveBackfill(options: ArchiveBackfillOptions): Promise<
 		}
 		let counted = false;
 		try {
-			const [row] = await client.query<{ content: string }>(TRANSCRIPT_CONTENT_SQL, [path]);
+			const [row] = await client.query<{ content: string }>(
+				TRANSCRIPT_CONTENT_SQL,
+				[path],
+				ARCHIVE_MAINTENANCE_LIMIT_MS,
+			);
 			if (row === undefined) throw new Error("the transcript row was deleted after it was listed");
 			const { cwd, messages } = archiveParseTranscript(row.content);
 			if (cwd !== undefined && NOISE_WORKING_DIRECTORIES.some(directory => `${cwd}/`.startsWith(directory))) {
