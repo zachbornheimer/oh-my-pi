@@ -10,8 +10,8 @@ import { daemonClient } from "../daemon/client";
 import { GLOBAL_SCOPE } from "../daemon/protocol";
 import { MAIN_AGENT_ID } from "../registry/agent-registry";
 import { probeSessionLeases } from "../session/lease-client";
-import { listSessions, resolveResumableSession, sessionIdFromSessionPath } from "../session/session-listing";
-import { FileSessionStorage } from "../session/session-storage";
+import { resolveResumableSession, sessionIdFromSessionPath } from "../session/session-listing";
+import { SessionManager } from "../session/session-manager";
 import {
 	AGENT_MESH_KIND,
 	AGENT_MESH_ROOM_KEY,
@@ -46,15 +46,11 @@ export function injectAttribution(env: NodeJS.ProcessEnv, stdinIsTTY: boolean): 
  */
 async function sessionFamily(selector: string, sessionDir: string | undefined): Promise<Set<string>> {
 	const cwd = getProjectDir();
-	let target: string;
-	if (isSessionPathArg(selector)) {
-		target = path.resolve(cwd, selector);
-	} else {
-		const match = await resolveResumableSession(selector, cwd, sessionDir);
-		if (!match) return new Set();
-		target = match.session.path;
-	}
-	const stored = await listSessions(path.dirname(target), new FileSessionStorage());
+	// Run for a path too: it opens the session store that SessionManager.list reads.
+	const match = await resolveResumableSession(selector, cwd, sessionDir);
+	const target = isSessionPathArg(selector) ? path.resolve(cwd, selector) : match?.session.path;
+	if (!target) return new Set();
+	const stored = await SessionManager.list(cwd, path.dirname(target));
 	const picked = stored.find(session => session.path === target);
 	if (!picked) {
 		// A path from another machine, or one only the session store holds: its file name still names the session.
