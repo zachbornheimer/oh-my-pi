@@ -33,8 +33,8 @@ const CANDIDATES_PAGE = 500;
 const ENTRIES_PAGE = 500;
 /** A page of entries stops after the row that reaches this many bytes. */
 const ENTRIES_PAGE_BYTES = 4_000_000;
-/** Characters of a transcript row's own `content` per statement. */
-const HEAD_PAGE_CHARS = 4_000_000;
+/** Characters of a transcript row's own `content` per statement; a cold 4M slice of a 73 MB row took 19.6 s. */
+const HEAD_PAGE_CHARS = 1_000_000;
 
 /** One page of transcript rows by path; `stale` is a file newer than its last stored chunk, or with no chunk. */
 const CANDIDATES_PAGE_SQL = `select p.path, p.mtime_ms::text as mtime_ms,
@@ -53,7 +53,8 @@ const CANDIDATES_PAGE_SQL = `select p.path, p.mtime_ms::text as mtime_ms,
     ) m on true
    order by p.path`;
 
-const TRANSCRIPT_STAMP_SQL = `select mtime_ms::text as mtime_ms, next_seq::text as next_seq, length(content) as head_chars
+// `octet_length` reads the stored size; `length` decompresses and counts the whole row, past the limit on a 53 MB one.
+const TRANSCRIPT_STAMP_SQL = `select mtime_ms::text as mtime_ms, next_seq::text as next_seq, octet_length(content) as head_bytes
     from public.omp_session_files
    where path = $1`;
 
@@ -78,7 +79,7 @@ const TRANSCRIPT_HEAD_SQL = `select substr(content, $2::int, $3::int) as part
 interface TranscriptStamp {
 	mtime_ms: string;
 	next_seq: string;
-	head_chars: number;
+	head_bytes: number;
 }
 
 /**
@@ -100,9 +101,11 @@ async function loadTranscript(client: ArchiveClient, path: string): Promise<stri
 		for (const row of page) parts.push(row.line);
 		after = page[page.length - 1]!.seq;
 	}
-	for (let from = 1; from <= before.head_chars; from += HEAD_PAGE_CHARS) {
+	// A row has no more characters than bytes, so this reaches the end; an empty slice ends it sooner.
+	for (let from = 1; from <= before.head_bytes; from += HEAD_PAGE_CHARS) {
 		const [row] = await client.query<{ part: string }>(TRANSCRIPT_HEAD_SQL, [path, from, HEAD_PAGE_CHARS]);
-		if (row !== undefined) parts.push(row.part);
+		if (!row?.part) break;
+		parts.push(row.part);
 	}
 	const [after] = await client.query<TranscriptStamp>(TRANSCRIPT_STAMP_SQL, [path]);
 	if (after?.mtime_ms !== before.mtime_ms || after.next_seq !== before.next_seq) {

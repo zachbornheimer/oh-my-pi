@@ -718,13 +718,13 @@ const archiveFake = (
 							stale: lastAt(path) < 0 || file.mtime > lastAt(path),
 						})) as T[];
 				}
-				if (text.includes("length(content) as head_chars")) {
+				if (text.includes("octet_length(content) as head_bytes")) {
 					if (failure.contentOf === values[0]) throw new Error("content refused");
 					const file = files.get(String(values[0]));
 					return (
 						file === undefined
 							? []
-							: [{ mtime_ms: String(file.mtime), next_seq: "1", head_chars: file.content.length }]
+							: [{ mtime_ms: String(file.mtime), next_seq: "1", head_bytes: Buffer.byteLength(file.content) }]
 					) as T[];
 				}
 				if (text.includes("from public.omp_session_files_entries")) return [] as T[];

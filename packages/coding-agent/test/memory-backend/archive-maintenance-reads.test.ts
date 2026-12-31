@@ -72,6 +72,25 @@ describe("archive maintenance reads", () => {
 		expectBounded(reads);
 	});
 
+	it("embeds every unembedded fact exactly once, a page at a time", async () => {
+		const seed = `insert into public.memory_chunks (id, kind, occurred_at, body)
+			select 'u' || lpad(i::text, 5, '0'), 'fact', timestamptz '2026-01-01' + (i / 3) * interval '1 microsecond', 'body ' || i
+			  from generate_series(0, 1200) i`;
+		const embedded: string[] = [];
+		const reads = await onStore(seed, async client => {
+			await archiveConsolidateFacts({
+				client,
+				maxClusters: 0,
+				embed: async body => {
+					embedded.push(body);
+					return undefined;
+				},
+			});
+		});
+
+		expect([embedded.length, new Set(embedded).size]).toEqual([1201, 1201]);
+		expectBounded(reads);
+	});
 	it("lists every stale transcript newest first and loads each one whole", async () => {
 		const header = JSON.stringify({ type: "session", id: "s", cwd: "/h/Developer/Personal/x" });
 		const message = (i: number, text: string) =>

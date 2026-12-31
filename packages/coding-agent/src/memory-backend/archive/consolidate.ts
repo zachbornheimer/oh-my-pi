@@ -39,8 +39,8 @@ export const ARCHIVE_CONSOLIDATE_CONCURRENCY = 5;
 /** Minimum interval between automatic background consolidations (24 hours). */
 export const ARCHIVE_CONSOLIDATE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
-/** Embedded facts per statement: 500 took up to 3.8 s on the shared store, where all 17,000 at once took 376 s. */
-const EMBEDDED_FACTS_PAGE = 500;
+/** Facts per statement: 500 embedded ones took up to 5.1 s on the shared store, where all 17,000 at once took 376 s. */
+const FACTS_PAGE = 500;
 
 // The page is chosen on the keys alone, so the sort never carries the embeddings; `occurred_at` goes back as text
 // because a `Date` drops its microseconds.
@@ -51,14 +51,15 @@ const EMBEDDED_FACTS_PAGE_SQL = `with page as materialized (
      order by occurred_at asc, id asc
      limit $3
   )
-  select f.id, f.embedding::text as embedding, page.occurred_at::text as occurred_at
+  select f.id, f.embedding::text as embedding, page.occurred_at::text as at
     from page join public.memory_chunks f on f.id = page.id
    order by page.occurred_at asc, page.id asc`;
 
-const UNEMBEDDED_FACTS_SQL = `select id, body
+const UNEMBEDDED_FACTS_PAGE_SQL = `select id, body, occurred_at::text as at
     from public.memory_chunks
-   where kind = 'fact' and embedding is null
-   order by occurred_at asc, id asc`;
+   where kind = 'fact' and embedding is null and (occurred_at, id) > ($1::timestamptz, $2)
+   order by occurred_at asc, id asc
+   limit $3`;
 
 const UPDATE_FACT_EMBEDDING_SQL = `update public.memory_chunks
      set embedding = $2::vector
@@ -308,6 +309,16 @@ export function archiveClusterFacts(
 	return clusters;
 }
 
+/** The rows of a fact statement keyed on `(occurred_at, id)`, one page per read; `at` is the key as text. */
+async function* factRows<T extends { id: string }>(client: ArchiveClient, pageSql: string): AsyncGenerator<T> {
+	for (let after = ["-infinity", ""]; ;) {
+		const page = await client.query<T & { at: string }>(pageSql, [...after, FACTS_PAGE]);
+		yield* page;
+		if (page.length < FACTS_PAGE) return;
+		const last = page[page.length - 1]!;
+		after = [last.at, last.id];
+	}
+}
 const instantOf = (value: Date | string): string =>
 	value instanceof Date ? value.toISOString() : new Date(value).toISOString();
 
@@ -325,8 +336,7 @@ export async function archiveConsolidateFacts(options: ArchiveConsolidateOptions
 	const embed = options.embed ?? openArchiveEmbedder();
 
 	if (!dryRun) {
-		const unembedded = await options.client.query<{ id: string; body: string }>(UNEMBEDDED_FACTS_SQL);
-		for (const row of unembedded) {
+		for await (const row of factRows<{ id: string; body: string }>(options.client, UNEMBEDDED_FACTS_PAGE_SQL)) {
 			if (options.signal?.aborted) break;
 			try {
 				const vector = await embed(row.body, options.signal);
@@ -340,15 +350,8 @@ export async function archiveConsolidateFacts(options: ArchiveConsolidateOptions
 	}
 
 	const embeddedRows: ArchiveEmbeddedFactRow[] = [];
-	for (let after = ["-infinity", ""]; ;) {
-		const page = await options.client.query<ArchiveEmbeddedFactRow & { occurred_at: string }>(
-			EMBEDDED_FACTS_PAGE_SQL,
-			[...after, EMBEDDED_FACTS_PAGE],
-		);
-		for (const row of page) embeddedRows.push(row);
-		if (page.length < EMBEDDED_FACTS_PAGE) break;
-		const last = page[page.length - 1]!;
-		after = [last.occurred_at, last.id];
+	for await (const row of factRows<ArchiveEmbeddedFactRow>(options.client, EMBEDDED_FACTS_PAGE_SQL)) {
+		embeddedRows.push(row);
 	}
 	const edges = archiveFindSimilarityEdges(embeddedRows, similarity);
 	const allClusters = archiveClusterFacts(edges);
