@@ -30,9 +30,9 @@ import {
 
 // Every read here is paged so that it ends well inside the server's statement limit.
 const CANDIDATES_PAGE = 500;
-const ENTRIES_PAGE = 500;
+const ENTRIES_PAGE = 100;
 /** A page of entries stops after the row that reaches this many bytes. */
-const ENTRIES_PAGE_BYTES = 4_000_000;
+const ENTRIES_PAGE_BYTES = 1_000_000;
 /** Characters of a transcript row's own `content` per statement; a cold 4M slice of a 73 MB row took 19.6 s. */
 const HEAD_PAGE_CHARS = 1_000_000;
 

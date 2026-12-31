@@ -39,8 +39,8 @@ export const ARCHIVE_CONSOLIDATE_CONCURRENCY = 5;
 /** Minimum interval between automatic background consolidations (24 hours). */
 export const ARCHIVE_CONSOLIDATE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
-/** Facts per statement: 500 embedded ones took up to 5.1 s on the shared store, where all 17,000 at once took 376 s. */
-const FACTS_PAGE = 500;
+/** Facts per statement: on a busy shared store 500 embedded ones took up to 21.6 s, and all 17,000 at once took 376 s. */
+const FACTS_PAGE = 250;
 
 // The page is chosen on the keys alone, so the sort never carries the embeddings; `occurred_at` goes back as text
 // because a `Date` drops its microseconds.
