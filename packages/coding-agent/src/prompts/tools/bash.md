@@ -9,7 +9,7 @@ Don't trunc output by habit, result will be summarized and saved as an artifact.
 {% if blockedRules|length > 0 %}
 Session rules reject these calls; take the named route first:
 {% for rule in blockedRules %}
-- {{ rule.name }}: {{ rule.instead }}
+- {{ rule.name }}{% if rule.instead %}: {{ rule.instead }}{% endif %}
 {% endfor %}
 {% endif %}
 {% if approvalPatternsActive %}
