@@ -175,31 +175,31 @@ describe("text-only search", () => {
 		expect(result.message).toContain("no embedding route available");
 	});
 
-it("returns keyword matches during an outage only to a caller that asked for them", async () => {
-	const row = { id: "a", body: "deploy window", occurred_at: "2026-01-01T00:00:00Z", kind: "fact" };
-	const matching: ArchiveClient = {
-		url: "fake",
-		query: async <T>() => [{ ...row, repository: null, scope: null, session_path: null, source: null }] as T[],
-		end: async () => {},
-	};
-	const backend = createArchiveBackend({
-		client: matching,
-		embed: async () => {
-			throw new ArchiveEmbeddingUnavailableError("down");
-		},
+	it("returns keyword matches during an outage only to a caller that asked for them", async () => {
+		const row = { id: "a", body: "deploy window", occurred_at: "2026-01-01T00:00:00Z", kind: "fact" };
+		const matching: ArchiveClient = {
+			url: "fake",
+			query: async <T>() => [{ ...row, repository: null, scope: null, session_path: null, source: null }] as T[],
+			end: async () => {},
+		};
+		const backend = createArchiveBackend({
+			client: matching,
+			embed: async () => {
+				throw new ArchiveEmbeddingUnavailableError("down");
+			},
+		});
+		const strict = await backend.search!(context, "deploy window");
+		expect([strict.count, strict.items.length, strict.degraded]).toEqual([0, 0, "embedding_unavailable"]);
+		const opted = await backend.search!(context, "deploy window", { keywordOnly: true });
+		expect(opted.items.map(item => item.id)).toEqual(["a"]);
+		expect(opted.degraded).toBe("embedding_unavailable");
 	});
-	const strict = await backend.search!(context, "deploy window");
-	expect([strict.count, strict.items.length, strict.degraded]).toEqual([0, 0, "embedding_unavailable"]);
-	const opted = await backend.search!(context, "deploy window", { keywordOnly: true });
-	expect(opted.items.map(item => item.id)).toEqual(["a"]);
-	expect(opted.degraded).toBe("embedding_unavailable");
-});
-it("does not call the deliberate <memories> recall skip an embedding outage", async () => {
-	const backend = createArchiveBackend({ client, embed: async () => vector() });
-	const result = await backend.search!(context, "<memories>deploy window</memories>");
-	expect(result.degraded).toBeUndefined();
-	expect(result.message).toBe("recalled by onUserPromptSubmit");
-});
+	it("does not call the deliberate <memories> recall skip an embedding outage", async () => {
+		const backend = createArchiveBackend({ client, embed: async () => vector() });
+		const result = await backend.search!(context, "<memories>deploy window</memories>");
+		expect(result.degraded).toBeUndefined();
+		expect(result.message).toBe("recalled by onUserPromptSubmit");
+	});
 	it("embeds the text itself and reports no degradation", async () => {
 		const embedded: string[] = [];
 		const backend = createArchiveBackend({
