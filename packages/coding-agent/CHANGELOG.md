@@ -4,6 +4,7 @@
 
 ### Changed
 
+- With a PostgreSQL session store, a full session read (including resume) is served from the local transcript revision cache (`OMP_TRANSCRIPT_CACHE_DIR`, else `~/.cache/omp/transcript-revisions`): an unchanged session transfers no transcript text and a grown one transfers only its new entries.
 - Startup on a SQL session store now indexes only the current project's sessions; other projects' sessions are indexed when first listed or resumed.
 - A SQL session store verifies a session rewrite inside the database instead of downloading the whole transcript.
 - With a server SQL session store, sessions under `/tmp`, `/private/tmp` and `/var/folders` (throwaway runs with a temporary HOME or `--session-dir`) are now kept as local files instead of being written to the shared store.

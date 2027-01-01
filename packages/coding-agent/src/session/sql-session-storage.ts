@@ -9,6 +9,7 @@ import { type SessionUserLine, SessionWriteConflictError } from "./session-stora
 import { enoent } from "./session-storage-errors";
 import { TempSessionPathBackend } from "./session-temp-paths";
 import { PAGED_READ_BYTES, type PagedReadQueries, readTranscriptPaged } from "./sql-session-paged-read";
+import { type RevisionQueries, readTranscriptRevision, revisionQueries } from "./sql-session-revision-cache";
 import type { SessionTitleUpdate } from "./session-title-slot";
 
 /**
@@ -132,8 +133,10 @@ interface DialectQueries {
 	byteSize: string;
 	/** Compare the content past `skipBytes` with an expected value in the database; absent on MySQL. */
 	contentMatches?: string;
-	/** Read the full content for the async `readText` surface. */
+	/** Read the full content for the async `readText` surface; PostgreSQL reads through `revision` instead. */
 	readFull: string;
+	/** PostgreSQL: a full read serves unchanged and grown transcripts from the local revision cache. */
+	revision?: RevisionQueries;
 	/** Read a transcript `readFull` will not aggregate; absent on MySQL, whose `readFull` returns rows. */
 	pagedRead?: PagedReadQueries;
 	/** Read bounded byte windows from the head and tail of the content. */
@@ -645,6 +648,7 @@ function buildQueries(adapter: SqlSessionStorageAdapter, table: string, entriesT
 				" ORDER BY seq",
 			),
 		},
+		revision: adapter === "postgres" ? revisionQueries(table, entriesTable) : undefined,
 		// NULL content: the transcript is too large to aggregate, see `readTranscriptPaged`.
 		readFull:
 			adapter === "postgres"
@@ -922,20 +926,27 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 	}
 
 	async readFull(path: string): Promise<string | null> {
-		const rows = (await this.#client.unsafe(this.#q.readFull, [path])) as { content: string | null }[];
-		if (!rows.length) return null;
-		// MySQL returns one row per line and never NULL; the others answer NULL instead of aggregating a huge body.
-		if (rows[0]!.content === null && this.#q.pagedRead) {
-			return readTranscriptPaged(
+		const pagedRead = this.#q.pagedRead;
+		const readLarge = (large: string) =>
+			readTranscriptPaged(
 				{
 					client: this.#client,
 					openBulkReader: this.#openBulkReader,
 					snapshots: this.#adapter === "postgres",
-					queries: this.#q.pagedRead,
+					queries: pagedRead!,
 				},
+				large,
+			);
+		if (this.#q.revision) {
+			return readTranscriptRevision(
+				{ client: this.#client, queries: this.#q.revision, largeBytes: PAGED_READ_BYTES, readLarge },
 				path,
 			);
 		}
+		const rows = (await this.#client.unsafe(this.#q.readFull, [path])) as { content: string | null }[];
+		if (!rows.length) return null;
+		// MySQL returns one row per line and never NULL; SQLite answers NULL instead of aggregating a huge body.
+		if (rows[0]!.content === null && pagedRead) return readLarge(path);
 		return rows.map(row => row.content).join("");
 	}
 
