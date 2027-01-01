@@ -18,7 +18,7 @@
 
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
-import { logger } from "@oh-my-pi/pi-utils";
+import { logger, postmortem } from "@oh-my-pi/pi-utils";
 import type { HindsightMessage } from "../../hindsight/content";
 import { countUserTurns, extractMessages } from "../../hindsight/transcript";
 import type { SessionEntry } from "../../session/session-entries";
@@ -379,6 +379,11 @@ export class ArchiveRetainer {
 	retain(force = false): Promise<number> {
 		const run = this.#queue.then(() => this.#retainOnce(force));
 		this.#queue = run;
+		// `omp -p` exits right after the turn ends: exit waits for this write, up to the cleanup deadline.
+		const release = postmortem.register("archive-retain", async () => {
+			await run;
+		});
+		void run.finally(release);
 		return run;
 	}
 
