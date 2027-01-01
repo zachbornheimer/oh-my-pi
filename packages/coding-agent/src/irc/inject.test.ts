@@ -4,9 +4,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { IsolatedDaemon, waitFor } from "../../test/fixtures/daemon-harness";
 import { startPeer, stopPeers } from "../../test/fixtures/inject-peer";
-import { getAgentDir, setAgentDir } from "@oh-my-pi/pi-utils";
+import { getAgentDir, getProjectDir, setAgentDir } from "@oh-my-pi/pi-utils";
 import { MAIN_AGENT_ID } from "../registry/agent-registry";
 import { tryAcquireSessionLease } from "../session/lease-client";
+import { computeDefaultSessionDirAsync } from "../session/session-paths";
+import { FileSessionStorage } from "../session/session-storage";
 import { injectAttribution, injectIntoRunningSession } from "./inject";
 
 setDefaultTimeout(120_000);
@@ -235,7 +237,10 @@ describe("injectIntoRunningSession", () => {
 	it("reports a prefix of two unrelated running sessions that have no stored turn as ambiguous", async () => {
 		const prefix = `twin-${crypto.randomUUID()}`;
 		for (const id of [`${prefix}-a`, `${prefix}-b`]) {
-			await startPeer({ sessionId: id, sessionFile: path.join(tempRoot, id, `2026-01-01T00-00-00-000Z_${id}.jsonl`) });
+			await startPeer({
+				sessionId: id,
+				sessionFile: path.join(tempRoot, id, `2026-01-01T00-00-00-000Z_${id}.jsonl`),
+			});
 		}
 
 		const code = await injectIntoRunningSession({ selector: prefix, body: async () => "unused" });
@@ -245,6 +250,42 @@ describe("injectIntoRunningSession", () => {
 		expect(stderr).toContain("matches several running sessions");
 	});
 
+	it("opens the caller's stored session over a running one elsewhere that shares the prefix", async () => {
+		const agentDir = path.join(tempRoot, "agent");
+		const previousAgentDir = getAgentDir();
+		setAgentDir(agentDir);
+		try {
+			const prefix = `local-${crypto.randomUUID()}`;
+			const local = await computeDefaultSessionDirAsync(getProjectDir(), new FileSessionStorage());
+			await fs.mkdir(local, { recursive: true });
+			await writeSessionFile(local, `${prefix}-stored`);
+			const liveId = `${prefix}-live`;
+			const sessionFile = path.join(agentDir, "sessions", "-live", `2026-01-01T00-00-00-000Z_${liveId}.jsonl`);
+			await startPeer({ sessionId: liveId, sessionFile });
+
+			const code = await injectIntoRunningSession({ selector: prefix, body: async () => "unused" });
+
+			expect(code).toBeUndefined();
+			expect(stdout).toBe("");
+		} finally {
+			setAgentDir(previousAgentDir);
+		}
+	});
+
+	it("reaches a running session and its running copy in another directory by their shared prefix", async () => {
+		const prefix = `split-${crypto.randomUUID()}`;
+		const [rootId, copyId] = [`${prefix}-a`, `${prefix}-b`];
+		const fileIn = (dir: string, id: string) => path.join(tempRoot, dir, `2026-01-01T00-00-00-000Z_${id}.jsonl`);
+		// The copy joins first, so the answer cannot depend on roster order.
+		await startPeer({ sessionId: copyId, continuationOf: rootId, sessionFile: fileIn("b", copyId) });
+		await startPeer({ sessionId: rootId, sessionFile: fileIn("a", rootId) });
+
+		const code = await injectIntoRunningSession({ selector: prefix, body: async () => "both" });
+
+		expect(code).toBe(0);
+		expect(stdout).toContain(rootId);
+		expect(stdout).toContain(copyId);
+	});
 	it("keeps the filename session id for an unstored path and reaches a continuation copy", async () => {
 		const rootId = `path-root-${crypto.randomUUID()}`;
 		const copyId = `path-copy-${crypto.randomUUID()}`;

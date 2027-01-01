@@ -2,8 +2,12 @@
  * One-shot agent-mesh inject: state the fact for one resume selector and hand
  * delivery to the mesh exchange.
  */
+import { getProjectDir } from "@oh-my-pi/pi-utils";
 import { probeSessionLeases } from "../session/lease-client";
 import { sessionFamily } from "../session/session-family";
+import { resolveResumableSession } from "../session/session-listing";
+import { computeDefaultSessionDirAsync } from "../session/session-paths";
+import { FileSessionStorage } from "../session/session-storage";
 import type { MeshPeer } from "./mesh-protocol";
 import { openAgentMesh } from "./mesh-exchange";
 
@@ -82,6 +86,8 @@ export function planSessionInject(
 
 /**
  * The family of a selector, read from a running instance's own directory when its session id matches.
+ * A prefix still opens a stored session of the caller's project first, as `--resume` does; one stored in
+ * another project loses to the running session.
  * A session with no turn yet is stored nowhere, so searching the whole store for it outlasts any caller.
  */
 async function familyFor(
@@ -92,9 +98,18 @@ async function familyFor(
 	const matches = peers.filter(peer => peer.pid !== process.pid && peer.sessionId?.startsWith(selector));
 	const live = matches.find(peer => peer.sessionId === selector) ?? matches[0];
 	if (sessionDir || !live?.sessionFile) return sessionFamily(selector, sessionDir);
+	if (live.sessionId !== selector) {
+		const cwd = getProjectDir();
+		const local = await computeDefaultSessionDirAsync(cwd, new FileSessionStorage());
+		if (await resolveResumableSession(selector, cwd, local)) return sessionFamily(selector, undefined);
+	}
 	const family = await sessionFamily(live.sessionFile, undefined);
+	// A running copy names its original, which may be stored in another directory.
+	if (live.continuationOf) family.add(live.continuationOf);
 	// A prefix naming unrelated running sessions has no family: the plan reports it as ambiguous.
-	const one = live.sessionId === selector || matches.every(peer => family.has(peer.sessionId ?? ""));
+	const one =
+		live.sessionId === selector ||
+		matches.every(peer => family.has(peer.sessionId ?? "") || family.has(peer.continuationOf ?? ""));
 	return one ? family : new Set();
 }
 
