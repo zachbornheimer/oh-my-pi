@@ -192,8 +192,11 @@ describe("repair of a text the route rejects", () => {
 		expect(await archiveRepairChunks(client, "/s", embed)).toBe(0);
 		expect(asked.filter(body => body.startsWith("bad"))).toHaveLength(ARCHIVE_REPAIR_BATCH);
 		// Another process reads the same verdict: it is in the store, not in this one's memory.
-		const failed = await db.query("select id from public.omp_archive_embed_failures");
+		const failed = await db.query("select name from public.omp_archive_claims where name like 'embed-rejected:%'");
 		expect(failed.rows).toHaveLength(ARCHIVE_REPAIR_BATCH);
+		// Nothing is added to the shared schema beyond the claims table the store already has.
+		const tables = await db.query("select tablename from pg_tables where schemaname = 'public' order by 1");
+		expect(tables.rows).toEqual([{ tablename: "memory_chunks" }, { tablename: "omp_archive_claims" }]);
 		await db.close();
 	});
 

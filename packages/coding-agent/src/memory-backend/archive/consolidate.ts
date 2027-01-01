@@ -22,7 +22,7 @@ import { logger } from "@oh-my-pi/pi-utils";
 import type { ArchiveClient } from "./client";
 import { hasArchiveHaikuRoute, openArchiveHaikuCombiner, type ArchiveFactCombiner } from "./openrouter";
 import type { ArchiveEmbed, ArchiveEmbedHost } from "./embedder";
-import { archiveEnsureFailureTable, archiveRecordEmbedFailure } from "./retain";
+import { archiveEnsureClaimsTable, archiveRecordEmbedFailure } from "./retain";
 import { ARCHIVE_MAINTENANCE_LIMIT_MS } from "./client";
 
 /** Minimum cosine similarity (`1 - cosine_distance`) for two facts to link into the same cluster. */
@@ -44,7 +44,7 @@ const ALL_EMBEDDED_FACTS_SQL = `select id, embedding::text as embedding
 const UNEMBEDDED_FACTS_SQL = `select id, body
     from public.memory_chunks
    where kind = 'fact' and embedding is null
-     and not exists (select 1 from public.omp_archive_embed_failures as failed where failed.id = memory_chunks.id)
+     and not exists (select 1 from public.omp_archive_claims as failed where failed.name = 'embed-rejected:' || memory_chunks.id)
    order by occurred_at asc, id asc`;
 
 const UPDATE_FACT_EMBEDDING_SQL = `update public.memory_chunks
@@ -65,11 +65,6 @@ const UPDATE_CANONICAL_FACT_SQL = `update public.memory_chunks
 
 const DELETE_SUPERSEDED_FACTS_SQL = `delete from public.memory_chunks
    where kind = 'fact' and id = any($1::text[])`;
-
-const CREATE_CLAIMS_SQL = `create table if not exists public.omp_archive_claims (
-     name text primary key,
-     claimed_at timestamptz not null
-   )`;
 
 // One row per job. The conflicting update takes the row lock and re-reads `claimed_at`, so of any
 // number of concurrent starters exactly one gets the row back. The database clock times every host.
@@ -311,7 +306,7 @@ export async function archiveConsolidateFacts(options: ArchiveConsolidateOptions
 	const { combine, embed } = options;
 
 	if (!dryRun) {
-		await archiveEnsureFailureTable(options.client);
+		await archiveEnsureClaimsTable(options.client);
 		const unembedded = await options.client.query<{ id: string; body: string }>(UNEMBEDDED_FACTS_SQL);
 		for (const row of unembedded) {
 			if (options.signal?.aborted) break;
@@ -467,7 +462,7 @@ export async function maybeScheduleDailyConsolidation(
 			logger.warn("archive: daily consolidation skipped, no Haiku route has a model and a credential");
 			return false;
 		}
-		await client.query(CREATE_CLAIMS_SQL);
+		await archiveEnsureClaimsTable(client);
 		const claimed = await client.query(CLAIM_CONSOLIDATION_SQL, [
 			options.intervalMs ?? ARCHIVE_CONSOLIDATE_INTERVAL_MS,
 		]);

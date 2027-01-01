@@ -69,23 +69,23 @@ const INSERT_FACT_SQL = `insert into public.memory_chunks
 export const ARCHIVE_REPAIR_BATCH = 16;
 
 /**
- * Texts the provider refused as input, beside the shared table so it needs no new column. A null `embedding` is
- * pending until its id is here, then permanently failed; deleting the row here queues it again.
+ * The archive's small shared records: one row per job claim, and one `embed-rejected:<id>` row per text the provider
+ * refused as input. A null `embedding` is pending until such a row exists, then permanently failed; deleting the row
+ * queues it again. No column or table is added to the shared store for it.
  */
-const CREATE_EMBED_FAILURES_SQL = `create table if not exists public.omp_archive_embed_failures (
-     id text primary key,
-     reason text not null,
-     failed_at timestamptz not null
+const CREATE_CLAIMS_SQL = `create table if not exists public.omp_archive_claims (
+     name text primary key,
+     claimed_at timestamptz not null
    )`;
 
-const RECORD_EMBED_FAILURE_SQL = `insert into public.omp_archive_embed_failures (id, reason, failed_at)
-   values ($1, $2, now())
-   on conflict (id) do nothing`;
+const RECORD_EMBED_FAILURE_SQL = `insert into public.omp_archive_claims (name, claimed_at)
+   values ('embed-rejected:' || $1::text, now())
+   on conflict (name) do nothing`;
 
 /** The repair queue of one transcript, so it reads through the path index only. */
 const UNEMBEDDED_CHUNKS_SQL = `select id, body from public.memory_chunks as chunk
    where session_path = $1 and kind = 'chunk' and embedding is null
-     and not exists (select 1 from public.omp_archive_embed_failures as failed where failed.id = chunk.id)
+     and not exists (select 1 from public.omp_archive_claims as failed where failed.name = 'embed-rejected:' || chunk.id)
    order by chunk_index desc
    limit $2::int`;
 
@@ -277,12 +277,12 @@ export async function archiveWriteChunks(
 /** A 400 or 422 counts only when it names the input: a route that serves no such model answers 400 too. */
 const REJECTED_INPUT = /input|token|too (long|large)|context length/i;
 
-const failureTables = new WeakSet<ArchiveClient>();
+const claimsTables = new WeakSet<ArchiveClient>();
 
-export async function archiveEnsureFailureTable(client: ArchiveClient): Promise<void> {
-	if (failureTables.has(client)) return;
-	await client.query(CREATE_EMBED_FAILURES_SQL);
-	failureTables.add(client);
+export async function archiveEnsureClaimsTable(client: ArchiveClient): Promise<void> {
+	if (claimsTables.has(client)) return;
+	await client.query(CREATE_CLAIMS_SQL);
+	claimsTables.add(client);
 }
 
 /**
@@ -303,8 +303,8 @@ export async function archiveRecordEmbedFailure(
 	} catch {
 		return;
 	}
-	await client.query(RECORD_EMBED_FAILURE_SQL, [id, message.slice(0, 500)]);
-	logger.warn("archive: embedder rejected a text, marked it permanently failed", { id, status });
+	await client.query(RECORD_EMBED_FAILURE_SQL, [id]);
+	logger.warn("archive: embedder rejected a text, marked it permanently failed", { id, status, reason: message });
 }
 
 /**
@@ -316,7 +316,7 @@ export async function archiveRepairChunks(
 	sessionPath: string,
 	embed: NonNullable<ArchiveWriteOptions["embed"]>,
 ): Promise<number> {
-	await archiveEnsureFailureTable(client);
+	await archiveEnsureClaimsTable(client);
 	const pending = await client.query<{ id: string; body: string }>(UNEMBEDDED_CHUNKS_SQL, [
 		sessionPath,
 		ARCHIVE_REPAIR_BATCH,
