@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Fixed `--resume <id>` and the all-projects session picker missing sessions that a shared SQL store holds under another machine's home directory (`/Users/<name>` beside `/home/<name>`).
 - Fixed session-archive searches hanging indefinitely when a database query never answered.
 ### Changed
 
