@@ -522,9 +522,16 @@ describe("proc:// background jobs", () => {
 		const write = new WriteTool(toolSession(undefined, undefined, { launch: false }));
 		const strict = adaptSchemaForStrict(toolWireSchema(write), true);
 		expect(strict.strict).toBe(true);
-		expect(isJsonSchemaValueValid(strict.schema, { path: "proc://bg_1/kill", content: "", exact: null })).toBe(true);
+		// Strict mode requires every property, so a call fills the optional ones with null. Which ones exist depends
+		// on the modes `write` carries, so they come from the schema.
+		const optional = Object.fromEntries(
+			Object.keys(strict.schema.properties as Record<string, unknown>)
+				.filter(name => name !== "path" && name !== "content")
+				.map(name => [name, null]),
+		);
+		expect(isJsonSchemaValueValid(strict.schema, { path: "proc://bg_1/kill", content: "", ...optional })).toBe(true);
 		// An optional `content` became `anyOf: [string, null]` here, and models filled the null.
-		expect(isJsonSchemaValueValid(strict.schema, { path: "keep.txt", content: null, exact: null })).toBe(false);
+		expect(isJsonSchemaValueValid(strict.schema, { path: "keep.txt", content: null, ...optional })).toBe(false);
 	});
 
 	it("shows a running task's progress in the proc:// listing and its own read, but not a bash job's", async () => {
