@@ -2,6 +2,7 @@ import * as path from "node:path";
 import type { SessionIndexFilter, SessionStorageBackend, SessionStorageIndexEntry } from "./indexed-session-storage";
 import type { SessionUserLine } from "./session-storage";
 import type { SessionTitleUpdate } from "./session-title-slot";
+import {SessionCatalogBudget, SessionCatalogPager} from "./session-storage";
 
 /**
  * Bidirectional prefix alias between this machine's caller-space session
@@ -106,6 +107,20 @@ export class SessionPathAliasBackend implements SessionStorageBackend {
 				: filter,
 		);
 		return Array.from(rows, row => ({ ...row, path: this.#alias.localPath(row.path) }));
+	}
+
+	catalogPager(
+		root: string,
+		pageSize: number,
+		budget?: SessionCatalogBudget,
+	): SessionCatalogPager<SessionStorageIndexEntry> | undefined {
+		const key = this.#alias.storageKey(root.slice(0, -1)) + root.slice(-1);
+		const pages = this.#backend.catalogPager?.(key, pageSize, budget);
+		if (!pages) return undefined;
+		return async () => {
+			const { items, done } = await pages();
+			return { items: items.map(row => ({ ...row, path: this.#alias.localPath(row.path) })), done };
+		};
 	}
 
 	async contentMatches(callerPath: string, expected: string, skipBytes: number): Promise<boolean | null> {

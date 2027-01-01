@@ -5,7 +5,7 @@ import {
 	type SessionStorageIndexEntry,
 } from "./indexed-session-storage";
 import { SessionPathAliasBackend, type SessionPathPrefixAlias } from "./session-path-alias";
-import { type SessionUserLine, SessionWriteConflictError } from "./session-storage";
+import { type SessionUserLine, SessionWriteConflictError, SessionCatalogBudget, SessionCatalogPager } from "./session-storage";
 import { enoent, SessionCatalogError } from "./session-storage-errors";
 import { TempSessionPathBackend } from "./session-temp-paths";
 import type { SessionTitleUpdate } from "./session-title-slot";
@@ -685,6 +685,16 @@ function rowNumber(value: number | bigint | string): number {
 function rowTitleSource(value: string | null | undefined): SessionTitleUpdate["source"] | undefined {
 	return value === "auto" || value === "user" ? value : undefined;
 }
+function indexEntry(row: IndexRow): SessionStorageIndexEntry {
+	return {
+		path: row.path,
+		size: rowNumber(row.byte_len),
+		mtimeMs: rowNumber(row.mtime_ms),
+		title: row.title ?? undefined,
+		titleSource: rowTitleSource(row.title_source),
+		titleUpdatedAt: row.title_updated_at ?? undefined,
+	};
+}
 function isDuplicateColumnError(error: unknown): boolean {
 	const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
 	return message.includes("duplicate column") || message.includes("already exists");
@@ -828,6 +838,69 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 		}
 	}
 
+	/** Keyset pages on `(mtime_ms, path)` over the `bucket/file.jsonl` rows under `root`. */
+	catalogPager(
+		root: string,
+		pageSize: number,
+		override?: SessionCatalogBudget,
+	): SessionCatalogPager<SessionStorageIndexEntry> | undefined {
+		// An override sizes an intentional export; it never turns paging on for an unbounded store.
+		if (!this.#catalogBudget) return undefined;
+		const budget = override ?? this.#catalogBudget;
+		const postgres = this.#adapter === "postgres";
+		const rootMark = postgres ? "$1::text" : "?";
+		const rest = joinSql(
+			"substr(path, ",
+			this.#adapter === "sqlite" ? "length(" : "char_length(",
+			rootMark,
+			") + 1)",
+		);
+		const query = joinSql(
+			this.#q.loadIndex,
+			" WHERE substr(path, 1, ",
+			this.#adapter === "sqlite" ? "length(" : "char_length(",
+			rootMark,
+			")) = ",
+			rootMark,
+			" AND ",
+			rest,
+			" LIKE '%/%.jsonl' AND ",
+			rest,
+			" NOT LIKE '%/%/%' AND (mtime_ms < ",
+			postgres ? "$2" : "?",
+			" OR (mtime_ms = ",
+			postgres ? "$2" : "?",
+			" AND path < ",
+			postgres ? "$3" : "?",
+			")) ORDER BY mtime_ms DESC, path DESC LIMIT ",
+		);
+		let after = { mtimeMs: Number.MAX_SAFE_INTEGER, path: "" };
+		let rows = 0;
+		let bytes = 0;
+		const spent = () =>
+			new SessionCatalogError(
+				"SESSION_CATALOG_BUDGET",
+				`session catalog pages exceed ${budget.maxRows} rows or ${budget.maxBytes} bytes`,
+			);
+		return async () => {
+			const limit = Math.min(pageSize, budget.maxRows - rows);
+			if (limit <= 0) throw spent();
+			const values = postgres
+				? [root, after.mtimeMs, after.path]
+				: [root, root, root, root, after.mtimeMs, after.mtimeMs, after.path];
+			// One row past the page tells whether another page exists.
+			const found = (await this.#client.unsafe(joinSql(query, String(limit + 1)), values)) as IndexRow[];
+			const items = found.slice(0, limit).map(indexEntry);
+			const size = Buffer.byteLength(JSON.stringify(items));
+			if (bytes + size > budget.maxBytes) throw spent();
+			bytes += size;
+			rows += items.length;
+			const last = items.at(-1);
+			if (last) after = { mtimeMs: last.mtimeMs, path: last.path };
+			return { items, done: found.length <= limit };
+		};
+	}
+
 	async loadIndex(filter?: SessionIndexFilter): Promise<SessionStorageIndexEntry[]> {
 		const budget = this.#catalogBudget;
 		if (budget && !filter) {
@@ -843,14 +916,7 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 		}
 		if (budget) query = joinSql(query, " LIMIT ", String(budget.maxRows + 1));
 		const rows = (await this.#client.unsafe(query, values)) as IndexRow[];
-		const entries = rows.map(row => ({
-			path: row.path,
-			size: rowNumber(row.byte_len),
-			mtimeMs: rowNumber(row.mtime_ms),
-			title: row.title ?? undefined,
-			titleSource: rowTitleSource(row.title_source),
-			titleUpdatedAt: row.title_updated_at ?? undefined,
-		}));
+		const entries = rows.map(indexEntry);
 		if (budget && (entries.length > budget.maxRows || Buffer.byteLength(JSON.stringify(entries)) > budget.maxBytes)) {
 			throw new SessionCatalogError(
 				"SESSION_CATALOG_BUDGET",

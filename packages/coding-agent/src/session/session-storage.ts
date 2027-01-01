@@ -159,6 +159,15 @@ export interface SessionUserLine {
 
 export type SessionIndexScope = "all" | { dir: string } | { nameContains: string };
 
+/** Caps on what one catalog enumeration may read: rows, and their serialized bytes, summed over its pages. */
+export interface SessionCatalogBudget {
+	maxRows: number;
+	maxBytes: number;
+}
+
+/** Reads the next page, newest first; `done` with the last one. Rejects once the budget is spent. */
+export type SessionCatalogPager<T> = () => Promise<{ items: T[]; done: boolean }>;
+
 export interface SessionStorage {
 	/**
 	 * `true` when synchronous writes ({@link writeTextSync} and a writer's
@@ -243,6 +252,11 @@ export interface SessionStorage {
 	 * on demand reports nothing outside what was loaded, so await this before listing or probing a scope.
 	 */
 	ensureIndexed?(scope: SessionIndexScope): Promise<void>;
+	/**
+	 * Pages over the session files in the project directories of `root`, or `undefined` when the store reads
+	 * its catalog without a budget. `budget` replaces the store's own for an intentional export.
+	 */
+	catalogPager?(root: string, pageSize: number, budget?: SessionCatalogBudget): SessionCatalogPager<string> | undefined;
 	/**
 	 * Stored lines of `paths` that may be user prompts matching `likePattern` (`LIKE`, escape `!`), found in the
 	 * store without transferring the sessions. `undefined` when this storage cannot search; read the files then.

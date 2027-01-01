@@ -101,6 +101,9 @@ const SESSION_LIST_PARALLEL_THRESHOLD = 64;
 const SESSION_LIST_MAX_WORKERS = 16;
 /** Header aliases are examined one bounded batch at a time, stopping when a batch matches. */
 const RESUME_HEADER_BATCH_SIZE = 256;
+const SESSION_PICKER_PAGE_SIZE = 200;
+/** The transcript-index sync lists every session on purpose, so it gets its own, larger cap. */
+const SESSION_MAINTENANCE_BUDGET = { maxRows: 500_000, maxBytes: 256 * 1024 * 1024 };
 
 /**
  * Memoizes {@link scanSessionFile} results keyed by stat identity so listing
@@ -994,6 +997,21 @@ export async function listAllSessionsForPicker(
 	pinnedIds: ReadonlySet<string>,
 	sessionsRoot: string = getSessionsDir(),
 ): Promise<PickerListing> {
+	const pages = storage.catalogPager?.(sessionsRoot, SESSION_PICKER_PAGE_SIZE);
+	if (pages) {
+		const page = async (): Promise<PickerListing> => {
+			let sessions: SessionInfo[];
+			let done: boolean;
+			do {
+				// A page of only hidden rows must not read as the end of the catalog.
+				const next = await pages();
+				done = next.done;
+				sessions = await (await pickerListing(next.items, storage, pinnedIds, true)).complete;
+			} while (!sessions.length && !done);
+			return { ...settledListing(sessions), nextPage: done ? undefined : page };
+		};
+		return page();
+	}
 	let files: string[];
 	try {
 		// A store has no directory tree to walk: it lists the rows it holds under the root itself.
@@ -1995,6 +2013,16 @@ export async function listSessionFiles(
 	const storage = explicitStorage ?? (await resolveSessionStorage());
 	try {
 		if (!(storage instanceof FileSessionStorage)) {
+			const pages = storage.catalogPager?.(sessionsRoot, SESSION_PICKER_PAGE_SIZE, SESSION_MAINTENANCE_BUDGET);
+			if (pages) {
+				const files: string[] = [];
+				for (let done = false; !done; ) {
+					const next = await pages();
+					for (const file of next.items) files.push(file);
+					done = next.done;
+				}
+				return await statNewestFirst(files, storage);
+			}
 			await storage.ensureIndexed?.("all");
 			return await statNewestFirst(storage.listFilesSync(sessionsRoot, "*/*.jsonl"), storage);
 		}

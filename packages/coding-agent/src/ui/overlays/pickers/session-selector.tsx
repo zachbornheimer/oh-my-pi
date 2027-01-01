@@ -372,6 +372,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	};
 	const move = (delta: number): void => {
 		const list = visible();
+		if (delta > 0 && scope() === "all" && selectedIndex() + delta >= list.length - 1) void loadNextPage();
 		if (list.length === 0) return;
 		selectAt(Math.max(0, Math.min(list.length - 1, selectedIndex() + delta)));
 	};
@@ -487,6 +488,22 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		});
 	};
 	let toggling = false;
+	/** The next older page of a paged all-projects listing; the search covers the pages read so far. */
+	let nextPage: SessionListing["nextPage"];
+	let paging = false;
+	const loadNextPage = async (): Promise<void> => {
+		if (paging || !nextPage) return;
+		paging = true;
+		try {
+			const page = await nextPage();
+			nextPage = page.nextPage;
+			if (alive) global.set([...(global() ?? []), ...page.sessions]);
+		} catch (err) {
+			nextPage = undefined;
+			if (alive) showError(err);
+		}
+		paging = false;
+	};
 	const toggleScope = async (): Promise<void> => {
 		if (toggling || confirmDelete() || rename()) return;
 		if (scope() === "all") {
@@ -499,6 +516,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			message.set({ kind: "loading", text: "Loading all projects…" });
 			try {
 				const listing = await props.loadAllSessions();
+				nextPage = listing.nextPage;
 				global.set(listing.sessions);
 				adoptComplete(listing.complete, sessions => global.set(sessions));
 				message.set(undefined);
@@ -774,6 +792,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		}
 		parts.push(`${formatKeyHint("enter")} select`);
 		parts.push(`${formatKeyHint("tab")} ${scope() === "all" ? "current folder" : "all projects"}`);
+		if (scope() === "all" && nextPage) parts.push("scroll down for older sessions");
 		parts.push(`${formatKeyHint(appInterruptKeys(keybindings)[0] ?? "escape")} cancel`);
 		return `[${parts.join(" · ")}]`;
 	};

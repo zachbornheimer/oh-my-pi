@@ -11,6 +11,8 @@ import {
 	type SessionStorageWriter,
 	type SessionStorageWriteOptions,
 	type WriteTextAtomicOptions,
+	SessionCatalogBudget,
+	SessionCatalogPager,
 } from "./session-storage";
 import { enoent } from "./session-storage-errors";
 import {
@@ -41,6 +43,12 @@ export interface SessionStorageBackend {
 	 * transferring the content; `null` when the file is absent. Without it callers compare a {@link readFull}.
 	 */
 	contentMatches?(path: string, expected: string, skipBytes: number): Promise<boolean | null>;
+	/** See {@link SessionStorage.catalogPager}; `root` ends with a separator. */
+	catalogPager?(
+		root: string,
+		pageSize: number,
+		budget?: SessionCatalogBudget,
+	): SessionCatalogPager<SessionStorageIndexEntry> | undefined;
 	/** Whether `path` lies outside what an unfiltered {@link loadIndex} returns, so only its own scope loads it. */
 	outsideCatalog?(path: string): boolean;
 	readFull(path: string): Promise<string | null>;
@@ -267,6 +275,18 @@ export class IndexedSessionStorage implements SessionStorage {
 			this.#loading.set(key, loading);
 		}
 		return loading;
+	}
+
+	catalogPager(root: string, pageSize: number, budget?: SessionCatalogBudget): SessionCatalogPager<string> | undefined {
+		const pages = this.#backend.catalogPager?.(path.resolve(root) + path.sep, pageSize, budget);
+		if (!pages) return undefined;
+		return async () => {
+			const { items, done } = await pages();
+			for (const row of items) {
+				if (!this.#index.has(row.path) && !this.#pendingFrames.has(row.path)) this.#setIndexRow(row);
+			}
+			return { items: items.map(row => row.path).filter(file => this.#index.has(file)), done };
+		};
 	}
 
 	/** For a `file` not yet indexed, {@link #load} of the directory holding it. */

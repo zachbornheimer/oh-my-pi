@@ -30,6 +30,8 @@ export interface SessionSelectorEntry {
 export interface SessionListing<T extends SessionSelectorEntry = SessionSelectorEntry> {
 	sessions: T[];
 	complete?: Promise<T[]>;
+	/** Reads the following older rows of a listing a bounded store pages; absent once every row is listed. */
+	nextPage?(): Promise<SessionListing<T>>;
 }
 
 /** Maps session IDs, best first, to excerpts from their newest matching recorded prompts. */

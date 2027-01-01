@@ -2,7 +2,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { getSessionsDir, isEnoent } from "@oh-my-pi/pi-utils";
 import type { SessionIndexFilter, SessionStorageBackend, SessionStorageIndexEntry } from "./indexed-session-storage";
-import { type SessionUserLine, SessionWriteConflictError } from "./session-storage";
+import { type SessionUserLine, SessionWriteConflictError, SessionCatalogBudget, SessionCatalogPager } from "./session-storage";
 import { enoent } from "./session-storage-errors";
 import { overlayTitleSlotContent, parseTitleSlotFromContent, type SessionTitleUpdate } from "./session-title-slot";
 
@@ -82,6 +82,21 @@ export class TempSessionPathBackend implements SessionStorageBackend {
 
 	outsideCatalog(file: string): boolean {
 		return isTempPath(file);
+	}
+
+	catalogPager(
+		root: string,
+		pageSize: number,
+		budget?: SessionCatalogBudget,
+	): SessionCatalogPager<SessionStorageIndexEntry> | undefined {
+		// A temp sessions root lives on local disk, outside the paged store.
+		if (isTempPath(root)) return undefined;
+		const pages = this.#remote.catalogPager?.(root, pageSize, budget);
+		if (!pages) return undefined;
+		return async () => {
+			const { items, done } = await pages();
+			return { items: items.filter(row => !isTempPath(row.path)), done };
+		};
 	}
 
 	async loadIndex(filter?: SessionIndexFilter): Promise<Iterable<SessionStorageIndexEntry>> {

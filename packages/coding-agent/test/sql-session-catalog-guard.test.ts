@@ -3,6 +3,7 @@ import * as path from "node:path";
 import {
 	listAllSessions,
 	listAllSessionsForPicker,
+	listSessionFiles,
 	resolveResumableSession,
 } from "@oh-my-pi/pi-coding-agent/session/session-listing";
 import {
@@ -112,7 +113,6 @@ describe("SQL session catalog guard", () => {
 		const storage = await open(7);
 		const rejected = { code: "SESSION_CATALOG_UNBOUNDED" };
 		await expect(listAllSessions(storage)).rejects.toMatchObject(rejected);
-		await expect(listAllSessionsForPicker(storage, new Set())).rejects.toMatchObject(rejected);
 		await expect(
 			resolveResumableSession("no-such-session", "/w", projectDir(7), storage, { allowGlobalFallback: true }),
 		).rejects.toMatchObject(rejected);
@@ -173,6 +173,51 @@ describe("SQL session catalog guard", () => {
 		expect(await reader.readText(file)).toBe(stored);
 		await reader.unlink(file);
 	});
+
+	it("pages all projects newest first under one cumulative budget", async () => {
+		const storage = await open(7);
+		queries.length = 0;
+		const first = await listAllSessionsForPicker(storage, new Set());
+		const second = await first.nextPage!();
+		const ids = [...first.sessions, ...second.sessions].map(session => session.id);
+		expect(ids).toEqual(Array.from({ length: 400 }, (_, i) => sessionId(ROWS - 1 - i)));
+		const reads = catalogReads();
+		expect(reads.map(q => q.rows)).toEqual([201, 201]);
+		console.log("picker page", JSON.stringify({ rows: reads[0]!.rows, bytes: reads[0]!.bytes, ms: Math.round(reads[0]!.ms) }));
+
+		// The budget spans the pages: 2,000 rows are ten pages, and the eleventh is refused before dispatch.
+		let page = second;
+		for (let n = 2; n < 10; n++) page = await page.nextPage!();
+		queries.length = 0;
+		await expect(page.nextPage!()).rejects.toMatchObject({ code: "SESSION_CATALOG_BUDGET" });
+		expect(catalogReads()).toHaveLength(0);
+	}, 60_000);
+
+	it("pages past equal timestamps without losing or repeating a row", async () => {
+		const storage = await open(7);
+		const root2 = path.join(root, "..", "guard-ties");
+		const files = Array.from({ length: 5 }, (_, i) => path.join(root2, "p", `${i}_t.jsonl`));
+		for (const file of files) await storage.writeText(file, "{}\n");
+		await db.unsafe("UPDATE omp_session_files SET mtime_ms = 5 WHERE instr(path, 'guard-ties') > 0");
+		const pages = (await open(7)).catalogPager(root2, 2)!;
+		const seen: string[] = [];
+		for (let done = false; !done; ) {
+			const next = await pages();
+			seen.push(...next.items);
+			done = next.done;
+		}
+		expect(seen).toEqual([...files].reverse());
+	});
+
+	it("lists the whole catalog only on the maintenance path, and only in pages", async () => {
+		const storage = await open(7);
+		queries.length = 0;
+		const files = await listSessionFiles(root, storage);
+		expect(files.length).toBeGreaterThanOrEqual(ROWS);
+		expect(Math.max(...catalogReads().map(q => q.rows))).toBe(201);
+		// An export budget never turns paging on for a store without the guard.
+		expect((await open(7, false)).catalogPager(root, 200, { maxRows: 1, maxBytes: 1 })).toBeUndefined();
+	}, 120_000);
 
 	it("enables the guard on the ordinary store only when OMP_SESSION_CATALOG_GUARD=1", async () => {
 		const saved = { url: process.env.SESSIONS_DB_URL, guard: process.env.OMP_SESSION_CATALOG_GUARD };
