@@ -1051,6 +1051,13 @@ export interface ExtensionContext {
 	abort(): void;
 	/** Whether there are queued messages waiting */
 	hasPendingMessages(): boolean;
+	/**
+	 * The detachable tool call the session is waiting on, when shutting down now would cancel and lose
+	 * nothing. `toolCallId` is an opaque token for {@link parkTool} and for the job's directory name.
+	 */
+	getParkableTool?(): { toolCallId: string; idleSec: number } | undefined;
+	/** Hand that call's job to the next process; on true the caller must shut the session down. */
+	parkTool?(toolCallId: string): boolean;
 	/** Gracefully shutdown and exit. */
 	shutdown(): void;
 	/**
@@ -2897,6 +2904,8 @@ export interface ExtensionContextActions {
 	isIdle: () => boolean;
 	abort: () => void;
 	hasPendingMessages: () => boolean;
+	getParkableTool?: ExtensionContext["getParkableTool"];
+	parkTool?: ExtensionContext["parkTool"];
 	shutdown: () => void;
 	resolvePlanReview?: (
 		reviewId: string,

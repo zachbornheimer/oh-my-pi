@@ -897,6 +897,8 @@ export interface InteractiveModeContext {
 	setWorkingMessage(message?: string | (() => string)): void;
 	applyPendingWorkingMessage(): void;
 	/** Show the turn's working row (default label, interrupt key, accent, tok/s trailer) unless one holds the row. */
+	/** Goes on waiting for a detached tool call the opened session left running. */
+	resumeParkedTool?(): void;
 	ensureWorkingRow(): void;
 	/**
 	 * Put a working row in the status slot, replacing whatever holds it. Fields `spec` leaves unset

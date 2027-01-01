@@ -2479,6 +2479,7 @@ export class SelectorController {
 
 		// Clear and re-render the chat
 		await this.ctx.renderInitialMessages({ clearTerminalHistory: true });
+		this.ctx.resumeParkedTool?.();
 		await this.ctx.reloadTodos();
 		if (target.movedFrom)
 			this.ctx.showStatus(

@@ -58,7 +58,9 @@ import { shellChangeSnapshots } from "../commit/selective/journal";
 import { earlierCalls, everyCall, OBSERVED_BY } from "./earlier-calls";
 import { BashRunAccess } from "./bash-access";
 import { type BoardEntry, registerOnBoard } from "../daemon/client";
-import { type BashResult, executeBash, sessionShellEnv } from "../exec/bash-executor";
+import { applyDirenvPreflight, type BashResult, executeBash, sessionShellEnv } from "../exec/bash-executor";
+import { buildNonInteractiveEnv } from "../exec/non-interactive-env";
+import { awaitParkedBash, canParkBash, parkJobOwner, settleParkedBash, spawnParkedBash } from "./parked-bash";
 import { LiveFrames } from "../exec/live-frames";
 import { BASH_SESSION_ENV, bashSessionTag } from "../exec/session-processes";
 import { shellMounts, shellProcessCommand } from "../exec/shell-process";
@@ -120,6 +122,8 @@ import {
 	type BashPatternApproval,
 	cfgBashAllowedEnvVars,
 	cfgBashAllowCompoundCommands,
+	cfgBashDirenv,
+	cfgBashDirenvLoadTimeoutMs,
 	cfgBashGitGuard,
 	cfgBashPatterns,
 } from "../exec/settings";
@@ -537,11 +541,28 @@ const bashSchemaBaseNoPty = bashSchemaBase.omit("pty");
 
 type BashToolSchema = typeof bashSchemaBase | typeof bashSchemaWithService | typeof bashSchemaBaseNoPty;
 
+const parkableSchemas = new WeakMap<BashToolSchema, BashToolSchema>();
+
+/** `variant` with `park`, offered only to sessions that can hibernate mid-call. */
+function withPark(variant: BashToolSchema): BashToolSchema {
+	let schema = parkableSchemas.get(variant);
+	if (!schema) {
+		// merge on a union loses the inference; the extra field is optional.
+		schema = variant.merge({
+			"park?": type("boolean").describe("run as a detachable job that survives session hibernation"),
+		}) as unknown as BashToolSchema;
+		parkableSchemas.set(variant, schema);
+	}
+	return schema;
+}
+
 export interface BashToolInput {
 	command: string;
 	timeout?: number;
 	name?: string;
 	ready?: ServiceReady;
+	/** Run as a detachable job that survives session hibernation. */
+	park?: boolean;
 	/** Report matching output lines after promotion, or while a named service runs. */
 	notify?: string;
 	pty?: boolean;
@@ -1107,13 +1128,15 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			canManageServices: canManageServices(this.session),
 			hasMcpMount: this.#mcpEnabled,
 			hasPty: this.#ptyAvailable || this.#launchEnabled,
+			canPark: canParkBash(this.session),
 			// The embedded shell's session env is the shell config env (see bash-executor).
 			builtins: shellBuiltins(shellConfig.env),
 		});
 	}
 	/** Schema variant for the live `launch.enabled` setting, PTY availability, and `tools.maxTimeout`. */
 	get parameters(): BashToolSchema {
-		const variant = this.#schemaVariant();
+		const base = this.#schemaVariant();
+		const variant = canParkBash(this.session) ? withPark(base) : base;
 		const maxTimeout = cfgToolsMaxTimeout.get(this.session.settings);
 		if (!(maxTimeout > 0)) return variant;
 		// Name the configured ceiling so the model can request a timeout it can actually get (#21328).
@@ -1595,6 +1618,63 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			: { text: shaped.text, whole, spotlight: shaped.spotlight };
 	}
 
+	/**
+	 * A `park: true` call: the command runs in a fresh `/bin/bash` under the job owner, and this waits
+	 * for it. A terminal extension may hand the wait to a later process meanwhile.
+	 */
+	async #executeParked(options: {
+		toolCallId: string;
+		sessionId: string;
+		command: string;
+		cwd: string;
+		timeoutMs: number | undefined;
+		sessionEnv: Record<string, string>;
+		notices: readonly string[];
+		sanitizeOutput: ((text: string) => string) | undefined;
+		signal: AbortSignal | undefined;
+	}): Promise<AgentToolResult<BashToolDetails>> {
+		const { signal, cwd, timeoutMs } = options;
+		const shellConfig = this.session.settings.getShellConfig();
+		const preflight = await applyDirenvPreflight(options.command, cwd, {
+			callerEnv: options.sessionEnv,
+			signal,
+			timeoutMs: cfgBashDirenvLoadTimeoutMs.get(this.session.settings),
+			callerTimeoutMs: timeoutMs,
+			direnvSetting: cfgBashDirenv.get(this.session.settings),
+		});
+		const env = {
+			...shellConfig.env,
+			...buildNonInteractiveEnv(preflight.env, { baseEnv: shellConfig.env }),
+		};
+		// A tagged process is reaped when the session ends, which hibernation is.
+		delete env[BASH_SESSION_ENV];
+		// An omp started by the command must not write this session's park marker.
+		delete env.OMP_TERMINAL_PARK_MARKER;
+		if (signal?.aborted) throw new ToolAbortError("[aborted]");
+		const dir = await spawnParkedBash({
+			owner: parkJobOwner()!,
+			sessionId: options.sessionId,
+			toolCallId: options.toolCallId,
+			command: preflight.command,
+			cwd,
+			env,
+			deadlineMs: timeoutMs === undefined ? undefined : Date.now() + timeoutMs,
+		});
+		const outcome = await awaitParkedBash({
+			sessionId: options.sessionId,
+			toolCallId: options.toolCallId,
+			dir,
+			handedOff: false,
+			signal,
+		});
+		// `released`: the session is exiting and no longer records this call's events.
+		if (outcome === "cancelled" || outcome === "released") throw new ToolAbortError("[aborted]");
+		const { result } = await settleParkedBash(this.session, dir, options.sanitizeOutput);
+		const notices = options.notices.filter(Boolean);
+		if (notices.length === 0) return result;
+		return { ...result, content: [...result.content, { type: "text", text: notices.join("\n") }] };
+	}
+
 	#buildBackgroundStartResult(
 		jobId: string,
 		previewText: string,
@@ -1999,6 +2079,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			ready: rawReady,
 			notify: rawNotify,
 			pty,
+			park,
 		}: BashToolInput,
 		ran: { cwd?: string; cdSeparator?: ";" },
 		signal?: AbortSignal,
@@ -2174,6 +2255,10 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			}
 		}
 
+		if (park && name !== undefined) {
+			throw new ToolError("`park` is unavailable for a `name`d service: run it without `park`.");
+		}
+
 		if (name !== undefined) {
 			// The service is the session's shell as a process of its own: it starts from this
 			// shell's exports, functions and aliases, with the host files behind its URL paths.
@@ -2248,6 +2333,36 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		// Only a supplied timeout can be clamped; a capped default is not a request (#24003).
 		if (rawTimeout !== undefined && timeoutSec !== undefined && timeoutSec !== rawTimeout) {
 			pendingNotices.push(formatTimeoutClampNotice(rawTimeout, timeoutSec));
+		}
+
+		if (park) {
+			const unsupported =
+				(!canParkBash(this.session) && "this session cannot hibernate") ||
+				(!sessionId && "this session has no id") ||
+				((pty || notifySource !== undefined) && "`pty` and `notify` need a live process") ||
+				(invokedCommand !== undefined && `\`${invokedCommand}\` runs only in the embedded shell`) ||
+				(virtualCwd !== undefined && "the working directory is a URL") ||
+				([...command.matchAll(/\b([a-z][a-z0-9+.-]*):\/\//gi)].some(
+					([, scheme]) => !/^(https?|file)$/i.test(scheme!) && router.getHandler(scheme!) !== undefined,
+				) &&
+					"internal URLs resolve only in the embedded shell") ||
+				(cfgBashGitGuard.get(this.session.settings) && "`bash.gitGuard` is enforced only by the embedded shell") ||
+				(this.session.settings.getShellConfig().prefix && "a shell prefix is configured") ||
+				(sanitizeOutput &&
+					sanitizeOutput(command) !== command &&
+					"the command carries a secret, and a detached job's command line is stored on disk");
+			if (unsupported) throw new ToolError(`\`park\` is unavailable: ${unsupported}. Run it without \`park\`.`);
+			return this.#executeParked({
+				toolCallId,
+				sessionId: sessionId!,
+				command,
+				cwd: commandCwd,
+				timeoutMs,
+				sessionEnv,
+				notices: pendingNotices,
+				sanitizeOutput,
+				signal,
+			});
 		}
 
 		// A secret can straddle two chunks, so a redacted run shows only its sanitized result.

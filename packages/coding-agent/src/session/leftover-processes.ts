@@ -108,6 +108,16 @@ export class LeftoverProcessTracker {
 		}
 	}
 
+	/** Whether a process a bash call left running would be reaped if the session ended now. */
+	hasLiveProcesses(): boolean {
+		if (this.#host.toolSession()?.backgroundLifecycle !== "interactive") return false;
+		try {
+			return this.#listOutsideJobs(this.#host.sessionManager.getSessionId(), []).length > 0;
+		} catch {
+			return true;
+		}
+	}
+
 	/** Leftover roots; undefined when they cannot be listed (nothing is safe to act on). */
 	async #list(sessionId: string): Promise<LeftoverProcess[] | undefined> {
 		try {

@@ -368,6 +368,14 @@ import { toolCommandDispatches } from "../tools/tool-commands";
 import { PROPOSE_COMMAND_NAME, REJECT_COMMAND_NAME } from "../tools/details/resolve";
 import { resolveTernPane } from "../tools/browser/tern/kind";
 import { sideTernUsages } from "../tools/side-tern";
+import {
+	awaitParkedBash,
+	PARK_TOOL_IDLE_SEC,
+	parkedBashSettled,
+	parkedBashWait,
+	settleParkedBash,
+} from "../tools/parked-bash";
+import { formatOutputNotice } from "../tools/output-meta-format";
 import { supportsExternalThinking } from "../tools/think";
 import { USER_TODO_EDIT_CUSTOM_TYPE } from "../tools/todo";
 import type { TodoApplyOutcome, TodoPhase } from "../tools/details/todo";
@@ -527,6 +535,8 @@ import {
 	SESSION_EXIT_CUSTOM_TYPE,
 	type SessionExitData,
 	summarizeToolArguments,
+	PARKED_TOOL_CALL_CUSTOM_TYPE,
+	trailingSoleToolCall,
 	TOOL_EXECUTION_START_CUSTOM_TYPE,
 	type ToolExecutionStartData,
 } from "./exit-diagnostics";
@@ -9323,6 +9333,13 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// A process ending under a turn still in flight cuts it off instead of
 		// stopping it: label it as interrupted so `omp --restore` goes on with it.
 		const abortReason = cutsTurnOff(options.reason) ? INTERRUPTED_TURN_ERROR : undefined;
+		// A handed-off job outlives this process: stop recording and let its wait go before the abort
+		// below would cancel it or persist a result its call does not have yet.
+		const parked = parkedBashWait(this.sessionId);
+		if (parked?.handedOff) {
+			this.#disconnectFromAgent();
+			parked.release();
+		}
 		const postPromptDrain = this.#cancelPostPromptTasks(abortReason);
 		this.agent.abort(abortReason);
 		try {
@@ -17525,6 +17542,157 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	}
 
 	/** Whether a bash command is currently running */
+	/** The detachable call this session waits on, when exiting now would cancel and lose nothing. */
+	parkableTool(): { toolCallId: string; idleSec: number } | undefined {
+		const wait = parkedBashWait(this.sessionId);
+		if (!wait || wait.detached || parkedBashSettled(wait.dir) || this.#agentKind !== "main") return undefined;
+		if (trailingSoleToolCall(this.sessionManager.getBranch())?.toolCallId !== wait.toolCallId) return undefined;
+		// Everything below lives in this process and would die with it.
+		if (
+			this.queuedMessageCount > 0 ||
+			this.isBashRunning ||
+			this.isEvalRunning ||
+			this.#wakeSources() !== undefined ||
+			(this.#asyncJobManager?.getRunningJobs().length ?? 0) > 0 ||
+			(this.#agentRegistry?.list() ?? []).some(
+				ref => ref.kind === "sub" && ref.status === "running" && ref.session !== this,
+			) ||
+			(this.#evalToolSession && hasLiveOwnedService(this.#evalToolSession)) ||
+			this.#leftoverProcesses.hasLiveProcesses()
+		) {
+			return undefined;
+		}
+		return { toolCallId: wait.key, idleSec: PARK_TOOL_IDLE_SEC };
+	}
+
+	/**
+	 * Hands the wait {@link parkableTool} named to a later process: records the job on the transcript and
+	 * stops watching it. The caller must then shut the process down.
+	 */
+	parkTool(toolCallId: string): boolean {
+		if (this.parkableTool()?.toolCallId !== toolCallId) return false;
+		const wait = parkedBashWait(this.sessionId)!;
+		this.sessionManager.appendCustomEntry(PARKED_TOOL_CALL_CUSTOM_TYPE, {
+			toolCallId: wait.toolCallId,
+			jobDir: wait.dir,
+		});
+		this.sessionManager.flushSync();
+		wait.detach();
+		return true;
+	}
+
+	/** A wait was handed off and this process only has to exit. */
+	get hasDetachedTool(): boolean {
+		return parkedBashWait(this.sessionId)?.detached === true;
+	}
+
+	/**
+	 * Goes on with a call an earlier process handed off: waits for its job without running the command
+	 * again, answers the call once, and continues the turn. Busy from the moment this returns, so
+	 * prompts queue behind the result. Undefined when the branch has no such call.
+	 */
+	resumeParkedTool(): Promise<void> | undefined {
+		const call = trailingSoleToolCall(this.sessionManager.getBranch());
+		const jobDir = call?.jobDir;
+		if (!call || !jobDir || this.isStreaming) return undefined;
+		const sessionId = this.sessionId;
+		const settled = Promise.withResolvers<void>();
+		const inFlightEpoch = this.#beginInFlight();
+		this.#schedulePostPromptTask(
+			async signal => {
+				try {
+					const outcome = await awaitParkedBash({
+						sessionId,
+						toolCallId: call.toolCallId,
+						dir: jobDir,
+						handedOff: true,
+						signal,
+					});
+					if (outcome === "released" || this.sessionId !== sessionId) return;
+					const obfuscator = this.#obfuscator;
+					const settledJob =
+						outcome === "cancelled"
+							? undefined
+							: await settleParkedBash(
+									{
+										settings: this.settings,
+										allocateOutputArtifact: this.#evalToolSession?.allocateOutputArtifact,
+									},
+									jobDir,
+									obfuscator?.obfuscates()
+										? text => obfuscator.withOutputRedaction(() => obfuscator.obfuscate(text))
+										: undefined,
+								);
+					if (this.sessionId !== sessionId) return;
+					this.#answerParkedCall(call, settledJob);
+					if (settledJob && !settledJob.interrupted && !signal.aborted) {
+						this.#scheduleAgentContinue({ source: "parked-tool-resume", generation: this.#promptGeneration });
+					}
+					settled.resolve();
+				} catch (error) {
+					logger.warn("Resuming a detached tool call failed", { jobDir, error: String(error) });
+					settled.reject(error);
+				} finally {
+					this.#endInFlight(inFlightEpoch);
+					// An early return above leaves nothing to report.
+					settled.resolve();
+				}
+			},
+			{
+				onSkip: () => {
+					this.#endInFlight(inFlightEpoch);
+					settled.resolve();
+				},
+			},
+		);
+		return settled.promise;
+	}
+
+	/** Records the result of a handed-off call; one that was interrupted also ends its turn. */
+	#answerParkedCall(
+		call: { toolCallId: string; toolName: string },
+		outcome: Awaited<ReturnType<typeof settleParkedBash>> | undefined,
+	): void {
+		this.sessionManager.appendMessage({
+			role: "toolResult",
+			toolCallId: call.toolCallId,
+			toolName: call.toolName,
+			content: outcome
+				? // A live call gets its truncation notice from the tool wrapper, which this answer skips.
+					outcome.result.content.map(part =>
+						part.type === "text"
+							? { ...part, text: part.text + formatOutputNotice(outcome.result.details?.meta) }
+							: part,
+					)
+				: [{ type: "text", text: "[aborted]" }],
+			details: outcome?.result.details,
+			isError: outcome ? outcome.result.isError === true : true,
+			timestamp: Date.now(),
+		});
+		const model = this.model;
+		if ((!outcome || outcome.interrupted) && model) {
+			this.sessionManager.appendMessage({
+				role: "assistant",
+				content: [],
+				api: model.api,
+				provider: model.provider,
+				model: model.id,
+				usage: {
+					input: 0,
+					output: 0,
+					cacheRead: 0,
+					cacheWrite: 0,
+					totalTokens: 0,
+					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+				},
+				stopReason: "aborted",
+				errorMessage: USER_INTERRUPT_LABEL,
+				timestamp: Date.now(),
+			});
+		}
+		this.replaceMessagesFromSessionContext(this.buildDisplaySessionContext().messages);
+	}
+
 	get isBashRunning(): boolean {
 		return this.#bash.isRunning;
 	}

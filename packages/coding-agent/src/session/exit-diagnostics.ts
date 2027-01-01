@@ -15,6 +15,14 @@ export function recordSessionActivation(manager: SessionManager): void {
 	if (manager.getSessionFile()) manager.appendCustomEntry(SESSION_ACTIVATION_CUSTOM_TYPE);
 }
 
+/** A tool call whose job a hibernating process left running; resume waits for that job and answers the call. */
+export const PARKED_TOOL_CALL_CUSTOM_TYPE = "parked_tool_call";
+
+export interface ParkedToolCallData {
+	toolCallId: string;
+	jobDir: string;
+}
+
 /**
  * Compact projection of tool-call arguments persisted with the start marker.
  * The assistant message already carries the full arguments; this exists only
@@ -157,6 +165,36 @@ function lastToolBatch(entries: readonly SessionEntry[]): { index: number; callI
 	return undefined;
 }
 
+/**
+ * The unanswered call ending the branch, when it is the only call of its assistant message: the one
+ * shape a later process can answer in place. `jobDir` is set once the call was handed to a detached job.
+ */
+export function trailingSoleToolCall(
+	entries: readonly SessionEntry[],
+): { toolCallId: string; toolName: string; jobDir?: string } | undefined {
+	const handoffs: ParkedToolCallData[] = [];
+	for (let index = entries.length - 1; index >= 0; index--) {
+		const entry = entries[index]!;
+		if (entry.type === "reset_boundary") return undefined;
+		if (entry.type === "custom" && entry.customType === PARKED_TOOL_CALL_CUSTOM_TYPE && isObject(entry.data)) {
+			const { toolCallId, jobDir } = entry.data;
+			if (typeof toolCallId === "string" && typeof jobDir === "string") handoffs.push({ toolCallId, jobDir });
+			continue;
+		}
+		if (entry.type !== "message") continue;
+		const { message } = entry;
+		if (message.role === "bashExecution" || message.role === "pythonExecution" || isEvalStateContext(message)) {
+			continue;
+		}
+		if (message.role !== "assistant") return undefined;
+		const calls = message.content.filter(part => part.type === "toolCall");
+		if (calls.length !== 1) return undefined;
+		const { id, name } = calls[0]!;
+		return { toolCallId: id, toolName: name, jobDir: handoffs.find(handoff => handoff.toolCallId === id)?.jobDir };
+	}
+	return undefined;
+}
+
 /** Why an interrupted-turn abort record ends a turn its process never finished. */
 export const INTERRUPTED_TURN_ERROR = "Previous OMP process exited before completing the turn.";
 
@@ -245,6 +283,7 @@ function findUnfinishedTurn(
 		return undefined;
 	}
 	if (tail.role === "assistant" && !tail.content.some(isToolCallContent)) return undefined;
+	if (tail.role === "assistant" && trailingSoleToolCall(entries)?.jobDir) return undefined;
 
 	let previousAssistant: AssistantMessage | undefined;
 	for (let index = tailIndex; index >= 0; index--) {
@@ -388,6 +427,8 @@ export function createInterruptedToolResults(
 		}
 	}
 	if (!assistant || (context !== "fork" && tail?.role !== "assistant" && tail?.role !== "toolResult")) return [];
+	// A detached job still owns this call; a fork's copy is answered, its parent keeps the job.
+	if (context !== "fork" && trailingSoleToolCall(entries)?.jobDir) return [];
 	const pendingById = new Map<string, PendingToolCallDiagnostic>();
 	for (const call of collectPendingToolCalls(entries)) {
 		if (call.toolCallId) pendingById.set(call.toolCallId, call);

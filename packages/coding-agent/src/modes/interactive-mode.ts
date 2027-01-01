@@ -2754,6 +2754,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#eventController.composerPrediction.restore();
 
 		this.#eventController.subscribeToAgent();
+		this.resumeParkedTool();
 
 		this.#syncJobWidgetsListener();
 		this.#eventBusUnsubscribers.push(() => {
@@ -6890,7 +6891,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		}
 		// A signal teardown or stop() took over while extensions were asked.
 		if (this.session.isDisposed || this.#dialogLifetime.signal.aborted) return;
-		const worktreePlan = await this.#planOwnedWorktreeExit(signal);
+		// A hibernating session comes back to the same worktrees.
+		const worktreePlan = this.session.hasDetachedTool ? [] : await this.#planOwnedWorktreeExit(signal);
 		try {
 			await this.#teardown({ clearResume: true });
 		} catch (error) {
@@ -6902,7 +6904,16 @@ export class InteractiveMode implements InteractiveModeContext {
 		}
 
 		const sessionId = this.#resumableSessionId();
-		if (sessionId) {
+		// A holder that resumes the session itself has its id on the marker's first line; say nothing then.
+		const marker = process.env.OMP_TERMINAL_PARK_MARKER;
+		const holderResumes =
+			marker !== undefined &&
+			(
+				await Bun.file(marker)
+					.text()
+					.catch(() => "")
+			).split("\n", 1)[0] === sessionId;
+		if (sessionId && !holderResumes) {
 			// Command on its own line so triple-click selects just the command (#11001).
 			process.stderr.write(`\n${chalk.dim("Resume this session with")}\n${chalk.dim(resumeCommand(sessionId))}\n`);
 		}
@@ -7111,6 +7122,11 @@ export class InteractiveMode implements InteractiveModeContext {
 
 	async checkShutdownRequested(): Promise<void> {
 		if (!this.shutdownRequested || this.isShuttingDown) return;
+		// A handed-off call never settles here, so there is no idle boundary to wait for.
+		if (this.session.hasDetachedTool) {
+			await this.shutdown({ cancellable: false });
+			return;
+		}
 		// A settling admitted submission may start a turn whose work waitForIdle() must observe again.
 		for (;;) {
 			await this.session.waitForIdle();
@@ -7129,6 +7145,20 @@ export class InteractiveMode implements InteractiveModeContext {
 			return;
 		}
 		await this.shutdown({ cancellable: false });
+	}
+
+	/** Goes on waiting for a call an earlier process handed off, and redraws the transcript with its result. */
+	resumeParkedTool(): void {
+		const resumed = this.session.resumeParkedTool();
+		if (!resumed) return;
+		this.ensureWorkingRow();
+		void resumed
+			.then(() => {
+				if (this.isShuttingDown) return;
+				this.rebuildChatFromMessages();
+				if (!this.session.isStreaming) this.clearWorking("turn");
+			})
+			.catch(error => this.showError(`Resuming the detached call failed: ${errorMessage(error)}`));
 	}
 
 	setToolUIContext(uiContext: ExtensionUIContext, hasUI: boolean): void {

@@ -425,6 +425,13 @@ export class ExtensionUiController {
 			isIdle: () => !session.isStreaming,
 			abort: () => session.abort({ reason: USER_INTERRUPT_LABEL }),
 			hasPendingMessages: () => session.queuedMessageCount > 0,
+			getParkableTool: () => {
+				const { composer } = this.ctx;
+				// An unsent draft would be lost with the process.
+				if (composer.text().trim() || composer.pendingImages.length > 0) return undefined;
+				return session.parkableTool();
+			},
+			parkTool: toolCallId => session.parkTool(toolCallId),
 			shutdown: () => this.ctx.requestShutdown(),
 			resolvePlanReview: (reviewId, choice, input) => this.ctx.resolvePlanReview(reviewId, choice, input),
 			getPendingPlanReview: () => this.ctx.getPendingPlanReview(),

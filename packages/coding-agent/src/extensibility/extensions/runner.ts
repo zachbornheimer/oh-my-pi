@@ -686,6 +686,8 @@ export class ExtensionRunner {
 	#waitForIdleFn: () => Promise<void> = async () => {};
 	#abortFn: () => void = () => {};
 	#hasPendingMessagesFn: () => boolean = () => false;
+	#getParkableToolFn: NonNullable<ExtensionContextActions["getParkableTool"]> = () => undefined;
+	#parkToolFn: NonNullable<ExtensionContextActions["parkTool"]> = () => false;
 	#getApprovalModeFn: () => ApprovalMode | undefined = () => undefined;
 	#getContextUsageFn: () => ContextUsage | undefined = () => undefined;
 	#compactFn: (instructionsOrOptions?: string | CompactOptions) => Promise<void> = async () => {};
@@ -1107,6 +1109,8 @@ export class ExtensionRunner {
 		this.#isIdleFn = contextActions.isIdle;
 		this.#abortFn = contextActions.abort;
 		this.#hasPendingMessagesFn = contextActions.hasPendingMessages;
+		if (contextActions.getParkableTool) this.#getParkableToolFn = contextActions.getParkableTool;
+		if (contextActions.parkTool) this.#parkToolFn = contextActions.parkTool;
 		this.#shutdownHandler = contextActions.shutdown;
 		if (contextActions.resolvePlanReview) this.#resolvePlanReviewFn = contextActions.resolvePlanReview;
 		if (contextActions.getPendingPlanReview) this.#getPendingPlanReviewFn = contextActions.getPendingPlanReview;
@@ -2295,6 +2299,8 @@ export class ExtensionRunner {
 			isIdle: () => this.#isIdleFn(),
 			abort: () => this.#abortFn(),
 			hasPendingMessages: () => this.#hasPendingMessagesFn(),
+			getParkableTool: () => this.#getParkableToolFn(),
+			parkTool: toolCallId => this.#parkToolFn(toolCallId),
 			shutdown: () => this.#shutdownHandler(),
 			resolvePlanReview: (reviewId, choice, input) => this.#resolvePlanReviewFn(reviewId, choice, input),
 			getPendingPlanReview: () => this.#getPendingPlanReviewFn(),

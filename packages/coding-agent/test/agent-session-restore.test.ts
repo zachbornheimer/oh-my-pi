@@ -1,4 +1,6 @@
 import { describe, expect, it } from "bun:test";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { type } from "@oh-my-pi/omptype";
 import type { AgentTool } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage, Message, ToolResultMessage } from "@oh-my-pi/pi-ai";
@@ -26,7 +28,7 @@ import { BashTool } from "@oh-my-pi/pi-coding-agent/tools/bash";
 import { MAX_STATUS_EVENTS } from "@oh-my-pi/pi-coding-agent/tools/details/eval";
 import { EvalTool, type EvalToolParams } from "@oh-my-pi/pi-coding-agent/tools/eval";
 import { WaitTool } from "@oh-my-pi/pi-coding-agent/tools/wait";
-import { postmortem, TempDir } from "@oh-my-pi/pi-utils";
+import { isPidAlive, postmortem, TempDir } from "@oh-my-pi/pi-utils";
 import { assistantMessage, sonnet, useSessionHarness } from "./helpers/agent-session-9";
 
 const model = sonnet();
@@ -210,6 +212,135 @@ describe("AgentSession.restoreInterruptedTurn (omp --restore)", () => {
 
 	const reopen = async (file: string, tools?: AgentTool[], responses?: MockHandler[]) =>
 		open(await SessionManager.open(file), tools, responses);
+
+	/**
+	 * A job owner with the real one's directory layout, whose command runs once in its own process group.
+	 * `use` gets a bash tool that can detach, and the directory its commands run in.
+	 */
+	async function withJobOwner(
+		use: (tool: AgentTool, cwd: string, jobs: string, sessionManager: SessionManager) => Promise<void>,
+	) {
+		const cwd = harness.dir.path();
+		const owner = harness.dir.join("jobowner.sh");
+		const jobs = harness.dir.join("jobs");
+		await Bun.write(
+			owner,
+			`#!/bin/bash
+set -m
+dir="$(dirname "$0")/jobs/$2/$3"
+mkdir -p "$dir"
+(/bin/bash -c "$4" >"$dir/output" 2>&1; echo $? >"$dir/exit"; echo '{}' >"$dir/done.json") </dev/null >/dev/null 2>&1 &
+echo $! >"$dir/pid"
+echo "$dir"
+`,
+		);
+		fs.chmodSync(owner, 0o755);
+		const sessionManager = SessionManager.create(cwd, harness.dir.join("sessions"));
+		const saved = [Bun.env.OMP_JOBOWNER, Bun.env.OMP_TERMINAL_PARK_MARKER];
+		Bun.env.OMP_JOBOWNER = owner;
+		Bun.env.OMP_TERMINAL_PARK_MARKER = harness.dir.join("marker");
+		try {
+			const bash = new BashTool(
+				toolSessionWith({
+					hasUI: true,
+					settings: Settings.isolated({ "launch.enabled": false, "bash.direnv": "off" }),
+					getSessionId: () => sessionManager.getSessionId(),
+				}),
+			);
+			await use(bash as AgentTool, cwd, jobs, sessionManager);
+		} finally {
+			for (const [index, name] of ["OMP_JOBOWNER", "OMP_TERMINAL_PARK_MARKER"].entries()) {
+				if (saved[index] === undefined) delete Bun.env[name];
+				else Bun.env[name] = saved[index];
+			}
+		}
+	}
+
+	const gated = "echo ran >>runs; while [ ! -f go ]; do sleep 0.05; done; echo gated-output";
+	const parkedCall = (): MockResponse => ({
+		content: [{ type: "toolCall", id: "call_park", name: "bash", arguments: { command: gated, park: true } }],
+	});
+
+	async function parkable(session: AgentSession): Promise<{ toolCallId: string; idleSec: number }> {
+		for (;;) {
+			const tool = session.parkableTool();
+			if (tool) return tool;
+			await Bun.sleep(20);
+		}
+	}
+
+	it("hands a park:true call to the next process, which answers it once without rerunning it", async () => {
+		await withJobOwner(async (bash, cwd, jobs, first) => {
+			const { session } = open(first, [bash], [() => parkedCall()]);
+			const running = session.prompt("build").catch(() => {});
+			const tool = await parkable(session);
+			expect(fs.existsSync(path.join(jobs, first.getSessionId(), tool.toolCallId))).toBe(true);
+			expect(session.parkTool("call_park")).toBe(false);
+			expect(session.parkTool(tool.toolCallId)).toBe(true);
+			expect(session.parkTool(tool.toolCallId)).toBe(false);
+			await session.dispose();
+			await running;
+
+			await Bun.write(path.join(cwd, "go"), "");
+			const seen: string[] = [];
+			const second = await reopen(
+				first.getSessionFile()!,
+				[bash],
+				[
+					context => {
+						seen.push(JSON.stringify(context.messages));
+						return reply("built");
+					},
+				],
+			);
+			await Bun.file(path.join(cwd, "go")).delete();
+			const resumed = second.session.resumeParkedTool();
+			// The holder's wake prompt arrives while the job still runs: it queues behind the result.
+			await second.session.prompt("wake text", { streamingBehavior: "steer" });
+			expect(seen).toHaveLength(0);
+			await Bun.write(path.join(cwd, "go"), "");
+			await resumed;
+			await second.session.waitForIdle();
+
+			const results = second.session.sessionManager
+				.getBranch()
+				.flatMap(e => (e.type === "message" && e.message.role === "toolResult" ? [e.message] : []));
+			expect(results.map(result => result.toolCallId)).toEqual(["call_park"]);
+			expect(results[0]!.isError).toBe(false);
+			expect(seen).toHaveLength(1);
+			expect(seen[0]).toContain("wake text");
+			expect(seen[0]).toContain("gated-output");
+			expect(await Bun.file(path.join(cwd, "runs")).text()).toBe("ran\n");
+			expect(second.session.resumeParkedTool()).toBeUndefined();
+		});
+	});
+
+	it("offers no park while a background job lives in the process, and an abort stops the detached command", async () => {
+		await withJobOwner(async (bash, cwd, jobs, sessionManager) => {
+			const manager = new AsyncJobManager({});
+			const { session } = open(
+				sessionManager,
+				[bash],
+				[() => parkedCall()],
+				toolSessionWith({ getAgentId: () => "main", asyncJobManager: manager }),
+			);
+			const release = Promise.withResolvers<string>();
+			manager.register("bash", "other work", () => release.promise, { ownerId: "someone-else" });
+			const running = session.prompt("build").catch(() => {});
+			while (!fs.existsSync(path.join(cwd, "runs"))) await Bun.sleep(20);
+			expect(session.parkableTool()).toBeUndefined();
+
+			release.resolve("done");
+			const tool = await parkable(session);
+			const dir = path.join(jobs, sessionManager.getSessionId(), tool.toolCallId);
+			const pid = Number(await Bun.file(path.join(dir, "pid")).text());
+			await session.abort();
+			await running;
+			while (isPidAlive(pid)) await Bun.sleep(20);
+			expect(fs.existsSync(path.join(dir, "done.json"))).toBe(false);
+			expect(session.parkableTool()).toBeUndefined();
+		});
+	});
 
 	const largeHeredoc = `cat <<'EOF'\n${"echo payload-line\n".repeat(1_200)}EOF_SENTINEL\nEOF`;
 
