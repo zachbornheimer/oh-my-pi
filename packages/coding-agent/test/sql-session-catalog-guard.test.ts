@@ -175,6 +175,11 @@ describe("SQL session catalog guard", () => {
 	});
 
 	it("pages all projects newest first under one cumulative budget", async () => {
+		// The picker hides header-only stubs, so the newest rows need a title to be listed.
+		await db.unsafe(
+			"UPDATE omp_session_files SET title = 'synthetic', title_source = 'user', title_updated_at = '2026-01-01T00:00:00.000Z' WHERE mtime_ms > ?",
+			[ROWS - 2_500],
+		);
 		const storage = await open(7);
 		queries.length = 0;
 		const first = await listAllSessionsForPicker(storage, new Set());
@@ -207,6 +212,7 @@ describe("SQL session catalog guard", () => {
 			done = next.done;
 		}
 		expect(seen).toEqual([...files].reverse());
+		for (const file of files) await storage.unlink(file);
 	});
 
 	it("lists the whole catalog only on the maintenance path, and only in pages", async () => {

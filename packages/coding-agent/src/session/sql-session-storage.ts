@@ -5,10 +5,18 @@ import {
 	type SessionStorageIndexEntry,
 } from "./indexed-session-storage";
 import { SessionPathAliasBackend, type SessionPathPrefixAlias } from "./session-path-alias";
-import { type SessionUserLine, SessionWriteConflictError, SessionCatalogBudget, SessionCatalogPager } from "./session-storage";
+import {
+	type SessionCatalogBudget,
+	type SessionCatalogPager,
+	type SessionUserLine,
+	SessionWriteConflictError,
+} from "./session-storage";
 import { enoent, SessionCatalogError } from "./session-storage-errors";
 import { TempSessionPathBackend } from "./session-temp-paths";
 import type { SessionTitleUpdate } from "./session-title-slot";
+import {
+	sep,
+} from "node:path";
 
 /**
  * Supported `bun:sql` adapter dialects. `Bun.SQL` reports this string on
@@ -855,6 +863,8 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 			rootMark,
 			") + 1)",
 		);
+		// The bucket/file shape is matched on `/`; keys written on Windows separate with `\`.
+		const shape = sep === "/" ? rest : joinSql("replace(", rest, this.#adapter === "mysql" ? ", '\\\\', '/')" : ", '\\', '/')");
 		const query = joinSql(
 			this.#q.loadIndex,
 			" WHERE substr(path, 1, ",
@@ -863,9 +873,9 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 			")) = ",
 			rootMark,
 			" AND ",
-			rest,
+			shape,
 			" LIKE '%/%.jsonl' AND ",
-			rest,
+			shape,
 			" NOT LIKE '%/%/%' AND (mtime_ms < ",
 			postgres ? "$2" : "?",
 			" OR (mtime_ms = ",

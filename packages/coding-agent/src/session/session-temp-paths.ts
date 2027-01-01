@@ -2,7 +2,12 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { getSessionsDir, isEnoent } from "@oh-my-pi/pi-utils";
 import type { SessionIndexFilter, SessionStorageBackend, SessionStorageIndexEntry } from "./indexed-session-storage";
-import { type SessionUserLine, SessionWriteConflictError, SessionCatalogBudget, SessionCatalogPager } from "./session-storage";
+import {
+	type SessionCatalogBudget,
+	type SessionCatalogPager,
+	type SessionUserLine,
+	SessionWriteConflictError,
+} from "./session-storage";
 import { enoent } from "./session-storage-errors";
 import { overlayTitleSlotContent, parseTitleSlotFromContent, type SessionTitleUpdate } from "./session-title-slot";
 

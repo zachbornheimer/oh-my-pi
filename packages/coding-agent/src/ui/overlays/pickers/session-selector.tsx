@@ -49,6 +49,9 @@ import { shortenPath, TRUNCATE_LENGTHS } from "../../../utils/render-utils";
 import { replaceTabs, truncateToWidth } from "../../../utils/text-width";
 import { actionKbd, confirmKbd, formatKeyHint, formatKeyHints, interruptKbd, kbdOf } from "../../keys/hints";
 import { pickerAction } from "./select-sheet";
+import {
+	SessionCatalogError,
+} from "../../../session/session-storage-errors";
 
 export interface SessionSelectorProps {
 	readonly sessions: readonly SessionSelectorEntry[];
@@ -489,17 +492,20 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	};
 	let toggling = false;
 	/** The next older page of a paged all-projects listing; the search covers the pages read so far. */
-	let nextPage: SessionListing["nextPage"];
+	/** Latest page read; a signal, so the footer follows whether older rows remain. */
+	const older = signal<SessionListing | undefined>(undefined);
 	let paging = false;
 	const loadNextPage = async (): Promise<void> => {
+		const nextPage = older()?.nextPage;
 		if (paging || !nextPage) return;
 		paging = true;
 		try {
 			const page = await nextPage();
-			nextPage = page.nextPage;
+			older.set(page);
 			if (alive) global.set([...(global() ?? []), ...page.sessions]);
 		} catch (err) {
-			nextPage = undefined;
+			// A spent budget is final; any other failure retries on the next move down.
+			if (err instanceof SessionCatalogError) older.set(undefined);
 			if (alive) showError(err);
 		}
 		paging = false;
@@ -516,7 +522,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			message.set({ kind: "loading", text: "Loading all projects…" });
 			try {
 				const listing = await props.loadAllSessions();
-				nextPage = listing.nextPage;
+				older.set(listing);
 				global.set(listing.sessions);
 				adoptComplete(listing.complete, sessions => global.set(sessions));
 				message.set(undefined);
@@ -792,7 +798,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		}
 		parts.push(`${formatKeyHint("enter")} select`);
 		parts.push(`${formatKeyHint("tab")} ${scope() === "all" ? "current folder" : "all projects"}`);
-		if (scope() === "all" && nextPage) parts.push("scroll down for older sessions");
+		if (scope() === "all" && older()?.nextPage) parts.push("scroll down for older sessions");
 		parts.push(`${formatKeyHint(appInterruptKeys(keybindings)[0] ?? "escape")} cancel`);
 		return `[${parts.join(" · ")}]`;
 	};

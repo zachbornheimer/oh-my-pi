@@ -11,8 +11,8 @@ import {
 	type SessionStorageWriter,
 	type SessionStorageWriteOptions,
 	type WriteTextAtomicOptions,
-	SessionCatalogBudget,
-	SessionCatalogPager,
+	type SessionCatalogBudget,
+	type SessionCatalogPager,
 } from "./session-storage";
 import { enoent } from "./session-storage-errors";
 import {

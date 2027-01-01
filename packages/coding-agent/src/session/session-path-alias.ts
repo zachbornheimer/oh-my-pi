@@ -2,7 +2,7 @@ import * as path from "node:path";
 import type { SessionIndexFilter, SessionStorageBackend, SessionStorageIndexEntry } from "./indexed-session-storage";
 import type { SessionUserLine } from "./session-storage";
 import type { SessionTitleUpdate } from "./session-title-slot";
-import {SessionCatalogBudget, SessionCatalogPager} from "./session-storage";
+import type { SessionCatalogBudget, SessionCatalogPager } from "./session-storage";
 
 /**
  * Bidirectional prefix alias between this machine's caller-space session
