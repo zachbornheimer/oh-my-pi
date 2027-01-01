@@ -937,7 +937,8 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 				},
 				large,
 			);
-		if (this.#q.revision) {
+		// Opt-in: with OMP_TRANSCRIPT_CACHE_DIR unset, full reads behave exactly as before the cache existed.
+		if (this.#q.revision && process.env.OMP_TRANSCRIPT_CACHE_DIR) {
 			return readTranscriptRevision(
 				{ client: this.#client, queries: this.#q.revision, largeBytes: PAGED_READ_BYTES, readLarge },
 				path,

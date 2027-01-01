@@ -74,6 +74,32 @@ describe("PostgreSQL transcript reads through the revision cache", () => {
 		expect((await fs.stat(path.join(cache.path(), blob!))).mode & 0o777).toBe(0o600);
 	});
 
+	it("writes nothing and keeps full reads as before when OMP_TRANSCRIPT_CACHE_DIR is unset", async () => {
+		const home = TempDir.createSync("@omp-revision-cache-home-");
+		const previousXdg = process.env.XDG_CACHE_HOME;
+		const previousHome = process.env.HOME;
+		try {
+			delete process.env.OMP_TRANSCRIPT_CACHE_DIR;
+			process.env.XDG_CACHE_HOME = home.path();
+			process.env.HOME = home.path();
+			await (await consumer()).writeText("/uncached", OLD);
+			const first = await readCounting("/uncached");
+			expect(first.text).toBe(OLD);
+			expect(first.received).toContain("FIRST-BODY");
+			const second = await readCounting("/uncached");
+			expect(second.text).toBe(OLD);
+			// Before the branch every full read transferred the body and kept no copy on disk.
+			expect(second.received).toContain("FIRST-BODY");
+			expect(await fs.readdir(home.path())).toEqual([]);
+		} finally {
+			if (previousXdg === undefined) delete process.env.XDG_CACHE_HOME;
+			else process.env.XDG_CACHE_HOME = previousXdg;
+			if (previousHome === undefined) delete process.env.HOME;
+			else process.env.HOME = previousHome;
+			await home.remove();
+		}
+	});
+
 	it("transfers only the appended entries of a revision that grew", async () => {
 		const storage = await consumer();
 		await storage.writeText("/grown", OLD);
@@ -141,6 +167,34 @@ describe("PostgreSQL transcript reads through the revision cache", () => {
 		expect(await read()).toBe(stored);
 		expect(wideReads).toBe(2);
 	});
+	it("does not index a large read when an append lands before the page read", async () => {
+		const storage = await consumer();
+		await storage.writeText("/raced", OLD);
+		let appended = false;
+		const read = () =>
+			readTranscriptRevision(
+				{
+					client,
+					queries: revisionQueries("omp_session_files", "omp_session_files_entries"),
+					largeBytes: NEW.length - 1,
+					readLarge: async () => {
+						if (!appended) {
+							appended = true;
+							const writer = storage.openWriter("/raced");
+							await writer.append(NEW);
+							await writer.close();
+						}
+						return OLD + NEW;
+					},
+				},
+				"/raced",
+			);
+		expect(await read()).toBe(OLD + NEW);
+		const again = await readCounting("/raced");
+		expect(again.text).toBe(OLD + NEW);
+		expect(again.received).not.toContain("APPENDED-BODY");
+	});
+
 	it("resumes an unchanged session a second time without transferring its body", async () => {
 		const header = `${JSON.stringify({ type: "session", version: 3, id: "0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee", timestamp: "2026-01-01T00:00:00.000Z", cwd: cache.path() })}\n`;
 		const message = (id: string, parentId: string | null, content: string) =>

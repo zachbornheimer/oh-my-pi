@@ -1,12 +1,12 @@
 /**
  * Full PostgreSQL transcript reads served from machine-local copies of immutable revisions, so one revision's body
- * crosses the database link once. The directory layout and the revision version are shared with the other readers of
- * the session store (`~/.omp/agent/tools/_shared/transcript_revision_cache.ts`): a blob is named by the sha256 of its
- * bytes and re-hashed on every read, and `paths/<sha256 of path>.json` says which blob a path last held. Transcripts
- * are private, so files are owner-only and nothing here logs.
+ * crosses the database link once. The cache is opt-in: without `OMP_TRANSCRIPT_CACHE_DIR` nothing is read from or
+ * written to disk. The directory layout and the revision version are shared with the other readers of the session
+ * store (`~/.omp/agent/tools/_shared/transcript_revision_cache.ts`): a blob is named by the sha256 of its bytes and
+ * re-hashed on every read, and `paths/<sha256 of path>.json` says which blob a path last held. Transcripts are
+ * private, so files are owner-only and nothing here logs.
  */
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
 import type { SqlSessionStorageClient, SqlSessionStorageTransaction } from "./sql-session-storage";
 
@@ -65,12 +65,11 @@ interface PathIndex {
 const digest = (algorithm: "md5" | "sha256", data: string | Uint8Array): string =>
 	new Bun.CryptoHasher(algorithm).update(data).digest("hex");
 
-const directory = (): string =>
-	process.env.OMP_TRANSCRIPT_CACHE_DIR ||
-	path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"), "omp", "transcript-revisions");
+/** The cache is off unless `OMP_TRANSCRIPT_CACHE_DIR` is set: no default location writes plaintext transcripts. */
+const directory = (): string | undefined => process.env.OMP_TRANSCRIPT_CACHE_DIR || undefined;
 
-const indexFile = (sessionPath: string): string =>
-	path.join(directory(), "paths", `${digest("sha256", sessionPath)}.json`);
+const indexFile = (root: string, sessionPath: string): string =>
+	path.join(root, "paths", `${digest("sha256", sessionPath)}.json`);
 
 /** A full disk or an unwritable directory costs the next reader a fetch; it never fails this read. */
 async function writePrivate(file: string, data: string | Uint8Array): Promise<boolean> {
@@ -87,8 +86,10 @@ async function writePrivate(file: string, data: string | Uint8Array): Promise<bo
 }
 
 async function readPathIndex(sessionPath: string): Promise<PathIndex | undefined> {
+	const root = directory();
+	if (!root) return undefined;
 	try {
-		return (await Bun.file(indexFile(sessionPath)).json()) as PathIndex;
+		return (await Bun.file(indexFile(root, sessionPath)).json()) as PathIndex;
 	} catch {
 		// Missing, unreadable or half-written: a cache miss, and this read rewrites it.
 		return undefined;
@@ -96,11 +97,14 @@ async function readPathIndex(sessionPath: string): Promise<PathIndex | undefined
 }
 
 async function writePathIndex(sessionPath: string, index: PathIndex): Promise<void> {
-	await writePrivate(indexFile(sessionPath), JSON.stringify(index));
+	const root = directory();
+	if (root) await writePrivate(indexFile(root, sessionPath), JSON.stringify(index));
 }
 
 async function cachedBlob(sha256: string): Promise<Buffer | undefined> {
-	const file = path.join(directory(), sha256);
+	const root = directory();
+	if (!root) return undefined;
+	const file = path.join(root, sha256);
 	const bytes = await fs.readFile(file).catch(() => undefined);
 	if (!bytes) return undefined;
 	if (digest("sha256", bytes) !== sha256) {
@@ -114,6 +118,7 @@ async function cachedBlob(sha256: string): Promise<Buffer | undefined> {
 
 async function blobs(): Promise<{ name: string; size: number; used: number }[]> {
 	const root = directory();
+	if (!root) return [];
 	// An unusable cache directory is an empty cache: the database still serves the read.
 	const names = await fs.readdir(root).catch(() => []);
 	const found = await Promise.all(
@@ -132,7 +137,7 @@ let held: { directory: string; bytes: number } | undefined;
 
 async function storeBlob(sha256: string, bytes: Uint8Array): Promise<void> {
 	const root = directory();
-	if (bytes.length > MAX_BYTES || !(await writePrivate(path.join(root, sha256), bytes))) return;
+	if (!root || bytes.length > MAX_BYTES || !(await writePrivate(path.join(root, sha256), bytes))) return;
 	// Scanned once per process and again only past the ceiling.
 	if (held?.directory === root && (held.bytes += bytes.length) <= MAX_BYTES) return;
 	const all = (await blobs()).sort((a, b) => a.used - b.used);
