@@ -14,9 +14,7 @@ import {
 import { enoent, SessionCatalogError } from "./session-storage-errors";
 import { TempSessionPathBackend } from "./session-temp-paths";
 import type { SessionTitleUpdate } from "./session-title-slot";
-import {
-	sep,
-} from "node:path";
+import { sep } from "node:path";
 
 /**
  * Supported `bun:sql` adapter dialects. `Bun.SQL` reports this string on
@@ -864,7 +862,8 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 			") + 1)",
 		);
 		// The bucket/file shape is matched on `/`; keys written on Windows separate with `\`.
-		const shape = sep === "/" ? rest : joinSql("replace(", rest, this.#adapter === "mysql" ? ", '\\\\', '/')" : ", '\\', '/')");
+		const shape =
+			sep === "/" ? rest : joinSql("replace(", rest, this.#adapter === "mysql" ? ", '\\\\', '/')" : ", '\\', '/')");
 		const query = joinSql(
 			this.#q.loadIndex,
 			" WHERE substr(path, 1, ",

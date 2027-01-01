@@ -62,7 +62,7 @@ beforeAll(async () => {
 		`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < ${ROWS - 1}),
 		s(i, path, line) AS (SELECT i,
 			printf('%s/guard-p%03d/2026-01-01T00-00-00-000Z_%08d-0000-4000-8000-000000000000.jsonl', ?, i / ${PER_PROJECT}, i),
-			printf('{"type":"session","version":3,"id":"%08d-0000-4000-8000-000000000000","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/w/é日本"}', i) || char(10)
+			printf('{"type":"session","version":3,"title":"synthetic","id":"%08d-0000-4000-8000-000000000000","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/w/é日本"}', i) || char(10)
 			FROM n)
 		INSERT INTO omp_session_files (path, content, mtime_ms, byte_len, next_seq)
 		SELECT path, CASE WHEN i % 2 = 0 THEN line ELSE '' END, i + 1,
@@ -72,7 +72,7 @@ beforeAll(async () => {
 	);
 	await db.unsafe(
 		`INSERT INTO omp_session_files_entries (path, seq, line, byte_len)
-		SELECT path, 1, printf('{"type":"session","version":3,"id":"%s","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/w/é日本"}',
+		SELECT path, 1, printf('{"type":"session","version":3,"title":"synthetic","id":"%s","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/w/é日本"}',
 			substr(path, length(path) - 41, 36)) || char(10), byte_len
 		FROM omp_session_files WHERE content = ''`,
 	);
@@ -175,11 +175,6 @@ describe("SQL session catalog guard", () => {
 	});
 
 	it("pages all projects newest first under one cumulative budget", async () => {
-		// The picker hides header-only stubs, so the newest rows need a title to be listed.
-		await db.unsafe(
-			"UPDATE omp_session_files SET title = 'synthetic', title_source = 'user', title_updated_at = '2026-01-01T00:00:00.000Z' WHERE mtime_ms > ?",
-			[ROWS - 2_500],
-		);
 		const storage = await open(7);
 		queries.length = 0;
 		const first = await listAllSessionsForPicker(storage, new Set());
@@ -188,7 +183,10 @@ describe("SQL session catalog guard", () => {
 		expect(ids).toEqual(Array.from({ length: 400 }, (_, i) => sessionId(ROWS - 1 - i)));
 		const reads = catalogReads();
 		expect(reads.map(q => q.rows)).toEqual([201, 201]);
-		console.log("picker page", JSON.stringify({ rows: reads[0]!.rows, bytes: reads[0]!.bytes, ms: Math.round(reads[0]!.ms) }));
+		console.log(
+			"picker page",
+			JSON.stringify({ rows: reads[0]!.rows, bytes: reads[0]!.bytes, ms: Math.round(reads[0]!.ms) }),
+		);
 
 		// The budget spans the pages: 2,000 rows are ten pages, and the eleventh is refused before dispatch.
 		let page = second;
@@ -206,7 +204,7 @@ describe("SQL session catalog guard", () => {
 		await db.unsafe("UPDATE omp_session_files SET mtime_ms = 5 WHERE instr(path, 'guard-ties') > 0");
 		const pages = (await open(7)).catalogPager(root2, 2)!;
 		const seen: string[] = [];
-		for (let done = false; !done; ) {
+		for (let done = false; !done;) {
 			const next = await pages();
 			seen.push(...next.items);
 			done = next.done;

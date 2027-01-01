@@ -277,7 +277,11 @@ export class IndexedSessionStorage implements SessionStorage {
 		return loading;
 	}
 
-	catalogPager(root: string, pageSize: number, budget?: SessionCatalogBudget): SessionCatalogPager<string> | undefined {
+	catalogPager(
+		root: string,
+		pageSize: number,
+		budget?: SessionCatalogBudget,
+	): SessionCatalogPager<string> | undefined {
 		const pages = this.#backend.catalogPager?.(path.resolve(root) + path.sep, pageSize, budget);
 		if (!pages) return undefined;
 		return async () => {

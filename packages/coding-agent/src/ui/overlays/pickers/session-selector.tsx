@@ -49,9 +49,7 @@ import { shortenPath, TRUNCATE_LENGTHS } from "../../../utils/render-utils";
 import { replaceTabs, truncateToWidth } from "../../../utils/text-width";
 import { actionKbd, confirmKbd, formatKeyHint, formatKeyHints, interruptKbd, kbdOf } from "../../keys/hints";
 import { pickerAction } from "./select-sheet";
-import {
-	SessionCatalogError,
-} from "../../../session/session-storage-errors";
+import { SessionCatalogError } from "../../../session/session-storage-errors";
 
 export interface SessionSelectorProps {
 	readonly sessions: readonly SessionSelectorEntry[];

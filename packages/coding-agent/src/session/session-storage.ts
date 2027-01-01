@@ -256,7 +256,11 @@ export interface SessionStorage {
 	 * Pages over the session files in the project directories of `root`, or `undefined` when the store reads
 	 * its catalog without a budget. `budget` replaces the store's own for an intentional export.
 	 */
-	catalogPager?(root: string, pageSize: number, budget?: SessionCatalogBudget): SessionCatalogPager<string> | undefined;
+	catalogPager?(
+		root: string,
+		pageSize: number,
+		budget?: SessionCatalogBudget,
+	): SessionCatalogPager<string> | undefined;
 	/**
 	 * Stored lines of `paths` that may be user prompts matching `likePattern` (`LIKE`, escape `!`), found in the
 	 * store without transferring the sessions. `undefined` when this storage cannot search; read the files then.

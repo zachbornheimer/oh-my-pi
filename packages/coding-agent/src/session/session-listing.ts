@@ -2016,7 +2016,7 @@ export async function listSessionFiles(
 			const pages = storage.catalogPager?.(sessionsRoot, SESSION_PICKER_PAGE_SIZE, SESSION_MAINTENANCE_BUDGET);
 			if (pages) {
 				const files: string[] = [];
-				for (let done = false; !done; ) {
+				for (let done = false; !done;) {
 					const next = await pages();
 					for (const file of next.items) files.push(file);
 					done = next.done;
