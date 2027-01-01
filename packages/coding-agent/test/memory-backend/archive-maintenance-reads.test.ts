@@ -64,7 +64,13 @@ describe("archive maintenance reads", () => {
 			  from generate_series(0, 1200) i`;
 		let edges: unknown;
 		const reads = await onStore(seed, async client => {
-			const report = await archiveConsolidateFacts({ client, dryRun: true, maxClusters: 0 });
+			const report = await archiveConsolidateFacts({
+				client,
+				dryRun: true,
+				maxClusters: 0,
+				embed: async () => undefined,
+				combine: async () => undefined,
+			});
 			edges = [report.edgesFound, report.clustersFound];
 		});
 
@@ -81,6 +87,7 @@ describe("archive maintenance reads", () => {
 			await archiveConsolidateFacts({
 				client,
 				maxClusters: 0,
+				combine: async () => undefined,
 				embed: async body => {
 					embedded.push(body);
 					return undefined;
