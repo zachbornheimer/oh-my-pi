@@ -286,6 +286,19 @@ describe("injectIntoRunningSession", () => {
 		expect(stdout).toContain(rootId);
 		expect(stdout).toContain(copyId);
 	});
+	it("reads no other transcript for a running session with no stored turn", async () => {
+		const liveId = `idle-${crypto.randomUUID()}`;
+		const dir = path.join(tempRoot, "idle");
+		await fs.mkdir(dir, { recursive: true });
+		const other = await writeSessionFile(dir, `other-${crypto.randomUUID()}`);
+		const reads = vi.spyOn(FileSessionStorage.prototype, "readTextSlices");
+		await startPeer({ sessionId: liveId, sessionFile: path.join(dir, `2026-01-01T00-00-00-000Z_${liveId}.jsonl`) });
+
+		const code = await injectIntoRunningSession({ selector: liveId, body: async () => "first prompt" });
+
+		expect(code).toBe(0);
+		expect(reads.mock.calls.map(call => call[0])).not.toContain(other);
+	});
 	it("keeps the filename session id for an unstored path and reaches a continuation copy", async () => {
 		const rootId = `path-root-${crypto.randomUUID()}`;
 		const copyId = `path-copy-${crypto.randomUUID()}`;

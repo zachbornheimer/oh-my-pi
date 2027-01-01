@@ -6,18 +6,21 @@ import * as path from "node:path";
 import { getProjectDir } from "@oh-my-pi/pi-utils";
 import { isSessionPathArg } from "../cli/flag-tables";
 import { sessionIdFromSessionPath } from "./session-header-id";
+import { loadEntriesFromFile } from "./session-loader";
 import { resolveResumableSession, type SessionInfo } from "./session-listing";
 import { SessionManager } from "./session-manager";
 
 export async function sessionFamily(selector: string, sessionDir: string | undefined): Promise<Set<string>> {
 	const cwd = getProjectDir();
 	const file = isSessionPathArg(selector) ? path.resolve(cwd, selector) : undefined;
-	// Run for a path too: it opens the session store that SessionManager.list reads. A path names its
-	// directory, so it never searches the rest of the store.
-	const match = file
-		? await resolveResumableSession(sessionIdFromSessionPath(file) ?? selector, cwd, path.dirname(file))
-		: await resolveResumableSession(selector, cwd, sessionDir);
-	const target = file ?? match?.session.path;
+	if (file) {
+		const id = sessionIdFromSessionPath(file);
+		// Resolving in a directory that holds nothing opens the session store without reading a transcript.
+		await resolveResumableSession(id ?? selector, cwd, path.join(path.dirname(file), ".none"));
+		// A session with no turn is stored nowhere: listing its directory would read every transcript in it.
+		if ((await loadEntriesFromFile(file)).length === 0) return new Set(id ? [id] : []);
+	}
+	const target = file ?? (await resolveResumableSession(selector, cwd, sessionDir))?.session.path;
 	if (!target) return new Set();
 	const stored = await SessionManager.list(cwd, path.dirname(target));
 	const picked = stored.find(session => session.path === target);
