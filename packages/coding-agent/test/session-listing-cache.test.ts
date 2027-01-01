@@ -150,6 +150,24 @@ describe("bounded explicit session resume", () => {
 		},
 	);
 
+	it("reads no transcript last written before a missing session id was minted", async () => {
+		const storage = new MemorySessionStorage();
+		// RESUME_ID is a UUIDv7: its first 48 bits are the millisecond it was created.
+		const mintedAt = Number.parseInt(RESUME_ID.replaceAll("-", "").slice(0, 12), 16);
+		const clock = spyOn(Date, "now").mockReturnValue(mintedAt - 7 * 86_400_000);
+		try {
+			for (let i = 0; i < 40; i++) {
+				storage.writeTextSync(`${SESSION_DIR}/before-${i}.jsonl`, resumeTranscript(`before-${i}`));
+			}
+			clock.mockReturnValue(mintedAt + 60_000);
+			storage.writeTextSync(`${SESSION_DIR}/after.jsonl`, resumeTranscript("after"));
+		} finally {
+			clock.mockRestore();
+		}
+		const prefixes = spyOn(storage, "readTextPrefixes");
+		expect(await resolveResumableSession(RESUME_ID, "/repo", SESSION_DIR, storage)).toBeUndefined();
+		expect(prefixes.mock.calls.flatMap(([files]) => files)).toEqual([`${SESSION_DIR}/after.jsonl`]);
+	});
 	it("chooses the newest named prefix match without reading unrelated files", async () => {
 		const storage = new MemorySessionStorage();
 		const older = `${SESSION_DIR}/2026-06-27T00-00-00-000Z_prefix-old.jsonl`;

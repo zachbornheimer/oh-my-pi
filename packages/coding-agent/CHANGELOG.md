@@ -65,6 +65,10 @@
 - Historical `/seance` consultations use SQL-only source resolution, restricted read-only forks and cold revival. Source transcripts remain in the shared store; source artifact bytes are read in place and their spill IDs are reserved in consult forks.
 ### Fixed
 
+- With `OMP_SESSION_PATH_PREFIX_ALIAS` set, sessions written to the shared store by a process without the alias now open and continue under the same row instead of failing to load.
+- The `[Recovery]` lines after a crash no longer offer `omp --resume <id>` for subagents, whose ids cannot be resumed.
+- `--resume` with a full session id that does not exist now reports it in seconds instead of reading every older session first.
+
 - Detached `task` calls now return each worker's own verification receipt (`backend`, `status`, `executionCwd`, `taskId`) with the call result and again with that worker's `async-result`, including workers restored by a resumed parent, so caller acceptance checks no longer fail with a missing native receipt. The call waits for each started worker to claim before returning.
 - Extension handlers now share a five-minute default from the registered timeout setting, including configured tool-call handlers and invalid-value fallbacks; explicit positive finite overrides still apply.
 

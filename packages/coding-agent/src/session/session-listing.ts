@@ -2209,6 +2209,18 @@ export async function readResumeSession(file: string, storage: SessionStorage): 
 }
 
 /** Name hits take one bounded read each. Only a name miss examines header-ID aliases, in bounded batches. */
+/** Slack for the clocks of the machines sharing a session store. */
+const SESSION_CLOCK_SKEW_MS = 86_400_000;
+const FULL_UUID_V7 = /^([0-9a-f]{8})-([0-9a-f]{4})-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * The oldest `mtime` a transcript of session `id` can carry: a full UUIDv7 starts with the millisecond it was
+ * minted, so a miss need not read the header of every older session. 0 (no bound) for any other key.
+ */
+function earliestWriteOf(id: string): number {
+	const match = FULL_UUID_V7.exec(id);
+	return match ? Number.parseInt(match[1]! + match[2]!, 16) - SESSION_CLOCK_SKEW_MS : 0;
+}
 async function findResumableSessionInFiles(
 	files: string[],
 	sessionArg: string,
@@ -2224,10 +2236,13 @@ async function findResumableSessionInFiles(
 	if (matches.length) return matches.sort(compareNewestFirst)[0];
 
 	const namedPaths = new Set(named);
-	const remaining = await statNewestFirst(
-		files.filter(file => !namedPaths.has(file)),
-		storage,
-	);
+	const since = earliestWriteOf(normalized);
+	const remaining = (
+		await statNewestFirst(
+			files.filter(file => !namedPaths.has(file)),
+			storage,
+		)
+	).filter(({ stat }) => stat.mtimeMs >= since);
 	for (let start = 0; start < remaining.length; start += RESUME_HEADER_BATCH_SIZE) {
 		const batch = remaining.slice(start, start + RESUME_HEADER_BATCH_SIZE);
 		const headers = await readSessionHeaders(batch, storage);

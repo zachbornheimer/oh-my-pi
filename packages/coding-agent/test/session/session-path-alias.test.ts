@@ -161,6 +161,42 @@ describe("SqlSessionStorage path alias (SQLite backend)", () => {
 		await client.end();
 	});
 
+	it("opens and extends a row a process without the alias wrote under the mirror's own prefix", async () => {
+		const client = new SQL("sqlite::memory:");
+		const unaliased = await SqlSessionStorage.create({ client });
+		const file = "/home/alice/Developer/app/unaliased.jsonl";
+		await unaliased.writeText(file, "written without the alias\n");
+
+		const vps = await SqlSessionStorage.create({ client, pathAlias: aliasOrThrow(VPS_ALIAS) });
+		expect(vps.listFilesSync("/home/alice/Developer/app", "*.jsonl")).toEqual([file]);
+		expect(await vps.readText(file)).toBe("written without the alias\n");
+		// A second key for the same session would split the conversation.
+		await vps.writeText(file, "continued\n");
+		expect(await vps.readText(file)).toBe("continued\n");
+		const rows = (await client.unsafe(`SELECT path FROM omp_session_files`)) as Array<{ path: string }>;
+		expect(rows.map(row => row.path)).toEqual([file]);
+		await client.end();
+	});
+
+	it("loads a directory's rows under both prefixes and prefers the canonical one", async () => {
+		const client = new SQL("sqlite::memory:");
+		const unaliased = await SqlSessionStorage.create({ client });
+		const dir = "/home/alice/Developer/app";
+		await unaliased.writeText(`${dir}/only.jsonl`, "only under the mirror\n");
+		await unaliased.writeText(`${dir}/both.jsonl`, "stale copy\n");
+		await unaliased.writeText("/Users/alice/Developer/app/both.jsonl", "canonical\n");
+
+		// Production warms one directory, not the whole table.
+		const vps = await SqlSessionStorage.create({
+			client,
+			pathAlias: aliasOrThrow(VPS_ALIAS),
+			startupIndexDir: dir,
+		});
+		expect(vps.listFilesSync(dir, "*.jsonl").sort()).toEqual([`${dir}/both.jsonl`, `${dir}/only.jsonl`]);
+		expect(await vps.readText(`${dir}/only.jsonl`)).toBe("only under the mirror\n");
+		expect(await vps.readText(`${dir}/both.jsonl`)).toBe("canonical\n");
+		await client.end();
+	});
 	it("rename and unlink through the alias move and delete canonical rows", async () => {
 		const { client, storage } = await createAliasedSqlite();
 		await storage.writeText("/home/alice/Developer/app/a.jsonl", "payload\n");
