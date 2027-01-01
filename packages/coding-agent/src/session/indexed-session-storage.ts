@@ -273,6 +273,24 @@ export class IndexedSessionStorage implements SessionStorage {
 		return out;
 	}
 
+	/**
+	 * Every stored `<root>/<bucket>/<name>` file whose `<root>` is `sessionsRoot`
+	 * or ends with `rootSuffix` (the sessions root relative to the home directory,
+	 * with a leading separator). A shared store holds rows keyed by machines whose
+	 * home directories differ (`/Users/<name>` and `/home/<name>`), so a
+	 * cross-project listing must not stop at this machine's own absolute root.
+	 */
+	listBucketFilesSync(sessionsRoot: string, rootSuffix: string | undefined, pattern: string): string[] {
+		const resolvedRoot = path.resolve(sessionsRoot);
+		const out: string[] = [];
+		for (const key of this.#index.keys()) {
+			if (!matchesGlob(path.basename(key), pattern)) continue;
+			const root = path.dirname(path.dirname(key));
+			if (root === resolvedRoot || (rootSuffix !== undefined && root.endsWith(rootSuffix))) out.push(key);
+		}
+		return out;
+	}
+
 	exists(path: string): Promise<boolean> {
 		return Promise.resolve(this.existsSync(path));
 	}

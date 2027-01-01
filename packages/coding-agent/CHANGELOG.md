@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed `--resume` and the all-projects picker missing SQL session rows written under another machine's home directory (for example `/Users/<name>` seen from `/home/<name>`).
+
 ### Added
 
 - Connect StepFun China and Step Plan accounts through `/login` or their respective API-key environment variables. The `stepfun` provider now supports Step 5, DeepSeek V4.1 Flash, and video input ([#24500](https://github.com/can1357/oh-my-pi/pull/24500) by [@RND332](https://github.com/RND332)).

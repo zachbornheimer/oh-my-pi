@@ -28,6 +28,7 @@ import {
 	type SessionOrigin,
 	resolveSessionLeafId,
 } from "./session-entries";
+import { IndexedSessionStorage } from "./indexed-session-storage";
 import { visitEntriesFromFile } from "./session-loader";
 import { computeDefaultSessionDirAsync } from "./session-paths";
 import {
@@ -968,7 +969,10 @@ async function scanAllSessions(
 	sessionsRoot: string = getSessionsDir(),
 ): Promise<SessionInfo[]> {
 	try {
-		const files = await dedupeRealPaths(await scanBucketFiles(sessionsRoot, "*.jsonl"));
+		const files =
+			storage instanceof IndexedSessionStorage
+				? storedBucketFiles(storage, sessionsRoot, "*.jsonl")
+				: await dedupeRealPaths(await scanBucketFiles(sessionsRoot, "*.jsonl"));
 		return await collectSessionsFromFiles(files, storage, true);
 	} catch {
 		return [];
@@ -1062,8 +1066,11 @@ export async function listAllSessionsForPicker(
 	// default store has no loose transcripts, so only the buckets are scanned.
 	let files: string[];
 	try {
-		files = await scanBucketFiles(sessionsRoot ?? getSessionsDir(), "*.jsonl");
-		if (sessionsRoot !== undefined) {
+		files =
+			storage instanceof IndexedSessionStorage
+				? storedBucketFiles(storage, sessionsRoot ?? getSessionsDir(), "*.jsonl")
+				: await scanBucketFiles(sessionsRoot ?? getSessionsDir(), "*.jsonl");
+		if (sessionsRoot !== undefined && !(storage instanceof IndexedSessionStorage)) {
 			const loose = new Bun.Glob("*.jsonl").scan({ cwd: sessionsRoot, absolute: true, followSymlinks: true });
 			for await (const file of loose) files.push(file);
 		}
@@ -1760,6 +1767,19 @@ async function dedupeRealPaths(files: readonly string[]): Promise<string[]> {
 		seen.add(keys[index]);
 		return true;
 	});
+}
+
+/**
+ * {@link scanBucketFiles} for an indexed (SQL) store: its rows are keys, not
+ * files on this disk, and other machines key theirs under their own home
+ * (`/Users/<name>/...` beside this machine's `/home/<name>/...`). A sessions
+ * root under this home therefore matches the same home-relative root under any
+ * home; a root elsewhere matches itself only.
+ */
+function storedBucketFiles(storage: IndexedSessionStorage, sessionsRoot: string, pattern: string): string[] {
+	const relative = path.relative(os.homedir(), path.resolve(sessionsRoot));
+	const underHome = relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+	return storage.listBucketFilesSync(sessionsRoot, underHome ? path.sep + relative : undefined, pattern);
 }
 
 /**
