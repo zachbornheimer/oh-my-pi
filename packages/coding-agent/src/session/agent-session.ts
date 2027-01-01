@@ -3452,9 +3452,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			const sessionId = this.sessionManager.getSessionId();
 			// `--resume <id>` fails on a session that never reached disk (issue #8860), or whose
 			// first remote write the exit aborts before the store confirms it.
+			// A subagent's id never resolves: its transcript lives under its parent's, which is the session to resume.
+			if (this.#agentKind !== "main") return undefined;
 			if (!sessionId || !this.sessionManager.isSessionConfirmedOnDisk()) return undefined;
 			return {
-				label: this.#agentId ?? (this.#agentKind === "main" ? "Main" : "Agent"),
+				label: this.#agentId ?? "Main",
 				command: resumeCommand(sessionId),
 			};
 		});

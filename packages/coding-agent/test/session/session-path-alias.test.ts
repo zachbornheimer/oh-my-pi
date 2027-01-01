@@ -161,6 +161,88 @@ describe("SqlSessionStorage path alias (SQLite backend)", () => {
 		await client.end();
 	});
 
+	it("opens and extends a row a process without the alias wrote under the mirror's own prefix", async () => {
+		const client = new SQL("sqlite::memory:");
+		const unaliased = await SqlSessionStorage.create({ client });
+		const file = "/home/alice/Developer/app/unaliased.jsonl";
+		await unaliased.writeText(file, "written without the alias\n");
+
+		const vps = await SqlSessionStorage.create({ client, pathAlias: aliasOrThrow(VPS_ALIAS) });
+		expect(vps.listFilesSync("/home/alice/Developer/app", "*.jsonl")).toEqual([file]);
+		expect(await vps.readText(file)).toBe("written without the alias\n");
+		// A second key for the same session would split the conversation.
+		await vps.writeText(file, "continued\n");
+		expect(await vps.readText(file)).toBe("continued\n");
+		const rows = (await client.unsafe(`SELECT path FROM omp_session_files`)) as Array<{ path: string }>;
+		expect(rows.map(row => row.path)).toEqual([file]);
+		await client.end();
+	});
+
+	it("resumes a mirror-keyed row by path from a launch directory that did not index it", async () => {
+		const client = new SQL("sqlite::memory:");
+		const unaliased = await SqlSessionStorage.create({ client });
+		const file = "/home/alice/Developer/app/unaliased.jsonl";
+		await unaliased.writeText(file, "written without the alias\n");
+
+		const vps = await SqlSessionStorage.create({
+			client,
+			pathAlias: aliasOrThrow(VPS_ALIAS),
+			startupIndexDir: "/home/alice/elsewhere",
+		});
+		expect(await vps.exists(file)).toBe(true);
+		expect(await vps.readText(file)).toBe("written without the alias\n");
+		await client.end();
+	});
+	it("loads a directory's rows under both prefixes and prefers the canonical one", async () => {
+		const client = new SQL("sqlite::memory:");
+		const unaliased = await SqlSessionStorage.create({ client });
+		const dir = "/home/alice/Developer/app";
+		await unaliased.writeText(`${dir}/only.jsonl`, "only under the mirror\n");
+		await unaliased.writeText(`${dir}/both.jsonl`, "stale copy\n");
+		await unaliased.writeText("/Users/alice/Developer/app/both.jsonl", "canonical\n");
+
+		// Production warms one directory, not the whole table.
+		const vps = await SqlSessionStorage.create({
+			client,
+			pathAlias: aliasOrThrow(VPS_ALIAS),
+			startupIndexDir: dir,
+		});
+		expect(vps.listFilesSync(dir, "*.jsonl").sort()).toEqual([`${dir}/both.jsonl`, `${dir}/only.jsonl`]);
+		expect(await vps.readText(`${dir}/only.jsonl`)).toBe("only under the mirror\n");
+		expect(await vps.readText(`${dir}/both.jsonl`)).toBe("canonical\n");
+		await client.end();
+	});
+	it("deletes and renames both rows of a session, so no stale copy comes back", async () => {
+		const client = new SQL("sqlite::memory:");
+		const unaliased = await SqlSessionStorage.create({ client });
+		const dir = "/home/alice/Developer/app";
+		for (const name of ["gone", "old"]) {
+			await unaliased.writeText(`${dir}/${name}.jsonl`, "stale copy\n");
+			await unaliased.writeText(`/Users/alice/Developer/app/${name}.jsonl`, "canonical\n");
+		}
+
+		const vps = await SqlSessionStorage.create({ client, pathAlias: aliasOrThrow(VPS_ALIAS) });
+		await vps.unlink(`${dir}/gone.jsonl`);
+		await vps.rename(`${dir}/old.jsonl`, `${dir}/new.jsonl`);
+		const rows = (await client.unsafe(`SELECT path FROM omp_session_files`)) as Array<{ path: string }>;
+		expect(rows.map(row => row.path)).toEqual(["/Users/alice/Developer/app/new.jsonl"]);
+		await client.end();
+	});
+
+	it("keeps writing the row it loaded when a canonical one appears mid-run", async () => {
+		const client = new SQL("sqlite::memory:");
+		const unaliased = await SqlSessionStorage.create({ client });
+		const file = "/home/alice/Developer/app/live.jsonl";
+		await unaliased.writeText(file, "started\n");
+		const vps = await SqlSessionStorage.create({ client, pathAlias: aliasOrThrow(VPS_ALIAS) });
+
+		await unaliased.writeText("/Users/alice/Developer/app/live.jsonl", "another writer\n");
+		await vps.refresh();
+		await vps.writeText(file, "continued\n");
+		await unaliased.refresh();
+		expect(await unaliased.readText(file)).toBe("continued\n");
+		await client.end();
+	});
 	it("rename and unlink through the alias move and delete canonical rows", async () => {
 		const { client, storage } = await createAliasedSqlite();
 		await storage.writeText("/home/alice/Developer/app/a.jsonl", "payload\n");
