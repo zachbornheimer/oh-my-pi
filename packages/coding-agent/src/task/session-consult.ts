@@ -1,4 +1,5 @@
 import type { AgentDefinition } from "./types";
+import { isReadOnlyAgent } from "./read-only-policy";
 import { type CallerAtaskClaim, runAtaskTask, runInCallerClaim, type RunAtaskTaskOptions } from "./atask";
 import { recordAtaskTaskRestore } from "./atask-restore";
 
@@ -8,24 +9,14 @@ export interface SessionConsultParams {
 	readonly isolated?: boolean;
 	readonly tools?: readonly unknown[];
 }
-const CONSULT_TOOLS = new Set(["read", "find", "grep", "glob", "yield"]);
-/** Historical read-only questions are not objectives; writable forks fail closed. */
-export function isReadOnlySessionConsult(
-	params: SessionConsultParams,
-	agent?: Omit<AgentDefinition, "tools"> & { readonly tools?: readonly string[] },
-): boolean {
-	return (
-		params.agent === "seance" &&
-		!!params.sourceSession?.trim() &&
-		params.isolated !== true &&
-		!params.tools?.length &&
-		agent?.name === "seance" &&
-		agent.source === "bundled" &&
-		!!agent.tools?.length &&
-		agent.tools.includes("read") &&
-		agent.tools.every(tool => CONSULT_TOOLS.has(tool)) &&
-		(!agent.spawns || (Array.isArray(agent.spawns) && agent.spawns.length === 0))
-	);
+/**
+ * A spawn of a read-only agent definition (scout, a historical seance consultation, or any agent whose declared
+ * tools cannot write) is not an atask objective: it carries no ataskId, proof, or regression and creates none.
+ * The grant comes from the definition's tools (see isReadOnlyAgent); a spawn adding custom tools keeps the
+ * requirement because a custom tool can write, and writable or unknown definitions fail closed.
+ */
+export function isReadOnlySessionConsult(params: SessionConsultParams, agent?: AgentDefinition): boolean {
+	return !params.tools?.length && agent !== undefined && agent.name === params.agent && isReadOnlyAgent(agent);
 }
 /** The exemption owns both durable restore recording and the atask lifecycle. */
 export async function runTaskOrSessionConsult<T>(
