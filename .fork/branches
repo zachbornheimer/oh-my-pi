@@ -96,7 +96,6 @@ local/archive-neon-egress
 local/session-superseded-row-history
 local/neon-session-reads
 feat/resume-inject
-fix/legacy-registry-skips-asset-exports
 local/relay-zys-15946-7b3b1d5db1
 fix/abort-unresponsive-tool
 local/bounded-archive-close
