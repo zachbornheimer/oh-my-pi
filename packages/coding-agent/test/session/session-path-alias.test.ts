@@ -178,6 +178,21 @@ describe("SqlSessionStorage path alias (SQLite backend)", () => {
 		await client.end();
 	});
 
+it("resumes a mirror-keyed row by path from a launch directory that did not index it", async () => {
+		const client = new SQL("sqlite::memory:");
+		const unaliased = await SqlSessionStorage.create({ client });
+		const file = "/home/alice/Developer/app/unaliased.jsonl";
+		await unaliased.writeText(file, "written without the alias\n");
+
+		const vps = await SqlSessionStorage.create({
+			client,
+			pathAlias: aliasOrThrow(VPS_ALIAS),
+			startupIndexDir: "/home/alice/elsewhere",
+		});
+		expect(await vps.exists(file)).toBe(true);
+		expect(await vps.readText(file)).toBe("written without the alias\n");
+		await client.end();
+	});
 	it("loads a directory's rows under both prefixes and prefers the canonical one", async () => {
 		const client = new SQL("sqlite::memory:");
 		const unaliased = await SqlSessionStorage.create({ client });
