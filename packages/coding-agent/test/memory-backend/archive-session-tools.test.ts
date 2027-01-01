@@ -1,5 +1,4 @@
 import { describe, expect, it } from "bun:test";
-import { createMockModel } from "@oh-my-pi/pi-ai/providers/mock";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -23,7 +22,6 @@ describe("archive memory tools in a session with an explicit tool list", () => {
 			modelRegistry: new ModelRegistry(auth),
 			settings: Settings.isolated({ "memory.backend": "archive", "marketplace.autoUpdate": "off" }),
 			sessionManager: SessionManager.inMemory(cwd),
-			streamFn: createMockModel({ responses: [] }).stream,
 			toolNames: ["recall", "find"],
 		});
 		try {
