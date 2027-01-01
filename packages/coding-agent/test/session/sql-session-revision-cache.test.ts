@@ -113,17 +113,19 @@ describe("PostgreSQL transcript reads through the revision cache", () => {
 	});
 
 	it("reads a large transcript the wide way once, then from the cache", async () => {
-		await (await consumer()).writeText("/large", OLD);
+		const storage = await consumer();
+		await storage.writeText("/large", OLD);
+		let stored = OLD;
 		let wideReads = 0;
 		const read = () =>
 			readTranscriptRevision(
 				{
 					client,
 					queries: revisionQueries("omp_session_files", "omp_session_files_entries"),
-					largeBytes: 1,
+					largeBytes: NEW.length - 1,
 					readLarge: async () => {
 						wideReads++;
-						return OLD;
+						return stored;
 					},
 				},
 				"/large",
@@ -131,6 +133,13 @@ describe("PostgreSQL transcript reads through the revision cache", () => {
 		expect(await read()).toBe(OLD);
 		expect(await read()).toBe(OLD);
 		expect(wideReads).toBe(1);
+		// A cached prefix does not keep a large suffix on the single connection.
+		const writer = storage.openWriter("/large");
+		await writer.append(NEW);
+		await writer.close();
+		stored = OLD + NEW;
+		expect(await read()).toBe(stored);
+		expect(wideReads).toBe(2);
 	});
 	it("resumes an unchanged session a second time without transferring its body", async () => {
 		const header = `${JSON.stringify({ type: "session", version: 3, id: "0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee", timestamp: "2026-01-01T00:00:00.000Z", cwd: cache.path() })}\n`;

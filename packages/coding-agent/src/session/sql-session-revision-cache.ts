@@ -179,9 +179,9 @@ async function holdsSession(
 export interface RevisionSource {
 	client: SqlSessionStorageClient;
 	queries: RevisionQueries;
-	/** Transcripts above this many bytes with no cached prefix are left to `readLarge`. */
+	/** Reads with more than this many bytes still to fetch are left to `readLarge`. */
 	largeBytes: number;
-	/** The wide paged read, for a large transcript the cache holds nothing of. */
+	/** The wide paged read, for a large fetch. */
 	readLarge: (sessionPath: string) => Promise<string | null>;
 }
 
@@ -222,10 +222,11 @@ export async function readTranscriptRevision(source: RevisionSource, sessionPath
 					return;
 				}
 			}
-			if (size > source.largeBytes) {
-				large = revision;
-				return;
-			}
+		}
+		// What is still to fetch decides: a small cached prefix does not make a huge suffix cheap on one connection.
+		if (size - (cached ? cached.length - known!.inlineBytes : 0) > source.largeBytes) {
+			large = revision;
+			return;
 		}
 
 		const parts: string[] = [];
