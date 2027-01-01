@@ -2,6 +2,7 @@
 # Original topics remain available; safe topics retain their fork-only changes without importing young upstream.
 fix/catalog-generated-merge
 fix/catalog-model-merge-driver
+local/relay-zys-16237-catalog-hash-driver
 feat/goal-park-guard-2cdc756
 feat/extension-ctx-restart-source-88c8dc4
 fix/skip-underscore-extension-files
