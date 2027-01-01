@@ -11,7 +11,7 @@ import { createNativeJudge, isJudgmentApi, NativeJudge } from "@oh-my-pi/pi-ai/j
 import type { NoulQuestion } from "@oh-my-pi/pi-ai/judgment/types";
 import { completeSimple } from "@oh-my-pi/pi-ai/stream";
 import type { Api, Model } from "@oh-my-pi/pi-catalog/types";
-import { parseModelString } from "../../config/model-selector";
+import { MAX_THINKING_SUFFIX_OPTIONS, parseModelString, splitSpeedSuffix } from "../../config/model-selector";
 import { getRetryFallbackChains } from "../../session/retry-fallback-chains";
 import type { ArchiveEmbedHost } from "./embedder";
 import type { ArchiveHit, ArchiveJudge } from "./search";
@@ -47,8 +47,11 @@ export type ArchiveFactCombiner = (
 /** The configured routes of `role` in fallback order, narrowed to `family`; `fallback` when none names it. */
 function routesOf(host: ArchiveEmbedHost, role: string, family: RegExp, fallback: string): string[] {
 	const primary = host.settings.getModelRoles()[role];
-	const configured = [...(primary ? [primary] : []), ...(getRetryFallbackChains(host.settings)[role] ?? [])];
-	const matching = configured.filter(selector => family.test(selector));
+	// A role value may list several selectors, each with a speed or thinking suffix the registry does not know.
+	const configured = [...(primary?.split(",") ?? []), ...(getRetryFallbackChains(host.settings)[role] ?? [])];
+	const matching = configured
+		.map(selector => splitSpeedSuffix(selector.trim()).base)
+		.filter(selector => family.test(selector));
 	return matching.length === 0 ? [fallback] : [...new Set(matching)];
 }
 
@@ -56,7 +59,7 @@ const haikuRoutes = (host: ArchiveEmbedHost) => routesOf(host, "memory", /haiku/
 
 /** The model and credential behind `route`, or why it cannot be asked. */
 async function connect(host: ArchiveEmbedHost, route: string): Promise<{ model: Model<Api>; apiKey: string } | string> {
-	const parsed = parseModelString(route);
+	const parsed = parseModelString(route, MAX_THINKING_SUFFIX_OPTIONS);
 	const model = parsed && host.modelRegistry.find(parsed.provider, parsed.id);
 	if (!model) return "not in the model catalog";
 	const apiKey = await host.modelRegistry.getApiKeyForProvider(model.provider);
@@ -73,13 +76,13 @@ async function firstAnswer<T>(
 ): Promise<T> {
 	const failures: string[] = [];
 	for (const route of routes) {
-		const connection = await connect(host, route);
-		if (typeof connection === "string") {
-			failures.push(`${route}: ${connection}`);
-			continue;
-		}
-		const timeout = AbortSignal.timeout(timeoutMs);
 		try {
+			const connection = await connect(host, route);
+			if (typeof connection === "string") {
+				failures.push(`${route}: ${connection}`);
+				continue;
+			}
+			const timeout = AbortSignal.timeout(timeoutMs);
 			return await ask(connection.model, connection.apiKey, signal ? AbortSignal.any([signal, timeout]) : timeout);
 		} catch (error) {
 			if (signal?.aborted) throw error;

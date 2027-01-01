@@ -6,7 +6,11 @@ import { Settings } from "../../src/config/settings";
 import { createArchiveBackend } from "../../src/memory-backend/archive/backend";
 import type { ArchiveClient } from "../../src/memory-backend/archive/client";
 import { archiveConsolidateFacts, maybeScheduleDailyConsolidation } from "../../src/memory-backend/archive/consolidate";
-import { openArchiveHaikuCombiner, openArchiveJevJudge } from "../../src/memory-backend/archive/openrouter";
+import {
+	hasArchiveHaikuRoute,
+	openArchiveHaikuCombiner,
+	openArchiveJevJudge,
+} from "../../src/memory-backend/archive/openrouter";
 import { ARCHIVE_REPAIR_BATCH, archiveRepairChunks } from "../../src/memory-backend/archive/retain";
 import type { ArchiveHit } from "../../src/memory-backend/archive/search";
 import type { AgentSession } from "../../src/session/agent-session";
@@ -55,6 +59,15 @@ function recording(answer: () => Response) {
 }
 
 describe("archive Jev and Haiku on a host with only the gateway", () => {
+	it("finds the Haiku route in a listed role value that carries a speed suffix", async () => {
+		const listed = {
+			...host(),
+			settings: Settings.isolated({
+				modelRoles: { memory: "gw/anthropic/claude-haiku-5-5:fast, openrouter/anthropic/claude-haiku-4.5" },
+			}),
+		};
+		expect(await hasArchiveHaikuRoute(listed)).toBe(true);
+	});
 	it("judges through the gateway's System One route", async () => {
 		const gw = recording(() =>
 			Response.json({ model: "typesafe/jev-latest", answers: { m_0: { type: "noul", noul: 0.9 } } }),
