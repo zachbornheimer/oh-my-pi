@@ -8,6 +8,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 S = os.path.dirname(os.path.abspath(__file__))
 binary, mode, label = sys.argv[1], sys.argv[2], sys.argv[3]
+discover = sys.argv[4:] == ["discover"]
+extra = f"-e {sys.argv[4]}" if len(sys.argv) > 4 and not discover else ""
+isolation = "" if discover else "--no-extensions"
 requests = []
 
 
@@ -68,7 +71,7 @@ def wait_for(predicate, seconds):
 
 command = (
     f"env -i PATH=/usr/bin:/bin TERM=xterm-256color LANG=C.UTF-8 HOME={S}/home HANG_LOG={hang_log} {binary} "
-    f"--no-session --no-extensions -e {S}/hang.ts --no-skills --no-rules --no-context-files --no-lsp --no-title "
+    f"--no-session {isolation} -e {S}/hang.ts {extra} --no-skills --no-rules --no-context-files --no-lsp --no-title "
     f"--approval-mode yolo --model fake/fake-model; sleep 600"
 )
 tmux("new-session", "-d", "-s", "s", "-x", "150", "-y", "45", "-c", f"{S}/cwd", command)
@@ -85,6 +88,12 @@ try:
     if mode == "esc":
         tmux("send-keys", "-t", "s", "Escape")
     else:
+        if mode == "queued":
+            tmux("send-keys", "-t", "s", "-l", "then count the files")
+            time.sleep(0.5)
+            tmux("send-keys", "-t", "s", "Enter")
+            time.sleep(1)
+            t0 = time.time()
         tmux("send-keys", "-t", "s", "-l", "stop")
         time.sleep(0.5)
         tmux("send-keys", "-t", "s", "Enter")
@@ -95,10 +104,10 @@ try:
     for e in events():
         print("  ext:", e.split(" ", 2)[2])
     for at, role, text, reply in requests:
-        print(f"  model request {at - t0:+.1f}s last={role} reply={reply}")
+        print(f"  model request {at - t0:+.1f}s last={role} reply={reply} text={text!r}")
     print("--- screen")
     print("\n".join(pane().splitlines()[-14:]))
-    if mode == "stop" and not ended:
+    if mode != "esc" and not ended:
         tmux("send-keys", "-t", "s", "Escape")
         later = wait_for(lambda: any("agent_end" in e for e in events()), 20)
         print(f"== then Escape: run ended: {later}")
