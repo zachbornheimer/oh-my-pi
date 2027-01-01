@@ -17628,7 +17628,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					if (settledJob && !settledJob.interrupted && !signal.aborted) {
 						this.#scheduleAgentContinue({ source: "parked-tool-resume", generation: this.#promptGeneration });
 					}
-					settled.resolve();
 				} catch (error) {
 					logger.warn("Resuming a detached tool call failed", { jobDir, error: String(error) });
 					settled.reject(error);
