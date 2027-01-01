@@ -8,7 +8,10 @@ import { cfgTaskPerCallModel, cfgTaskPerCallModelAllow } from "@oh-my-pi/pi-codi
 import { getTaskSchema } from "@oh-my-pi/pi-coding-agent/task/types";
 import type { AgentDefinition } from "@oh-my-pi/pi-coding-agent/task/types";
 import { isRecord } from "@oh-my-pi/pi-utils";
-import { mockDiscovery, taskSession } from "../helpers/Ucodingagen10";
+import * as ataskModule from "@oh-my-pi/pi-coding-agent/task/atask";
+import * as ataskRestoreModule from "@oh-my-pi/pi-coding-agent/task/atask-restore";
+import * as executorModule from "@oh-my-pi/pi-coding-agent/task/executor";
+import { mockDiscovery, taskResult, taskSession } from "../helpers/Ucodingagen10";
 
 const ATASK_FIXTURE_ID = "atask-routing-schema";
 
@@ -161,14 +164,47 @@ describe("task spawn validation", () => {
 		{ label: "regression only", criteria: { regression: "bun test regression.test.ts" } },
 		{ label: "a blank objective id", criteria: { ataskId: " " } },
 	])("rejects $label without an explicit objective contract", async ({ criteria }) => {
-		const scout = loadBundledAgents().find(agent => agent.name === "scout");
-		if (!scout) throw new Error("Expected the bundled scout agent");
+		const task = loadBundledAgents().find(agent => agent.name === "task");
+		if (!task) throw new Error("Expected the bundled task agent");
 		const text = await executeText(
-			{ agent: "scout", task: "Map the auth module.", solutionSpace: "focused inspection", ...criteria },
-			[scout],
+			{ agent: "task", task: "Edit the auth module.", solutionSpace: "one defined change", ...criteria },
+			[task],
 		);
 		expect(text).toContain("Task requires an existing ataskId or both proof and regression check specifications");
 	});
+
+	it.each(["scout", "researcher"])(
+		"spawns read-only agent %s without checks and creates no atask objective",
+		async agentName => {
+			const scout = loadBundledAgents().find(agent => agent.name === "scout");
+			if (!scout) throw new Error("Expected the bundled scout agent");
+			const definition: AgentDefinition =
+				agentName === "scout"
+					? scout
+					: { ...scout, name: "researcher", source: "project", tools: ["read", "find"] };
+			mockDiscovery([definition]);
+			vi.spyOn(ataskModule, "callerAtaskClaim").mockResolvedValue(undefined);
+			const restore = vi.spyOn(ataskRestoreModule, "recordAtaskTaskRestore").mockResolvedValue(undefined);
+			const ataskRun = vi
+				.spyOn(ataskModule, "runAtaskTask")
+				.mockRejectedValue(new Error("filed an atask objective"));
+			const worker = vi
+				.spyOn(executorModule, "runSubprocess")
+				.mockImplementation(async options => taskResult(options.id ?? "?", definition.name));
+			const tool = await TaskTool.create(createSession());
+			const result = await tool.execute("tool-call", {
+				agent: agentName,
+				task: "Map the auth module.",
+				solutionSpace: "focused inspection",
+			});
+			const text = result.content.find(part => part.type === "text")?.text ?? "";
+			expect(text).not.toContain("Task requires an existing ataskId");
+			expect(worker).toHaveBeenCalledTimes(1);
+			expect(restore).not.toHaveBeenCalled();
+			expect(ataskRun).not.toHaveBeenCalled();
+			expect(ataskModule.callerAtaskClaim).not.toHaveBeenCalled();
+		},
+	);
 
 	it("rejects a missing task", async () => {
 		const text = await executeText({ agent: "scout" });
