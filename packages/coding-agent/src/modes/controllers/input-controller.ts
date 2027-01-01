@@ -41,7 +41,7 @@ import { invokeSkillCommandFromText, isKnownSkillCommand } from "../../modes/ski
 import type { InteractiveModeContext, SubmittedUserInput } from "../../modes/types";
 import type { BtwSpanMessage } from "./btw-controller";
 import { PromptDroppedError } from "../../session/agent-session";
-import type { AgentViewSession } from "../../session/agent-session-handle";
+import { type AgentViewSession, hasOpenRun } from "../../session/agent-session-handle";
 import type { DequeuedMessage, PromptFollowUp, RestoredQueuedMessage } from "../../session/agent-session-types";
 import { USER_INTERRUPT_LABEL } from "../../session/messages";
 import { cfgHideThinkingBlock } from "../../session/settings";
@@ -130,6 +130,9 @@ import {
 
 /** Bare words that quit (as `/<word>`) when typed alone into a session with no messages. */
 const BARE_EXIT_WORDS: Record<string, true> = { exit: true, quit: true, q: true };
+
+/** A bare typed `stop` halts the run it is typed at instead of being queued as steering. */
+const TYPED_STOP = /^stop[.!]*$/i;
 
 const APPLE_UNIVERSAL_CLIPBOARD_STAGING_ROOT = `${path.join(
 	os.homedir(),
@@ -1196,6 +1199,96 @@ export class InputController {
 	}
 
 	/**
+	 * A submitted bare `stop` halts the work it is typed at instead of queueing behind it. Returns
+	 * false when nothing is running, so the draft stays an ordinary message. Reuses the Escape
+	 * handler's work-halting calls (without its panels, speech or rewind gesture) and the Stop
+	 * control's focused-agent abort; an explicit typed stop skips `input.confirmInterrupt`.
+	 */
+	#stopTypedWork(): boolean {
+		if (this.ctx.focusedAgentId && !this.ctx.approvalOwnsComposer) {
+			const target = this.ctx.viewSession;
+			if (!hasOpenRun(target) && !target.isCompacting && !target.isRetrying) return false;
+			void this.stopAgent(this.ctx.focusedAgentId, target);
+			return true;
+		}
+		if (this.ctx.collabGuest) {
+			if (this.ctx.collabGuest.state?.isStreaming || this.ctx.working === "turn") {
+				this.ctx.collabGuest.sendAbort();
+				return true;
+			}
+			return false;
+		}
+		const session = this.ctx.session;
+		const compacting = session.isCompacting || session.isBackgroundCompacting;
+		const retrying = session.isRetrying;
+		const awaitingAsyncWork = this.ctx.eventController.isAwaitingAsyncWork();
+		const running =
+			compacting ||
+			retrying ||
+			awaitingAsyncWork ||
+			this.ctx.loopModeEnabled ||
+			this.ctx.working === "turn" ||
+			session.isStreaming ||
+			session.isBashRunning ||
+			session.isEvalRunning ||
+			hasOpenRun(session);
+		if (!running) return false;
+
+		// Active context maintenance owns the stop before loop mode or the turn (as Esc).
+		let maintenanceAborted = false;
+		if (compacting) {
+			safeAbort("compaction", () => session.abortCompaction());
+			maintenanceAborted = true;
+		}
+		if (retrying) {
+			const cancelRetry = (): void => safeAbort("retry", () => session.abortRetry());
+			if (session.isRetryRequestInFlight) this.#confirmTurnStop(true, cancelRetry);
+			else cancelRetry();
+			maintenanceAborted = true;
+		}
+		if (maintenanceAborted) return true;
+
+		if (this.ctx.loopModeEnabled) {
+			// Pause the loop and halt its live iteration, returning queued input so it cannot
+			// auto-resume or start new work while the loop is paused.
+			this.ctx.pauseLoop();
+			this.ctx.cancelPendingSubmission();
+			this.#restoreYieldCompactionOnStop();
+			if (awaitingAsyncWork) void this.ctx.eventController.stopAwaitingAsyncWork();
+			else if (session.isStreaming || hasOpenRun(session)) {
+				if (!this.ctx.restoreUnstartedTurn(() => this.#withdrawQueuedMessages({ forInterrupt: true }))) {
+					this.restoreQueuedMessagesToEditor({ abort: true });
+				}
+			}
+			return true;
+		}
+
+		if (this.ctx.working === "turn" && this.ctx.cancelPendingSubmission()) {
+			this.#restoreYieldCompactionOnStop();
+			return true;
+		}
+		if ((this.ctx.working === "turn" || session.isStreaming || hasOpenRun(session)) && !awaitingAsyncWork) {
+			if (!this.ctx.restoreUnstartedTurn(() => this.#withdrawQueuedMessages({ forInterrupt: true }))) {
+				this.restoreQueuedMessagesToEditor({ abort: true });
+			}
+			return true;
+		}
+		if (session.isBashRunning) {
+			session.abortBash();
+			return true;
+		}
+		if (session.isEvalRunning) {
+			session.abortEval();
+			return true;
+		}
+		if (awaitingAsyncWork) {
+			void this.ctx.eventController.stopAwaitingAsyncWork();
+			return true;
+		}
+		return false;
+	}
+
+	/**
 	 * The Stop control (the composer's, the working row's). Viewing a subagent, it stops that agent's
 	 * turn and nothing else. On the main session it is the interrupt; an explicit stop skips
 	 * `input.confirmInterrupt`.
@@ -1796,6 +1889,10 @@ export class InputController {
 				}
 				return;
 			}
+
+			// A bare typed `stop` halts the work it is addressed to instead of queueing behind
+			// it; decided before input hooks run (they can take up to 30 seconds).
+			if (!hasPendingImages && TYPED_STOP.test(text.trim()) && this.#stopTypedWork()) return;
 
 			// Focused subagent session: the editor is a plain chat box for it.
 			// Everything below (slash/bash/python, loop,

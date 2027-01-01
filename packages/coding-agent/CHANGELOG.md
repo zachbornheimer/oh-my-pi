@@ -22,6 +22,7 @@
 
 ### Fixed
 
+- Submitting a bare `stop` (optionally with `.` or `!`) during a run halts the work it was typed at instead of queueing the word: queued messages return to the editor, a wait on background work ends, and in a focused subagent view only that agent stops.
 - `/review pr://<N>` now reviews that PR in the checkout's repository, and `/review` accepts `pr://` references on GitHub Enterprise hosts ([#24054](https://github.com/can1357/oh-my-pi/pull/24054) by [@pwagland](https://github.com/pwagland)).
 - In Spotlight experiment sessions, secrets used in tool calls no longer reach the search-ranking model, even when secret masking is disabled ([#23878](https://github.com/can1357/oh-my-pi/pull/23878)).
 - An extension that suspends itself during `tool_call` no longer causes the next extension’s block to be skipped ([#23878](https://github.com/can1357/oh-my-pi/pull/23878)).
