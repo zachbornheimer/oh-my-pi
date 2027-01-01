@@ -64,6 +64,9 @@ const UPDATE_CANONICAL_FACT_SQL = `update public.memory_chunks
 const DELETE_SUPERSEDED_FACTS_SQL = `delete from public.memory_chunks
    where kind = 'fact' and id = any($1::text[])`;
 
+// `create table if not exists` is refused to a role without CREATE on the schema even when the table
+// is there, so the catalog is asked first.
+const CLAIMS_PRESENT_SQL = "select to_regclass('public.omp_archive_claims') is not null as present";
 const CREATE_CLAIMS_SQL = `create table if not exists public.omp_archive_claims (
      name text primary key,
      claimed_at timestamptz not null
@@ -463,7 +466,8 @@ export async function maybeScheduleDailyConsolidation(
 			logger.warn("archive: daily consolidation skipped, no Haiku route has a model and a credential");
 			return false;
 		}
-		await client.query(CREATE_CLAIMS_SQL);
+		const [claims] = await client.query<{ present?: boolean }>(CLAIMS_PRESENT_SQL);
+		if (claims?.present !== true) await client.query(CREATE_CLAIMS_SQL);
 		const claimed = await client.query(CLAIM_CONSOLIDATION_SQL, [
 			options.intervalMs ?? ARCHIVE_CONSOLIDATE_INTERVAL_MS,
 		]);

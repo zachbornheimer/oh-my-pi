@@ -564,6 +564,37 @@ describe("archiveClusterFacts and archiveConsolidateFacts", () => {
 	});
 });
 
+describe("consolidation claim as a role without CREATE on the schema", () => {
+	it("claims the slot in an existing table without sending DDL", async () => {
+		const db = new PGlite();
+		try {
+			await db.exec(`create table public.omp_archive_claims (name text primary key, claimed_at timestamptz not null);
+				create role app;
+				grant select, insert, update on public.omp_archive_claims to app;
+				set role app`);
+			const client = openArchiveClient({
+				env: { SESSIONS_DB_URL: "postgres://stub/db" },
+				connect: () => ({
+					unsafe: async <T>(text: string, values: readonly unknown[] = []) =>
+						(await db.query(text, [...values])).rows as T[],
+				}),
+			});
+			const started = await maybeScheduleDailyConsolidation(client, async () => undefined, {
+				host: {
+					settings: Settings.isolated(),
+					modelRegistry: {
+						find: () => ({ provider: "gw" }) as Model<Api>,
+						getApiKeyForProvider: async () => "synthetic",
+					},
+				},
+				run: async () => {},
+			});
+			expect(started).toBe(true);
+		} finally {
+			await db.close();
+		}
+	});
+});
 describe("archiveScopeOf", () => {
 	const home = "/Users/x";
 	it("maps the two org directories and everything else", () => {

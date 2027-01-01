@@ -5,6 +5,8 @@
 ### Fixed
 
 - Fixed session-archive searches hanging indefinitely when a database query never answered.
+- Fixed the all-projects picker and `--resume <id>` missing sessions that a shared SQL store holds under another machine's home directory.
+- Fixed the `archive` memory backend failing to start its daily consolidation as a database role that cannot create tables.
 ### Changed
 
 - Startup on a SQL session store now indexes only the current project's sessions; other projects' sessions are indexed when first listed or resumed.

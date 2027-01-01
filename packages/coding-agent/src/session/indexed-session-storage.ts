@@ -1,3 +1,4 @@
+import * as os from "node:os";
 import * as path from "node:path";
 import { toError } from "@oh-my-pi/pi-utils";
 import {
@@ -382,9 +383,17 @@ export class IndexedSessionStorage implements SessionStorage {
 		const resolvedDir = path.resolve(dir);
 		const isBucketPattern = pattern.startsWith("*/");
 		const leafPattern = isBucketPattern ? pattern.slice(2) : pattern;
+		// A shared store holds rows keyed under other machines' homes (`/Users/<name>` beside `/home/<name>`),
+		// so a cross-project listing matches the same home-relative root under any home.
+		const fromHome = path.relative(os.homedir(), resolvedDir);
+		const underHome = fromHome !== "" && !fromHome.startsWith("..") && !path.isAbsolute(fromHome);
+		const suffix = isBucketPattern && underHome ? path.sep + fromHome : undefined;
 		const out: string[] = [];
 		for (const key of this.#index.keys()) {
-			const name = isBucketPattern ? bucketChildKeyName(resolvedDir, key) : directChildKeyName(resolvedDir, key);
+			const root = suffix === undefined ? undefined : path.dirname(path.dirname(key));
+			const name = isBucketPattern
+				? bucketChildKeyName(suffix && root?.endsWith(suffix) ? path.resolve(root) : resolvedDir, key)
+				: directChildKeyName(resolvedDir, key);
 			if (name === undefined || !matchesGlob(name, leafPattern)) continue;
 			out.push(key);
 		}
