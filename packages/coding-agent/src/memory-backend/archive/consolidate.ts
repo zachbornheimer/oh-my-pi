@@ -20,12 +20,8 @@
 
 import { logger } from "@oh-my-pi/pi-utils";
 import type { ArchiveClient } from "./client";
-import {
-	openArchiveHaikuCombiner,
-	resolveArchiveOpenRouterKey,
-	type ArchiveFactCombiner,
-	type ArchiveOpenRouterOptions,
-} from "./openrouter";
+import { type ArchiveFactCombiner, archiveCombinerAvailable, openArchiveHaikuCombiner } from "./openrouter";
+import type { ArchiveModelHost } from "./routes";
 import type { ArchiveEmbed } from "./embedder";
 import { ARCHIVE_MAINTENANCE_LIMIT_MS } from "./client";
 
@@ -123,7 +119,7 @@ export interface ArchiveConsolidateOptions {
 	/** Concurrent cluster merges (default 5). */
 	concurrency?: number;
 	dryRun?: boolean;
-	combine?: ArchiveFactCombiner;
+	combine: ArchiveFactCombiner;
 	embed: ArchiveEmbed;
 	signal?: AbortSignal;
 }
@@ -311,7 +307,7 @@ export async function archiveConsolidateFacts(options: ArchiveConsolidateOptions
 	const maxInputChars = Math.max(1000, Math.floor(options.maxInputChars ?? ARCHIVE_CONSOLIDATE_MAX_INPUT_CHARS));
 	const dryRun = options.dryRun === true;
 	const concurrency = Math.max(1, Math.floor(options.concurrency ?? ARCHIVE_CONSOLIDATE_CONCURRENCY));
-	const combine = options.combine ?? openArchiveHaikuCombiner();
+	const { combine } = options;
 	const { embed } = options;
 
 	if (!dryRun) {
@@ -449,15 +445,15 @@ export async function archiveConsolidateFacts(options: ArchiveConsolidateOptions
 /**
  * Claims the fleet-wide consolidation slot in the store and, on winning it, starts
  * `archiveConsolidateFacts` in the background: at most one run starts per `intervalMs` (default 24h)
- * across every host and HOME. A host with no OpenRouter key cannot merge, so it claims nothing.
+ * across every host and HOME. A host with no combiner route cannot merge, so it claims nothing.
  * Resolves `true` when this caller started the run; never rejects.
  */
 export async function maybeScheduleDailyConsolidation(
 	client: ArchiveClient,
 	embed: ArchiveEmbed,
+	host: ArchiveModelHost,
 	options: {
 		intervalMs?: number;
-		openRouter?: ArchiveOpenRouterOptions;
 		run?: () => Promise<unknown>;
 	} = {},
 ): Promise<boolean> {
@@ -465,7 +461,7 @@ export async function maybeScheduleDailyConsolidation(
 		logger.debug("archive: daily consolidation failed", { error: String(error) });
 	};
 	try {
-		if (!(await resolveArchiveOpenRouterKey(options.openRouter))) return false;
+		if (!(await archiveCombinerAvailable(host))) return false;
 		await client.query(CREATE_CLAIMS_SQL);
 		const claimed = await client.query(CLAIM_CONSOLIDATION_SQL, [
 			options.intervalMs ?? ARCHIVE_CONSOLIDATE_INTERVAL_MS,
@@ -475,7 +471,8 @@ export async function maybeScheduleDailyConsolidation(
 		failed(error);
 		return false;
 	}
-	const task = options.run ?? (() => archiveConsolidateFacts({ client, embed }));
+	const task =
+		options.run ?? (() => archiveConsolidateFacts({ client, embed, combine: openArchiveHaikuCombiner(host) }));
 	void task().catch(failed);
 	return true;
 }

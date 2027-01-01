@@ -1,5 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it } from "bun:test";
+import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Settings } from "../../src/config/settings";
 import { archiveRepositoryOf, createArchiveBackend } from "../../src/memory-backend/archive/backend";
 import {
@@ -16,6 +17,7 @@ import {
 	maybeScheduleDailyConsolidation,
 } from "../../src/memory-backend/archive/consolidate";
 import { openArchiveHaikuCombiner, openArchiveJevJudge } from "../../src/memory-backend/archive/openrouter";
+import type { ArchiveModelHost } from "../../src/memory-backend/archive/routes";
 import {
 	ARCHIVE_RETAIN_CHUNK_CHARS,
 	ArchiveRetainer,
@@ -314,40 +316,65 @@ describe("archiveRecall", () => {
 	});
 });
 
+/** A gateway-only registry: every `gw` route is an OpenAI-completions row with the gateway's credential. */
+function gatewayHost(credential: string | undefined = "gateway-stub"): ArchiveModelHost {
+	return {
+		settings: Settings.isolated({
+			modelRoles: { systemone: "gw/typesafe/jev-latest", memory: "gw/anthropic/claude-haiku-5-5" },
+		}),
+		modelRegistry: {
+			find: (provider, id) =>
+				buildModel({
+					id,
+					name: id,
+					api: "openai-completions",
+					provider,
+					baseUrl: "http://gateway.test/v1",
+					input: ["text"],
+					reasoning: false,
+					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+					contextWindow: 8192,
+					["max" + "Tokens"]: 8192,
+				} as unknown as Parameters<typeof buildModel>[0]),
+			getApiKeyForProvider: async () => credential,
+		},
+	};
+}
+
 describe("openArchiveJevJudge and openArchiveHaikuCombiner", () => {
-	it("calls Jev systemone and Haiku chat endpoints and parses responses", async () => {
-		const judge = openArchiveJevJudge({
-			apiKey: "test-key",
-			fetch: (async () =>
-				new Response(
-					JSON.stringify({
-						answers: {
-							m_0: { type: "noul", noul: 0.91 },
-							m_1: { type: "noul", noul: 0.14 },
-						},
-					}),
-					{ status: 200 },
-				)) as unknown as typeof fetch,
-		});
+	it("judges and combines through the registry's route and credential", async () => {
+		const asked: string[] = [];
+		const fetch = (async (url: string | URL, init: RequestInit) => {
+			const { model } = JSON.parse(init.body as string) as { model: string };
+			asked.push(`${url} ${model} ${new Headers(init.headers).get("authorization")}`);
+			if (String(url).endsWith("/systemone")) {
+				return Response.json({
+					answers: { m_0: { type: "noul", noul: 0.91 }, m_1: { type: "noul", noul: 0.14 } },
+				});
+			}
+			const chunk = (delta: object, finish: string | null) =>
+				`data: ${JSON.stringify({ id: "c", model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+			const content = "[context: merged]\nCombined fact preserving id-1 and id-2.";
+			return new Response(`${chunk({ content }, null)}${chunk({}, "stop")}data: [DONE]\n\n`, {
+				headers: { "content-type": "text/event-stream" },
+			});
+		}) as unknown as typeof globalThis.fetch;
+
+		const judge = openArchiveJevJudge(gatewayHost(), { fetch });
 		const scores = await judge("test query", [hit({ id: "a", body: "match" }), hit({ id: "b", body: "miss" })]);
 		expect(scores.get("a")).toBe(0.91);
 		expect(scores.get("b")).toBe(0.14);
 
-		const combine = openArchiveHaikuCombiner({
-			apiKey: "test-key",
-			fetch: (async () =>
-				new Response(
-					JSON.stringify({
-						choices: [{ message: { content: "[context: merged]\nCombined fact preserving id-1 and id-2." } }],
-					}),
-					{ status: 200 },
-				)) as unknown as typeof fetch,
-		});
+		const combine = openArchiveHaikuCombiner(gatewayHost(), { fetch });
 		const merged = await combine([
 			{ id: "id-1", repository: "oh-my-pi", at: "2026-11-10T00:00:00.000Z", body: "fact 1" },
 			{ id: "id-2", repository: "oh-my-pi", at: "2026-11-11T00:00:00.000Z", body: "fact 2" },
 		]);
 		expect(merged).toContain("Combined fact preserving id-1 and id-2.");
+		expect(asked).toEqual([
+			"http://gateway.test/v1/systemone typesafe/jev-latest Bearer gateway-stub",
+			"http://gateway.test/v1/chat/completions anthropic/claude-haiku-5-5 Bearer gateway-stub",
+		]);
 	});
 });
 
@@ -573,22 +600,19 @@ describe("archiveClusterFacts and archiveConsolidateFacts", () => {
 		const run = async () => {
 			runs += 1;
 		};
-		let hosts = 0;
-		const start = (apiKey = "key") => {
-			// Every starter is a throwaway box: its own HOME, empty of any earlier state.
-			const env = { HOME: `/nonexistent/host-${hosts++}` };
-			return maybeScheduleDailyConsolidation(host(), async () => undefined, { openRouter: { env, apiKey }, run });
-		};
+		const start = (credential: string) =>
+			// Every starter is a throwaway box on the shared store.
+			maybeScheduleDailyConsolidation(host(), async () => undefined, gatewayHost(credential), { run });
 		try {
 			// A host that cannot merge leaves the day's slot for one that can.
 			expect(await start("")).toBe(false);
-			const started = await Promise.all([start(), start(), start()]);
+			const started = await Promise.all([start("key"), start("key"), start("key")]);
 			expect(started.filter(Boolean)).toHaveLength(1);
-			expect(await start()).toBe(false);
+			expect(await start("key")).toBe(false);
 			expect(runs).toBe(1);
 
 			await db.query("update public.omp_archive_claims set claimed_at = now() - interval '25 hours'");
-			expect(await start()).toBe(true);
+			expect(await start("key")).toBe(true);
 			expect(runs).toBe(2);
 		} finally {
 			await db.close();

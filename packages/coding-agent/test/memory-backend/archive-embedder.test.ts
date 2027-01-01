@@ -7,18 +7,23 @@ import type { ArchiveClient } from "../../src/memory-backend/archive/client";
 import {
 	ARCHIVE_EMBED_COOLDOWN_MS,
 	ArchiveEmbeddingUnavailableError,
-	type ArchiveEmbedHost,
 	openArchiveEmbedder,
 } from "../../src/memory-backend/archive/embedder";
-import { ARCHIVE_EMBEDDING_DIMENSION } from "../../src/memory-backend/archive/openrouter";
+import {
+	ARCHIVE_EMBEDDING_DIMENSION,
+	openArchiveHaikuCombiner,
+	openArchiveJevJudge,
+} from "../../src/memory-backend/archive/openrouter";
+import type { ArchiveHit } from "../../src/memory-backend/archive/search";
 import { ARCHIVE_REPAIR_BATCH, archiveRepairChunks, archiveWriteChunks } from "../../src/memory-backend/archive/retain";
+import type { ArchiveModelHost } from "../../src/memory-backend/archive/routes";
 
 const MODEL = "openai/text-embedding-3-small";
 const LIMIT = 8192;
 const vector = (value = 0.5) => Array.from({ length: ARCHIVE_EMBEDDING_DIMENSION }, () => value);
 
 /** A host whose `embeddings` chain names the given gateway providers. Each test uses its own: cooldowns are per route. */
-function host(providers: string[]): ArchiveEmbedHost {
+function host(providers: string[]): ArchiveModelHost {
 	const routes = providers.map(provider => `gw/${provider}/${MODEL}`);
 	return {
 		settings: Settings.isolated({
@@ -156,6 +161,111 @@ describe("chunk repair", () => {
 		expect(count("/s/a.jsonl", null)).toBe(1);
 		expect(count("/s/other.jsonl", null)).toBe(1);
 		await db.close();
+	});
+});
+
+describe("chunks every route rejects", () => {
+	const tooLong = () => refusal(400, "Invalid 'input[0]': maximum input length is 8192 tokens.");
+	const target = { sessionPath: "/s/long.jsonl", repository: "r", scope: "personal" };
+	const chunks = Array.from({ length: ARCHIVE_REPAIR_BATCH + 1 }, (_, index) => ({
+		index,
+		at: "2026-01-01T00:00:00Z",
+		body: index === 0 ? "short" : `oversized ${index}`,
+	}));
+	const answering = (answer: (provider: string, text: string) => Response | "ok") =>
+		(async (_url: string, init: RequestInit) => {
+			const { model, input } = JSON.parse(init.body as string) as { model: string; input: string[] };
+			const answered = answer(model.split("/")[0]!, input[0]!);
+			return answered === "ok"
+				? Response.json({ model, data: [{ index: 0, embedding: vector() }] })
+				: answered;
+		}) as unknown as typeof globalThis.fetch;
+
+	it("leave the repair queue, so older chunks behind a full batch of them are repaired", async () => {
+		const { db, client } = await store();
+		await archiveWriteChunks(client, target, chunks, {});
+		const fetch = answering((_provider, text) => (text.startsWith("oversized") ? tooLong() : "ok"));
+		const embed = openArchiveEmbedder(host(["long-a", "long-b"]), { fetch });
+		expect(await archiveRepairChunks(client, target.sessionPath, embed)).toBe(0);
+		expect(await archiveRepairChunks(client, target.sessionPath, embed)).toBe(1);
+		expect(await archiveRepairChunks(client, target.sessionPath, embed)).toBe(0);
+		const failed = await db.query("select id from public.omp_archive_embed_rejects");
+		expect(failed.rows).toHaveLength(ARCHIVE_REPAIR_BATCH);
+		await db.close();
+	});
+
+	it("stay queued while any route is out, without blocking the rest of the batch", async () => {
+		const { db, client } = await store();
+		await archiveWriteChunks(client, target, chunks.slice(0, 2), {});
+		const fetch = answering((provider, text) => {
+			if (provider === "half-b") return refusal(503, "down");
+			return text.startsWith("oversized") ? tooLong() : "ok";
+		});
+		const embed = openArchiveEmbedder(host(["half-a", "half-b"]), { fetch });
+		expect(await archiveRepairChunks(client, target.sessionPath, embed)).toBe(1);
+		const queued = await db.query("select body from memory_chunks where embedding is null");
+		expect(queued.rows).toEqual([{ body: "oversized 1" }]);
+		const failed = await db.query("select to_regclass('public.omp_archive_embed_rejects') is null as none");
+		if (!(failed.rows[0] as { none: boolean }).none) {
+			expect((await db.query("select id from public.omp_archive_embed_rejects")).rows).toEqual([]);
+		}
+		await db.close();
+	});
+});
+
+describe("Jev and Haiku on a host with only the gateway", () => {
+	const gatewayHost = (): ArchiveModelHost => ({
+		settings: Settings.isolated({
+			modelRoles: { systemone: "gw/typesafe/jev-latest", memory: "gw/anthropic/claude-haiku-5-5:auto" },
+		}),
+		modelRegistry: {
+			find: (provider, id) =>
+				provider === "gw"
+					? buildModel({
+							id,
+							name: id,
+							api: "openai-completions",
+							provider,
+							baseUrl: "http://gateway.test/v1",
+							input: ["text"],
+							reasoning: false,
+							cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+							contextWindow: LIMIT,
+							["max" + "Tokens"]: LIMIT,
+						} as unknown as Parameters<typeof buildModel>[0])
+					: undefined,
+			getApiKeyForProvider: async () => "gateway-stub",
+		},
+	});
+
+	it("judges and combines through the registry's route and credential", async () => {
+		const asked: string[] = [];
+		const fetch = (async (url: string | URL, init: RequestInit) => {
+			const { model } = JSON.parse(init.body as string) as { model: string };
+			asked.push(`${url} ${model} ${new Headers(init.headers).get("authorization")}`);
+			if (String(url).endsWith("/systemone")) return Response.json({ answers: { m_0: { noul: 0.9 } } });
+			const chunk = (delta: object, finish: string | null) =>
+				`data: ${JSON.stringify({ id: "c", model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+			return new Response(`${chunk({ content: "merged fact" }, null)}${chunk({}, "stop")}data: [DONE]\n\n`, {
+				headers: { "content-type": "text/event-stream" },
+			});
+		}) as unknown as typeof globalThis.fetch;
+
+		const judge = openArchiveJevJudge(gatewayHost(), { fetch });
+		const scores = await judge("q", [{ id: "a", body: "b", at: "2026-01-01T00:00:00Z", score: 1 } as ArchiveHit]);
+		expect([...scores]).toEqual([["a", 0.9]]);
+		const combine = openArchiveHaikuCombiner(gatewayHost(), { fetch });
+		const at = "2026-01-01T00:00:00Z";
+		expect(
+			await combine([
+				{ id: "1", at, body: "one" },
+				{ id: "2", at, body: "two" },
+			]),
+		).toBe("merged fact");
+		expect(asked).toEqual([
+			"http://gateway.test/v1/systemone typesafe/jev-latest Bearer gateway-stub",
+			"http://gateway.test/v1/chat/completions anthropic/claude-haiku-5-5 Bearer gateway-stub",
+		]);
 	});
 });
 

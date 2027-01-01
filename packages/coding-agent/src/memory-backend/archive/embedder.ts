@@ -5,10 +5,9 @@
  */
 
 import { embedOpenAI, EmbeddingApiError } from "@oh-my-pi/pi-ai/embeddings";
-import type { Api, Model } from "@oh-my-pi/pi-catalog/types";
 import type { Settings } from "../../config/settings";
-import { getRetryFallbackChains } from "../../session/retry-fallback-chains";
 import { ARCHIVE_EMBEDDING_DIMENSION, ARCHIVE_EMBEDDING_MODEL } from "./openrouter";
+import { type ArchiveModelHost, archiveModel, archiveRoutes } from "./routes";
 /** How long a route that refused or failed is skipped: a spent budget, then an outage. */
 export const ARCHIVE_EMBED_COOLDOWN_MS = 300_000;
 export const ARCHIVE_EMBED_OUTAGE_COOLDOWN_MS = 30_000;
@@ -17,15 +16,6 @@ const DEFAULT_ROUTE = `openrouter/${ARCHIVE_EMBEDDING_MODEL}`;
 const SAME_MODEL = /(^|\/)text-embedding-3-small$/;
 const EMBED_TIMEOUT_MS = 8000;
 const MAX_INPUT_CHARS = 8000;
-
-/** What the embedder reads from a session; `AgentSession` satisfies it. */
-export interface ArchiveEmbedHost {
-	readonly settings: Settings;
-	readonly modelRegistry: {
-		find(provider: string, modelId: string): Model<Api> | undefined;
-		getApiKeyForProvider(provider: string): Promise<string | undefined>;
-	};
-}
 
 /** A vector for `text`, or undefined for blank text; throws when no route can produce one. */
 export type ArchiveEmbed = (text: string, signal?: AbortSignal) => Promise<readonly number[] | undefined>;
@@ -40,15 +30,26 @@ export interface ArchiveEmbedderOptions {
 	now?: () => number;
 }
 
+/** A route refused the text itself. `permanent` once no route is left that might still take it. */
+export class ArchiveEmbeddingRejectedError extends Error {
+	override readonly name = "ArchiveEmbeddingRejectedError";
+	readonly permanent: boolean;
+
+	constructor(message: string, permanent: boolean) {
+		super(message);
+		this.permanent = permanent;
+	}
+}
+
+/** A 400 or 422 that names the input; any other bad request may be the route's fault, so it is retried later. */
+const INPUT_REFUSAL = /input\[|maximum (input|context) length|too (long|large|many tokens)|content.?(policy|filter)|moderation/i;
+
 /** Route selector to the instant it may be tried again. Process-wide, so every session skips a failed route. */
 const blocked = new Map<string, number>();
 
 /** The configured routes that name the indexed model, in fallback order. */
 export function archiveEmbeddingRoutes(settings: Settings): string[] {
-	const role = settings.getModelRoles().embeddings;
-	const configured = [...(role ? [role] : []), ...(getRetryFallbackChains(settings).embeddings ?? [])];
-	const same = configured.filter(selector => SAME_MODEL.test(selector));
-	return same.length === 0 ? [DEFAULT_ROUTE] : [...new Set(same)];
+	return archiveRoutes(settings, "embeddings", SAME_MODEL, DEFAULT_ROUTE);
 }
 
 /** How long to skip a route after `error`, or undefined when another route would fail the same way. */
@@ -68,31 +69,32 @@ function cooldownOf(error: unknown): number | undefined {
 	return error instanceof Error && error.name === "TimeoutError" ? ARCHIVE_EMBED_OUTAGE_COOLDOWN_MS : undefined;
 }
 
-export function openArchiveEmbedder(host: ArchiveEmbedHost, options: ArchiveEmbedderOptions = {}): ArchiveEmbed {
+export function openArchiveEmbedder(host: ArchiveModelHost, options: ArchiveEmbedderOptions = {}): ArchiveEmbed {
 	const now = options.now ?? Date.now;
 	return async (text, signal) => {
 		const input = text.trim().slice(0, MAX_INPUT_CHARS);
 		if (input === "") return undefined;
 		const failures: string[] = [];
+		let refused = false;
+		let untried = false;
 		for (const route of archiveEmbeddingRoutes(host.settings)) {
 			if ((blocked.get(route) ?? 0) > now()) {
 				failures.push(`${route}: cooling down`);
+				untried = true;
 				continue;
 			}
-			const slash = route.indexOf("/");
-			const model = host.modelRegistry.find(route.slice(0, slash), route.slice(slash + 1));
-			const apiKey = model && (await host.modelRegistry.getApiKeyForProvider(model.provider));
-			if (!model || !apiKey) {
-				failures.push(`${route}: ${model ? "no credential" : "not in the model catalog"}`);
+			const found = await archiveModel(host, route);
+			if (typeof found === "string") {
+				failures.push(`${route}: ${found}`);
 				continue;
 			}
 			const timeout = AbortSignal.timeout(EMBED_TIMEOUT_MS);
 			try {
 				const result = await embedOpenAI(
-					model,
+					found.model,
 					{ input: [input], encodingFormat: "float" },
 					{
-						apiKey,
+						apiKey: found.apiKey,
 						signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
 						...(options.fetch === undefined ? {} : { fetch: options.fetch }),
 					},
@@ -107,11 +109,24 @@ export function openArchiveEmbedder(host: ArchiveEmbedHost, options: ArchiveEmbe
 				blocked.delete(route);
 				return vector;
 			} catch (error) {
+				if (
+					error instanceof EmbeddingApiError &&
+					(error.status === 413 ||
+						((error.status === 400 || error.status === 422) && INPUT_REFUSAL.test(error.message)))
+				) {
+					refused = true;
+					failures.push(`${route}: HTTP ${error.status}`);
+					continue;
+				}
 				const cooldown = signal?.aborted ? undefined : cooldownOf(error);
 				if (cooldown === undefined) throw error;
 				blocked.set(route, now() + cooldown);
+				untried = true;
 				failures.push(`${route}: ${error instanceof EmbeddingApiError ? `HTTP ${error.status}` : "unreachable"}`);
 			}
+		}
+		if (refused) {
+			throw new ArchiveEmbeddingRejectedError(`embedding input refused (${failures.join("; ")})`, !untried);
 		}
 		throw new ArchiveEmbeddingUnavailableError(`no embedding route available (${failures.join("; ")})`);
 	};

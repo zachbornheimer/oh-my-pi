@@ -25,7 +25,7 @@ import type { SessionEntry } from "../../session/session-entries";
 import type { AgentSessionEvent } from "../../session/agent-session";
 import { redactMemorySecrets } from "../redact";
 import type { ArchiveClient } from "./client";
-import { ArchiveEmbeddingUnavailableError } from "./embedder";
+import { ArchiveEmbeddingRejectedError, ArchiveEmbeddingUnavailableError } from "./embedder";
 
 /** A chunk's ceiling in characters, header included; matches the ceiling a recalled hit shows whole. */
 export const ARCHIVE_RETAIN_CHUNK_CHARS = 4000;
@@ -260,13 +260,14 @@ export async function archiveWriteChunks(
 
 /**
  * Embeds up to `ARCHIVE_REPAIR_BATCH` of one transcript's vectorless chunks and resolves with how many it filled.
- * An unavailable embedder leaves the rest queued; a text a route rejects is skipped so it cannot block the others.
+ * An unavailable embedder leaves the rest queued; a text every route rejects leaves the queue for good.
  */
 export async function archiveRepairChunks(
 	client: ArchiveClient,
 	sessionPath: string,
 	embed: NonNullable<ArchiveWriteOptions["embed"]>,
 ): Promise<number> {
+	await client.query(CREATE_REJECTS_SQL);
 	const pending = await client.query<{ id: string; body: string }>(UNEMBEDDED_CHUNKS_SQL, [
 		sessionPath,
 		ARCHIVE_REPAIR_BATCH,
@@ -280,6 +281,10 @@ export async function archiveRepairChunks(
 		} catch (error) {
 			logger.debug("archive: chunk repair failed", { id: row.id, error: messageOf(error) });
 			if (error instanceof ArchiveEmbeddingUnavailableError) break;
+			if (error instanceof ArchiveEmbeddingRejectedError && error.permanent) {
+				await client.query(INSERT_REJECT_SQL, [row.id, error.message]);
+				logger.warn("archive: chunk permanently unembeddable", { id: row.id, error: error.message });
+			}
 		}
 	}
 	return repaired;
