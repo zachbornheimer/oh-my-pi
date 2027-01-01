@@ -6,7 +6,6 @@
 
 - Fixed session-archive searches hanging indefinitely when a database query never answered.
 - Fixed the `archive` memory backend telling the model to call `recall` and `retain` while neither tool existed; both are now available, as is `autolearn_learn` with auto-learn enabled.
-- Fixed `--tools` lists leaving `retain` unavailable under the `archive` memory backend; `recall` and `retain` now stay active.
 ### Changed
 
 - Startup on a SQL session store now indexes only the current project's sessions; other projects' sessions are indexed when first listed or resumed.
