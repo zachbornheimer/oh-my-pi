@@ -68,9 +68,24 @@ const INSERT_FACT_SQL = `insert into public.memory_chunks
 /** Vectorless chunks one retention repairs, so a turn never pays for a backlog. */
 export const ARCHIVE_REPAIR_BATCH = 16;
 
-/** A null `embedding` is the repair queue. Scoped to one transcript, so it reads through the path index only. */
-const UNEMBEDDED_CHUNKS_SQL = `select id, body from public.memory_chunks
+/**
+ * Texts the provider refused as input, beside the shared table so it needs no new column. A null `embedding` is
+ * pending until its id is here, then permanently failed; deleting the row here queues it again.
+ */
+const CREATE_EMBED_FAILURES_SQL = `create table if not exists public.omp_archive_embed_failures (
+     id text primary key,
+     reason text not null,
+     failed_at timestamptz not null
+   )`;
+
+const RECORD_EMBED_FAILURE_SQL = `insert into public.omp_archive_embed_failures (id, reason, failed_at)
+   values ($1, $2, now())
+   on conflict (id) do nothing`;
+
+/** The repair queue of one transcript, so it reads through the path index only. */
+const UNEMBEDDED_CHUNKS_SQL = `select id, body from public.memory_chunks as chunk
    where session_path = $1 and kind = 'chunk' and embedding is null
+     and not exists (select 1 from public.omp_archive_embed_failures as failed where failed.id = chunk.id)
    order by chunk_index desc
    limit $2::int`;
 
@@ -259,32 +274,55 @@ export async function archiveWriteChunks(
 	return landed;
 }
 
-/**
- * Ids whose text a route refused as input, per transcript. Held for the life of the process, so a restart asks once
- * more; the row keeps its null vector in the store.
- */
-const rejectedChunks = new Map<string, Set<string>>();
 /** A 400 or 422 counts only when it names the input: a route that serves no such model answers 400 too. */
 const REJECTED_INPUT = /input|token|too (long|large)|context length/i;
 
+const failureTables = new WeakSet<ArchiveClient>();
+
+export async function archiveEnsureFailureTable(client: ArchiveClient): Promise<void> {
+	if (failureTables.has(client)) return;
+	await client.query(CREATE_EMBED_FAILURES_SQL);
+	failureTables.add(client);
+}
+
 /**
- * Embeds up to `ARCHIVE_REPAIR_BATCH` of one transcript's vectorless chunks and resolves with how many it filled.
- * An unavailable embedder leaves the rest queued; a text a route rejects is skipped so it cannot block the others.
+ * Marks the row permanently failed when the provider refused its text and `embed` still answers a plain one: a route
+ * that refuses everything is misconfigured, and leaves the row pending.
+ */
+export async function archiveRecordEmbedFailure(
+	client: ArchiveClient,
+	id: string,
+	error: unknown,
+	embed: NonNullable<ArchiveWriteOptions["embed"]>,
+): Promise<void> {
+	if (!(error instanceof EmbeddingApiError)) return;
+	const { status, message } = error;
+	if (status !== 413 && !((status === 400 || status === 422) && REJECTED_INPUT.test(message))) return;
+	try {
+		await embed("ok");
+	} catch {
+		return;
+	}
+	await client.query(RECORD_EMBED_FAILURE_SQL, [id, message.slice(0, 500)]);
+	logger.warn("archive: embedder rejected a text, marked it permanently failed", { id, status });
+}
+
+/**
+ * Embeds up to `ARCHIVE_REPAIR_BATCH` of one transcript's pending chunks and resolves with how many it filled.
+ * An unavailable embedder leaves the rest queued; a text a route rejects leaves the queue for good.
  */
 export async function archiveRepairChunks(
 	client: ArchiveClient,
 	sessionPath: string,
 	embed: NonNullable<ArchiveWriteOptions["embed"]>,
 ): Promise<number> {
-	const rejected = rejectedChunks.get(sessionPath) ?? new Set<string>();
+	await archiveEnsureFailureTable(client);
 	const pending = await client.query<{ id: string; body: string }>(UNEMBEDDED_CHUNKS_SQL, [
 		sessionPath,
-		// Rejected rows still match the query, so read past them to reach the rows behind.
-		ARCHIVE_REPAIR_BATCH + rejected.size,
+		ARCHIVE_REPAIR_BATCH,
 	]);
 	let repaired = 0;
 	for (const row of pending) {
-		if (rejected.has(row.id)) continue;
 		try {
 			const vector = await embed(row.body);
 			if (vector === undefined || vector.length === 0) continue;
@@ -292,17 +330,7 @@ export async function archiveRepairChunks(
 		} catch (error) {
 			logger.debug("archive: chunk repair failed", { id: row.id, error: messageOf(error) });
 			if (error instanceof ArchiveEmbeddingUnavailableError) break;
-			if (
-				error instanceof EmbeddingApiError &&
-				(error.status === 413 ||
-					((error.status === 400 || error.status === 422) && REJECTED_INPUT.test(error.message)))
-			) {
-				rejectedChunks.set(sessionPath, rejected.add(row.id));
-				logger.warn("archive: embedder rejected a chunk, not retrying it in this process", {
-					id: row.id,
-					status: error.status,
-				});
-			}
+			await archiveRecordEmbedFailure(client, row.id, error, embed);
 		}
 	}
 	return repaired;

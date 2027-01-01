@@ -1,10 +1,11 @@
+import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it } from "bun:test";
 import { EmbeddingApiError } from "@oh-my-pi/pi-ai/embeddings";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Settings } from "../../src/config/settings";
 import { createArchiveBackend } from "../../src/memory-backend/archive/backend";
 import type { ArchiveClient } from "../../src/memory-backend/archive/client";
-import { maybeScheduleDailyConsolidation } from "../../src/memory-backend/archive/consolidate";
+import { archiveConsolidateFacts, maybeScheduleDailyConsolidation } from "../../src/memory-backend/archive/consolidate";
 import { openArchiveHaikuCombiner, openArchiveJevJudge } from "../../src/memory-backend/archive/openrouter";
 import { ARCHIVE_REPAIR_BATCH, archiveRepairChunks } from "../../src/memory-backend/archive/retain";
 import type { ArchiveHit } from "../../src/memory-backend/archive/search";
@@ -137,38 +138,82 @@ describe("archive Jev and Haiku on a host with only the gateway", () => {
 	});
 });
 
-describe("archiveRepairChunks on a text the route rejects", () => {
-	it("asks once per process and does not let rejected rows hide older ones", async () => {
-		const rows = Array.from({ length: ARCHIVE_REPAIR_BATCH + 1 }, (_, i) => ({ id: `r${i}`, body: `body ${i}` }));
+describe("repair of a text the route rejects", () => {
+	async function store() {
+		const db = new PGlite();
+		// PGlite has no pgvector here: the column is text, and the `::vector` cast is dropped on the way in.
+		await db.exec(
+			"create table public.memory_chunks (id text primary key, session_path text, kind text, occurred_at timestamptz, chunk_index int, body text, embedding text)",
+		);
 		const client: ArchiveClient = {
-			url: "fake",
-			query: async <T>(text: string, values: readonly unknown[] = []) =>
-				(text.startsWith("select") ? rows.slice(0, values[1] as number) : [{}]) as T[],
+			url: "pglite",
+			query: async <T>(text: string, values?: readonly unknown[]) =>
+				(await db.query(text.replaceAll("::vector", ""), values as unknown[])).rows as T[],
 			end: async () => {},
 		};
+		const chunk = (index: number, body: string) =>
+			db.query(
+				"insert into memory_chunks (id, session_path, kind, chunk_index, body) values ($1,'/s','chunk',$2,$3)",
+				[`r${index}`, index, body],
+			);
+		return { db, client, chunk };
+	}
+	/** Refuses every text starting with `bad` as input; answers the rest. */
+	function embedder() {
 		const asked: string[] = [];
 		const embed = async (body: string) => {
 			asked.push(body);
-			if (body !== `body ${ARCHIVE_REPAIR_BATCH}`) throw new EmbeddingApiError("too long", 400);
+			if (body.startsWith("bad")) throw new EmbeddingApiError("input is too long", 400);
 			return [1];
 		};
-		expect(await archiveRepairChunks(client, "/s/rejected.jsonl", embed)).toBe(0);
-		expect(await archiveRepairChunks(client, "/s/rejected.jsonl", embed)).toBe(1);
-		expect(asked).toHaveLength(ARCHIVE_REPAIR_BATCH + 1);
+		return { asked, embed };
+	}
+
+	it("records it in the store, never asks again, and still reaches older rows", async () => {
+		const { db, client, chunk } = await store();
+		await chunk(0, "old");
+		for (let i = 1; i <= ARCHIVE_REPAIR_BATCH; i++) await chunk(i, `bad ${i}`);
+		const { asked, embed } = embedder();
+		expect(await archiveRepairChunks(client, "/s", embed)).toBe(0);
+		expect(await archiveRepairChunks(client, "/s", embed)).toBe(1);
+		expect(await archiveRepairChunks(client, "/s", embed)).toBe(0);
+		expect(asked.filter(body => body.startsWith("bad"))).toHaveLength(ARCHIVE_REPAIR_BATCH);
+		// Another process reads the same verdict: it is in the store, not in this one's memory.
+		const failed = await db.query("select id from public.omp_archive_embed_failures");
+		expect(failed.rows).toHaveLength(ARCHIVE_REPAIR_BATCH);
+		await db.close();
 	});
 
-	it("keeps retrying after a 400 that does not name the input", async () => {
-		const client: ArchiveClient = {
-			url: "fake",
-			query: async <T>(text: string) => (text.startsWith("select") ? [{ id: "r", body: "b" }] : [{}]) as T[],
-			end: async () => {},
+	it("keeps a chunk pending after a 400 that does not name the input", async () => {
+		const { db, client, chunk } = await store();
+		await chunk(0, "b");
+		const misrouted = async (): Promise<number[]> => {
+			throw new EmbeddingApiError("no such model", 400);
 		};
-		let asked = 0;
-		const embed = async () => {
-			if (++asked === 1) throw new EmbeddingApiError("no such model", 400);
-			return [1];
+		expect(await archiveRepairChunks(client, "/s", misrouted)).toBe(0);
+		expect(await archiveRepairChunks(client, "/s", embedder().embed)).toBe(1);
+		await db.close();
+	});
+
+	it("keeps a chunk pending while the route refuses every text as input", async () => {
+		const { db, client, chunk } = await store();
+		await chunk(0, "b");
+		const broken = async (): Promise<number[]> => {
+			throw new EmbeddingApiError("unsupported input_type", 400);
 		};
-		expect(await archiveRepairChunks(client, "/s/misrouted.jsonl", embed)).toBe(0);
-		expect(await archiveRepairChunks(client, "/s/misrouted.jsonl", embed)).toBe(1);
+		expect(await archiveRepairChunks(client, "/s", broken)).toBe(0);
+		expect(await archiveRepairChunks(client, "/s", embedder().embed)).toBe(1);
+		await db.close();
+	});
+
+	it("stops consolidation from re-embedding a rejected fact", async () => {
+		const { db, client } = await store();
+		await db.exec("insert into memory_chunks (id, kind, occurred_at, body) values ('f', 'fact', now(), 'bad fact')");
+		const { asked, embed } = embedder();
+		const run = () => archiveConsolidateFacts({ client, embed, combine: async () => undefined });
+		await run();
+		await run();
+		expect(asked.filter(body => body === "bad fact")).toHaveLength(1);
+		await db.close();
 	});
 });

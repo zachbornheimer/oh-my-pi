@@ -22,6 +22,7 @@ import { logger } from "@oh-my-pi/pi-utils";
 import type { ArchiveClient } from "./client";
 import { hasArchiveHaikuRoute, openArchiveHaikuCombiner, type ArchiveFactCombiner } from "./openrouter";
 import type { ArchiveEmbed, ArchiveEmbedHost } from "./embedder";
+import { archiveEnsureFailureTable, archiveRecordEmbedFailure } from "./retain";
 import { ARCHIVE_MAINTENANCE_LIMIT_MS } from "./client";
 
 /** Minimum cosine similarity (`1 - cosine_distance`) for two facts to link into the same cluster. */
@@ -43,6 +44,7 @@ const ALL_EMBEDDED_FACTS_SQL = `select id, embedding::text as embedding
 const UNEMBEDDED_FACTS_SQL = `select id, body
     from public.memory_chunks
    where kind = 'fact' and embedding is null
+     and not exists (select 1 from public.omp_archive_embed_failures as failed where failed.id = memory_chunks.id)
    order by occurred_at asc, id asc`;
 
 const UPDATE_FACT_EMBEDDING_SQL = `update public.memory_chunks
@@ -309,6 +311,7 @@ export async function archiveConsolidateFacts(options: ArchiveConsolidateOptions
 	const { combine, embed } = options;
 
 	if (!dryRun) {
+		await archiveEnsureFailureTable(options.client);
 		const unembedded = await options.client.query<{ id: string; body: string }>(UNEMBEDDED_FACTS_SQL);
 		for (const row of unembedded) {
 			if (options.signal?.aborted) break;
@@ -319,6 +322,7 @@ export async function archiveConsolidateFacts(options: ArchiveConsolidateOptions
 				}
 			} catch (error) {
 				logger.debug("archive: backfill fact embedding failed", { id: row.id, error: String(error) });
+				await archiveRecordEmbedFailure(options.client, row.id, error, embed);
 			}
 		}
 	}
