@@ -72,7 +72,16 @@ function runMerge(base: string, ours: string, theirs: string) {
 	});
 }
 
-function merge(base: Catalog, ours: Catalog, theirs: Catalog) {
+/** The catalog as a topic that names its digest records commits it. */
+function encodeWithNamedHashes(catalog: Catalog): string {
+	const data = JSON.parse(encodeModelCatalog(catalog));
+	if (!Array.isArray(data.providerHashes)) {
+		data.providerHashes = Object.entries(data.providerHashes).map(([provider, hash]) => ({ provider, hash }));
+	}
+	return JSON.stringify(data);
+}
+
+function merge(base: Catalog, ours: Catalog, theirs: Catalog, encodeTheirs = encodeModelCatalog) {
 	const files = {
 		base: path.join(workDir, "base.json"),
 		ours: path.join(workDir, "ours.json"),
@@ -81,7 +90,7 @@ function merge(base: Catalog, ours: Catalog, theirs: Catalog) {
 	fs.writeFileSync(files.base, encodeModelCatalog(base));
 	const oursText = encodeModelCatalog(ours);
 	fs.writeFileSync(files.ours, oursText);
-	fs.writeFileSync(files.theirs, encodeModelCatalog(theirs));
+	fs.writeFileSync(files.theirs, encodeTheirs(theirs));
 	const result = runMerge(files.base, files.ours, files.theirs);
 	return {
 		exitCode: result.exitCode,
@@ -92,6 +101,16 @@ function merge(base: Catalog, ours: Catalog, theirs: Catalog) {
 }
 
 describe("merge-model-catalog", () => {
+	it("keeps named digest records when a side commits them, whatever the tree's encoder writes", () => {
+		// `"alibaba-token-plan":"<digest>"` reads as a credential to secret scanners.
+		const provider = "alibaba-token-plan";
+		const ours = { ...baseCatalog(), gamma: { "g-1": row(template, "gamma", "g-1") } };
+		const theirs = { ...baseCatalog(), [provider]: { "t-1": row(template, provider, "t-1") } };
+		const result = merge(baseCatalog(), ours, theirs, encodeWithNamedHashes);
+		expect(result.exitCode).toBe(0);
+		expect(result.output).not.toContain(`"${provider}":`);
+		expect(JSON.parse(result.output).providerHashes).toContainEqual({ provider, hash: expect.any(String) });
+	});
 	it("keeps providers added independently on both sides", () => {
 		const base = baseCatalog();
 		const ours = { ...baseCatalog(), gamma: { "g-1": row(template, "gamma", "g-1") } };

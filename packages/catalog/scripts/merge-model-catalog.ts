@@ -77,6 +77,25 @@ function decodeCatalog(file: string): Catalog {
 	}
 }
 
+/** True for a catalog that commits its provider digests as `{ provider, hash }` records. Only call on a decodable file. */
+function namesProviderHashes(file: string): boolean {
+	const data: { providerHashes?: unknown } = JSON.parse(fs.readFileSync(file, "utf8"));
+	return Array.isArray(data.providerHashes);
+}
+
+/**
+ * The tree's encoder predates the side that names its digests until that side is merged, and would write
+ * `"<provider>-token-plan":"<digest>"`, which secret scanners read as a credential.
+ */
+function nameProviderHashes(text: string): string {
+	const data: { providerHashes?: unknown } = JSON.parse(text);
+	if (data.providerHashes === undefined || Array.isArray(data.providerHashes)) return text;
+	const named = Object.entries(data.providerHashes as Record<string, string>).map(([provider, hash]) => ({
+		provider,
+		hash,
+	}));
+	return JSON.stringify({ ...data, providerHashes: named });
+}
 export type MergeResult = { merged: string } | { conflicts: string[] };
 
 /** Canonical text of a present value; absent is its own text so a deletion is visible. */
@@ -172,7 +191,8 @@ function main(args: string[]): number {
 			for (const row of result.conflicts) console.error(row);
 			return 1;
 		}
-		fs.writeFileSync(oursFile, result.merged);
+		const named = namesProviderHashes(oursFile) || namesProviderHashes(theirsFile);
+		fs.writeFileSync(oursFile, named ? nameProviderHashes(result.merged) : result.merged);
 		return 0;
 	} catch (error) {
 		if (error instanceof InvalidCatalogError) {
