@@ -89,7 +89,7 @@ export class SessionPathAliasBackend implements SessionStorageBackend {
 	readonly #backend: SessionStorageBackend;
 	readonly #alias: SessionPathPrefixAlias;
 	/**
-	 * Caller paths whose only row is keyed under the local prefix: a process
+	 * Caller paths first loaded from a row keyed under the local prefix: a process
 	 * without the alias wrote it. They keep that key, so the conversation is
 	 * readable here and never splits into a second row.
 	 */
@@ -106,14 +106,17 @@ export class SessionPathAliasBackend implements SessionStorageBackend {
 
 	async loadIndex(filter?: SessionIndexFilter): Promise<Iterable<SessionStorageIndexEntry>> {
 		const rows = new Map<string, SessionStorageIndexEntry>();
+		const local: SessionStorageIndexEntry[] = [];
 		for (const row of await this.#loadRows(filter)) {
 			const file = this.#alias.localPath(row.path);
-			if (this.#alias.storageKey(row.path) !== row.path) {
-				// Only under the local prefix so far; a canonical row wins over it.
-				if (rows.has(file)) continue;
-				this.#unaliased.add(file);
-			} else this.#unaliased.delete(file);
-			rows.set(file, { ...row, path: file });
+			if (this.#alias.storageKey(row.path) === row.path) rows.set(file, { ...row, path: file });
+			else local.push({ ...row, path: file });
+		}
+		for (const row of local) {
+			// Once loaded from the local prefix a path stays there, or a running session would split in two.
+			if (rows.has(row.path) && !this.#unaliased.has(row.path)) continue;
+			this.#unaliased.add(row.path);
+			rows.set(row.path, row);
 		}
 		return rows.values();
 	}
@@ -215,10 +218,16 @@ export class SessionPathAliasBackend implements SessionStorageBackend {
 	}
 
 	async remove(callerPaths: string[]): Promise<void> {
-		await this.#backend.remove(callerPaths.map(callerPath => this.#key(callerPath)));
+		// Both keys: a copy left under the other prefix would bring the session back.
+		await this.#backend.remove(
+			callerPaths.flatMap(callerPath => [...new Set([callerPath, this.#alias.storageKey(callerPath)])]),
+		);
 	}
 
-	move(srcCallerPath: string, dstCallerPath: string, mtimeMs: number): Promise<void> {
-		return this.#backend.move(this.#key(srcCallerPath), this.#alias.storageKey(dstCallerPath), mtimeMs);
+	async move(srcCallerPath: string, dstCallerPath: string, mtimeMs: number): Promise<void> {
+		const source = this.#key(srcCallerPath);
+		await this.#backend.move(source, this.#alias.storageKey(dstCallerPath), mtimeMs);
+		const other = source === srcCallerPath ? this.#alias.storageKey(srcCallerPath) : srcCallerPath;
+		if (other !== source) await this.#backend.remove([other]);
 	}
 }
