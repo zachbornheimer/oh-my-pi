@@ -47,7 +47,9 @@ import { renderError, ToolAbortError } from "./tool-errors";
  * model's user-interaction affordance, `grep` is the redirect target of the
  * bash interceptor rules, and `web_search` is invoked directly by most models,
  * so hiding it behind a shell command makes it unreachable in practice
- * (issue #5973). `yield` terminates structured subagent runs and must stay
+ * (issue #5973). `recall`, `retain` and `reflect` are named as tool calls by
+ * the memory backend's instructions. `yield` terminates structured subagent
+ * runs and must stay
  * directly callable.
  */
 export const TOOL_COMMAND_KEEP_TOP_LEVEL: Record<string, true> = {
@@ -56,6 +58,9 @@ export const TOOL_COMMAND_KEEP_TOP_LEVEL: Record<string, true> = {
 	ask: true,
 	grep: true,
 	web_search: true,
+	recall: true,
+	retain: true,
+	reflect: true,
 };
 
 /**

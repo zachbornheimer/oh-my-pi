@@ -1466,7 +1466,7 @@ const MAX_MCP_INSTRUCTIONS_LENGTH = 4000;
 /** Built-ins `createTools` force-includes into explicit tool lists; the active set mirrors them. */
 const SESSION_MANAGED_BUILTIN_TOOL_NAMES = [
 	"autolearn_manage_skill",
-	"autolearn_learn",
+	...MEMORY_BACKEND_TOOL_NAMES,
 	"context_notes",
 	"new_context",
 ];

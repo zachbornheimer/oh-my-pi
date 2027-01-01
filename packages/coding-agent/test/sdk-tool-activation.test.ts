@@ -15,6 +15,7 @@ import {
 	testSetExtensionHandlerTimeoutMs,
 } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/runner";
 import { ExtensionToolWrapper } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/wrapper";
+import { archiveBackend } from "@oh-my-pi/pi-coding-agent/memory-backend/archive/backend";
 import type { MCPManager } from "@oh-my-pi/pi-coding-agent/mcp/manager";
 import * as memoryBackendModule from "@oh-my-pi/pi-coding-agent/memory-backend";
 import { initializeExtensions } from "@oh-my-pi/pi-coding-agent/modes/runtime-init";
@@ -1112,6 +1113,23 @@ describe("createAgentSession defaultInactive tool activation", () => {
 		expect(normal.getActiveToolNames()).not.toContain("write");
 		expect(normal.getToolCommandEntries()).toEqual([]);
 		expect(normal.getAllToolNames()).toEqual(expect.arrayContaining(["recall", "retain", "reflect"]));
+	});
+
+	it.each([
+		["a narrowed tool list", ["recall", "find"]],
+		["the default tool set", undefined],
+	])("puts every tool the archive instructions name on the model's list with %s", async (_label, toolNames) => {
+		// `start` would open the live session archive.
+		vi.spyOn(memoryBackendModule, "resolveMemoryBackend").mockResolvedValue({ ...archiveBackend, start: () => {} });
+		const settings = Settings.isolated({ "memory.backend": "archive" });
+		const session = await open({ settings, toolNames });
+
+		// Root has no repository name, so the only backticked words left are tool names.
+		const instructions = await archiveBackend.buildDeveloperInstructions("/tmp/agent", "/", settings);
+		const named = [...instructions!.matchAll(/`([a-z_]+)`/g)].map(match => match[1]!);
+		expect(named.length).toBeGreaterThan(0);
+		const active = session.getActiveToolNames();
+		expect(named.filter(name => !active.includes(name))).toEqual([]);
 	});
 
 	it("permits only explicitly named SDK custom tools when a restricted caller opts in", async () => {
