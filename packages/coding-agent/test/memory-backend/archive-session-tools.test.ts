@@ -9,7 +9,10 @@ import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
 import { bareSessionOptions } from "../helpers/sdk-bare-session";
 
 describe("archive memory tools in a session with an explicit tool list", () => {
-	it("activates every memory tool the instructions name", async () => {
+	it.each([
+		{ who: "a top-level session", taskDepth: 0, retains: true },
+		{ who: "a subagent", taskDepth: 1, retains: false },
+	])("keeps retain active for $who: $retains", async ({ taskDepth, retains }) => {
 		using dir = TempDir.createSync("@omp-archive-tools-");
 		const cwd = dir.path();
 		const auth = createInMemoryAuthStorage();
@@ -23,9 +26,11 @@ describe("archive memory tools in a session with an explicit tool list", () => {
 			settings: Settings.isolated({ "memory.backend": "archive", "marketplace.autoUpdate": "off" }),
 			sessionManager: SessionManager.inMemory(cwd),
 			toolNames: ["recall", "find"],
+			taskDepth,
 		});
 		try {
-			expect(session.getActiveToolNames()).toEqual(expect.arrayContaining(["recall", "retain", "find"]));
+			expect(session.getActiveToolNames()).toContain("recall");
+			expect(session.getActiveToolNames().includes("retain")).toBe(retains);
 		} finally {
 			await session.dispose();
 		}
