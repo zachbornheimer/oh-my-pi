@@ -144,6 +144,7 @@ import {
 	resolveSessionModelSelector,
 	sessionModelDiscoveryProviders,
 } from "../config/model-resolver";
+import { interjectionToCustomMessage, type SessionInterjection } from "./interjection";
 import { expandPromptTemplate, type PromptTemplate } from "../config/prompt-templates";
 import { buildServiceTierByFamily, isServiceTierForFamily, serviceTierSettingToTier } from "../config/service-tier";
 import { combine, type SettingsScope } from "../config/registry";
@@ -2957,15 +2958,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				}
 			},
 			sendHiddenMessage: async message => {
-				await this.sendCustomMessage(
-					{
-						customType: message.customType,
-						content: message.content,
-						display: false,
-						attribution: "agent",
-					},
-					{ deliverAs: message.deliverAs },
-				);
+				await this.interject({
+					customType: message.customType,
+					prompt: message.content,
+					deliverAs: message.deliverAs,
+				});
 			},
 		});
 		this.#cancelExitRecorder = postmortem.register(`agent-session:${this.sessionManager.getSessionId()}`, reason => {
@@ -4091,10 +4088,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 */
 	async #deliverRuleWarning(content: string, ruleNames: string[]): Promise<void> {
 		if (this.#isDisposed) return;
-		await this.sendCustomMessage(
-			{ customType: "ttsr-injection", content, display: false, details: { rules: ruleNames }, attribution: "agent" },
-			{ deliverAs: "aside" },
-		);
+		await this.interject({
+			customType: "ttsr-injection",
+			deliverAs: "aside",
+			prompt: content,
+			details: { rules: ruleNames },
+		});
 	}
 
 	/** Queues a prose-rule interjection on the step-boundary aside channel. */
@@ -5265,22 +5264,19 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 						"Fix the todo payload and call todo again before continuing.",
 						"</system-reminder>",
 					].join("\n");
-					await this.sendCustomMessage(
-						{
-							customType: "todo-error-reminder",
-							content: reminderText,
-							display: false,
-							details: {
-								toolName,
-								errorText: failureReason,
-								attemptedArgs,
-								attemptedOp:
-									(details && stringProperty(details, "op")) ??
-									(attemptedArgs && stringProperty(attemptedArgs, "op")),
-							},
+					await this.interject({
+						customType: "todo-error-reminder",
+						prompt: reminderText,
+						deliverAs: "nextTurn",
+						details: {
+							toolName,
+							errorText: failureReason,
+							attemptedArgs,
+							attemptedOp:
+								(details && stringProperty(details, "op")) ??
+								(attemptedArgs && stringProperty(attemptedArgs, "op")),
 						},
-						{ deliverAs: "nextTurn" },
-					);
+					});
 				}
 				if (semanticResult?.toolName === "checkpoint" && !isError) {
 					// Backfill the checkpoint entry id now that the toolResult entry is
@@ -8773,45 +8769,39 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	async sendPlanModeContext(options?: { deliverAs?: "steer" | "followUp" | "nextTurn" | "aside" }): Promise<void> {
 		const message = await this.#buildPlanModeMessage();
 		if (!message) return;
-		await this.sendCustomMessage(
-			{
-				customType: message.customType,
-				content: message.content,
-				display: message.display,
-				details: message.details,
-			},
-			options ? { deliverAs: options.deliverAs } : undefined,
-		);
+		await this.interject({
+			customType: message.customType,
+			prompt: message.content,
+			display: message.display,
+			details: message.details,
+			deliverAs: options?.deliverAs,
+		});
 	}
 
 	async sendGoalModeContext(options?: { deliverAs?: "steer" | "followUp" | "nextTurn" | "aside" }): Promise<void> {
 		const message = this.#buildGoalModeMessage();
 		if (!message) return;
-		await this.sendCustomMessage(
-			{
-				customType: message.customType,
-				content: message.content,
-				display: message.display,
-				details: message.details,
-				attribution: message.attribution,
-			},
-			options ? { deliverAs: options.deliverAs } : undefined,
-		);
+		await this.interject({
+			customType: message.customType,
+			prompt: message.content,
+			display: message.display,
+			details: message.details,
+			attribution: message.attribution,
+			deliverAs: options?.deliverAs,
+		});
 	}
 
 	async sendVibeModeContext(options?: { deliverAs?: "steer" | "followUp" | "nextTurn" | "aside" }): Promise<void> {
 		const message = this.#buildVibeModeMessage();
 		if (!message) return;
-		await this.sendCustomMessage(
-			{
-				customType: message.customType,
-				content: message.content,
-				display: message.display,
-				details: message.details,
-				attribution: message.attribution,
-			},
-			options ? { deliverAs: options.deliverAs } : undefined,
-		);
+		await this.interject({
+			customType: message.customType,
+			prompt: message.content,
+			display: message.display,
+			details: message.details,
+			attribution: message.attribution,
+			deliverAs: options?.deliverAs,
+		});
 	}
 
 	resolveRoleModel(role: string): Model | undefined {
@@ -11428,6 +11418,21 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return this.#admitSubmission(() => this.#sendCustomMessage(message, options));
 	}
 
+	/**
+	 * The one way harness code puts text in front of the agent: autogoal steers, memory and
+	 * rule reminders, mode context, and user-shared side threads all go through here. Wraps
+	 * {@link sendCustomMessage} with the interjection defaults: a hidden, agent-attributed row.
+	 * Pick the channel with `deliverAs`: `aside` joins the next step boundary without aborting
+	 * the in-flight tool batch (idle, it starts a turn), `nextTurn` never starts one. Set
+	 * `display`/`attribution` for rows the user should see or own.
+	 *
+	 * @returns true iff this call synchronously started a turn (see {@link sendCustomMessage}).
+	 */
+	interject<T = unknown>(interjection: SessionInterjection<T>): Promise<boolean> {
+		const { message, options } = interjectionToCustomMessage(interjection);
+		return this.sendCustomMessage(message, options);
+	}
+
 	async #sendCustomMessage<T = unknown>(
 		message: CustomMessagePayload<T>,
 		options?: {
@@ -13479,14 +13484,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				message => message.role === "custom" && message.customType === "skillful-notice",
 			);
 			if (hasReadableSkills && !alreadyAnnounced) {
-				await this.sendCustomMessage(
-					{
-						customType: "skillful-notice",
-						content: prompt.render(skillfulNoticePrompt, { skills: renderedSkills }),
-						display: false,
-					},
-					{ deliverAs: "nextTurn" },
-				);
+				await this.interject({
+					customType: "skillful-notice",
+					prompt: prompt.render(skillfulNoticePrompt, { skills: renderedSkills }),
+					deliverAs: "nextTurn",
+				});
 			}
 		}
 	}

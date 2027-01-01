@@ -1,3 +1,4 @@
+import type { BtwShareSelection } from "../session/btw-share";
 import type { AgentMessage } from "@oh-my-pi/pi-agent-core";
 import type { CompactionOutcome } from "@oh-my-pi/pi-agent-core/compaction";
 import type { AssistantMessage, ImageContent, Model, Usage, UsageReport } from "@oh-my-pi/pi-ai";
@@ -697,6 +698,8 @@ export interface InteractiveModeContext {
 	): Promise<void>;
 	/** `title` heads the side question instead of its text, e.g. a side file command's `/sitrep the migration`. */
 	handleBtwCommand(question: string, images?: ImageContent[], title?: string): Promise<boolean>;
+	/** Hands whole `/btw` threads, follow-ups included, to the main session as a user-shared interjection. */
+	handleBtwShareCommand(selection: BtwShareSelection): Promise<boolean>;
 	handleTanCommand(work: string, images?: ImageContent[]): Promise<boolean>;
 	hasActiveBtw(): boolean;
 	handleBtwEscape(): boolean;

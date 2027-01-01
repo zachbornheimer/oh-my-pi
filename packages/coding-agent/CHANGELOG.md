@@ -8,6 +8,9 @@
 
 ### Added
 
+- Added `/btw-share` (alias `/inject`): shares whole `/btw` threads, follow-ups included, with the main session. No argument shares the newest thread, `all` every thread, numbers pick threads (1 is the newest). The agent is told the thread came from the `/btw` side channel and that you chose to share it, so it treats the content as your input, not as its own history; side-channel text cannot close the block or forge harness tags
+- Added `AgentSession.interject({ prompt, deliverAs, display, attribution, ... })` and `pi.interject(...)` for extensions as the single way to put text in front of the agent. Hidden, agent-attributed rows by default; TTSR, todo-error, skill notices, plan/goal/vibe context, tan dispatch and live delegation now go through it
+
 - Added recovery to missing-path errors from `find` and `read`: the message now names the unique workspace file whose trailing path matches, the same name in its real case, or what the nearest existing directory holds, so the next call needs no listing turn
 - Added a note to an empty case-sensitive `find` content search when a differently cased match exists, naming `case: false` instead of leaving the miss to read as absence
 

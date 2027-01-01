@@ -24,6 +24,13 @@ import { sanitizeErrorLine } from "@oh-my-pi/pi-tui/chrome/error-block";
 import { appKey } from "@oh-my-pi/pi-tui/chrome/keybinding-hints";
 import type { AgentViewSession, AgentViewSessionManager } from "../../session/agent-session-handle";
 import type { DroppedPrompt } from "../../session/agent-session-types";
+import {
+	BTW_SHARE_MESSAGE_TYPE,
+	type BtwShareDetails,
+	type BtwShareSelection,
+	renderBtwSharePrompt,
+	selectBtwShareRecords,
+} from "../../session/btw-share";
 import { cfgBtwInject } from "../settings";
 import type { InteractiveModeContext } from "../types";
 
@@ -308,6 +315,44 @@ export class BtwController {
 		const request = this.#activeRequest;
 		if (!request || !this.canInject()) return false;
 		this.#inject(request.record);
+		return true;
+	}
+
+	/**
+	 * Shares whole `/btw` threads, follow-ups included, with the main session as an interjection
+	 * the user chose to send. Resolves `false` with a status line when nothing was sent.
+	 */
+	async share(selection: BtwShareSelection): Promise<boolean> {
+		if (this.ctx.focusedAgentId || this.ctx.collabGuest) {
+			this.ctx.showStatus("Sharing /btw threads is only available from the main session.", { dim: true });
+			return false;
+		}
+		const store = await this.#loadHistory();
+		const records = selectBtwShareRecords(this.#historyRecords(store), selection);
+		if (records.some(record => getBtwTurns(record).some(turn => turn.status === "running"))) {
+			this.ctx.showStatus("Wait for the running /btw answer to finish or cancel it before sharing.", { dim: true });
+			return false;
+		}
+		const text = renderBtwSharePrompt(records);
+		if (text === undefined) {
+			this.ctx.showStatus("No /btw threads to share.", { dim: true });
+			return false;
+		}
+		const details: BtwShareDetails = {
+			topicIds: records.map(record => record.id),
+			turns: records.reduce((sum, record) => sum + getBtwTurns(record).length, 0),
+		};
+		await this.ctx.session.interject({
+			customType: BTW_SHARE_MESSAGE_TYPE,
+			prompt: text,
+			deliverAs: "aside",
+			display: true,
+			attribution: "user",
+			details,
+		});
+		this.ctx.showStatus(
+			`Shared ${records.length} /btw thread${records.length === 1 ? "" : "s"} (${details.turns} turns) with the main session.`,
+		);
 		return true;
 	}
 
