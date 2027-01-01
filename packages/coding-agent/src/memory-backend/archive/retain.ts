@@ -18,6 +18,7 @@
 
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
+import { EmbeddingApiError } from "@oh-my-pi/pi-ai/embeddings";
 import { logger, postmortem } from "@oh-my-pi/pi-utils";
 import type { HindsightMessage } from "../../hindsight/content";
 import { countUserTurns, extractMessages } from "../../hindsight/transcript";
@@ -67,11 +68,58 @@ const INSERT_FACT_SQL = `insert into public.memory_chunks
 /** Vectorless chunks one retention repairs, so a turn never pays for a backlog. */
 export const ARCHIVE_REPAIR_BATCH = 16;
 
-/** A null `embedding` is the repair queue. Scoped to one transcript, so it reads through the path index only. */
-const UNEMBEDDED_CHUNKS_SQL = `select id, body from public.memory_chunks
+/** How often a text may be refused before its failure is permanent and it leaves the repair queue. */
+export const ARCHIVE_EMBED_MAX_ATTEMPTS = 3;
+
+/**
+ * Refused embeddings, beside the shared table so it needs no new column. A null `embedding` is pending until
+ * `attempts` reaches the maximum here, then permanently failed; deleting the row queues it again.
+ */
+const CREATE_EMBED_FAILURES_SQL = `create table if not exists public.omp_archive_embed_failures (
+     id text primary key,
+     attempts int not null,
+     reason text not null,
+     failed_at timestamptz not null
+   )`;
+
+const RECORD_EMBED_FAILURE_SQL = `insert into public.omp_archive_embed_failures as held (id, attempts, reason, failed_at)
+   values ($1, 1, $2, now())
+   on conflict (id) do update set attempts = held.attempts + 1, reason = excluded.reason, failed_at = excluded.failed_at`;
+
+/** The repair queue of one transcript, so it reads through the path index only. */
+const UNEMBEDDED_CHUNKS_SQL = `select id, body from public.memory_chunks as chunk
    where session_path = $1 and kind = 'chunk' and embedding is null
+     and not exists (select 1 from public.omp_archive_embed_failures as failed
+                      where failed.id = chunk.id and failed.attempts >= $3::int)
    order by chunk_index desc
    limit $2::int`;
+
+const failureTables = new WeakSet<ArchiveClient>();
+
+export async function archiveEnsureFailureTable(client: ArchiveClient): Promise<void> {
+	if (failureTables.has(client)) return;
+	await client.query(CREATE_EMBED_FAILURES_SQL);
+	failureTables.add(client);
+}
+
+/**
+ * Counts `error` against the row when the provider refused the text itself: a bad-input status while `embed` still
+ * answers a plain text. A misconfigured route refuses both, and leaves the row pending.
+ */
+export async function archiveRecordEmbedFailure(
+	client: ArchiveClient,
+	id: string,
+	error: unknown,
+	embed: NonNullable<ArchiveWriteOptions["embed"]>,
+): Promise<void> {
+	if (!(error instanceof EmbeddingApiError) || ![400, 413, 422].includes(error.status)) return;
+	try {
+		await embed("ok");
+	} catch {
+		return;
+	}
+	await client.query(RECORD_EMBED_FAILURE_SQL, [id, error.message.slice(0, 500)]);
+}
 
 const REPAIR_EMBEDDING_SQL = `update public.memory_chunks set embedding = $2::vector
    where id = $1 and embedding is null
@@ -260,16 +308,19 @@ export async function archiveWriteChunks(
 
 /**
  * Embeds up to `ARCHIVE_REPAIR_BATCH` of one transcript's vectorless chunks and resolves with how many it filled.
- * An unavailable embedder leaves the rest queued; a text a route rejects is skipped so it cannot block the others.
+ * An unavailable embedder leaves the rest queued; a text a route rejects is skipped so it cannot block the others,
+ * and stops being tried after `ARCHIVE_EMBED_MAX_ATTEMPTS` rejections.
  */
 export async function archiveRepairChunks(
 	client: ArchiveClient,
 	sessionPath: string,
 	embed: NonNullable<ArchiveWriteOptions["embed"]>,
 ): Promise<number> {
+	await archiveEnsureFailureTable(client);
 	const pending = await client.query<{ id: string; body: string }>(UNEMBEDDED_CHUNKS_SQL, [
 		sessionPath,
 		ARCHIVE_REPAIR_BATCH,
+		ARCHIVE_EMBED_MAX_ATTEMPTS,
 	]);
 	let repaired = 0;
 	for (const row of pending) {
@@ -280,6 +331,7 @@ export async function archiveRepairChunks(
 		} catch (error) {
 			logger.debug("archive: chunk repair failed", { id: row.id, error: messageOf(error) });
 			if (error instanceof ArchiveEmbeddingUnavailableError) break;
+			await archiveRecordEmbedFailure(client, row.id, error, embed);
 		}
 	}
 	return repaired;

@@ -7,8 +7,7 @@
 import { embedOpenAI, EmbeddingApiError } from "@oh-my-pi/pi-ai/embeddings";
 import type { Api, Model } from "@oh-my-pi/pi-catalog/types";
 import type { Settings } from "../../config/settings";
-import { getRetryFallbackChains } from "../../session/retry-fallback-chains";
-import { ARCHIVE_EMBEDDING_DIMENSION, ARCHIVE_EMBEDDING_MODEL } from "./openrouter";
+import { ARCHIVE_EMBEDDING_DIMENSION, ARCHIVE_EMBEDDING_MODEL, archiveModelRoutes } from "./openrouter";
 /** How long a route that refused or failed is skipped: a spent budget, then an outage. */
 export const ARCHIVE_EMBED_COOLDOWN_MS = 300_000;
 export const ARCHIVE_EMBED_OUTAGE_COOLDOWN_MS = 30_000;
@@ -18,7 +17,7 @@ const SAME_MODEL = /(^|\/)text-embedding-3-small$/;
 const EMBED_TIMEOUT_MS = 8000;
 const MAX_INPUT_CHARS = 8000;
 
-/** What the embedder reads from a session; `AgentSession` satisfies it. */
+/** What the archive's model calls read from a session; `AgentSession` satisfies it. */
 export interface ArchiveEmbedHost {
 	readonly settings: Settings;
 	readonly modelRegistry: {
@@ -45,10 +44,7 @@ const blocked = new Map<string, number>();
 
 /** The configured routes that name the indexed model, in fallback order. */
 export function archiveEmbeddingRoutes(settings: Settings): string[] {
-	const role = settings.getModelRoles().embeddings;
-	const configured = [...(role ? [role] : []), ...(getRetryFallbackChains(settings).embeddings ?? [])];
-	const same = configured.filter(selector => SAME_MODEL.test(selector));
-	return same.length === 0 ? [DEFAULT_ROUTE] : [...new Set(same)];
+	return archiveModelRoutes(settings, "embeddings", SAME_MODEL, DEFAULT_ROUTE);
 }
 
 /** How long to skip a route after `error`, or undefined when another route would fail the same way. */

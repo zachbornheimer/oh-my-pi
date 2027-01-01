@@ -1,38 +1,35 @@
 /**
- * OpenRouter providers for the `archive` memory backend (embeddings live in `./embedder`):
- *  - `openArchiveJevJudge`: calibrated [0, 1] relevance probabilities via `~typesafe/jev-latest` (`/api/v1/systemone`).
+ * Model calls for the `archive` memory backend (embeddings live in `./embedder`):
+ *  - `openArchiveJevJudge`: calibrated [0, 1] relevance probabilities from a System One Jev route.
  *  - `openArchiveHaikuCombiner`: merges a chronological cluster of similar facts into one canonical
- *    fact via `anthropic/claude-haiku-4.5` (`/api/v1/chat/completions`).
+ *    fact on a Haiku route.
  *
- * Both resolve the API key once per process from `OPENROUTER_API_KEY` / `SYSTEM_ONE_API_KEY`,
+ * Both run on the session's model registry, like the embedder, so an auth gateway serves them and no
+ * provider key is read here. Routes come from the `systemone` and `memory` roles and their fallback chains.
  */
 
-import { execFile } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { createNativeJudge, isJudgmentApi, NativeJudge } from "@oh-my-pi/pi-ai/judgment";
+import { completeSimple } from "@oh-my-pi/pi-ai/stream";
+import type { Api, Model } from "@oh-my-pi/pi-catalog/types";
+import { MAX_THINKING_SUFFIX_OPTIONS, splitThinkingSuffix } from "../../config/model-selector";
+import type { Settings } from "../../config/settings";
+import { getRetryFallbackChains } from "../../session/retry-fallback-chains";
+import type { ArchiveEmbedHost } from "./embedder";
 import type { ArchiveHit, ArchiveJudge } from "./search";
 
 /** The model and width of the stored vectors; a query vector only compares within the same space. */
 export const ARCHIVE_EMBEDDING_MODEL = "openai/text-embedding-3-small";
 export const ARCHIVE_EMBEDDING_DIMENSION = 1536;
-export const ARCHIVE_JEV_MODEL = "~typesafe/jev-latest";
-export const ARCHIVE_JEV_URL = "https://openrouter.ai/api/v1/systemone";
 export const ARCHIVE_JEV_MAX_QUESTIONS = 26;
 export const ARCHIVE_JEV_SNIPPET_CHARS = 3600;
 
-export const ARCHIVE_HAIKU_MODEL = "anthropic/claude-haiku-4.5";
-export const ARCHIVE_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions";
-
-const KEY_CACHE_FAILURE_MS = 120_000;
-const KEYCHAIN_TIMEOUT_MS = 2000;
+const DEFAULT_JEV_ROUTE = "openrouter/~typesafe/jev-latest";
+const DEFAULT_HAIKU_ROUTE = "openrouter/anthropic/claude-haiku-4.5";
 const JEV_TIMEOUT_MS = 6000;
 const HAIKU_TIMEOUT_MS = 25_000;
+const HAIKU_OUTPUT_LIMIT = 1400;
 
-export interface ArchiveOpenRouterOptions {
-	env?: NodeJS.ProcessEnv;
-	home?: string;
-	apiKey?: string | (() => Promise<string | undefined>);
+export interface ArchiveModelOptions {
 	fetch?: typeof fetch;
 }
 
@@ -48,76 +45,80 @@ export type ArchiveFactCombiner = (
 	signal?: AbortSignal,
 ) => Promise<string | undefined>;
 
-let cachedKey: string | undefined;
-let cachedFailureAt = 0;
-
-function readEnvFileKey(filePath: string, keyName: string): string | undefined {
-	try {
-		const content = readFileSync(filePath, "utf8");
-		for (const line of content.split(/\r?\n/)) {
-			const match = new RegExp(`^(?:export\\s+)?${keyName}=(.+)$`).exec(line.trim());
-			if (match?.[1]) {
-				const value = match[1].trim().replace(/^["']|["']$/g, "");
-				if (value && !value.startsWith("op://")) return value;
-			}
-		}
-	} catch {
-		// Unreadable or absent file.
-	}
-	return undefined;
+/** A role's configured routes that serve the `family` of model, in fallback order. */
+export function archiveModelRoutes(settings: Settings, role: string, family: RegExp, fallback: string): string[] {
+	const primary = settings.getModelRoles()[role];
+	const configured = [...(primary ? [primary] : []), ...(getRetryFallbackChains(settings)[role] ?? [])];
+	// A role value may carry a thinking level (`…:auto`); the registry knows only the model.
+	const same = configured
+		.map(selector => splitThinkingSuffix(selector, -1, MAX_THINKING_SUFFIX_OPTIONS).base)
+		.filter(selector => selector.includes("/") && family.test(selector));
+	return same.length === 0 ? [fallback] : [...new Set(same)];
 }
 
-function readKeychainKey(): Promise<string | undefined> {
-	return new Promise(resolve => {
-		execFile(
-			"security",
-			["find-generic-password", "-s", "openrouter-api-key", "-w"],
-			{ timeout: KEYCHAIN_TIMEOUT_MS, encoding: "utf8" },
-			(error, stdout) => {
-				if (error) {
-					resolve(undefined);
-					return;
-				}
-				const trimmed = stdout.trim();
-				resolve(trimmed === "" ? undefined : trimmed);
-			},
-		);
+interface ArchiveRoute {
+	model: Model<Api>;
+	apiKey: string;
+}
+
+/** The routes that have a catalog model and a credential, in order. */
+async function* usableRoutes(host: ArchiveEmbedHost, routes: readonly string[]): AsyncGenerator<ArchiveRoute> {
+	for (const route of routes) {
+		const slash = route.indexOf("/");
+		const model = host.modelRegistry.find(route.slice(0, slash), route.slice(slash + 1));
+		if (!model) continue;
+		const apiKey = await host.modelRegistry.getApiKeyForProvider(model.provider);
+		if (apiKey) yield { model, apiKey };
+	}
+}
+
+/** The first answer among `routes`; a failed route falls through to the next until `signal` aborts. */
+async function onRoutes<T>(
+	host: ArchiveEmbedHost,
+	routes: readonly string[],
+	signal: AbortSignal,
+	call: (route: ArchiveRoute) => Promise<T>,
+): Promise<T> {
+	let failure: unknown;
+	for await (const route of usableRoutes(host, routes)) {
+		try {
+			return await call(route);
+		} catch (error) {
+			if (signal.aborted) throw error;
+			failure = error;
+		}
+	}
+	throw failure ?? new Error(`no usable route (${routes.join(", ")})`);
+}
+
+const haikuRoutes = (settings: Settings) => archiveModelRoutes(settings, "memory", /haiku/, DEFAULT_HAIKU_ROUTE);
+
+/** Whether some Haiku route has a credential, so this host can merge facts. */
+export async function archiveCanCombine(host: ArchiveEmbedHost): Promise<boolean> {
+	return !(await usableRoutes(host, haikuRoutes(host.settings)).next()).done;
+}
+
+/** A gateway lists Jev as a chat model under `/v1`; its System One endpoint is `/v1/systemone` beside it. */
+function jevClient({ model, apiKey }: ArchiveRoute, options: ArchiveModelOptions): NativeJudge {
+	const connection = {
+		apiKey,
+		...(model.headers === undefined ? {} : { headers: model.headers }),
+		...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+	};
+	if (isJudgmentApi(model.api)) return createNativeJudge(model, connection);
+	return new NativeJudge({
+		...connection,
+		api: "typesafe",
+		provider: model.provider,
+		model: model.requestModelId ?? model.id,
+		baseUrl: model.baseUrl.replace(/\/v1\/?$/, ""),
 	});
 }
 
-/** Resolves the OpenRouter / System One API key, caching it in memory. */
-export async function resolveArchiveOpenRouterKey(options: ArchiveOpenRouterOptions = {}): Promise<string | undefined> {
-	if (typeof options.apiKey === "string") return options.apiKey.trim() || undefined;
-	if (typeof options.apiKey === "function") return (await options.apiKey())?.trim() || undefined;
-	const env = options.env ?? process.env;
-	const fromEnv = (env.OPENROUTER_API_KEY ?? env.SYSTEM_ONE_API_KEY)?.trim();
-	if (fromEnv && !fromEnv.startsWith("op://")) return fromEnv;
-	if (cachedKey) return cachedKey;
-	if (Date.now() - cachedFailureAt < KEY_CACHE_FAILURE_MS) return undefined;
-
-	const home = options.home ?? env.HOME ?? homedir();
-	const cacheFile = join(home, ".cache", "ai", "keys.env");
-	const fromFile = readEnvFileKey(cacheFile, "OPENROUTER_API_KEY") ?? readEnvFileKey(cacheFile, "SYSTEM_ONE_API_KEY");
-	if (fromFile) {
-		cachedKey = fromFile;
-		return fromFile;
-	}
-	const fromKeychain = await readKeychainKey();
-	if (fromKeychain) {
-		cachedKey = fromKeychain;
-		return fromKeychain;
-	}
-	cachedFailureAt = Date.now();
-	return undefined;
-}
-
-/** Scores candidate memories against the prompt in one batched Jev (`~typesafe/jev-latest`) call. */
-export function openArchiveJevJudge(options: ArchiveOpenRouterOptions = {}): ArchiveJudge {
-	const send = options.fetch ?? globalThis.fetch;
+/** Scores candidate memories against the prompt in one batched Jev call. */
+export function openArchiveJevJudge(host: ArchiveEmbedHost, options: ArchiveModelOptions = {}): ArchiveJudge {
 	return async (query, candidates: readonly ArchiveHit[], signal) => {
 		if (candidates.length === 0) return new Map();
-		const key = await resolveArchiveOpenRouterKey(options);
-		if (!key) throw new Error("OpenRouter API key unavailable for Jev");
 
 		const batch = candidates.slice(0, ARCHIVE_JEV_MAX_QUESTIONS);
 		const questions: Record<
@@ -138,29 +139,16 @@ export function openArchiveJevJudge(options: ArchiveOpenRouterOptions = {}): Arc
 			};
 		});
 
+		const routes = archiveModelRoutes(host.settings, "systemone", /jev/, DEFAULT_JEV_ROUTE);
 		const timeout = AbortSignal.timeout(JEV_TIMEOUT_MS);
-		const response = await send(ARCHIVE_JEV_URL, {
-			method: "POST",
-			headers: {
-				Authorization: `Bearer ${key}`,
-				"Content-Type": "application/json",
-			},
-			body: JSON.stringify({
-				model: ARCHIVE_JEV_MODEL,
-				state: { request: query.slice(0, 4000) },
-				questions,
-			}),
-			signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-		});
-		if (!response.ok) {
-			throw new Error(`Jev HTTP ${response.status}`);
-		}
-		const body = (await response.json()) as {
-			answers?: Record<string, { noul?: unknown }>;
-		};
+		const bounded = signal ? AbortSignal.any([signal, timeout]) : timeout;
+		const { answers } = await onRoutes(host, routes, bounded, route =>
+			jevClient(route, options).judge({ state: { request: query.slice(0, 4000) }, questions }, { signal: bounded }),
+		);
 		const scores = new Map<string, number>();
 		batch.forEach((candidate, index) => {
-			const raw = body.answers?.[`m_${index}`]?.noul;
+			const answer = answers[`m_${index}`];
+			const raw = answer && "noul" in answer ? answer.noul : undefined;
 			if (typeof raw === "number" && Number.isFinite(raw)) {
 				scores.set(candidate.id, Math.max(0, Math.min(1, raw)));
 			}
@@ -170,13 +158,13 @@ export function openArchiveJevJudge(options: ArchiveOpenRouterOptions = {}): Arc
 }
 
 /** Combines a chronological cluster of similar facts into one canonical fact using Haiku. */
-export function openArchiveHaikuCombiner(options: ArchiveOpenRouterOptions = {}): ArchiveFactCombiner {
-	const send = options.fetch ?? globalThis.fetch;
+export function openArchiveHaikuCombiner(
+	host: ArchiveEmbedHost,
+	options: ArchiveModelOptions = {},
+): ArchiveFactCombiner {
 	return async (facts, signal) => {
 		if (facts.length === 0) return undefined;
 		if (facts.length === 1) return facts[0]?.body;
-		const key = await resolveArchiveOpenRouterKey(options);
-		if (!key) throw new Error("OpenRouter API key unavailable for Haiku consolidation");
 
 		const prompt = [
 			"Combine the following chronologically ordered memory facts into ONE canonical fact.",
@@ -192,27 +180,27 @@ export function openArchiveHaikuCombiner(options: ArchiveOpenRouterOptions = {})
 		].join("\n\n");
 
 		const timeout = AbortSignal.timeout(HAIKU_TIMEOUT_MS);
-		const response = await send(ARCHIVE_CHAT_URL, {
-			method: "POST",
-			headers: {
-				Authorization: `Bearer ${key}`,
-				"Content-Type": "application/json",
-			},
-			body: JSON.stringify({
-				model: ARCHIVE_HAIKU_MODEL,
-				messages: [{ role: "user", content: prompt }],
-				temperature: 0,
-				max_tokens: 1400,
-			}),
-			signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+		const bounded = signal ? AbortSignal.any([signal, timeout]) : timeout;
+		return onRoutes(host, haikuRoutes(host.settings), bounded, async ({ model, apiKey }) => {
+			const message = await completeSimple(
+				model,
+				{ messages: [{ role: "user", content: prompt, timestamp: Date.now() }] },
+				{
+					apiKey,
+					temperature: 0,
+					maxTokens: HAIKU_OUTPUT_LIMIT,
+					signal: bounded,
+					...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+				},
+			);
+			if (message.stopReason === "error" || message.stopReason === "aborted") {
+				throw new Error(message.errorMessage ?? `Haiku ${message.stopReason}`);
+			}
+			const text = message.content
+				.map(part => (part.type === "text" ? part.text : ""))
+				.join("")
+				.trim();
+			return text === "" ? undefined : text;
 		});
-		if (!response.ok) {
-			throw new Error(`OpenRouter Haiku HTTP ${response.status}`);
-		}
-		const body = (await response.json()) as {
-			choices?: { message?: { content?: unknown } }[];
-		};
-		const content = body.choices?.[0]?.message?.content;
-		return typeof content === "string" && content.trim() !== "" ? content.trim() : undefined;
 	};
 }

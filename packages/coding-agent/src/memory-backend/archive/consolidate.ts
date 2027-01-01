@@ -20,13 +20,9 @@
 
 import { logger } from "@oh-my-pi/pi-utils";
 import type { ArchiveClient } from "./client";
-import {
-	openArchiveHaikuCombiner,
-	resolveArchiveOpenRouterKey,
-	type ArchiveFactCombiner,
-	type ArchiveOpenRouterOptions,
-} from "./openrouter";
-import type { ArchiveEmbed } from "./embedder";
+import { archiveCanCombine, openArchiveHaikuCombiner, type ArchiveFactCombiner } from "./openrouter";
+import type { ArchiveEmbed, ArchiveEmbedHost } from "./embedder";
+import { ARCHIVE_EMBED_MAX_ATTEMPTS, archiveEnsureFailureTable, archiveRecordEmbedFailure } from "./retain";
 import { ARCHIVE_MAINTENANCE_LIMIT_MS } from "./client";
 
 /** Minimum cosine similarity (`1 - cosine_distance`) for two facts to link into the same cluster. */
@@ -48,6 +44,8 @@ const ALL_EMBEDDED_FACTS_SQL = `select id, embedding::text as embedding
 const UNEMBEDDED_FACTS_SQL = `select id, body
     from public.memory_chunks
    where kind = 'fact' and embedding is null
+     and not exists (select 1 from public.omp_archive_embed_failures as failed
+                      where failed.id = memory_chunks.id and failed.attempts >= $1::int)
    order by occurred_at asc, id asc`;
 
 const UPDATE_FACT_EMBEDDING_SQL = `update public.memory_chunks
@@ -123,7 +121,7 @@ export interface ArchiveConsolidateOptions {
 	/** Concurrent cluster merges (default 5). */
 	concurrency?: number;
 	dryRun?: boolean;
-	combine?: ArchiveFactCombiner;
+	combine: ArchiveFactCombiner;
 	embed: ArchiveEmbed;
 	signal?: AbortSignal;
 }
@@ -311,11 +309,13 @@ export async function archiveConsolidateFacts(options: ArchiveConsolidateOptions
 	const maxInputChars = Math.max(1000, Math.floor(options.maxInputChars ?? ARCHIVE_CONSOLIDATE_MAX_INPUT_CHARS));
 	const dryRun = options.dryRun === true;
 	const concurrency = Math.max(1, Math.floor(options.concurrency ?? ARCHIVE_CONSOLIDATE_CONCURRENCY));
-	const combine = options.combine ?? openArchiveHaikuCombiner();
-	const { embed } = options;
+	const { combine, embed } = options;
 
 	if (!dryRun) {
-		const unembedded = await options.client.query<{ id: string; body: string }>(UNEMBEDDED_FACTS_SQL);
+		await archiveEnsureFailureTable(options.client);
+		const unembedded = await options.client.query<{ id: string; body: string }>(UNEMBEDDED_FACTS_SQL, [
+			ARCHIVE_EMBED_MAX_ATTEMPTS,
+		]);
 		for (const row of unembedded) {
 			if (options.signal?.aborted) break;
 			try {
@@ -325,6 +325,7 @@ export async function archiveConsolidateFacts(options: ArchiveConsolidateOptions
 				}
 			} catch (error) {
 				logger.debug("archive: backfill fact embedding failed", { id: row.id, error: String(error) });
+				await archiveRecordEmbedFailure(options.client, row.id, error, embed);
 			}
 		}
 	}
@@ -449,23 +450,23 @@ export async function archiveConsolidateFacts(options: ArchiveConsolidateOptions
 /**
  * Claims the fleet-wide consolidation slot in the store and, on winning it, starts
  * `archiveConsolidateFacts` in the background: at most one run starts per `intervalMs` (default 24h)
- * across every host and HOME. A host with no OpenRouter key cannot merge, so it claims nothing.
+ * across every host and HOME. A host with no Haiku route cannot merge, so it claims nothing.
  * Resolves `true` when this caller started the run; never rejects.
  */
 export async function maybeScheduleDailyConsolidation(
 	client: ArchiveClient,
 	embed: ArchiveEmbed,
 	options: {
+		host: ArchiveEmbedHost;
 		intervalMs?: number;
-		openRouter?: ArchiveOpenRouterOptions;
 		run?: () => Promise<unknown>;
-	} = {},
+	},
 ): Promise<boolean> {
 	const failed = (error: unknown): void => {
 		logger.debug("archive: daily consolidation failed", { error: String(error) });
 	};
 	try {
-		if (!(await resolveArchiveOpenRouterKey(options.openRouter))) return false;
+		if (!(await archiveCanCombine(options.host))) return false;
 		await client.query(CREATE_CLAIMS_SQL);
 		const claimed = await client.query(CLAIM_CONSOLIDATION_SQL, [
 			options.intervalMs ?? ARCHIVE_CONSOLIDATE_INTERVAL_MS,
@@ -475,7 +476,9 @@ export async function maybeScheduleDailyConsolidation(
 		failed(error);
 		return false;
 	}
-	const task = options.run ?? (() => archiveConsolidateFacts({ client, embed }));
+	const task =
+		options.run ??
+		(() => archiveConsolidateFacts({ client, embed, combine: openArchiveHaikuCombiner(options.host) }));
 	void task().catch(failed);
 	return true;
 }

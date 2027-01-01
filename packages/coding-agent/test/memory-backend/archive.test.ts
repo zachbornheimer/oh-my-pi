@@ -15,7 +15,7 @@ import {
 	archivePartitionByCharBudget,
 	maybeScheduleDailyConsolidation,
 } from "../../src/memory-backend/archive/consolidate";
-import { openArchiveHaikuCombiner, openArchiveJevJudge } from "../../src/memory-backend/archive/openrouter";
+import type { ArchiveEmbedHost } from "../../src/memory-backend/archive/embedder";
 import {
 	ARCHIVE_RETAIN_CHUNK_CHARS,
 	ArchiveRetainer,
@@ -314,43 +314,6 @@ describe("archiveRecall", () => {
 	});
 });
 
-describe("openArchiveJevJudge and openArchiveHaikuCombiner", () => {
-	it("calls Jev systemone and Haiku chat endpoints and parses responses", async () => {
-		const judge = openArchiveJevJudge({
-			apiKey: "test-key",
-			fetch: (async () =>
-				new Response(
-					JSON.stringify({
-						answers: {
-							m_0: { type: "noul", noul: 0.91 },
-							m_1: { type: "noul", noul: 0.14 },
-						},
-					}),
-					{ status: 200 },
-				)) as unknown as typeof fetch,
-		});
-		const scores = await judge("test query", [hit({ id: "a", body: "match" }), hit({ id: "b", body: "miss" })]);
-		expect(scores.get("a")).toBe(0.91);
-		expect(scores.get("b")).toBe(0.14);
-
-		const combine = openArchiveHaikuCombiner({
-			apiKey: "test-key",
-			fetch: (async () =>
-				new Response(
-					JSON.stringify({
-						choices: [{ message: { content: "[context: merged]\nCombined fact preserving id-1 and id-2." } }],
-					}),
-					{ status: 200 },
-				)) as unknown as typeof fetch,
-		});
-		const merged = await combine([
-			{ id: "id-1", repository: "oh-my-pi", at: "2026-11-10T00:00:00.000Z", body: "fact 1" },
-			{ id: "id-2", repository: "oh-my-pi", at: "2026-11-11T00:00:00.000Z", body: "fact 2" },
-		]);
-		expect(merged).toContain("Combined fact preserving id-1 and id-2.");
-	});
-});
-
 describe("archiveClusterFacts and archiveConsolidateFacts", () => {
 	it("groups connected similarity components and merges each cluster into its newest row", async () => {
 		const clusters = archiveClusterFacts([
@@ -573,11 +536,15 @@ describe("archiveClusterFacts and archiveConsolidateFacts", () => {
 		const run = async () => {
 			runs += 1;
 		};
-		let hosts = 0;
-		const start = (apiKey = "key") => {
-			// Every starter is a throwaway box: its own HOME, empty of any earlier state.
-			const env = { HOME: `/nonexistent/host-${hosts++}` };
-			return maybeScheduleDailyConsolidation(host(), async () => undefined, { openRouter: { env, apiKey }, run });
+		const start = (credential = "stub") => {
+			const routed = {
+				settings: Settings.isolated(),
+				modelRegistry: {
+					find: () => ({ provider: "openrouter" }),
+					getApiKeyForProvider: async () => credential,
+				},
+			} as unknown as ArchiveEmbedHost;
+			return maybeScheduleDailyConsolidation(host(), async () => undefined, { host: routed, run });
 		};
 		try {
 			// A host that cannot merge leaves the day's slot for one that can.

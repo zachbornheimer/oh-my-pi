@@ -5,12 +5,14 @@
 ### Fixed
 
 - Fixed session-archive searches hanging indefinitely when a database query never answered.
+- The `archive` memory backend now scores recalled memories and merges facts through your configured models (the `systemone` and `memory` roles), so an auth gateway is enough and no local OpenRouter key is needed.
+- The `archive` memory backend now gives up on a text the embedding provider refuses three times instead of retrying it forever.
 ### Changed
 
 - Startup on a SQL session store now indexes only the current project's sessions; other projects' sessions are indexed when first listed or resumed.
 - A SQL session store verifies a session rewrite inside the database instead of downloading the whole transcript.
 - With a server SQL session store, sessions under `/tmp`, `/private/tmp` and `/var/folders` (throwaway runs with a temporary HOME or `--session-dir`) are now kept as local files instead of being written to the shared store.
-- The `archive` memory backend now consolidates facts at most once per 24 hours across all machines sharing the store, not once per machine or home directory; a machine without an OpenRouter key no longer starts a consolidation.
+- The `archive` memory backend now consolidates facts at most once per 24 hours across all machines sharing the store, not once per machine or home directory; a machine with no Haiku route no longer starts a consolidation.
 - `archive.sessions`, `projects`, `search` and `prompts` on the durable archive no longer download every stored session body; a body is fetched only for the session being read.
 ### Added
 

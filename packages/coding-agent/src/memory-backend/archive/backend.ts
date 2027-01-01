@@ -92,6 +92,8 @@ export interface ArchiveBackendOptions {
 	openEmbedder?: (host: ArchiveEmbedHost) => ArchiveEmbed;
 	/** Scores shortlisted hits against the query; keeps all hits >= `threshold`. */
 	judge?: ArchiveJudge;
+	/** Builds the judge from a session's models; `judge` overrides it. */
+	openJudge?: (host: ArchiveEmbedHost) => ArchiveJudge;
 	/** Minimum relevance confidence ([0, 1]) when `judge` is active. Default 0.65. */
 	threshold?: number;
 	/** When true, `start` (`taskDepth === 0`) claims the daily consolidation and, on winning, runs it in the background. */
@@ -150,6 +152,8 @@ async function recallFor(
 export function createArchiveBackend(options: ArchiveBackendOptions = {}): MemoryBackend {
 	const embedderFor = (session: ArchiveEmbedHost | undefined): ArchiveEmbed | undefined =>
 		options.embed ?? (session && options.openEmbedder?.(session));
+	const judgeFor = (session: ArchiveEmbedHost | undefined): ArchiveJudge | undefined =>
+		options.judge ?? (session && options.openJudge?.(session));
 	let sharedClient: ArchiveClient | undefined = options.client;
 	const clientOf = (): ArchiveClient => {
 		sharedClient ??= openArchiveClient();
@@ -187,7 +191,7 @@ export function createArchiveBackend(options: ArchiveBackendOptions = {}): Memor
 					retainer.attach();
 					const embed = options.embed ?? hosted;
 					if (options.dailyConsolidation && embed) {
-						void maybeScheduleDailyConsolidation(client, embed);
+						void maybeScheduleDailyConsolidation(client, embed, { host: startOptions.session });
 					}
 				}
 				void client.query("select 1").catch(() => {});
@@ -217,7 +221,12 @@ export function createArchiveBackend(options: ArchiveBackendOptions = {}): Memor
 				return undefined;
 			}
 			const embed = embedderFor(session);
-			const hits = await recallFor(state, promptText, limit, { ...options, ...(embed && { embed }) });
+			const judge = judgeFor(session);
+			const hits = await recallFor(state, promptText, limit, {
+				...options,
+				...(embed && { embed }),
+				...(judge && { judge }),
+			});
 			const context = archiveContextBlock(hits);
 			if (context === undefined) {
 				state.recalled = true;
@@ -272,11 +281,12 @@ export function createArchiveBackend(options: ArchiveBackendOptions = {}): Memor
 				repository: archiveRepositoryOf(context.cwd),
 			};
 			const embed = embedderFor(context.session);
+			const judge = judgeFor(context.session);
 			const result = await archiveRecall(client, query, archiveContext, {
 				...(searchOptions?.limit === undefined ? {} : { limit: searchOptions.limit }),
 				...(searchOptions?.signal === undefined ? {} : { signal: searchOptions.signal }),
 				...(embed === undefined ? {} : { embed }),
-				...(options.judge === undefined ? {} : { judge: options.judge }),
+				...(judge === undefined ? {} : { judge }),
 				threshold: options.threshold ?? ARCHIVE_RELEVANCE_THRESHOLD,
 			});
 			const unavailable = result.skipped === undefined && !result.vector.used;
@@ -337,9 +347,9 @@ export function createArchiveBackend(options: ArchiveBackendOptions = {}): Memor
 	};
 }
 
-/** The singleton the resolver hands out: the session's embedding routes, Jev judging, and lazy daily consolidation. */
+/** The singleton the resolver hands out: the session's model routes, Jev judging, and lazy daily consolidation. */
 export const archiveBackend: MemoryBackend = createArchiveBackend({
 	openEmbedder: openArchiveEmbedder,
-	judge: openArchiveJevJudge(),
+	openJudge: openArchiveJevJudge,
 	dailyConsolidation: true,
 });
