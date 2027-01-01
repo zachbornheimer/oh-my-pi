@@ -5005,7 +5005,12 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// active set consistent with that registry decision, using built-in
 		// provenance so same-named extension tools are never force-activated.
 		if (!restrictToolNames && explicitlyRequestedToolNames) {
-			for (const name of SESSION_MANAGED_BUILTIN_TOOL_NAMES) {
+			// The archive instructions name `recall` and `retain`, so a narrowed list keeps both active.
+			const forceIncluded =
+				cfgMemoryBackend.get(settings) === "archive"
+					? [...SESSION_MANAGED_BUILTIN_TOOL_NAMES, "recall", "retain"]
+					: SESSION_MANAGED_BUILTIN_TOOL_NAMES;
+			for (const name of forceIncluded) {
 				if (builtInToolNames.includes(name) && !explicitlyRequestedToolNames.includes(name)) {
 					explicitlyRequestedToolNames.push(name);
 				}
