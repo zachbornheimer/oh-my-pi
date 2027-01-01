@@ -80,7 +80,7 @@ describe("read-only agents are not objectives", () => {
 			[command, { ...agent, tools: ["read", "write"] }],
 			[command, { ...agent, tools: [] }],
 			[{ agent: "seance" }, undefined],
-		] as const)
+		] as [Parameters<typeof isReadOnlySessionConsult>[0], AgentDefinition | undefined][])
 			expect(isReadOnlySessionConsult(params, definition)).toBe(false);
 		// A read-only definition stays exempt regardless of source or spawn capability; any spawned editable
 		// child still passes its own preflight.
@@ -112,7 +112,7 @@ describe("read-only agents are not objectives", () => {
 				{ agent: "seance", sourceSession: "source-id" },
 				{ ...agent, source: "project", tools: ["read", "bash"] },
 			],
-		] as const) {
+		] as [Parameters<typeof isReadOnlySessionConsult>[0], AgentDefinition | undefined][]) {
 			const readOnly = isReadOnlySessionConsult(params, definition);
 			expect(readOnly).toBe(false);
 			await expect(runTaskOrSessionConsult(readOnly, options, async () => "bad")).rejects.toThrow();
