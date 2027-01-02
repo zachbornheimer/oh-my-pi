@@ -773,6 +773,48 @@ echo "$dir"
 		});
 	});
 
+	it("does not report a long call's output twice when a wait shares its batch", async () => {
+		await withJobOwner(async ({ cwd, hostFor }) => {
+			const first = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const firstHost = hostFor(first);
+			const firstWait = new WaitTool(firstHost.toolSession);
+			const batch = (): MockResponse => ({
+				content: [
+					{ type: "toolCall", id: "call_long", name: "bash", arguments: { command: gated, timeout: 0 } },
+					{ type: "toolCall", id: "call_wait", name: "wait", arguments: {} },
+				],
+			});
+			const { session } = open(first, [firstHost.bash, firstWait as AgentTool], [batch], firstHost.toolSession);
+			const running = session.prompt("build").catch(() => {});
+			const tool = await until(() => {
+				if (!fs.existsSync(path.join(cwd, "runs"))) return undefined;
+				return session.parkableTool();
+			}, "the batch to become parkable");
+			expect(session.parkTool(tool.toolCallId)).toBe(true);
+			await session.dispose();
+			await running;
+
+			await Bun.write(path.join(cwd, "go"), "");
+			const secondManager = await SessionManager.open(first.getSessionFile()!);
+			const secondHost = hostFor(secondManager);
+			const secondWait = new WaitTool(secondHost.toolSession);
+			const second = open(
+				secondManager,
+				[secondHost.bash, secondWait as AgentTool],
+				[() => reply("done")],
+				secondHost.toolSession,
+			);
+			const resumed = second.session.resumeParkedTool();
+			expect(resumed).toBeDefined();
+			await resumed;
+			await second.session.waitForIdle();
+			const results = resultsOf(second.session);
+			expect(results.map(result => result.toolCallId)).toEqual(["call_long", "call_wait"]);
+			expect(textOf(results.find(result => result.toolCallId === "call_long")!)).toBe("gated-output\n");
+			expect(textOf(results.find(result => result.toolCallId === "call_wait")!)).not.toContain("gated-output");
+		});
+	});
+
 	it("keeps a detached foreground call's export but not its cd for the next bash call, live and after resume", async () => {
 		await withJobOwner(async ({ cwd, hostFor }) => {
 			const sub = "inner";

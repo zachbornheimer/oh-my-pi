@@ -17956,7 +17956,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 						}
 					}
 					const waitTool = this.agent.state.tools.find(tool => tool.name === "wait");
-					const directAnsweredJobs: string[] = [];
 					let interrupted = false;
 					for (const call of batch.calls) {
 						if (this.sessionId !== sessionId || parkedAgain) return;
@@ -18018,13 +18017,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 							await Promise.race([jobPromises.get(job.jobId)?.catch(() => {}), released.promise]);
 							if (parkedAgain) return;
 						}
-						if (job) directAnsweredJobs.push(job.jobId);
 						const outcome = job ? results.get(job.toolCallId) : undefined;
 						interrupted = this.#answerParkedCall(call, outcome) || interrupted;
+						// Answering the call owns its result now: acknowledge before a later call in this
+						// batch (a wait) runs, so the same output is not reported twice.
+						if (manager && job) manager.acknowledgeDeliveries([job.jobId]);
 					}
-					// Answered bash calls own their results now; jobs only a wait did not report stay
-					// deliverable, so a job that settled meanwhile reaches the model as a normal notice.
-					if (manager && directAnsweredJobs.length > 0) manager.acknowledgeDeliveries(directAnsweredJobs);
 					if (batch.calls.length === 0) {
 						// No call to answer: the job's own result is the wake. Mark the handoff taken so a
 						// later start does not take it twice.
