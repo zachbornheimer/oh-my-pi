@@ -405,6 +405,57 @@ echo "$dir"
 		});
 	});
 
+	it("does not let a queued IRC record block parking and delivers it after resume", async () => {
+		await withJobOwner(async ({ cwd, hostFor }) => {
+			const first = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const firstHost = hostFor(first);
+			const parkedCall = (): MockResponse => toolCall("call_park", "bash", { command: gated, timeout: 0 });
+			const { session } = open(first, [firstHost.bash], [() => parkedCall()], firstHost.toolSession);
+			const running = session.prompt("build").catch(() => {});
+			await until(() => (fs.existsSync(path.join(cwd, "runs")) ? true : undefined), "the command to start");
+			// A hook queued a record shortly after the prompt: it is model input for a later turn, not work
+			// this process must stay alive for.
+			const delivered = await session.deliverIrcMessage({
+				id: "irc-hook-1",
+				from: "PeerAgent",
+				to: "main",
+				body: "HOOK_RECORD_AFTER_RESUME",
+				ts: Date.now(),
+			});
+			expect(delivered).toBe("injected");
+			const tool = await until(() => session.parkableTool(), "the queued IRC record not to block parking");
+			expect(session.parkTool(tool.toolCallId)).toBe(true);
+			await session.dispose();
+			await running;
+
+			await Bun.write(path.join(cwd, "go"), "");
+			const secondManager = await SessionManager.open(first.getSessionFile()!);
+			const secondHost = hostFor(secondManager);
+			const seen: string[] = [];
+			const second = open(
+				secondManager,
+				[secondHost.bash],
+				[
+					context => {
+						seen.push(JSON.stringify(context.messages));
+						return reply("built");
+					},
+				],
+				secondHost.toolSession,
+			);
+			const resumed = second.session.resumeParkedTool();
+			expect(resumed).toBeDefined();
+			await resumed;
+			await second.session.waitForIdle();
+			const results = resultsOf(second.session);
+			expect(results.find(result => result.toolCallId === "call_park")?.content).toEqual([
+				{ type: "text", text: "gated-output\n" },
+			]);
+			expect(seen.length).toBeGreaterThan(0);
+			expect(seen.join("\n")).toContain("HOOK_RECORD_AFTER_RESUME");
+		});
+	});
+
 	it("runs a call with no long declaration in the embedded shell as before", async () => {
 		await withJobOwner(async ({ cwd, jobs, hostFor }) => {
 			const first = SessionManager.create(cwd, harness.dir.join("sessions"));

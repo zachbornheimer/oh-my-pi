@@ -46,6 +46,8 @@ export interface ParkedToolCallData {
 	jobDir: string;
 	calls?: ParkedCallRecord[];
 	jobs?: ParkedBashJobRecord[];
+	/** IRC records queued when the session parked: replayed to the model after resume. */
+	pendingIrc?: AgentMessage[];
 }
 
 /**

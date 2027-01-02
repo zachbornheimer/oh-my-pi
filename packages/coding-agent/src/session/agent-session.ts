@@ -1731,6 +1731,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#ircWakeHolds = 0;
 	/** IRC wakes waiting out a context replacement (see {@link #startIrcWake}). */
 	#ircWakesAwaitingCompaction = 0;
+	/** This process handed its running jobs to a later process. */
+	#parkedForHibernation = false;
 	/** Signal of the task that closes the open idle delivery window (see {@link #openIdleDeliveryWindow}). */
 	#idleDeliveryWindow: AbortSignal | undefined;
 	/** The yield queue's pending idle flush, run as the window closes unless an IRC wake takes its deliveries. */
@@ -9151,6 +9153,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#memory.cancelLocalMemoryStartup();
 		this.#titleGenerationAbortController.abort();
 		this.#abortAutolearnCapture();
+		if (this.#parkedForHibernation) this.#persistQueuedIrcForResume();
 		this.#irc.flushPending();
 		this.yieldQueue.clear();
 		this.agent.setAsideMessageProvider(undefined);
@@ -17655,7 +17658,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		}
 		const detachedIds = new Set(running.map(job => job.id));
 		const wake = this.#wakeSources();
-		if (wake && (wake.queued || wake.agents.length > 0 || wake.jobs.some(id => !detachedIds.has(id)))) {
+		// Queued IRC records are model input a later process delivers; only wake sources that need this
+		// process's run (agents, non-detached jobs, queued deliveries) keep it alive.
+		if (
+			wake &&
+			(this.#hasNonIrcQueuedWake() || wake.agents.length > 0 || wake.jobs.some(id => !detachedIds.has(id)))
+		) {
 			return { blocker: "wake sources remain" };
 		}
 		if (
@@ -17713,6 +17721,28 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return { toolCallId: primary.detached.key, jobDir: primary.detached.dir, calls: records, jobs };
 	}
 
+	/** Queued wake sources other than IRC records: deliveries only this process's run can put in context. */
+	#hasNonIrcQueuedWake(): boolean {
+		return (
+			this.yieldQueue.hasDeliverable(ASYNC_RESULT_MESSAGE_TYPE) ||
+			this.yieldQueue.hasDeliverable(ASYNC_NOTIFY_MESSAGE_TYPE) ||
+			this.yieldQueue.hasDeliverable(LAUNCH_COMPLETION_MESSAGE_TYPE) ||
+			this.#ircWakesAwaitingCompaction > 0
+		);
+	}
+
+	/** Persists IRC records queued after the park handoff so the next process still delivers them. */
+	#persistQueuedIrcForResume(): void {
+		const pendingIrc = this.#irc.drainAllPending();
+		if (pendingIrc.length === 0) return;
+		this.sessionManager.appendCustomEntry(PARKED_TOOL_CALL_CUSTOM_TYPE, {
+			toolCallId: "",
+			jobDir: "",
+			pendingIrc,
+		} satisfies ParkedToolCallData);
+		this.sessionManager.flushSync();
+	}
+
 	/** The detachable batch this session may hand to a later process, when exiting now loses nothing. */
 	parkableTool(): { toolCallId: string; idleSec: number; coversBackgroundWork?: boolean } | undefined {
 		const candidate = this.#parkCandidate();
@@ -17744,13 +17774,17 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			this.sessionManager.appendMessage(result);
 			this.#finishedToolResults.delete(call.toolCallId);
 		}
+		// Queued IRC records go with the handoff: the next process delivers them to the model.
+		const pendingIrc = this.#irc.drainAllPending();
 		this.sessionManager.appendCustomEntry(PARKED_TOOL_CALL_CUSTOM_TYPE, {
 			toolCallId: candidate.toolCallId,
 			jobDir: candidate.jobDir,
 			calls: candidate.calls,
 			jobs: candidate.jobs,
+			...(pendingIrc.length > 0 ? { pendingIrc } : {}),
 		} satisfies ParkedToolCallData);
 		this.sessionManager.flushSync();
+		this.#parkedForHibernation = true;
 		manager.parkDetachedJobs({ ownerId: this.getAgentId() });
 		return true;
 	}
@@ -17799,6 +17833,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				try {
 					const manager = this.#asyncJobManager;
 					const results = new Map<string, Awaited<ReturnType<typeof settleParkedBash>>>();
+					const pendingIrc = batch.handoffs.flatMap(handoff => handoff.pendingIrc ?? []);
 					const jobPromises = new Map<string, Promise<void>>();
 					const toolSession = this.#parkedToolSession();
 					const obfuscator = this.#obfuscator;
@@ -17898,6 +17933,22 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 						const job = jobs.find(record => record.toolCallId === call.toolCallId);
 						if (job && !results.has(job.toolCallId)) await jobPromises.get(job.jobId)?.catch(() => {});
 						this.#answerParkedCall(call, job ? results.get(job.toolCallId) : undefined);
+					}
+					// Records queued before hibernation reach the model with the resumed results.
+					for (const record of pendingIrc) {
+						if (record.role === "custom") {
+							this.sessionManager.appendCustomMessageEntry(
+								record.customType,
+								record.content,
+								record.display,
+								record.details,
+								record.attribution ?? "agent",
+								record.timestamp,
+								record.excludeFromContext,
+							);
+						} else {
+							this.sessionManager.appendMessage(record);
+						}
 					}
 					this.replaceMessagesFromSessionContext(this.buildDisplaySessionContext().messages);
 					this.#scheduleAgentContinue({ source: "parked-tool-resume", generation: this.#promptGeneration });

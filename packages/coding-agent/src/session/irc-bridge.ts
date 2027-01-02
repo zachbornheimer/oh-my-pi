@@ -156,6 +156,16 @@ export class IrcBridge {
 	 *  contract clear could wake the new transcript with a peer message belonging to the
 	 *  previous session; idle wakes likewise. Pass the snapshot to `restorePending` to undo
 	 *  the clear if the transition is rolled back. */
+
+	/** Takes every queued IRC record for a hibernating session to persist and replay after resume. */
+	drainAllPending(): AgentMessage[] {
+		const records = [...this.#deferredWakes, ...this.#interrupts, ...this.#asides, ...this.#idleWakes];
+		this.#deferredWakes = [];
+		this.#interrupts = [];
+		this.#asides = [];
+		this.#idleWakes = [];
+		return records;
+	}
 	clearPending(): PendingIrc {
 		const snapshot = {
 			interrupts: this.#interrupts,
