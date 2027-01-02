@@ -17823,6 +17823,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		if (!batch || this.isStreaming) return undefined;
 		const jobsById = new Map<string, ParkedBashJobRecord>();
 		for (const handoff of batch.handoffs) {
+			// A handoff carrying only queued records (or nothing) owns no job to re-attach.
+			if (!handoff.jobDir) continue;
 			const records: ParkedBashJobRecord[] = Array.isArray(handoff.jobs)
 				? handoff.jobs
 				: [

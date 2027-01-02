@@ -1039,6 +1039,58 @@ echo "$dir"
 		});
 	});
 
+	it("does not create a fake job from a late IRC record queued after parking", async () => {
+		await withJobOwner(async ({ cwd, hostFor }) => {
+			const first = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const firstHost = hostFor(first);
+			const parkedCall = (): MockResponse => toolCall("call_park", "bash", { command: gated, timeout: 0 });
+			const { session } = open(first, [firstHost.bash], [() => parkedCall()], firstHost.toolSession);
+			const running = session.prompt("build").catch(() => {});
+			const tool = await until(() => {
+				if (!fs.existsSync(path.join(cwd, "runs"))) return undefined;
+				return session.parkableTool();
+			}, "the call to become parkable");
+			expect(session.parkTool(tool.toolCallId)).toBe(true);
+			// The peer message arrives after parking, before this process exits.
+			await session.deliverIrcMessage({
+				id: "irc-late-1",
+				from: "PeerAgent",
+				to: "main",
+				body: "LATE_RECORD_AFTER_PARK",
+				ts: Date.now(),
+			});
+			await session.dispose();
+			await running;
+
+			await Bun.write(path.join(cwd, "go"), "");
+			const secondManager = await SessionManager.open(first.getSessionFile()!);
+			const secondHost = hostFor(secondManager);
+			const seen: string[] = [];
+			const second = open(
+				secondManager,
+				[secondHost.bash],
+				[
+					context => {
+						seen.push(JSON.stringify(context.messages));
+						return reply("built");
+					},
+				],
+				secondHost.toolSession,
+			);
+			const resumed = second.session.resumeParkedTool();
+			expect(resumed).toBeDefined();
+			const detached = secondHost.manager.getActiveJobs().filter(job => job.detached);
+			expect(detached.map(job => job.detached!.toolCallId)).toEqual(["call_park"]);
+			for (const job of detached) expect(job.detached!.dir).not.toBe("");
+			await resumed;
+			await second.session.waitForIdle();
+			const results = resultsOf(second.session);
+			expect(results.map(result => result.toolCallId)).toEqual(["call_park"]);
+			expect(textOf(results[0]!)).toBe("gated-output\n");
+			expect(seen.join("\n")).toContain("LATE_RECORD_AFTER_PARK");
+		});
+	});
+
 	it("runs a call with no long declaration in the embedded shell as before", async () => {
 		await withJobOwner(async ({ cwd, jobs, hostFor }) => {
 			const first = SessionManager.create(cwd, harness.dir.join("sessions"));
