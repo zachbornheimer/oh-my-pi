@@ -76,11 +76,11 @@ describe("parked bash host", () => {
 	});
 
 	/** A bash tool plus the manager and tool session it shares with its AgentSession. */
-	function bashHost(sessionManager: SessionManager): BashHost {
+	function bashHost(sessionManager: SessionManager, settings: Record<string, unknown> = {}): BashHost {
 		const manager = new AsyncJobManager({});
 		const toolSession = toolSessionWith({
 			hasUI: true,
-			settings: Settings.isolated({ "launch.enabled": false, "bash.direnv": "off" }),
+			settings: Settings.isolated({ "launch.enabled": false, "bash.direnv": "off", ...settings }),
 			getSessionId: () => sessionManager.getSessionId(),
 			getAgentId: () => "main",
 			asyncJobManager: manager,
@@ -94,7 +94,11 @@ describe("parked bash host", () => {
 	 * `use` gets a host factory bound to the real job owner and a marker file.
 	 */
 	async function withJobOwner(
-		use: (ctx: { cwd: string; jobs: string; hostFor: (sessionManager: SessionManager) => BashHost }) => Promise<void>,
+		use: (ctx: {
+			cwd: string;
+			jobs: string;
+			hostFor: (sessionManager: SessionManager, settings?: Record<string, unknown>) => BashHost;
+		}) => Promise<void>,
 	) {
 		const cwd = harness.dir.path();
 		const owner = harness.dir.join("jobowner.sh");
@@ -292,6 +296,279 @@ echo "$dir"
 				expect(waitResult.isError).toBe(false);
 				expect(textOf(waitResult)).toContain("gated-output");
 				expect(await Bun.file(path.join(cwd, "runs")).text()).toBe("ran\n");
+			} finally {
+				promote.mockRestore();
+			}
+		});
+	});
+
+	it("resumes a parked wait with launch enabled after the job already settled", async () => {
+		await withJobOwner(async ({ cwd, jobs, hostFor }) => {
+			const first = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const firstHost = hostFor(first);
+			const firstWait = new WaitTool(firstHost.toolSession);
+			const batch = (): MockResponse => ({
+				content: [
+					{ type: "toolCall", id: "call_bg", name: "bash", arguments: { command: gated, timeout: 120 } },
+					{ type: "toolCall", id: "call_wait", name: "wait", arguments: {} },
+				],
+			});
+			const promote = vi.spyOn(autoBackground, "resolveAutoBackgroundWaitMs").mockReturnValue(50);
+			try {
+				const { session } = open(first, [firstHost.bash, firstWait as AgentTool], [batch], firstHost.toolSession);
+				const running = session.prompt("build").catch(() => {});
+				const tool = await until(() => {
+					if (!fs.existsSync(path.join(cwd, "runs"))) return undefined;
+					return resultsOf(session).some(result => result.toolCallId === "call_bg")
+						? session.parkableTool()
+						: undefined;
+				}, "the backgrounded call to become parkable");
+				expect(session.parkTool(tool.toolCallId)).toBe(true);
+				await session.dispose();
+				await running;
+
+				// The job finishes before the resumed process starts its wait.
+				await Bun.write(path.join(cwd, "go"), "");
+				const jobRoot = path.join(jobs, first.getSessionId());
+				await until(
+					() =>
+						fs.existsSync(jobRoot) &&
+						fs.readdirSync(jobRoot).some(key => fs.existsSync(path.join(jobRoot, key, "done.json")))
+							? true
+							: undefined,
+					"the job to finish before resume",
+				);
+				const secondManager = await SessionManager.open(first.getSessionFile()!);
+				const secondHost = hostFor(secondManager, { "launch.enabled": true });
+				const secondWait = new WaitTool(secondHost.toolSession);
+				const second = open(
+					secondManager,
+					[secondHost.bash, secondWait as AgentTool],
+					[() => reply("done")],
+					secondHost.toolSession,
+				);
+				const resumed = second.session.resumeParkedTool();
+				expect(resumed).toBeDefined();
+				await resumed;
+				await second.session.waitForIdle();
+				const results = resultsOf(second.session);
+				const waitResults = results.filter(result => result.toolCallId === "call_wait");
+				expect(waitResults).toHaveLength(1);
+				expect(textOf(waitResults[0]!)).toContain("gated-output");
+			} finally {
+				promote.mockRestore();
+			}
+		});
+	});
+
+	it("Esc during a resumed call cancels its detached job and returns promptly", async () => {
+		await withJobOwner(async ({ cwd, hostFor }) => {
+			const first = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const firstHost = hostFor(first);
+			const parkedCall = (): MockResponse => toolCall("call_park", "bash", { command: gated, timeout: 0 });
+			const { session } = open(first, [firstHost.bash], [parkedCall], firstHost.toolSession);
+			const running = session.prompt("build").catch(() => {});
+			const tool = await until(() => {
+				if (!fs.existsSync(path.join(cwd, "runs"))) return undefined;
+				return session.parkableTool();
+			});
+			expect(session.parkTool(tool.toolCallId)).toBe(true);
+			await session.dispose();
+			await running;
+
+			const secondManager = await SessionManager.open(first.getSessionFile()!);
+			const secondHost = hostFor(secondManager);
+			const seen: string[] = [];
+			const second = open(
+				secondManager,
+				[secondHost.bash],
+				[
+					context => {
+						seen.push(JSON.stringify(context.messages));
+						return reply("done");
+					},
+				],
+				secondHost.toolSession,
+			);
+			const resumed = second.session.resumeParkedTool();
+			expect(resumed).toBeDefined();
+			await until(() => (secondHost.manager.getActiveJobs().some(job => job.detached?.dir) ? true : undefined));
+			const aborted = await Promise.race([
+				second.session.abort().then(() => "returned" as const),
+				new Promise<"hung">(resolve => setTimeout(() => resolve("hung"), 3000)),
+			]);
+			expect(aborted).toBe("returned");
+			await resumed;
+			expect(secondHost.manager.getActiveJobs().filter(job => job.status === "running")).toHaveLength(0);
+			expect(secondHost.manager.getActiveJobs().find(job => job.detached?.dir)?.status).toBe("cancelled");
+			expect(seen).toHaveLength(0);
+			const result = resultsOf(second.session).find(entry => entry.toolCallId === "call_park");
+			expect(result).toBeDefined();
+			expect(result!.isError).toBe(true);
+		});
+	});
+
+	it("a resumed session can park again while the resumed job runs", async () => {
+		await withJobOwner(async ({ cwd, hostFor }) => {
+			const first = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const firstHost = hostFor(first);
+			const parkedCall = (): MockResponse => toolCall("call_park", "bash", { command: gated, timeout: 0 });
+			const { session } = open(first, [firstHost.bash], [parkedCall], firstHost.toolSession);
+			const running = session.prompt("build").catch(() => {});
+			const tool = await until(() => {
+				if (!fs.existsSync(path.join(cwd, "runs"))) return undefined;
+				return session.parkableTool();
+			});
+			expect(session.parkTool(tool.toolCallId)).toBe(true);
+			await session.dispose();
+			await running;
+
+			const secondManager = await SessionManager.open(first.getSessionFile()!);
+			const secondHost = hostFor(secondManager);
+			const second = open(secondManager, [secondHost.bash], [() => reply("done")], secondHost.toolSession);
+			const resumed = second.session.resumeParkedTool();
+			expect(resumed).toBeDefined();
+			await until(() => (secondHost.manager.getActiveJobs().some(job => job.detached?.dir) ? true : undefined));
+			const reparked = second.session.parkableTool();
+			expect(reparked).toBeDefined();
+			expect(second.session.parkTool(reparked!.toolCallId)).toBe(true);
+			expect(second.session.hasDetachedTool).toBe(true);
+			const disposed = await Promise.race([
+				second.session.dispose().then(() => "returned" as const),
+				new Promise<"hung">(resolve => setTimeout(() => resolve("hung"), 3000)),
+			]);
+			expect(disposed).toBe("returned");
+			await Bun.write(path.join(cwd, "go"), "");
+			await resumed;
+		});
+	});
+
+	it("an interrupted parked call ends the turn once with every result before one aborted assistant message", async () => {
+		await withJobOwner(async ({ cwd, hostFor }) => {
+			const first = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const firstHost = hostFor(first);
+			const batch = (): MockResponse => ({
+				content: [
+					{
+						type: "toolCall",
+						id: "call_kill",
+						name: "bash",
+						arguments: {
+							command: "echo started >>k; while [ ! -f killgo ]; do sleep 0.05; done; kill -TERM $$",
+							timeout: 0,
+						},
+					},
+					{
+						type: "toolCall",
+						id: "call_ok",
+						name: "bash",
+						arguments: {
+							command: "echo started >>o; while [ ! -f okgo ]; do sleep 0.05; done; echo ok-output",
+							timeout: 0,
+						},
+					},
+				],
+			});
+			const { session } = open(first, [firstHost.bash], [batch], firstHost.toolSession);
+			const running = session.prompt("build").catch(() => {});
+			const tool = await until(() => {
+				if (!fs.existsSync(path.join(cwd, "k")) || !fs.existsSync(path.join(cwd, "o"))) return undefined;
+				return session.parkableTool();
+			});
+			expect(session.parkTool(tool.toolCallId)).toBe(true);
+			await session.dispose();
+			await running;
+
+			const secondManager = await SessionManager.open(first.getSessionFile()!);
+			const secondHost = hostFor(secondManager);
+			const seen: string[] = [];
+			const second = open(
+				secondManager,
+				[secondHost.bash],
+				[
+					context => {
+						seen.push(JSON.stringify(context.messages));
+						return reply("done");
+					},
+				],
+				secondHost.toolSession,
+			);
+			const resumed = second.session.resumeParkedTool();
+			expect(resumed).toBeDefined();
+			await until(() => {
+				const active = secondHost.manager.getActiveJobs().filter(job => job.detached?.dir);
+				return active.length === 2 ? true : undefined;
+			});
+			await Bun.write(path.join(cwd, "killgo"), "");
+			await Bun.write(path.join(cwd, "okgo"), "");
+			await resumed;
+			await second.session.waitForIdle();
+			const results = resultsOf(second.session);
+			expect(results.map(result => result.toolCallId)).toEqual(["call_kill", "call_ok"]);
+			expect(results.find(result => result.toolCallId === "call_kill")!.isError).toBe(true);
+			expect(textOf(results.find(result => result.toolCallId === "call_ok")!)).toContain("ok-output");
+			const branch = second.session.sessionManager.getBranch();
+			const lastResultIndex = branch.findLastIndex(
+				entry => entry.type === "message" && entry.message.role === "toolResult",
+			);
+			const after = branch
+				.slice(lastResultIndex + 1)
+				.filter(entry => entry.type === "message" && entry.message.role === "assistant");
+			expect(after).toHaveLength(1);
+			expect((after[0] as { message: { stopReason?: string } }).message.stopReason).toBe("aborted");
+			expect(seen).toHaveLength(0);
+		});
+	});
+
+	it("parks and resumes a turn that ended after a call auto-backgrounded, and the job wakes the model", async () => {
+		await withJobOwner(async ({ cwd, hostFor }) => {
+			const first = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const firstHost = hostFor(first);
+			const bgCall = (): MockResponse =>
+				toolCall("call_bg", "bash", { command: gated, timeout: 120 });
+			const promote = vi.spyOn(autoBackground, "resolveAutoBackgroundWaitMs").mockReturnValue(50);
+			try {
+				const { session } = open(
+					first,
+					[firstHost.bash],
+					[bgCall, () => reply("I started it")],
+					firstHost.toolSession,
+				);
+				await session.prompt("build");
+				await session.waitForIdle();
+				expect(resultsOf(session).some(result => result.toolCallId === "call_bg")).toBe(true);
+				const tool = await until(() => {
+					if (!fs.existsSync(path.join(cwd, "runs"))) return undefined;
+					return session.parkableTool();
+				});
+				expect(tool).toBeDefined();
+				expect(session.parkTool(tool.toolCallId)).toBe(true);
+				await session.dispose();
+
+				await Bun.write(path.join(cwd, "go"), "");
+				const secondManager = await SessionManager.open(first.getSessionFile()!);
+				const secondHost = hostFor(secondManager, { "launch.enabled": true });
+				const seen: string[] = [];
+				const second = open(
+					secondManager,
+					[secondHost.bash],
+					[
+						context => {
+							seen.push(JSON.stringify(context.messages));
+							return reply("done");
+						},
+					],
+					secondHost.toolSession,
+				);
+				const resumed = second.session.resumeParkedTool();
+				expect(resumed).toBeDefined();
+				await resumed;
+				await until(() => (seen.length > 0 ? true : undefined), "the finished job to wake the model");
+				await second.session.waitForIdle();
+				expect(seen.join("\n")).toContain("gated-output");
+				const results = resultsOf(second.session);
+				expect(textOf(results.find(result => result.toolCallId === "call_bg")!)).toContain("backgrounded");
+				expect(textOf(results.find(result => result.toolCallId === "call_bg")!)).not.toBe("[aborted]");
 			} finally {
 				promote.mockRestore();
 			}

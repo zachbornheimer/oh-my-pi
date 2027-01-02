@@ -372,6 +372,7 @@ import {
 	applyParkedShellState,
 	awaitParkedBash,
 	PARK_TOOL_IDLE_SEC,
+	parkedBashWaitForDir,
 	parkedBashWaits,
 	parkJobOwner,
 	settleParkedBash,
@@ -537,6 +538,7 @@ import {
 	type SessionExitData,
 	summarizeToolArguments,
 	PARKED_TOOL_CALL_CUSTOM_TYPE,
+	PARKED_TOOL_CALL_RESUMED_CUSTOM_TYPE,
 	type ParkedBashJobRecord,
 	type ParkedCallRecord,
 	type ParkedToolCallData,
@@ -17677,9 +17679,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			return { blocker: "an owned service is running" };
 		}
 		if (this.#leftoverProcesses.hasLiveProcesses()) return { blocker: "leftover processes remain" };
-		const pending = (this.#lastAssistantCalls() ?? []).filter(call => !call.answered && !call.finished);
-		if (pending.length === 0) return { blocker: "no unanswered tool call" };
 		const detachedJobs = running.filter(job => job.detached?.dir && job.detached.key);
+		const pending = (this.#lastAssistantCalls() ?? []).filter(call => !call.answered && !call.finished);
+		// A turn that ended after auto-backgrounding a call has no unanswered call, yet the job must
+		// outlive this process for the model to get its result.
+		if (pending.length === 0 && detachedJobs.length === 0) return { blocker: "no unanswered tool call" };
 		const records: ParkedCallRecord[] = [];
 		for (const call of pending) {
 			if (call.toolName === "bash") {
@@ -17813,8 +17817,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	resumeParkedTool(): Promise<void> | undefined {
 		const batch = trailingParkedBatch(this.sessionManager.getBranch());
 		if (!batch || this.isStreaming) return undefined;
-		const jobs: ParkedBashJobRecord[] = batch.handoffs.flatMap(handoff =>
-			Array.isArray(handoff.jobs)
+		const jobsById = new Map<string, ParkedBashJobRecord>();
+		for (const handoff of batch.handoffs) {
+			const records: ParkedBashJobRecord[] = Array.isArray(handoff.jobs)
 				? handoff.jobs
 				: [
 						{
@@ -17823,13 +17828,25 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 							jobDir: handoff.jobDir,
 							command: "",
 						},
-					] as ParkedBashJobRecord[],
+					];
+			for (const record of records) {
+				// Handoffs are newest first: the newest record for a job wins.
+				if (!jobsById.has(record.jobId)) jobsById.set(record.jobId, record);
+			}
+		}
+		const jobs = [...jobsById.values()];
+		const pendingBashJobs = new Set(
+			batch.calls
+				.filter(call => call.toolName !== "wait")
+				.map(call => jobs.find(job => job.toolCallId === call.toolCallId)?.jobId)
+				.filter((jobId): jobId is string => jobId !== undefined),
 		);
 		const sessionId = this.sessionId;
 		const settled = Promise.withResolvers<void>();
 		const inFlightEpoch = this.#beginInFlight();
 		this.#schedulePostPromptTask(
 			async signal => {
+				const cleanup: Array<() => void> = [];
 				try {
 					const manager = this.#asyncJobManager;
 					const results = new Map<string, Awaited<ReturnType<typeof settleParkedBash>>>();
@@ -17840,6 +17857,16 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					const sanitize = obfuscator?.obfuscates()
 						? (text: string) => obfuscator.withOutputRedaction(() => obfuscator.obfuscate(text))
 						: undefined;
+					// Parking again hands the batch to a later process: stop waiting without answering.
+					let parkedAgain = false;
+					const released = Promise.withResolvers<void>();
+					const waitAbort = new AbortController();
+					const onSignalAbort = () => waitAbort.abort(signal.reason);
+					if (signal.aborted) onSignalAbort();
+					else {
+						signal.addEventListener("abort", onSignalAbort, { once: true });
+						cleanup.push(() => signal.removeEventListener("abort", onSignalAbort));
+					}
 					if (manager) {
 						for (const job of jobs) {
 							const info = {
@@ -17850,6 +17877,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 								deadlineMs: job.deadlineMs,
 								stateDir: job.stateDir,
 								writeBack: job.writeBack,
+								detach: () => {
+									parkedAgain = true;
+									released.resolve();
+									parkedBashWaitForDir(job.jobDir)?.detach();
+								},
 							};
 							const done = Promise.withResolvers<void>();
 							jobPromises.set(job.jobId, done.promise);
@@ -17899,29 +17931,59 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 									detached: info,
 								},
 							);
-							manager.acknowledgeDeliveries([job.jobId]);
+							if (pendingBashJobs.has(job.jobId)) {
+								// Esc on a resumed foreground call cancels its command, as the live path does.
+								const cancel = () => {
+									manager.cancel(job.jobId, { ownerId: this.getAgentId() });
+								};
+								if (signal.aborted) cancel();
+								else {
+									signal.addEventListener("abort", cancel, { once: true });
+									cleanup.push(() => signal.removeEventListener("abort", cancel));
+								}
+							}
 						}
 					}
 					const waitTool = this.agent.state.tools.find(tool => tool.name === "wait");
+					const directAnsweredJobs: string[] = [];
+					let interrupted = false;
 					for (const call of batch.calls) {
-						if (this.sessionId !== sessionId) return;
+						if (this.sessionId !== sessionId || parkedAgain) return;
 						if (call.toolName === "wait") {
 							let content: ToolResultMessage["content"] = [];
 							let details: unknown;
 							let isError = false;
 							if (waitTool) {
 								try {
-									const result = await waitTool.execute(call.toolCallId, (call.args ?? {}) as never, signal);
+									const result = await waitTool.execute(
+										call.toolCallId,
+										(call.args ?? {}) as never,
+										waitAbort.signal,
+									);
 									content = result.content as ToolResultMessage["content"];
 									details = result.details;
 									isError = result.isError === true;
 								} catch (error) {
-									content = [{ type: "text", text: error instanceof Error ? error.message : String(error) }];
+									content = [
+										{
+											type: "text",
+											text: waitAbort.signal.aborted
+												? "[aborted]"
+												: error instanceof Error
+													? error.message
+													: String(error),
+										},
+									];
 									isError = true;
 								}
+								if (parkedAgain) return;
+								if (waitAbort.signal.aborted) interrupted = true;
 							} else {
 								const job = jobs[jobs.length - 1];
-								if (job) await jobPromises.get(job.jobId)?.catch(() => {});
+								if (job) {
+									await Promise.race([jobPromises.get(job.jobId)?.catch(() => {}), released.promise]);
+								}
+								if (parkedAgain) return;
 								const settledJob = job ? results.get(job.toolCallId) : undefined;
 								content = (settledJob?.result.content as ToolResultMessage["content"] | undefined) ?? [
 									{ type: "text", text: "[no wait tool available]" },
@@ -17941,8 +18003,22 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 							continue;
 						}
 						const job = jobs.find(record => record.toolCallId === call.toolCallId);
-						if (job && !results.has(job.toolCallId)) await jobPromises.get(job.jobId)?.catch(() => {});
-						this.#answerParkedCall(call, job ? results.get(job.toolCallId) : undefined);
+						if (job && !results.has(job.toolCallId)) {
+							await Promise.race([jobPromises.get(job.jobId)?.catch(() => {}), released.promise]);
+							if (parkedAgain) return;
+						}
+						if (job) directAnsweredJobs.push(job.jobId);
+						const outcome = job ? results.get(job.toolCallId) : undefined;
+						interrupted = this.#answerParkedCall(call, outcome) || interrupted;
+					}
+					// Answered bash calls own their results now; jobs only a wait did not report stay
+					// deliverable, so a job that settled meanwhile reaches the model as a normal notice.
+					if (manager && directAnsweredJobs.length > 0) manager.acknowledgeDeliveries(directAnsweredJobs);
+					if (batch.calls.length === 0) {
+						// No call to answer: the job's own result is the wake. Mark the handoff taken so a
+						// later start does not take it twice.
+						this.sessionManager.appendCustomEntry(PARKED_TOOL_CALL_RESUMED_CUSTOM_TYPE, {});
+						this.sessionManager.flushSync();
 					}
 					// Records queued before hibernation reach the model with the resumed results.
 					for (const record of pendingIrc) {
@@ -17956,16 +18032,23 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 								record.timestamp,
 								record.excludeFromContext,
 							);
-						} else {
+						} else if (record.role === "user") {
 							this.sessionManager.appendMessage(record);
 						}
 					}
 					this.replaceMessagesFromSessionContext(this.buildDisplaySessionContext().messages);
-					this.#scheduleAgentContinue({ source: "parked-tool-resume", generation: this.#promptGeneration });
+					if (interrupted || signal.aborted) {
+						// An interrupted batch ends its turn: one aborted assistant message after every
+						// result, and no continuation that would run past the abort.
+						this.#appendAbortedAssistantMessage();
+					} else if (batch.calls.length > 0 || pendingIrc.length > 0) {
+						this.#scheduleAgentContinue({ source: "parked-tool-resume", generation: this.#promptGeneration });
+					}
 				} catch (error) {
 					logger.warn("Resuming a detached tool call failed", { error: String(error) });
 					settled.reject(error);
 				} finally {
+					for (const remove of cleanup) remove();
 					this.#endInFlight(inFlightEpoch);
 					settled.resolve();
 				}
@@ -17980,11 +18063,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return settled.promise;
 	}
 
-	/** Records the result of a handed-off detached bash call; an interrupted one also ends its turn. */
+	/** Records one handed-off bash call's result; true when the call was interrupted or aborted. */
 	#answerParkedCall(
 		call: { toolCallId: string; toolName: string },
 		outcome: Awaited<ReturnType<typeof settleParkedBash>> | undefined,
-	): void {
+	): boolean {
 		this.sessionManager.appendMessage({
 			role: "toolResult",
 			toolCallId: call.toolCallId,
@@ -18001,27 +18084,31 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			isError: outcome ? outcome.result.isError === true : true,
 			timestamp: Date.now(),
 		});
+		return !outcome || outcome.interrupted;
+	}
+
+	/** Ends an interrupted turn once, after every tool result of the batch has been recorded. */
+	#appendAbortedAssistantMessage(): void {
 		const model = this.model;
-		if ((!outcome || outcome.interrupted) && model) {
-			this.sessionManager.appendMessage({
-				role: "assistant",
-				content: [],
-				api: model.api,
-				provider: model.provider,
-				model: model.id,
-				usage: {
-					input: 0,
-					output: 0,
-					cacheRead: 0,
-					cacheWrite: 0,
-					totalTokens: 0,
-					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-				},
-				stopReason: "aborted",
-				errorMessage: USER_INTERRUPT_LABEL,
-				timestamp: Date.now(),
-			});
-		}
+		if (!model) return;
+		this.sessionManager.appendMessage({
+			role: "assistant",
+			content: [],
+			api: model.api,
+			provider: model.provider,
+			model: model.id,
+			usage: {
+				input: 0,
+				output: 0,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: 0,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+			},
+			stopReason: "aborted",
+			errorMessage: USER_INTERRUPT_LABEL,
+			timestamp: Date.now(),
+		});
 	}
 
 	get isBashRunning(): boolean {

@@ -18,6 +18,9 @@ export function recordSessionActivation(manager: SessionManager): void {
 /** A tool call whose job a hibernating process left running; resume waits for that job and answers the call. */
 export const PARKED_TOOL_CALL_CUSTOM_TYPE = "parked_tool_call";
 
+/** Marks a parked batch with no unanswered calls as taken, so a later start does not resume it twice. */
+export const PARKED_TOOL_CALL_RESUMED_CUSTOM_TYPE = "parked_tool_call_resumed";
+
 /** A detached bash job recorded before exit so the next process re-registers it under the same id. */
 export interface ParkedBashJobRecord {
 	jobId: string;
@@ -214,9 +217,17 @@ export function trailingParkedBatch(entries: readonly SessionEntry[]): TrailingP
 	const handoffs: ParkedToolCallData[] = [];
 	const answered = new Set<string>();
 	let assistantCalls: TrailingParkedCall[] | undefined;
+	let stoppedAtMarker = false;
+	// A text reply ended the turn; the synthetic aborted assistant ends an interrupted one instead.
+	let turnEndedAfterBackground = false;
 	for (let index = entries.length - 1; index >= 0; index--) {
 		const entry = entries[index]!;
 		if (entry.type === "reset_boundary") return undefined;
+		if (entry.type === "custom" && entry.customType === PARKED_TOOL_CALL_RESUMED_CUSTOM_TYPE) {
+			// Handoffs newer than this marker are the only candidates; older ones were already taken.
+			stoppedAtMarker = true;
+			break;
+		}
 		if (entry.type === "custom" && entry.customType === PARKED_TOOL_CALL_CUSTOM_TYPE && isObject(entry.data)) {
 			const { toolCallId, jobDir } = entry.data;
 			if (typeof toolCallId === "string" && typeof jobDir === "string") {
@@ -241,11 +252,21 @@ export function trailingParkedBatch(entries: readonly SessionEntry[]): TrailingP
 			calls.push({ toolCallId: part.id, toolName: part.name, ...(args ? { args } : {}) });
 		}
 		if (calls.length > 0) assistantCalls = calls;
+		else turnEndedAfterBackground = message.stopReason !== "aborted";
 		break;
 	}
-	if (!assistantCalls) return undefined;
+	const jobsOnly = handoffs.some(handoff => (handoff.jobs?.length ?? 0) > 0);
+	if (!assistantCalls) {
+		// The model ended its turn after auto-backgrounding a call: the parked jobs are the whole batch.
+		return (stoppedAtMarker || turnEndedAfterBackground) && jobsOnly ? { calls: [], handoffs } : undefined;
+	}
 	const pending = assistantCalls.filter(call => !answered.has(call.toolCallId));
-	if (pending.length === 0) return undefined;
+	if (pending.length === 0) {
+		const unansweredHandoff = handoffs.some(
+			handoff => (handoff.jobs?.length ?? 0) > 0 && (handoff.calls?.length ?? 0) === 0,
+		);
+		return unansweredHandoff ? { calls: [], handoffs } : undefined;
+	}
 	const covered = pending.every(call =>
 		handoffs.some(
 			handoff =>
