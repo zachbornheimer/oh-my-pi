@@ -618,6 +618,37 @@ describe("AgentSession shake", () => {
 			).toBe("all");
 		});
 
+		it("keeps them through a threshold auto-shake", async () => {
+			cfgCompactionMethodOrder.set(session.settings, ["shake"]);
+			cfgCompactionThresholdPercent.set(session.settings, 1);
+			cfgContextPromotionEnabled.set(session.settings, false);
+			const block = (tag: string) => `<${tag}>\n${"contract line\n".repeat(800)}</${tag}>`;
+			const append = (customType: string, tag: string) =>
+				sessionManager.appendCustomMessageEntry(customType, block(tag), false);
+			append(TOOL_COMMAND_MOUNT_NOTICE_MESSAGE_TYPE, "mounted");
+			append("agent-hooks-context", "superseded-a");
+			append("agent-hooks-context", "superseded-b");
+			append("agent-hooks-context", "newest");
+			// Past auto-shake's protected tail, so only the exemption can keep a record.
+			sessionManager.appendMessage(userText("tail ".repeat(20_000), Date.now()));
+			syncAgent();
+
+			const message = assistant([{ type: "text", text: "trigger" }], {
+				usage: { ...usage, input: 40_000, output: 1_000, totalTokens: 41_000 },
+			});
+			session.agent.emitExternalEvent({ type: "message_end", message });
+			session.agent.emitExternalEvent({ type: "agent_end", messages: [message] });
+			await session.waitForIdle();
+
+			const [mounted, supersededA, supersededB, newest] = sessionManager
+				.getModelBranch()
+				.flatMap(entry => (entry.type === "custom_message" ? [entry.content] : []));
+			expect(mounted).toBe(block("mounted"));
+			expect(supersededA).toContain("shaken");
+			expect(supersededB).toContain("shaken");
+			expect(newest).toBe(block("newest"));
+		});
+
 		it("keeps them through an idle shake", async () => {
 			const block = (tag: string) => `<${tag}>\n${"contract line\n".repeat(800)}</${tag}>`;
 			const append = (customType: string, tag: string) =>

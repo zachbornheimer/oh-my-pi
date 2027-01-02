@@ -152,6 +152,7 @@ describe("auto-shake protected custom message types", () => {
 		expect(owners([entry], DEFAULT_SHAKE_CONFIG)).toEqual([entry.id]);
 	});
 });
+
 describe("collectShakeRegions + applyShakeRegion", () => {
 	test("elides a tool result in place and stamps prunedAt", () => {
 		const tr = toolResult("bash", "x".repeat(400));
