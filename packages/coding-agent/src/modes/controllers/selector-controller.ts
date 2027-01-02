@@ -2245,6 +2245,7 @@ export class SelectorController {
 				historyMatcher,
 				projectName: path.basename(getProjectDir()),
 				completeSessions: listing.complete,
+				nextSessions: listing.nextPage,
 				loadAllSessions: () => SessionManager.listAllForPicker(),
 				pinnedIds,
 				// Tolerant of partial contexts and in-memory sessions (undefined file means no marker).

@@ -2315,6 +2315,7 @@ export async function runRootCommand(
 			const selectSessionImpl = deps.selectSession ?? (await loadSessionPicker());
 			const picked = await logger.time("selectSession", selectSessionImpl, folder.sessions, {
 				completeSessions: folder.complete,
+				nextSessions: folder.nextPage,
 				allSessions: preloadedAllSessions,
 				// A `--resume <text>` that named no session searches every project for the text.
 				...(parsedArgs.resumeQuery ? { initialQuery: parsedArgs.resumeQuery, initialScope: "all" as const } : {}),

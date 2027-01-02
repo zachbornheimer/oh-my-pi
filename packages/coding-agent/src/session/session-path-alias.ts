@@ -113,9 +113,10 @@ export class SessionPathAliasBackend implements SessionStorageBackend {
 		root: string,
 		pageSize: number,
 		budget?: SessionCatalogBudget,
+		mode?: "buckets" | "directory" | "root",
 	): SessionCatalogPager<SessionStorageIndexEntry> | undefined {
 		const key = this.#alias.storageKey(root.slice(0, -1)) + root.slice(-1);
-		const pages = this.#backend.catalogPager?.(key, pageSize, budget);
+		const pages = this.#backend.catalogPager?.(key, pageSize, budget, mode);
 		if (!pages) return undefined;
 		return async () => {
 			const { items, done } = await pages();

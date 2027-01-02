@@ -987,6 +987,10 @@ export async function listSessionsForPicker(
 	pinnedIds: ReadonlySet<string>,
 	siblingDirs: readonly string[] = [],
 ): Promise<PickerListing> {
+	if (siblingDirs.length === 0) {
+		const pages = storage.catalogPager?.(sessionDir, SESSION_PICKER_PAGE_SIZE, undefined, "directory");
+		if (pages) return pagedPicker(pages, storage, pinnedIds);
+	}
 	let files: string[];
 	try {
 		files = await listSessionDirFiles(sessionDir, storage, siblingDirs);
@@ -995,6 +999,44 @@ export async function listSessionsForPicker(
 		return settledListing([]);
 	}
 	return pickerListing(files, storage, pinnedIds);
+}
+
+/** One bounded picker page; hidden-only pages do not look like the end of the catalog. */
+async function pagedPicker(
+	pages: NonNullable<ReturnType<NonNullable<SessionStorage["catalogPager"]>>>,
+	storage: SessionStorage,
+	pinnedIds: ReadonlySet<string>,
+	dedupeAliases = false,
+): Promise<PickerListing> {
+	let sessions: SessionInfo[];
+	let done: boolean;
+	do {
+		const next = await pages();
+		done = next.done;
+		sessions = await (await pickerListing(next.items, storage, pinnedIds, dedupeAliases)).complete;
+	} while (!sessions.length && !done);
+	return {
+		...settledListing(sessions),
+		nextPage: done ? undefined : () => pagedPicker(pages, storage, pinnedIds, dedupeAliases),
+	};
+}
+
+/** A newest-first directory listing for consumers that stop after enough eligible rows. */
+async function* directorySessions(
+	sessionDir: string,
+	storage: SessionStorage,
+	withStatus: boolean,
+): AsyncGenerator<SessionInfo> {
+	const pages = storage.catalogPager?.(sessionDir, SESSION_PICKER_PAGE_SIZE, undefined, "directory");
+	if (!pages) {
+		yield* await scanSessionDir(sessionDir, storage, withStatus);
+		return;
+	}
+	for (let done = false; !done;) {
+		const page = await pages();
+		done = page.done;
+		yield* await collectSessionsFromFiles(page.items, storage, withStatus);
+	}
 }
 
 /** Warm session mentions from indexed titles without recovering backups or opening transcripts. */
@@ -1012,9 +1054,14 @@ export async function listIndexedSessions(sessionDir: string): Promise<SessionIn
 export async function listAllSessionsForPicker(
 	storage: SessionStorage,
 	pinnedIds: ReadonlySet<string>,
-	sessionsRoot: string = getSessionsDir(),
+	sessionsRoot?: string,
 ): Promise<PickerListing> {
-	const pages = storage.catalogPager?.(sessionsRoot, SESSION_PICKER_PAGE_SIZE);
+	const pages = storage.catalogPager?.(
+		sessionsRoot ?? getSessionsDir(),
+		SESSION_PICKER_PAGE_SIZE,
+		undefined,
+		sessionsRoot === undefined ? "buckets" : "root",
+	);
 	if (pages) {
 		const page = async (): Promise<PickerListing> => {
 			let sessions: SessionInfo[];
@@ -1032,11 +1079,18 @@ export async function listAllSessionsForPicker(
 	let files: string[];
 	try {
 		// A store has no directory tree to walk: it lists the rows it holds under the root itself.
-		await storage.ensureIndexed?.("all");
+		const root = sessionsRoot ?? getSessionsDir();
+		await storage.ensureIndexed?.(sessionsRoot === undefined ? "all" : { dir: root });
 		files =
 			storage instanceof FileSessionStorage
-				? await scanBucketFiles(sessionsRoot, "*.jsonl")
-				: storage.listFilesSync(sessionsRoot, "*/*.jsonl");
+				? await scanBucketFiles(root, "*.jsonl")
+				: storage.listFilesSync(root, "*/*.jsonl");
+		if (sessionsRoot !== undefined) {
+			if (storage instanceof FileSessionStorage) {
+				for await (const file of new Bun.Glob("*.jsonl").scan({ cwd: root, absolute: true, followSymlinks: true }))
+					files.push(file);
+			} else files.push(...storage.listFilesSync(root, "*.jsonl"));
+		}
 	} catch (error) {
 		if (error instanceof SessionCatalogError) throw error;
 		return settledListing([]);
@@ -1239,8 +1293,10 @@ export async function findMostRecentNonEmptySession(
 	// Status on: answered-ness comes from the tail lifecycle, not the 4 KB
 	// prefix, so a transcript whose first assistant record starts past the
 	// prefix is never skipped.
-	const sessions = await scanSessionDir(sessionDir, storage, true);
-	return sessions.find(session => !isForeignSession(session) && !isEmptySession(session))?.path ?? null;
+	for await (const session of directorySessions(sessionDir, storage, true)) {
+		if (!isForeignSession(session) && !isEmptySession(session)) return session.path;
+	}
+	return null;
 }
 
 /** Exported for testing */
@@ -1249,8 +1305,10 @@ export async function findMostRecentSession(
 	explicitStorage?: SessionStorage,
 ): Promise<string | null> {
 	const storage = explicitStorage ?? (await resolveSessionStorage());
-	const sessions = await scanSessionDir(sessionDir, storage, false);
-	return sessions.find(session => !isForeignSession(session))?.path ?? null;
+	for await (const session of directorySessions(sessionDir, storage, false)) {
+		if (!isForeignSession(session)) return session.path;
+	}
+	return null;
 }
 
 /** Where the conversation of a resumed session file went on (see {@link findSessionContinuation}). */
@@ -2204,7 +2262,19 @@ export async function getRecentSessions(
 	// touch the process-wide history.db.
 	const useIndex = storage instanceof FileSessionStorage;
 	const recent: RecentSessionInfo[] = [];
-	for (const { file, stat } of await newestSessionFiles(sessionDir, "*.jsonl", storage)) {
+	const pages = storage.catalogPager?.(sessionDir, SESSION_PICKER_PAGE_SIZE, undefined, "directory");
+	const candidates = async function* () {
+		if (!pages) {
+			yield* await newestSessionFiles(sessionDir, "*.jsonl", storage);
+			return;
+		}
+		for (let done = false; !done;) {
+			const page = await pages();
+			done = page.done;
+			yield* await statNewestFirst(page.items, storage);
+		}
+	};
+	for await (const { file, stat } of candidates()) {
 		if (recent.length >= limit) break;
 		// A store that keeps titles beside its rows names the session without a read.
 		const stored = sanitizeSessionName(storage.getSessionTitleSync?.(file));

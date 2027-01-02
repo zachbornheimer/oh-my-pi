@@ -52,6 +52,7 @@ export interface SessionStorageBackend {
 		root: string,
 		pageSize: number,
 		budget?: SessionCatalogBudget,
+		mode?: "buckets" | "directory" | "root",
 	): SessionCatalogPager<SessionStorageIndexEntry> | undefined;
 	/** Whether `path` lies outside what an unfiltered {@link loadIndex} returns, so only its own scope loads it. */
 	outsideCatalog?(path: string): boolean;
@@ -292,8 +293,9 @@ export class IndexedSessionStorage implements SessionStorage {
 		root: string,
 		pageSize: number,
 		budget?: SessionCatalogBudget,
+		mode?: "buckets" | "directory" | "root",
 	): SessionCatalogPager<string> | undefined {
-		const pages = this.#backend.catalogPager?.(path.resolve(root) + path.sep, pageSize, budget);
+		const pages = this.#backend.catalogPager?.(path.resolve(root) + path.sep, pageSize, budget, mode);
 		if (!pages) return undefined;
 		return async () => {
 			const { items, done } = await pages();

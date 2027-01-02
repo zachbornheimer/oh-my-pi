@@ -849,6 +849,7 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 		root: string,
 		pageSize: number,
 		override?: SessionCatalogBudget,
+		mode: "buckets" | "directory" | "root" = "buckets",
 	): SessionCatalogPager<SessionStorageIndexEntry> | undefined {
 		// An override sizes an intentional export; it never turns paging on for an unbounded store.
 		if (!this.#catalogBudget) return undefined;
@@ -873,9 +874,9 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 			rootMark,
 			" AND ",
 			shape,
-			" LIKE '%/%.jsonl' AND ",
+			mode === "buckets" ? " LIKE '%/%.jsonl' AND " : " LIKE '%.jsonl' AND ",
 			shape,
-			" NOT LIKE '%/%/%' AND (mtime_ms < ",
+			mode === "directory" ? " NOT LIKE '%/%' AND (mtime_ms < " : " NOT LIKE '%/%/%' AND (mtime_ms < ",
 			postgres ? "$2" : "?",
 			" OR (mtime_ms = ",
 			postgres ? "$2" : "?",

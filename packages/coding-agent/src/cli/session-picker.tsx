@@ -63,6 +63,7 @@ export async function selectSession<T extends SessionSelectorEntry>(
 				<SessionSelector
 					sessions={sessions}
 					completeSessions={options.completeSessions}
+					nextSessions={options.nextSessions}
 					historyMatcher={historyMatcher}
 					pinnedIds={pinnedIds}
 					initialQuery={options.initialQuery}

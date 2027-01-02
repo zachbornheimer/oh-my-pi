@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { rankSessionSearchMatches } from "./helpers/session-selector";
 import type { SessionInfo } from "@oh-my-pi/pi-coding-agent/session/session-listing";
-import { SessionSelector } from "../src/ui/overlays/pickers/session-selector";
+import { SessionSelector, type SessionSelectorProps } from "../src/ui/overlays/pickers/session-selector";
 import { firstOfKind, type LayerTerminal, mountLayer } from "./helpers/layer-terminal";
 
 // Literal matches show per keystroke; fuzzy typo matches and the debounced prompt-history lookup follow a pause.
@@ -33,7 +33,7 @@ const makeCorpus = (): SessionInfo[] =>
 const ids = (sessions: SessionInfo[]): string[] => sessions.map(s => s.id);
 const open: LayerTerminal[] = [];
 
-function makeHarness(sessions: SessionInfo[], history?: Record<string, string>) {
+function makeHarness(sessions: SessionInfo[], history?: Record<string, string>, props?: Partial<SessionSelectorProps>) {
 	const calls: string[] = [];
 	const matches = new Map(Object.entries(history ?? {}));
 	const historyMatcher = history
@@ -48,6 +48,7 @@ function makeHarness(sessions: SessionInfo[], history?: Record<string, string>) 
 			onSelect: () => {},
 			onCancel: () => {},
 			...(historyMatcher ? { historyMatcher } : {}),
+			...props,
 		}),
 	);
 	open.push(selector);
@@ -139,6 +140,58 @@ describe("session picker search", () => {
 		// A regression lets the model take the title's columns, cutting it to a few characters.
 		expect(harness.selector.text(50)).toContain("fix the session parser");
 		expect(harness.selector.text(40)).toContain("fix the session parser");
+	});
+
+	it.each(["folder during fuzzy scan", "all projects after fuzzy scan"])(
+		"fuzzy-matches the completed %s listing without another keystroke",
+		async phase => {
+			const seed = makeSession("old", { title: "zzmarker" });
+			const fresh = makeSession("new", { title: "zzmarker new" });
+			const listing = Promise.withResolvers<SessionInfo[]>();
+			const allProjects = phase.startsWith("all projects");
+			const harness = allProjects
+				? makeHarness([seed], undefined, {
+						loadAllSessions: async () => ({ sessions: [seed], complete: listing.promise }),
+					})
+				: makeHarness([seed], undefined, { completeSessions: listing.promise });
+			harness.type("zzmarkr");
+			if (allProjects) {
+				harness.selector.press("tab");
+				await Promise.resolve();
+				vi.runAllTimers();
+				expect(harness.filtered()).toEqual(["old"]);
+			} else {
+				let clock = 0;
+				const now = vi.spyOn(performance, "now").mockImplementation(() => (clock += 5));
+				try {
+					vi.advanceTimersByTime(150);
+					expect(harness.filtered()).toEqual([]);
+				} finally {
+					now.mockRestore();
+				}
+			}
+			listing.resolve([seed, fresh]);
+			await listing.promise;
+			vi.runAllTimers();
+
+			expect(harness.filtered()).toEqual(ids(rankSessionSearchMatches([seed, fresh], "zzmarkr")));
+			expect(harness.filtered()).toContain("new");
+		},
+	);
+
+	it("does not restart a canceled search when a full listing arrives under a manually selected row", async () => {
+		const first = makeSession("first", { title: "zzmarkr" });
+		const second = makeSession("second", { title: "zzmarkr notes" });
+		const fresh = makeSession("late", { title: "zzmarker" });
+		const listing = Promise.withResolvers<readonly SessionInfo[]>();
+		const harness = makeHarness([first, second], undefined, { completeSessions: listing.promise });
+		harness.type("zzmarkr");
+		harness.selector.handleInput("\x1b[B");
+		listing.resolve([first, second, fresh]);
+		await listing.promise;
+		vi.runAllTimers();
+
+		expect(harness.filtered()).toEqual(["first", "second"]);
 	});
 
 	it("follows the latest query when it changes mid-typing", () => {
@@ -236,4 +289,122 @@ describe("session picker search", () => {
 		vi.runAllTimers();
 		expect(harness.calls).toEqual([]);
 	});
+});
+it("labels a budget-truncated search persistently after later typing", async () => {
+	const { SessionCatalogError } = await import("../src/session/session-storage-errors");
+	const harness = makeHarness([], undefined, {
+		initialScope: "all",
+		loadAllSessions: async () => ({
+			sessions: [makeSession("new", { title: "needle" })],
+			nextPage: async () => {
+				throw new SessionCatalogError("SESSION_CATALOG_BUDGET", "fixture cap");
+			},
+		}),
+	});
+	await vi.advanceTimersByTimeAsync(1);
+	harness.type("needle");
+	await vi.advanceTimersByTimeAsync(500);
+	harness.type("x");
+	await vi.advanceTimersByTimeAsync(500);
+	expect(harness.selector.text()).toContain("Search truncated");
+});
+
+it("does not restart a canceled search when an older page arrives", async () => {
+	const pending = Promise.withResolvers<{ sessions: SessionInfo[] }>();
+	const harness = makeHarness(
+		[],
+		{ old: "needle" },
+		{
+			initialScope: "all",
+			loadAllSessions: async () => ({
+				sessions: [makeSession("new", { title: "needle" })],
+				nextPage: () => pending.promise,
+			}),
+		},
+	);
+	await vi.advanceTimersByTimeAsync(1);
+	harness.type("needle");
+	harness.selector.handleInput("\u001b[B");
+	pending.resolve({ sessions: [makeSession("old")] });
+	await vi.advanceTimersByTimeAsync(500);
+	expect(harness.calls).toEqual([]);
+});
+
+it("searches later pages for a query present on mount", async () => {
+	const harness = makeHarness([], undefined, {
+		initialScope: "all",
+		initialQuery: "needle",
+		loadAllSessions: async () => ({
+			sessions: [makeSession("new")],
+			nextPage: async () => ({ sessions: [makeSession("old", { title: "needle" })] }),
+		}),
+	});
+	await vi.advanceTimersByTimeAsync(500);
+	expect(harness.filtered()).toEqual(["old"]);
+});
+
+it("continues a search that starts while a scroll page is in flight", async () => {
+	const pending = Promise.withResolvers<{
+		sessions: SessionInfo[];
+		nextPage: () => Promise<{ sessions: SessionInfo[] }>;
+	}>();
+	const harness = makeHarness([], undefined, {
+		initialScope: "all",
+		loadAllSessions: async () => ({ sessions: [makeSession("new")], nextPage: () => pending.promise }),
+	});
+	await vi.advanceTimersByTimeAsync(1);
+	harness.selector.handleInput("\u001b[B");
+	harness.type("needle");
+	pending.resolve({
+		sessions: [makeSession("middle")],
+		nextPage: async () => ({ sessions: [makeSession("old", { title: "needle" })] }),
+	});
+	await vi.advanceTimersByTimeAsync(500);
+	expect(harness.filtered()).toEqual(["old"]);
+});
+
+it("searches a new scope while another scope has a page in flight", async () => {
+	const pending = Promise.withResolvers<{ sessions: SessionInfo[] }>();
+	const harness = makeHarness([makeSession("folder")], undefined, {
+		nextSessions: () => pending.promise,
+		loadAllSessions: async () => ({
+			sessions: [makeSession("new")],
+			nextPage: async () => ({ sessions: [makeSession("old", { title: "needle" })] }),
+		}),
+	});
+	harness.selector.handleInput("\u001b[B");
+	harness.type("needle");
+	harness.selector.handleInput("\t");
+	await vi.advanceTimersByTimeAsync(500);
+	expect(harness.filtered()).toEqual(["old"]);
+	pending.resolve({ sessions: [] });
+	await vi.advanceTimersByTimeAsync(1);
+});
+
+it("finds a fuzzy-only match on a later page", async () => {
+	const harness = makeHarness([], undefined, {
+		initialScope: "all",
+		initialQuery: "dashbord",
+		loadAllSessions: async () => ({
+			sessions: [makeSession("new")],
+			nextPage: async () => ({ sessions: [makeSession("old", { title: "dashboard" })] }),
+		}),
+	});
+	await vi.advanceTimersByTimeAsync(500);
+	expect(harness.filtered()).toEqual(["old"]);
+});
+
+it("searches older pages without scrolling first", async () => {
+	const old = makeSession("old", { title: "needle" });
+	const harness = makeHarness([], undefined, {
+		initialScope: "all",
+		loadAllSessions: async () => ({
+			sessions: [makeSession("new", { title: "other" })],
+			nextPage: async () => ({ sessions: [old] }),
+		}),
+	});
+	await vi.advanceTimersByTimeAsync(1);
+	harness.type("needle");
+	await vi.advanceTimersByTimeAsync(500);
+	expect(harness.filtered()).toEqual(["old"]);
 });

@@ -63,6 +63,8 @@ export interface SessionSelectorProps {
 	loadAllSessions?(): Promise<SessionListing>;
 	/** The complete folder listing replacing the preliminary `sessions` once it settles. */
 	readonly completeSessions?: Promise<readonly SessionSelectorEntry[]>;
+	/** Following bounded page of the initial folder listing. */
+	readonly nextSessions?: SessionListing["nextPage"];
 	/** The matching passage from each session's newest recorded prompt, in prompt-recency order. */
 	readonly historyMatcher?: SessionHistoryMatcher;
 	readonly currentSessionPath?: string;
@@ -373,7 +375,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	};
 	const move = (delta: number): void => {
 		const list = visible();
-		if (delta > 0 && scope() === "all" && selectedIndex() + delta >= list.length - 1) void loadNextPage();
+		if (delta > 0 && selectedIndex() + delta >= list.length - 1) void loadNextPage();
 		if (list.length === 0) return;
 		selectAt(Math.max(0, Math.min(list.length - 1, selectedIndex() + delta)));
 	};
@@ -395,6 +397,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			if (line.text.trim()) selectedPath.set(null);
 			else if (before) pickCurrent();
 		});
+		if (query()) void searchOlderPages();
 	};
 	const resume = (): void => {
 		const session = selected();
@@ -487,26 +490,54 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 			}
 			if (activeQuery) scheduleSettle(activeQuery);
 		});
+		if (query()) void searchOlderPages();
 	};
 	let toggling = false;
 	/** The next older page of a paged all-projects listing; the search covers the pages read so far. */
 	/** Latest page read; a signal, so the footer follows whether older rows remain. */
 	const older = signal<SessionListing | undefined>(undefined);
-	let paging = false;
-	const loadNextPage = async (): Promise<void> => {
-		const nextPage = older()?.nextPage;
-		if (paging || !nextPage) return;
-		paging = true;
-		try {
-			const page = await nextPage();
-			older.set(page);
-			if (alive) global.set([...(global() ?? []), ...page.sessions]);
-		} catch (err) {
-			// A spent budget is final; any other failure retries on the next move down.
-			if (err instanceof SessionCatalogError) older.set(undefined);
-			if (alive) showError(err);
+	const folderOlder = signal<SessionListing | undefined>(
+		props.nextSessions ? { sessions: [], nextPage: props.nextSessions } : undefined,
+	);
+	const truncated = signal(new Set<string>());
+	const pageLoads = new Map<string, Promise<boolean>>();
+	const loadNextPage = (currentScope: "folder" | "all" = scope()): Promise<boolean> => {
+		const pending = pageLoads.get(currentScope);
+		if (pending) return pending;
+		const held = currentScope === "all" ? older : folderOlder;
+		const target = currentScope === "all" ? global : folderSessions;
+		const nextPage = held()?.nextPage;
+		if (!nextPage) return Promise.resolve(false);
+		const loading = (async () => {
+			try {
+				const page = await nextPage();
+				held.set(page);
+				if (alive) {
+					target.set([...(target() ?? []), ...page.sessions]);
+					if (scope() === currentScope && query() && !settleCancelledForSelection) scheduleSettle(query());
+				}
+				return true;
+			} catch (err) {
+				// A spent budget is final; any other failure retries on the next move down.
+				if (err instanceof SessionCatalogError) {
+					held.set(undefined);
+					truncated.set(new Set([...truncated(), currentScope]));
+				}
+				if (alive) showError(err);
+				return false;
+			} finally {
+				pageLoads.delete(currentScope);
+			}
+		})();
+		pageLoads.set(currentScope, loading);
+		return loading;
+	};
+	/** Search never silently means only the pages already on screen. */
+	const searchOlderPages = async (): Promise<void> => {
+		const initialScope = scope();
+		while (alive && query() && scope() === initialScope) {
+			if (!(await loadNextPage(initialScope))) break;
 		}
-		paging = false;
 	};
 	const toggleScope = async (): Promise<void> => {
 		if (toggling || confirmDelete() || rename()) return;
@@ -534,6 +565,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		switchScope("all");
 	};
 	if (props.initialScope === "all") void toggleScope();
+	else if (query()) void searchOlderPages();
 
 	const onKey = (key: KeyEvent): boolean => {
 		if (key.kind === "release" || props.locked?.()) return true;
@@ -796,7 +828,8 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		}
 		parts.push(`${formatKeyHint("enter")} select`);
 		parts.push(`${formatKeyHint("tab")} ${scope() === "all" ? "current folder" : "all projects"}`);
-		if (scope() === "all" && older()?.nextPage) parts.push("scroll down for older sessions");
+		if ((scope() === "all" ? older() : folderOlder())?.nextPage) parts.push("scroll down for older sessions");
+		if (truncated().has(scope())) parts.push("Search truncated: catalog budget reached");
 		parts.push(`${formatKeyHint(appInterruptKeys(keybindings)[0] ?? "escape")} cancel`);
 		return `[${parts.join(" · ")}]`;
 	};

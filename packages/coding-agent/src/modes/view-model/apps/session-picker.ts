@@ -4,6 +4,7 @@ import { type SessionListing, type SessionSelectorEntry } from "../overlays/sess
 export interface SessionPickerOptions<T extends SessionSelectorEntry = SessionSelectorEntry> {
 	/** Complete listing replacing the preliminary `sessions` once it settles. */
 	completeSessions?: Promise<T[]>;
+	nextSessions?: SessionListing<T>["nextPage"];
 	allSessions?: SessionListing<T>;
 	title?: string;
 	scopeLabel?: string | false;

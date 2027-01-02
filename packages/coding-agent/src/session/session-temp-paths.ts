@@ -93,10 +93,11 @@ export class TempSessionPathBackend implements SessionStorageBackend {
 		root: string,
 		pageSize: number,
 		budget?: SessionCatalogBudget,
+		mode?: "buckets" | "directory" | "root",
 	): SessionCatalogPager<SessionStorageIndexEntry> | undefined {
 		// A temp sessions root lives on local disk, outside the paged store.
 		if (isTempPath(root)) return undefined;
-		const pages = this.#remote.catalogPager?.(root, pageSize, budget);
+		const pages = this.#remote.catalogPager?.(root, pageSize, budget, mode);
 		if (!pages) return undefined;
 		return async () => {
 			const { items, done } = await pages();

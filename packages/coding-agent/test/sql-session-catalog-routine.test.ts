@@ -2,6 +2,11 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import * as path from "node:path";
 import {
 	listAllSessions,
+	listAllSessionsForPicker,
+	listSessionsForPicker,
+	getRecentSessions,
+	findMostRecentSession,
+	findMostRecentNonEmptySession,
 	resolveExplicitSessionId,
 	resolveResumableSession,
 } from "@oh-my-pi/pi-coding-agent/session/session-listing";
@@ -33,6 +38,29 @@ beforeAll(async () => {
 afterAll(() => db.close());
 
 describe("guarded SQL catalog routine operations", () => {
+	it("pages the current folder and reads recent/continue in an over-limit project", async () => {
+		const storage = await open(big);
+		const listing = await listSessionsForPicker(big, storage, new Set());
+		expect(listing.sessions).toHaveLength(200);
+		expect(listing.nextPage).toBeDefined();
+		const next = await listing.nextPage!();
+		expect(next.sessions).toHaveLength(200);
+		expect(new Set([...listing.sessions, ...next.sessions].map(s => s.id)).size).toBe(400);
+		const recent = await getRecentSessions(big, 2, storage);
+		expect(recent).toHaveLength(2);
+		expect(await findMostRecentSession(big, storage)).toBe(recent[0]!.path);
+		expect(await findMostRecentNonEmptySession(big, storage)).toBe(recent[0]!.path);
+	});
+
+	it("pages loose and bucketed custom-root sessions without the global catalog", async () => {
+		const custom = path.join(root, "..", "custom-catalog");
+		const seed = await SqlSessionStorage.create({ client, startupIndexDir: small });
+		await seed.writeText(file(custom, 990), header(990));
+		await seed.writeText(file(path.join(custom, "bucket"), 991), header(991));
+		const listing = await listAllSessionsForPicker(await open(small), new Set(), custom);
+		expect(listing.sessions.map(s => s.id).sort()).toEqual([id(990), id(991)]);
+		expect(listing.nextPage).toBeUndefined();
+	});
 	it("starts in an over-limit project and appends without a partial catalog", async () => {
 		const storage = await open(big);
 		await storage.writeText(file(big, 950), header(950));
