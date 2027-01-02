@@ -5565,7 +5565,17 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		if ((event.toolName === "bash" || event.toolName === "wait") && parkJobOwner() !== undefined) {
 			const timer = setTimeout(() => {
 				this.#hibernateWarningTimers.delete(event.toolCallId);
-				if (this.sessionManager.getBranch().some(entry => entry.type === "message" && entry.message.role === "toolResult" && entry.message.toolCallId === event.toolCallId)) return;
+				if (
+					this.sessionManager
+						.getBranch()
+						.some(
+							entry =>
+								entry.type === "message" &&
+								entry.message.role === "toolResult" &&
+								entry.message.toolCallId === event.toolCallId,
+						)
+				)
+					return;
 				const candidate = this.#parkCandidate();
 				if ("blocker" in candidate) {
 					logger.warn("Tool wait cannot hibernate", { blocker: candidate.blocker, toolName: event.toolName });
@@ -17591,13 +17601,15 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	}
 
 	/** The last assistant message's tool calls and whether each already has a result. */
-	#lastAssistantCalls(): Array<{
-		toolCallId: string;
-		toolName: string;
-		args?: Record<string, unknown>;
-		answered: boolean;
-		finished: boolean;
-	}> | undefined {
+	#lastAssistantCalls():
+		| Array<{
+				toolCallId: string;
+				toolName: string;
+				args?: Record<string, unknown>;
+				answered: boolean;
+				finished: boolean;
+		  }>
+		| undefined {
 		const branch = this.sessionManager.getBranch();
 		const answered = new Set<string>();
 		const calls: Array<{
@@ -17803,14 +17815,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	}
 
 	#parkedToolSession(): Parameters<typeof settleParkedBash>[0] & Parameters<typeof applyParkedShellState>[0] {
-		return (
-			this.#evalToolSession ?? {
-				settings: this.settings,
-				allocateOutputArtifact: undefined,
-				spotlight: undefined,
-				isToolActive: undefined,
-			}
-		) as Parameters<typeof settleParkedBash>[0] & Parameters<typeof applyParkedShellState>[0];
+		return (this.#evalToolSession ?? {
+			settings: this.settings,
+			allocateOutputArtifact: undefined,
+			spotlight: undefined,
+			isToolActive: undefined,
+		}) as Parameters<typeof settleParkedBash>[0] & Parameters<typeof applyParkedShellState>[0];
 	}
 
 	/**

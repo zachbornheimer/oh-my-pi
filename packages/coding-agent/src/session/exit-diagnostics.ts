@@ -244,7 +244,8 @@ export function trailingParkedBatch(entries: readonly SessionEntry[]): TrailingP
 		const calls: TrailingParkedCall[] = [];
 		for (const part of message.content) {
 			if (part.type !== "toolCall" || !part.id || !part.name) continue;
-			const args = "arguments" in part && isObject(part.arguments) ? (part.arguments as Record<string, unknown>) : undefined;
+			const args =
+				"arguments" in part && isObject(part.arguments) ? (part.arguments as Record<string, unknown>) : undefined;
 			calls.push({ toolCallId: part.id, toolName: part.name, ...(args ? { args } : {}) });
 		}
 		if (calls.length > 0) assistantCalls = calls;

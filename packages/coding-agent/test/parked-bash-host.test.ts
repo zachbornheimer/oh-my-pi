@@ -183,9 +183,7 @@ echo "$dir"
 			await second.session.waitForIdle();
 			const results = second.session.sessionManager
 				.getBranch()
-				.flatMap(entry =>
-					entry.type === "message" && entry.message.role === "toolResult" ? [entry.message] : [],
-				);
+				.flatMap(entry => (entry.type === "message" && entry.message.role === "toolResult" ? [entry.message] : []));
 			expect(results.map(result => result.toolCallId)).toEqual(["call_park"]);
 			expect(results[0]!.isError).toBe(false);
 			expect(results[0]!.content).toEqual([{ type: "text", text: "gated-output\n" }]);
@@ -334,8 +332,7 @@ echo "$dir"
 				const jobRoot = path.join(jobs, first.getSessionId());
 				await until(
 					() =>
-						fs.existsSync(jobRoot) &&
-						fs.readdirSync(jobRoot).some(key => fs.existsSync(path.join(jobRoot, key, "done.json")))
+						fs.existsSync(jobRoot) && Array.from(new Bun.Glob("*/done.json").scanSync(jobRoot)).length > 0
 							? true
 							: undefined,
 					"the job to finish before resume",
@@ -369,7 +366,7 @@ echo "$dir"
 			const host = hostFor(manager);
 			const lengths: number[] = [];
 			const command =
-				"i=0; while [ $i -lt 3000 ]; do echo \"line-$i-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"; i=$((i+1)); done";
+				'i=0; while [ $i -lt 3000 ]; do echo "line-$i-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"; i=$((i+1)); done';
 			const result = await host.bash.execute("call_big", { command, timeout: 0 }, undefined, update => {
 				const text = (update.content[0] as { text?: string } | undefined)?.text ?? "";
 				lengths.push(text.length);
@@ -638,8 +635,7 @@ echo "$dir"
 		await withJobOwner(async ({ cwd, hostFor }) => {
 			const first = SessionManager.create(cwd, harness.dir.join("sessions"));
 			const firstHost = hostFor(first);
-			const bgCall = (): MockResponse =>
-				toolCall("call_bg", "bash", { command: gated, timeout: 120 });
+			const bgCall = (): MockResponse => toolCall("call_bg", "bash", { command: gated, timeout: 120 });
 			const promote = vi.spyOn(autoBackground, "resolveAutoBackgroundWaitMs").mockReturnValue(50);
 			try {
 				const { session } = open(
@@ -749,12 +745,7 @@ echo "$dir"
 			const slowReply = (): MockResponse => ({ ...reply("still thinking"), delayMs: 600 });
 			const promote = vi.spyOn(autoBackground, "resolveAutoBackgroundWaitMs").mockReturnValue(50);
 			try {
-				const { session } = open(
-					manager,
-					[host.bash],
-					[bgCall, slowReply],
-					host.toolSession,
-				);
+				const { session } = open(manager, [host.bash], [bgCall, slowReply], host.toolSession);
 				const running = session.prompt("build");
 				await until(() => {
 					const job = host.manager.getActiveJobs().find(entry => entry.detached?.dir);
@@ -885,15 +876,8 @@ echo "$dir"
 			const first = SessionManager.create(cwd, harness.dir.join("sessions"));
 			const registry = new AgentRegistry();
 			const firstHost = hostFor(first);
-			const parkedCall = (): MockResponse =>
-				toolCall("call_park", "bash", { command: gated, timeout: 0 });
-			const { session } = open(
-				first,
-				[firstHost.bash],
-				[() => parkedCall()],
-				firstHost.toolSession,
-				registry,
-			);
+			const parkedCall = (): MockResponse => toolCall("call_park", "bash", { command: gated, timeout: 0 });
+			const { session } = open(first, [firstHost.bash], [() => parkedCall()], firstHost.toolSession, registry);
 			const running = session.prompt("build").catch(() => {});
 			await until(() => {
 				if (!fs.existsSync(path.join(cwd, "runs"))) return undefined;
@@ -991,13 +975,15 @@ echo "$dir"
 		});
 	});
 
-
 	it("reports a failed detached set -euo pipefail command as failed", async () => {
 		await withJobOwner(async ({ cwd, hostFor }) => {
 			const manager = SessionManager.create(cwd, harness.dir.join("sessions"));
 			const host = hostFor(manager);
 			const failed = (): MockResponse =>
-				toolCall("call_fail", "bash", { command: 'set -euo pipefail\ncp -r "$UNSET_DIR/a" /nonexistent', timeout: 0 });
+				toolCall("call_fail", "bash", {
+					command: 'set -euo pipefail\ncp -r "$UNSET_DIR/a" /nonexistent',
+					timeout: 0,
+				});
 			const { session } = open(manager, [host.bash], [failed, () => reply("done")], host.toolSession);
 			await session.prompt("run");
 			await session.waitForIdle();
@@ -1013,7 +999,9 @@ echo "$dir"
 			const manager = SessionManager.create(cwd, harness.dir.join("sessions"));
 			const host = hostFor(manager);
 			const setState = (): MockResponse =>
-				toolCall("call_set", "bash", { command: "IFS=,; X=unexported; Y=exported; export Y; set -o pipefail; shopt -s extglob" });
+				toolCall("call_set", "bash", {
+					command: "IFS=,; X=unexported; Y=exported; export Y; set -o pipefail; shopt -s extglob",
+				});
 			const probe = (): MockResponse =>
 				toolCall("call_long", "bash", {
 					command:
@@ -1021,12 +1009,7 @@ echo "$dir"
 						`"$(set -o | awk '/^pipefail/{print $2}')" "$(shopt -q extglob && echo on || echo off)"`,
 					timeout: 0,
 				});
-			const { session } = open(
-				manager,
-				[host.bash],
-				[setState, probe, () => reply("done")],
-				host.toolSession,
-			);
+			const { session } = open(manager, [host.bash], [setState, probe, () => reply("done")], host.toolSession);
 			await session.prompt("run");
 			await session.waitForIdle();
 			const result = resultsOf(session).find(entry => entry.toolCallId === "call_long");
@@ -1040,16 +1023,10 @@ echo "$dir"
 		await withJobOwner(async ({ cwd, hostFor }) => {
 			const manager = SessionManager.create(cwd, harness.dir.join("sessions"));
 			const host = hostFor(manager);
-			const setState = (): MockResponse =>
-				toolCall("call_set", "bash", { command: "set -o xtrace; X=kept" });
+			const setState = (): MockResponse => toolCall("call_set", "bash", { command: "set -o xtrace; X=kept" });
 			const probe = (): MockResponse =>
 				toolCall("call_long", "bash", { command: `printf 'X=%s\\n' "$X"`, timeout: 0 });
-			const { session } = open(
-				manager,
-				[host.bash],
-				[setState, probe, () => reply("done")],
-				host.toolSession,
-			);
+			const { session } = open(manager, [host.bash], [setState, probe, () => reply("done")], host.toolSession);
 			await session.prompt("run");
 			await session.waitForIdle();
 			const result = resultsOf(session).find(entry => entry.toolCallId === "call_long");
@@ -1260,8 +1237,7 @@ echo "$dir"
 		await withJobOwner(async ({ cwd, jobs, hostFor }) => {
 			const first = SessionManager.create(cwd, harness.dir.join("sessions"));
 			const firstHost = hostFor(first);
-			const plain = (): MockResponse =>
-				toolCall("call_plain", "bash", { command: "printf '%s' embedded-output" });
+			const plain = (): MockResponse => toolCall("call_plain", "bash", { command: "printf '%s' embedded-output" });
 			const { session } = open(first, [firstHost.bash], [plain, () => reply("done")], firstHost.toolSession);
 			await session.prompt("run");
 			await session.waitForIdle();

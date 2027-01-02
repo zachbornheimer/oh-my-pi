@@ -106,9 +106,7 @@ export async function spawnParkedBash(job: ParkedBashSpawn): Promise<string> {
 
 	// The command runs in this build's embedded shell (bash 5.3 and its in-process utilities), as a
 	// process of its own under the job owner. The launcher script only has to be /bin/bash 3.2-safe.
-	const seedPath = job.seedScript
-		? path.join(stateDir ?? path.dirname(baselinePath), "seed.sh")
-		: undefined;
+	const seedPath = job.seedScript ? path.join(stateDir ?? path.dirname(baselinePath), "seed.sh") : undefined;
 	if (seedPath && job.seedScript) await fs.promises.writeFile(seedPath, job.seedScript, { mode: 0o600 });
 	const inner: string[] = [`cd -- ${quotePosixArgument(job.cwd)} || exit 1`];
 	if (stateDir) {
@@ -172,8 +170,6 @@ export interface ParkedBashWait {
 
 const waits = new Map<string, ParkedBashWait>();
 
-
-
 /** The detachable calls this session is waiting on. */
 export function parkedBashWaits(sessionId: string): ParkedBashWait[] {
 	return [...waits.values()].filter(wait => wait.sessionId === sessionId);
@@ -232,7 +228,13 @@ export function awaitParkedBash(options: {
 			const size = fs.fstatSync(fd).size;
 			if (size < outputOffset) outputOffset = 0;
 			while (outputOffset < size) {
-				const bytesRead = fs.readSync(fd, outputBuffer, 0, Math.min(outputBuffer.length, size - outputOffset), outputOffset);
+				const bytesRead = fs.readSync(
+					fd,
+					outputBuffer,
+					0,
+					Math.min(outputBuffer.length, size - outputOffset),
+					outputOffset,
+				);
 				if (bytesRead <= 0) break;
 				outputOffset += bytesRead;
 				// Stream decoding keeps a multibyte character split across chunks intact.
@@ -355,7 +357,10 @@ export async function applyParkedShellState(
 		timeout: 10_000,
 	});
 	if (result.exitCode !== 0) {
-		logger.warn("Could not apply a detached bash call's shell state", { stateDir: options.stateDir, error: result.output });
+		logger.warn("Could not apply a detached bash call's shell state", {
+			stateDir: options.stateDir,
+			error: result.output,
+		});
 	}
 	return { movedCwd };
 }

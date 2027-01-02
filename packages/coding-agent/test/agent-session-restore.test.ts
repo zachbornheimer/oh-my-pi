@@ -214,7 +214,11 @@ describe("AgentSession.restoreInterruptedTurn (omp --restore)", () => {
 		open(await SessionManager.open(file), tools, responses, toolSession);
 
 	/** A bash tool plus the manager and tool session it shares with its AgentSession. */
-	function hostFor(sessionManager: SessionManager): { bash: AgentTool; toolSession: ToolSession; manager: AsyncJobManager } {
+	function hostFor(sessionManager: SessionManager): {
+		bash: AgentTool;
+		toolSession: ToolSession;
+		manager: AsyncJobManager;
+	} {
 		const manager = new AsyncJobManager({});
 		const toolSession = toolSessionWith({
 			hasUI: true,
@@ -235,7 +239,11 @@ describe("AgentSession.restoreInterruptedTurn (omp --restore)", () => {
 		use: (ctx: {
 			cwd: string;
 			jobs: string;
-			hostFor: (sessionManager: SessionManager) => { bash: AgentTool; toolSession: ToolSession; manager: AsyncJobManager };
+			hostFor: (sessionManager: SessionManager) => {
+				bash: AgentTool;
+				toolSession: ToolSession;
+				manager: AsyncJobManager;
+			};
 			sessionManager: SessionManager;
 		}) => Promise<void>,
 	) {
