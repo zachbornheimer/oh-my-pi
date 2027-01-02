@@ -219,17 +219,29 @@ export function awaitParkedBash(options: {
 	let handedOff = options.handedOff;
 	let detached = false;
 	let outputOffset = 0;
+	let finished = false;
 	const decoder = new TextDecoder();
+	const outputBuffer = Buffer.allocUnsafe(64 * 1024);
+	// Reads only what was appended since the last poll, so a chatty build never re-reads its whole output.
 	const drainOutput = (): void => {
 		if (!options.onOutput) return;
+		let fd: number | undefined;
 		try {
-			const data = fs.readFileSync(path.join(dir, "output"));
-			if (data.length > outputOffset) {
-				options.onOutput(decoder.decode(data.subarray(outputOffset)));
-				outputOffset = data.length;
+			fd = fs.openSync(path.join(dir, "output"), "r");
+			const size = fs.fstatSync(fd).size;
+			if (size < outputOffset) outputOffset = 0;
+			while (outputOffset < size) {
+				const bytesRead = fs.readSync(fd, outputBuffer, 0, Math.min(outputBuffer.length, size - outputOffset), outputOffset);
+				if (bytesRead <= 0) break;
+				outputOffset += bytesRead;
+				// Stream decoding keeps a multibyte character split across chunks intact.
+				const text = decoder.decode(outputBuffer.subarray(0, bytesRead), { stream: true });
+				if (text.length > 0) options.onOutput(text);
 			}
 		} catch {
 			// No output written yet.
+		} finally {
+			if (fd !== undefined) fs.closeSync(fd);
 		}
 	};
 	const stop = (): void => {
@@ -237,6 +249,11 @@ export function awaitParkedBash(options: {
 		signal?.removeEventListener("abort", cancel);
 	};
 	const finish = (outcome: "done" | "lost" | "cancelled" | "released"): void => {
+		if (finished) return;
+		finished = true;
+		if (outcome === "done" || outcome === "lost") drainOutput();
+		const tail = decoder.decode();
+		if (tail.length > 0 && options.onOutput) options.onOutput(tail);
 		stop();
 		if (waits.get(dir) === wait) waits.delete(dir);
 		resolve(outcome);

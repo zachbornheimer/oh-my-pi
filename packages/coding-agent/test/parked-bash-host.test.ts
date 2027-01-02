@@ -5,6 +5,7 @@
  */
 import { describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentTool, AgentToolContext } from "@oh-my-pi/pi-agent-core";
 import type { MockHandler, MockResponse } from "@oh-my-pi/pi-ai/providers/mock";
@@ -16,6 +17,7 @@ import { AgentRegistry } from "../src/registry/agent-registry";
 import { SessionManager } from "../src/session/session-manager";
 import type { ToolSession } from "../src/tools";
 import { BashTool } from "../src/tools/bash";
+import { awaitParkedBash } from "../src/tools/parked-bash";
 import { WaitTool } from "../src/tools/wait";
 import { useSessionHarness } from "./helpers/agent-session-9";
 
@@ -359,6 +361,118 @@ echo "$dir"
 				promote.mockRestore();
 			}
 		});
+	});
+
+	it("bounds live updates for a chatty detached call while returning its output", async () => {
+		await withJobOwner(async ({ cwd, hostFor }) => {
+			const manager = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const host = hostFor(manager);
+			const lengths: number[] = [];
+			const command =
+				"i=0; while [ $i -lt 3000 ]; do echo \"line-$i-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"; i=$((i+1)); done";
+			const result = await host.bash.execute("call_big", { command, timeout: 0 }, undefined, update => {
+				const text = (update.content[0] as { text?: string } | undefined)?.text ?? "";
+				lengths.push(text.length);
+			});
+			expect(lengths.length).toBeGreaterThan(0);
+			expect(Math.max(...lengths)).toBeLessThanOrEqual(50 * 1024);
+			expect(textOf(result)).toContain("line-2999-");
+		});
+	});
+
+	it("keeps raw secrets out of a detached job's live widget", async () => {
+		await withJobOwner(async ({ cwd, hostFor }) => {
+			const manager = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const host = hostFor(manager);
+			const context = {
+				toolSecrets: {
+					sanitizeText: (text: string) => text.replaceAll("hunter2", "[redacted]"),
+					transformResult: (result: unknown) => result,
+				},
+			} as unknown as AgentToolContext;
+			await Bun.write(path.join(cwd, "secret.txt"), "hunter2\n");
+			// The command text itself must stay secret-free, or a redacted command runs outside the owner.
+			const command = "cat secret.txt; while [ ! -f go ]; do sleep 0.05; done; echo done";
+			const running = host.bash.execute("call_secret", { command, timeout: 0 }, undefined, undefined, context);
+			const text = await until(() => {
+				const job = host.manager.getActiveJobs().find(entry => entry.detached?.dir);
+				if (!job?.widgetInputs) return undefined;
+				const source = job.widgetInputs
+					.sources()
+					.map(tap => tap.read(0).text)
+					.join("");
+				return source.includes("hunter2") || source.includes("[redacted]") ? source : undefined;
+			}, "the live widget to show output");
+			expect(text).toContain("[redacted]");
+			expect(text).not.toContain("hunter2");
+			await Bun.write(path.join(cwd, "go"), "");
+			await running;
+		});
+	});
+
+	it("clears a detached call's state directory when aborted and after resume", async () => {
+		await withJobOwner(async ({ cwd, hostFor }) => {
+			const stateDirs = () =>
+				new Set(fs.readdirSync(os.tmpdir()).filter(name => name.startsWith("omp-parked-shell-")));
+			const before = stateDirs();
+			const first = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const firstHost = hostFor(first);
+			const abort = new AbortController();
+			const running = firstHost.bash
+				.execute("call_abort", { command: gated, timeout: 0 }, abort.signal)
+				.catch(() => undefined);
+			await until(() => (fs.existsSync(path.join(cwd, "runs")) ? true : undefined), "the command to start");
+			abort.abort();
+			await running;
+			expect([...stateDirs()].filter(name => !before.has(name))).toEqual([]);
+
+			const parked = SessionManager.create(cwd, harness.dir.join("sessions-resume"));
+			const parkedHost = hostFor(parked);
+			const parkedCall = (): MockResponse => toolCall("call_park", "bash", { command: gated, timeout: 0 });
+			const { session } = open(parked, [parkedHost.bash], [parkedCall], parkedHost.toolSession);
+			const parkedRunning = session.prompt("build").catch(() => {});
+			const tool = await until(() => {
+				if (!fs.existsSync(path.join(cwd, "runs"))) return undefined;
+				return session.parkableTool();
+			});
+			expect(session.parkTool(tool.toolCallId)).toBe(true);
+			await session.dispose();
+			await parkedRunning;
+			await Bun.write(path.join(cwd, "go"), "");
+			const secondManager = await SessionManager.open(parked.getSessionFile()!);
+			const secondHost = hostFor(secondManager);
+			const second = open(secondManager, [secondHost.bash], [() => reply("done")], secondHost.toolSession);
+			const resumed = second.session.resumeParkedTool();
+			expect(resumed).toBeDefined();
+			await resumed;
+			await second.session.waitForIdle();
+			expect([...stateDirs()].filter(name => !before.has(name))).toEqual([]);
+		});
+	});
+
+	it("keeps a multibyte character split across output polls intact", async () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-parked-unicode-"));
+		try {
+			fs.writeFileSync(path.join(dir, "pid"), `${process.pid}\n`);
+			const bytes = Buffer.from("é");
+			fs.writeFileSync(path.join(dir, "output"), bytes.subarray(0, 1));
+			const chunks: string[] = [];
+			const outcome = awaitParkedBash({
+				sessionId: "unicode-session",
+				toolCallId: "call-u",
+				dir,
+				handedOff: true,
+				onOutput: chunk => chunks.push(chunk),
+			});
+			await new Promise(resolve => setTimeout(resolve, 100));
+			fs.appendFileSync(path.join(dir, "output"), bytes.subarray(1));
+			fs.writeFileSync(path.join(dir, "done.json"), "{}");
+			fs.writeFileSync(path.join(dir, "exit"), "0\n");
+			expect(await outcome).toBe("done");
+			expect(chunks.join("")).toBe("é");
+		} finally {
+			fs.rmSync(dir, { recursive: true, force: true });
+		}
 	});
 
 	it("Esc during a resumed call cancels its detached job and returns promptly", async () => {

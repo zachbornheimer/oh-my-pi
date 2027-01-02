@@ -111,6 +111,9 @@ test("advisor tool availability follows that advisor's grant, not the primary", 
 			for (const bash of [richBash!, narrowBash!]) {
 				expect(schemaText(bash)).toContain('"ready"');
 				expect(bash.description).toContain("Long-lived services");
+				expect(bash.description).toContain(
+					"for a supervised server, `ready` to await startup. No command `timeout`; pty defaults true.",
+				);
 			}
 			expect(richTask!.description).toContain("Call `wait`");
 			expect(richGrep!.description).toContain("Behavior/unknown symbol → `find`");

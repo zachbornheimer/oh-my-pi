@@ -632,6 +632,9 @@ interface BashProgressDetails extends BashToolDetails {
 /** Pid probe of a background job with no command in flight. */
 const NO_PIDS = (): readonly number[] => [];
 
+/** Live preview characters kept for a detached call: the tail of the ordinary inline preview. */
+const DETACHED_LIVE_PREVIEW_CHARS = 50 * 1024;
+
 /**
  * Shown when a call ran in a fork of the session's busy shell (it overlapped a parallel or backgrounded call)
  * and what it set could not be carried back into the session's shell.
@@ -1849,14 +1852,6 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 							stateDir: info.stateDir,
 							deadlineMs: info.deadlineMs,
 						});
-						info.dir = dir;
-						info.key = path.basename(dir);
-						const pid = Number(
-							await Bun.file(path.join(dir, "pid"))
-								.text()
-								.catch(() => ""),
-						);
-						if (Number.isInteger(pid) && pid > 0) pids = () => [pid];
 						let detachedText = "";
 						const outcomePromise = awaitParkedBash({
 							sessionId: options.sessionId!,
@@ -1866,19 +1861,41 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 							signal: runSignal,
 							onOutput: chunk => {
 								detachedText += chunk;
+								// Hold only the rolling tail, like the ordinary inline preview, and trim in batches.
+								if (detachedText.length > DETACHED_LIVE_PREVIEW_CHARS * 2) {
+									detachedText = detachedText.slice(-DETACHED_LIVE_PREVIEW_CHARS);
+								}
+								const preview =
+									detachedText.length > DETACHED_LIVE_PREVIEW_CHARS
+										? detachedText.slice(-DETACHED_LIVE_PREVIEW_CHARS)
+										: detachedText;
 								outputModified = Date.now();
 								journal.push(chunk);
-								outputTap.updateSnapshot(detachedText);
-								latestText = detachedText;
-								void report(detachedText, {
-									output: detachedText,
+								outputTap.updateSnapshot(sanitizeOutput ? sanitizeOutput(preview) : preview);
+								latestText = preview;
+								void report(preview, {
+									output: preview,
 									async: { state: "running", jobId, type: "bash" },
 								});
 							},
 						});
+						// Only now expose the directory: a park that sees it must find a wait it can detach.
+						info.dir = dir;
+						info.key = path.basename(dir);
 						info.detach = () => parkedBashWaitForDir(dir)?.detach();
+						const pid = Number(
+							await Bun.file(path.join(dir, "pid"))
+								.text()
+								.catch(() => ""),
+						);
+						if (Number.isInteger(pid) && pid > 0) pids = () => [pid];
 						const outcome = await outcomePromise;
-						if (outcome === "cancelled" || outcome === "released") throw new ToolAbortError("[aborted]");
+						if (outcome === "cancelled" || outcome === "released") {
+							if (outcome === "cancelled" && info.stateDir) {
+								await fs.promises.rm(info.stateDir, { recursive: true, force: true }).catch(() => {});
+							}
+							throw new ToolAbortError("[aborted]");
+						}
 						const settled = await settleParkedBash(this.session, dir, sanitizeOutput);
 						let movedCwd = false;
 						if (persistent && info.stateDir) {

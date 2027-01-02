@@ -17869,6 +17869,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					}
 					if (manager) {
 						for (const job of jobs) {
+							let detachedForHibernation = false;
 							const info = {
 								toolCallId: job.toolCallId,
 								command: job.command,
@@ -17878,6 +17879,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 								stateDir: job.stateDir,
 								writeBack: job.writeBack,
 								detach: () => {
+									detachedForHibernation = true;
 									parkedAgain = true;
 									released.resolve();
 									parkedBashWaitForDir(job.jobDir)?.detach();
@@ -17921,6 +17923,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 										if (settledJob.result.isError === true) throw new ToolError(text);
 										return text;
 									} finally {
+										if (job.stateDir && !detachedForHibernation) {
+											await fs.promises.rm(job.stateDir, { recursive: true, force: true }).catch(() => {});
+										}
 										done.resolve();
 									}
 								},
