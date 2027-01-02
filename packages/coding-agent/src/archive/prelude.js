@@ -22,7 +22,7 @@
 		}
 		const { silent, ...params } = { ...options, ...required };
 		const response = await globalThis.__omp_prelude__("archive", { ...normalize(params), action });
-const empty = typeof response?.text === "string" && response.text.includes("\nDIAGNOSTIC: ");
+		const empty = typeof response?.text === "string" && response.text.includes("\nDIAGNOSTIC: ");
 		if ((!silent || empty) && response && typeof response.text === "string" && response.text.length > 0) {
 			globalThis.__omp_log__("log", response.text);
 		}

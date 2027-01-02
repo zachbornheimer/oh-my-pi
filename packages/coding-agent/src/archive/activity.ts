@@ -146,7 +146,7 @@ export async function archiveCalls(
 	const label = scopeLabel(scope);
 	const text = listing(
 		calls,
-`No tool calls ${label}.${emptyDiagnostic(transcripts, found.headers, filter.args !== undefined)}`,
+		`No tool calls ${label}.${emptyDiagnostic(transcripts, found.headers, filter.args !== undefined)}`,
 		`Tool calls ${label}, newest first:`,
 		call => {
 			const facts = [originLabel(call, scope), call.at ? ago(call.at) : "undated", call.tool];
@@ -249,7 +249,7 @@ export async function archiveStats(
 	const label = scopeLabel(scope);
 	const text = listing(
 		records,
-`No tool calls ${label}.${emptyDiagnostic(transcripts, found.headers, filter.args !== undefined)}`,
+		`No tool calls ${label}.${emptyDiagnostic(transcripts, found.headers, filter.args !== undefined)}`,
 		`Tool calls by ${by} ${label}: ${countLabel(totals)}`,
 		stat => {
 			let key = stat.key ?? "(unknown)";
@@ -424,7 +424,8 @@ function primaryArgument(args: Record<string, unknown>): string {
  */
 function emptyDiagnostic(transcripts: Transcripts, read: readonly TranscriptHeader[], overArgs: boolean): string {
 	const total = transcripts.files.length;
-	if (total === 0) return "\nDIAGNOSTIC: no transcript was in scope, so nothing was searched. Check project and since/until.";
+	if (total === 0)
+		return "\nDIAGNOSTIC: no transcript was in scope, so nothing was searched. Check project and since/until.";
 	let diagnostic = `\nDIAGNOSTIC: nothing matched in ${read.length} of ${total} transcripts (read of in scope). Check project, since/until, subagents and tool before counting this as zero.`;
 	if (overArgs) {
 		diagnostic +=
