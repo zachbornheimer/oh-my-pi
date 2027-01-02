@@ -966,6 +966,61 @@ echo "$dir"
 		});
 	});
 
+	it("a long call sees the session shell's unexported variables and set/shopt options", async () => {
+		await withJobOwner(async ({ cwd, hostFor }) => {
+			const manager = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const host = hostFor(manager);
+			const setState = (): MockResponse =>
+				toolCall("call_set", "bash", { command: "X=unexported; Y=exported; export Y; set -o pipefail; shopt -s extglob" });
+			const probe = (): MockResponse =>
+				toolCall("call_long", "bash", {
+					command:
+						`printf 'X=%-10s Y=%-8s pipe=%s ext=%s' "$X" "$Y" ` +
+						`"$(set -o | awk '/^pipefail/{print $2}')" "$(shopt -q extglob && echo on || echo off)"`,
+					timeout: 0,
+				});
+			const { session } = open(
+				manager,
+				[host.bash],
+				[setState, probe, () => reply("done")],
+				host.toolSession,
+			);
+			await session.prompt("run");
+			await session.waitForIdle();
+			const result = resultsOf(session).find(entry => entry.toolCallId === "call_long");
+			expect(result).toBeDefined();
+			expect(result!.isError).toBe(false);
+			expect(textOf(result!)).toBe("X=unexported Y=exported pipe=on ext=on");
+		});
+	});
+
+	it("runs a long call the ordinary way when the session shell setting cannot be carried", async () => {
+		await withJobOwner(async ({ cwd, hostFor }) => {
+			const manager = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const host = hostFor(manager);
+			const setState = (): MockResponse =>
+				toolCall("call_set", "bash", { command: "set -o xtrace; X=kept" });
+			const probe = (): MockResponse =>
+				toolCall("call_long", "bash", { command: `printf 'X=%s\\n' "$X"`, timeout: 0 });
+			const { session } = open(
+				manager,
+				[host.bash],
+				[setState, probe, () => reply("done")],
+				host.toolSession,
+			);
+			await session.prompt("run");
+			await session.waitForIdle();
+			const result = resultsOf(session).find(entry => entry.toolCallId === "call_long");
+			expect(result).toBeDefined();
+			expect(textOf(result!)).toContain("X=kept");
+			expect(textOf(result!)).toContain("printf");
+			expect(textOf(result!)).toContain("+ ");
+			// The ordinary call's trace holds only the command, not the detached wrapper's own lines.
+			expect(textOf(result!)).not.toContain("__omp_parked_save");
+			expect(textOf(result!)).not.toContain("baseline.env");
+		});
+	});
+
 	it("runs every step of a compound background job in a long-declared call", async () => {
 		await withJobOwner(async ({ cwd, hostFor }) => {
 			const manager = SessionManager.create(cwd, harness.dir.join("sessions"));
