@@ -171,16 +171,7 @@ export interface ParkedBashWait {
 
 const waits = new Map<string, ParkedBashWait>();
 
-/**
- * The cwd a detached foreground call handed back to a session's shell: the session shell resets to the
- * session cwd on each run, so bash calls read this instead until the session moves elsewhere.
- */
-const shellCwds = new Map<string, string>();
 
-/** The cwd a detached foreground call applied to `sessionId`'s shell, if any. */
-export function parkedShellCwd(sessionId: string | undefined): string | undefined {
-	return sessionId === undefined ? undefined : shellCwds.get(sessionId);
-}
 
 /** The detachable calls this session is waiting on. */
 export function parkedBashWaits(sessionId: string): ParkedBashWait[] {
@@ -297,13 +288,20 @@ export function awaitParkedBash(options: {
 }
 
 /**
- * Applies a foreground detached call's final cwd and exported-variable changes back to the session's
- * persistent shell. A no-op when the call left the shell where it was.
+ * Applies a foreground detached call's exported-variable changes back to the session's persistent
+ * shell; commands always start in the session cwd, so the call's final cwd is reported instead.
  */
 export async function applyParkedShellState(
 	session: Pick<ToolSession, "settings" | "spotlight" | "isToolActive">,
-	options: { stateDir: string; sessionId: string; sessionEnv: Record<string, string>; cwd?: string },
-): Promise<void> {
+	options: {
+		stateDir: string;
+		sessionId: string;
+		sessionEnv: Record<string, string>;
+		/** Where the session's shell starts each call; a different final cwd is reported, not kept. */
+		sessionCwd: string;
+		cwd?: string;
+	},
+): Promise<{ movedCwd: boolean }> {
 	const read = (name: string) =>
 		Bun.file(path.join(options.stateDir, name))
 			.text()
@@ -313,15 +311,11 @@ export async function applyParkedShellState(
 		read("env"),
 		read("baseline.env"),
 	]);
-	if (!finalCwd && !finalEnvText) return;
+	if (!finalCwd && !finalEnvText) return { movedCwd: false };
 	const finalEnv = parseEnv(finalEnvText);
 	const baseline = parseEnv(baselineEnvText);
 	const lines: string[] = [];
 	const cwd = finalCwd.trim();
-	if (cwd) {
-		lines.push(`cd -- ${quotePosixArgument(cwd)}`);
-		shellCwds.set(options.sessionId, cwd);
-	}
 	for (const [key, value] of finalEnv) {
 		if (SHELL_BOOKKEEPING_VARIABLES.has(key)) continue;
 		if (baseline.get(key) === value) continue;
@@ -331,7 +325,8 @@ export async function applyParkedShellState(
 		if (SHELL_BOOKKEEPING_VARIABLES.has(key)) continue;
 		if (!finalEnv.has(key)) lines.push(`unset ${key}`);
 	}
-	if (lines.length === 0) return;
+	const movedCwd = cwd !== "" && cwd !== options.sessionCwd;
+	if (lines.length === 0) return { movedCwd };
 	const result = await executeBash(lines.join("\n"), {
 		cwd: options.cwd,
 		env: options.sessionEnv,
@@ -344,6 +339,7 @@ export async function applyParkedShellState(
 	if (result.exitCode !== 0) {
 		logger.warn("Could not apply a detached bash call's shell state", { stateDir: options.stateDir, error: result.output });
 	}
+	return { movedCwd };
 }
 
 async function summarizeOutput(

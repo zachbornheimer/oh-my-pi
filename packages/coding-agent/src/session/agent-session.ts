@@ -17867,14 +17867,24 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 										});
 										if (outcome === "cancelled" || outcome === "released") throw new Error("[aborted]");
 										const settledJob = await settleParkedBash(toolSession, job.jobDir, sanitize);
-										results.set(job.toolCallId, settledJob);
+										let movedCwd = false;
 										if (job.writeBack && job.stateDir) {
-											await applyParkedShellState(toolSession, {
+											const state = await applyParkedShellState(toolSession, {
 												stateDir: job.stateDir,
 												sessionId,
 												sessionEnv: {},
+												sessionCwd: this.sessionManager.getCwd(),
+												cwd: this.sessionManager.getCwd(),
+											});
+											movedCwd = state.movedCwd;
+										}
+										if (movedCwd) {
+											settledJob.result.content.push({
+												type: "text",
+												text: `[next call: cwd → ${this.sessionManager.getCwd()}]`,
 											});
 										}
+										results.set(job.toolCallId, settledJob);
 										const text = settledJob.result.content.find(block => block.type === "text")?.text ?? "";
 										if (settledJob.result.isError === true) throw new ToolError(text);
 										return text;

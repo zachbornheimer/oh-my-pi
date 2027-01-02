@@ -105,7 +105,7 @@ describe("parked bash host", () => {
 set -m
 dir="$(dirname "$0")/jobs/$2/$3"
 mkdir -p "$dir"
-(/bin/bash -c "$4" >"$dir/output" 2>&1; echo $? >"$dir/exit"; echo '{}' >"$dir/done.json") </dev/null >/dev/null 2>&1 &
+(DIR="$dir" SID="$2" KEY="$3" CMD="$4" JOBS_ROOT="$(dirname "$0")/jobs" /bin/bash -c "$4" >"$dir/output" 2>&1; echo $? >"$dir/exit"; echo '{}' >"$dir/done.json") </dev/null >/dev/null 2>&1 &
 echo $! >"$dir/pid"
 echo "$dir"
 `,
@@ -298,7 +298,7 @@ echo "$dir"
 		});
 	});
 
-	it("shows a detached foreground call's cd and export to the next bash call, live and after resume", async () => {
+	it("keeps a detached foreground call's export but not its cd for the next bash call, live and after resume", async () => {
 		await withJobOwner(async ({ cwd, hostFor }) => {
 			const sub = "inner";
 			const probe = "pwd; printf '|%s|' \"$OMP_PARKED_VAR\"";
@@ -321,7 +321,8 @@ echo "$dir"
 			await liveSession.waitForIdle();
 			const liveProbe = resultsOf(liveSession).find(result => result.toolCallId === "call_probe");
 			expect(liveProbe).toBeDefined();
-			expect(textOf(liveProbe!)).toContain(sub);
+			// Every call starts in the session cwd, as on the ordinary path; only exports persist.
+			expect(textOf(liveProbe!).split("\n")[0]).toBe(cwd);
 			expect(textOf(liveProbe!)).toContain("|hello|");
 
 			const parked = SessionManager.create(cwd, harness.dir.join("sessions-resume"));
@@ -357,7 +358,7 @@ echo "$dir"
 			await resumed.waitForIdle();
 			const resumedProbe = resultsOf(resumed).find(result => result.toolCallId === "call_probe");
 			expect(resumedProbe).toBeDefined();
-			expect(textOf(resumedProbe!)).toContain(sub);
+			expect(textOf(resumedProbe!).split("\n")[0]).toBe(cwd);
 			expect(textOf(resumedProbe!)).toContain("|hello|");
 		});
 	});
@@ -404,6 +405,75 @@ echo "$dir"
 			await running;
 		});
 	});
+
+	it("a detached call sees the session's exported variables and does not leak job owner variables", async () => {
+		await withJobOwner(async ({ cwd, hostFor }) => {
+			const manager = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const host = hostFor(manager);
+			const exported = (): MockResponse =>
+				toolCall("call_env1", "bash", { command: "export DIR=session-dir; export OMP_KEEP=session-keep" });
+			const probe = (): MockResponse =>
+				toolCall("call_env2", "bash", {
+					command: `printf 'dir=%s keep=%s\\n' "$DIR" "$OMP_KEEP"; export OMP_MARK=changed`,
+					timeout: 0,
+				});
+			const after = (): MockResponse =>
+				toolCall("call_env3", "bash", {
+					command: `printf 'dir=%s keep=%s mark=%s key=%s' "$DIR" "$OMP_KEEP" "$OMP_MARK" "$KEY"`,
+				});
+			const { session } = open(
+				manager,
+				[host.bash],
+				[exported, probe, after, () => reply("done")],
+				host.toolSession,
+			);
+			await session.prompt("run");
+			await session.waitForIdle();
+			const results = resultsOf(session);
+			expect(textOf(results.find(result => result.toolCallId === "call_env2")!)).toBe(
+				"dir=session-dir keep=session-keep\n",
+			);
+			expect(textOf(results.find(result => result.toolCallId === "call_env3")!)).toBe(
+				"dir=session-dir keep=session-keep mark=changed key=",
+			);
+		});
+	});
+
+	it("a detached auto-backgrounded job finishing later does not move later calls' cwd", async () => {
+		await withJobOwner(async ({ cwd, hostFor }) => {
+			const manager = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const host = hostFor(manager);
+			let windows = 0;
+			const promote = vi
+				.spyOn(autoBackground, "resolveAutoBackgroundWaitMs")
+				.mockImplementation(() => (windows++ === 0 ? 50 : 300_000));
+			try {
+				const started = await host.bash.execute("call_bg", {
+					command:
+						"mkdir -p late; cd late; export OMP_LATE=1; echo started >> started; while [ ! -f go ]; do sleep 0.05; done; echo finished",
+					timeout: 120,
+				} as never);
+				expect(textOf(started)).toContain("backgrounded");
+				await until(
+					() => (fs.existsSync(path.join(cwd, "late", "started")) ? true : undefined),
+					"the job to start",
+				);
+				const during = await host.bash.execute("call_pwd", { command: "pwd" } as never);
+				expect(textOf(during)).toBe(`${cwd}\n`);
+				await Bun.write(path.join(cwd, "late", "go"), "");
+				const job = host.manager.getActiveJobs().find(entry => entry.detached);
+				expect(job).toBeDefined();
+				await job!.promise;
+				const after = await host.bash.execute("call_after", {
+					command: `pwd; printf '|%s' "$OMP_LATE"`,
+				} as never);
+				expect(textOf(after)).toBe(`${cwd}\n|1`);
+			} finally {
+				promote.mockRestore();
+			}
+		});
+	});
+
 
 	it("reports a failed detached set -euo pipefail command as failed", async () => {
 		await withJobOwner(async ({ cwd, hostFor }) => {

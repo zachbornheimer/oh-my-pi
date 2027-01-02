@@ -67,7 +67,6 @@ import {
 	canParkBash,
 	parkJobOwner,
 	parkedBashWaitForDir,
-	parkedShellCwd,
 	settleParkedBash,
 	spawnParkedBash,
 } from "./parked-bash";
@@ -1469,10 +1468,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			const lead = outputLines[0];
 			if (lead !== notice && !lead.startsWith(`${notice}\n`)) notices.push(notice);
 		}
-		const resetNotice = formatShellResetNotice(
-			result,
-			parkedShellCwd(this.session.getSessionId?.() ?? undefined) ?? this.session.cwd,
-		);
+		const resetNotice = formatShellResetNotice(result, this.session.cwd);
 		if (resetNotice) notices.push(resetNotice);
 		const fork = "fork" in result ? result.fork : undefined;
 		if (fork && !fork.carried) notices.push(FORK_STATE_LOST_NOTICE);
@@ -1818,6 +1814,8 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 					if (options.detached) {
 						const info = options.detached.info;
 						const persistent = options.detached.persistent;
+						// Where the session's shell starts each call: a command that moved is reported, not kept.
+						const sessionCwd = this.session.cwd;
 						const seed = persistent
 							? await this.#sessionSeed(options.sessionId, options.commandCwd, runSignal)
 							: undefined;
@@ -1882,16 +1880,20 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 						const outcome = await outcomePromise;
 						if (outcome === "cancelled" || outcome === "released") throw new ToolAbortError("[aborted]");
 						const settled = await settleParkedBash(this.session, dir, sanitizeOutput);
+						let movedCwd = false;
 						if (persistent && info.stateDir) {
-							await applyParkedShellState(this.session, {
+							const state = await applyParkedShellState(this.session, {
 								stateDir: info.stateDir,
 								sessionId: options.sessionId!,
 								sessionEnv: options.sessionEnv,
-								cwd: options.commandCwd,
+								sessionCwd,
+								cwd: sessionCwd,
 							});
+							movedCwd = state.movedCwd;
 							await fs.promises.rm(info.stateDir, { recursive: true, force: true }).catch(() => {});
 						}
 						const extraNotices = notices.filter(Boolean);
+						if (movedCwd) extraNotices.push(`[next call: cwd → ${sessionCwd}]`);
 						const withNotices = extraNotices.length
 							? {
 									...settled.result,
@@ -2127,8 +2129,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		// shell, nor hand it the new session's identity.
 		const sessionId = this.session.getSessionId?.() ?? undefined;
 		const sessionEnv = this.#sessionEnv(toolCallId);
-		// A detached foreground call may have applied a new cwd to this session's shell.
-		const sessionCwd = parkedShellCwd(sessionId) ?? this.session.cwd;
+		const sessionCwd = this.session.cwd;
 		// Commands run beside the batch's other commands and reads (the executor isolates overlapping runs on one
 		// shell session) but after its earlier writes (edits, writes, a `wait`). A pty takes over the terminal UI,
 		// so it follows every earlier call, an earlier `ask` or pty included.
