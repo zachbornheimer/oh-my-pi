@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type AgentMessage, Tokenizer } from "@oh-my-pi/pi-agent-core";
-import type { SessionMessageEntry, ShakeConfig } from "@oh-my-pi/pi-agent-core/compaction";
+import type { SessionEntry, SessionMessageEntry, ShakeConfig } from "@oh-my-pi/pi-agent-core/compaction";
 import {
 	AGGRESSIVE_SHAKE_CONFIG,
 	applyShakeRegion,
@@ -112,6 +112,46 @@ describe("collectShakeRegions eligibility", () => {
 	});
 });
 
+describe("auto-shake protected custom message types", () => {
+	const record = (id: string, customType: string): SessionEntry => ({
+		type: "custom_message",
+		id,
+		parentId: null,
+		timestamp: "2027-01-01T00:00:00.000Z",
+		customType,
+		content: repeatedBlock(800, "contract line", "<system-notice>", "</system-notice>"),
+		display: false,
+	});
+	const owners = (entries: SessionEntry[], config: ShakeConfig) =>
+		collectShakeRegions(entries, tokenizer, { ...config, protectTokens: 0, minSavings: 0 }).map(r => r.entry.id);
+	const hook = (id: string) => record(id, "agent-hooks-context");
+	const mount = (id: string) => record(id, "tool-command-mount-notice");
+
+	test.each([
+		["keeps a lone agent-hooks-context record", [hook("h1")], []],
+		["keeps every tool-command-mount-notice", [mount("m1"), mount("m2")], []],
+		[
+			"elides only superseded agent-hooks-context records, whatever follows the newest",
+			[hook("h1"), hook("h2"), record("o1", "other-thing")],
+			["h1", "o1"],
+		],
+		["elides an unprotected customType", [record("o1", "other-thing")], ["o1"]],
+	] as [string, SessionEntry[], string[]][])("%s", (_case, entries, expected) => {
+		expect(owners(entries, DEFAULT_SHAKE_CONFIG)).toEqual(expected);
+	});
+
+	test.each([
+		["manual /shake", AGGRESSIVE_SHAKE_CONFIG],
+		["dead-end rescue", RESCUE_SHAKE_CONFIG],
+	])("%s still elides protected records", (_case, config) => {
+		expect(owners([hook("h1"), mount("m1")], config)).toEqual(["h1", "m1"]);
+	});
+
+	test("still elides an ordinary oversized tool result", () => {
+		const entry = messageEntry(toolResult("bash", "contract line\n".repeat(800)));
+		expect(owners([entry], DEFAULT_SHAKE_CONFIG)).toEqual([entry.id]);
+	});
+});
 describe("collectShakeRegions + applyShakeRegion", () => {
 	test("elides a tool result in place and stamps prunedAt", () => {
 		const tr = toolResult("bash", "x".repeat(400));

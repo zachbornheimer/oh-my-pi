@@ -63,6 +63,12 @@ export interface ShakeConfig {
 	minSavings: number;
 	/** Tool-result protection matchers. String entries protect every result from that tool; predicates may inspect the paired tool call. */
 	protectedTools: readonly ProtectedToolMatcher[];
+	/**
+	 * `custom_message` records whose blocks are never shaken, keyed by `customType`.
+	 * `all` keeps every record (a one-time delta that nothing restates); `newest`
+	 * keeps the latest one on the branch (state that its successor replaces).
+	 */
+	protectedCustomTypes?: ReadonlyMap<string, "all" | "newest">;
 	/** Minimum token size for a fenced/XML block to be eligible. */
 	fenceMinTokens: number;
 	/**
@@ -103,6 +109,12 @@ export const DEFAULT_SHAKE_CONFIG: ShakeConfig = {
 	protectTokens: 16_000,
 	minSavings: 4_000,
 	protectedTools: [...BASE_PROTECTED_TOOLS, isArtifactRecoveryToolResult],
+	protectedCustomTypes: new Map<string, "all" | "newest">([
+		// coding-agent's `TOOL_COMMAND_MOUNT_NOTICE_MESSAGE_TYPE` (session/session-tools.ts).
+		["tool-command-mount-notice", "all"],
+		// Emitted by the out-of-tree agent-hooks extension (agent-hooks `src/omp_extension.ts`).
+		["agent-hooks-context", "newest"],
+	]),
 	fenceMinTokens: 400,
 };
 
@@ -704,6 +716,7 @@ function scanBranchRegions(
 	let lastAssistantEntryIndex = -1;
 	let lastUserEntryIndex = -1;
 	const callOwnerById = new Map<string, { entry: SessionMessageEntry; entryIndex: number; call: ToolCall }>();
+	const newestByCustomType = new Map<string, number>();
 	for (let i = 0; i < n; i++) {
 		const entry = entries[i];
 		if (entry.type === "message") {
@@ -720,6 +733,8 @@ function scanBranchRegions(
 					}
 				}
 			}
+		} else if (entry.type === "custom_message" && config.protectedCustomTypes?.get(entry.customType) === "newest") {
+			newestByCustomType.set(entry.customType, i);
 		}
 		turnByEntry[i] = currentTurn;
 	}
@@ -807,6 +822,11 @@ function scanBranchRegions(
 				}
 			}
 			continue;
+		}
+
+		if (entry.type === "custom_message") {
+			const scope = config.protectedCustomTypes?.get(entry.customType);
+			if (scope === "all" || (scope === "newest" && newestByCustomType.get(entry.customType) === i)) continue;
 		}
 
 		if (entry.type === "message" || entry.type === "custom_message") {

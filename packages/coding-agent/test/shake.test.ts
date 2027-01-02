@@ -36,6 +36,7 @@ import {
 	cfgCompactionThresholdPercent,
 	cfgCompactionThresholdTokens,
 	cfgContextPromotionEnabled,
+	cfgCompactionSpotlightTargetTokens,
 } from "@oh-my-pi/pi-coding-agent/session/context-settings";
 import {
 	convertToLlm,
@@ -47,6 +48,7 @@ import { SHAKE_DELTA_TYPE } from "@oh-my-pi/pi-coding-agent/session/shake-delta"
 import { formatShakeSummary } from "@oh-my-pi/pi-coding-agent/session/compaction";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import type { ContentBlock } from "@oh-my-pi/pi-utils/acp";
+import { TOOL_COMMAND_MOUNT_NOTICE_MESSAGE_TYPE } from "@oh-my-pi/pi-coding-agent/session/session-tools";
 
 const usage: Usage = {
 	input: 16,
@@ -606,6 +608,35 @@ describe("AgentSession shake", () => {
 			const custom = sessionManager.getModelBranch().find(entry => entry.type === "custom_message");
 			expect(JSON.stringify(custom)).not.toContain('"image"');
 			expect(sessionManager.getEntry(custom!.id)).toMatchObject({ content: [{ type: "text", text: "note" }, PNG] });
+		});
+	});
+
+	describe("protected custom records", () => {
+		it("shields the customType the mount notice is emitted under", () => {
+			expect(
+				compactionModule.DEFAULT_SHAKE_CONFIG.protectedCustomTypes?.get(TOOL_COMMAND_MOUNT_NOTICE_MESSAGE_TYPE),
+			).toBe("all");
+		});
+
+		it("keeps them through an idle shake", async () => {
+			const block = (tag: string) => `<${tag}>\n${"contract line\n".repeat(800)}</${tag}>`;
+			const append = (customType: string, tag: string) =>
+				sessionManager.appendCustomMessageEntry(customType, block(tag), false);
+			append(TOOL_COMMAND_MOUNT_NOTICE_MESSAGE_TYPE, "mounted");
+			append("agent-hooks-context", "superseded");
+			append("agent-hooks-context", "newest");
+			appendRecentProtectedTail();
+			syncAgent();
+			cfgCompactionSpotlightTargetTokens.override(session.settings, 1);
+
+			await session.runIdleCompaction({ methods: ["shake"] });
+
+			const [mounted, superseded, newest] = sessionManager
+				.getModelBranch()
+				.flatMap(entry => (entry.type === "custom_message" ? [entry.content] : []));
+			expect(mounted).toBe(block("mounted"));
+			expect(superseded).toContain("shaken");
+			expect(newest).toBe(block("newest"));
 		});
 	});
 

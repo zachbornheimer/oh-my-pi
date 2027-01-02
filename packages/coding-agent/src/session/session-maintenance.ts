@@ -1552,10 +1552,14 @@ export class SessionMaintenance {
 		});
 	}
 
-	/** Config of an idle `shake`/`spotlight` pass over `contextTokens`: nothing forces one, so it must free a real share. */
+	/**
+	 * Config of an idle `shake`/`spotlight` pass over `contextTokens`: nothing forces one, so it must free a real share.
+	 * It runs unasked, so it keeps the custom records auto-shake keeps.
+	 */
 	#idleShakeConfig(contextTokens: number): ShakeConfig {
 		return {
 			...AGGRESSIVE_SHAKE_CONFIG,
+			protectedCustomTypes: DEFAULT_SHAKE_CONFIG.protectedCustomTypes,
 			targetTokens: this.#compactionSettings.spotlightTargetTokens ?? DEFAULT_SPOTLIGHT_COMPACT_TARGET_TOKENS,
 			minSavings: Math.ceil(contextTokens * IDLE_SHAKE_MIN_SAVINGS_RATIO),
 		};
