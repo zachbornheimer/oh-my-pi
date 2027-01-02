@@ -32,6 +32,7 @@ import {
 import { assertNotHeldOpen } from "@oh-my-pi/pi-utils/held-file";
 import { readSnapshot } from "../commit/selective/journal";
 import { detectLineEnding, normalizeToLF, restoreLineEndings } from "../edit/normalize";
+import { cfgEditMode } from "../edit/settings";
 import { InternalUrlRouter, sessionResolveContext, sessionWriteContext } from "../internal-urls";
 import { createLspWritethrough, type WritethroughCallback, writethroughNoop } from "../lsp";
 import { getLspBatchRequest } from "../lsp/batch";
@@ -137,6 +138,18 @@ async function assertNotReadSelectorMisfire(target: string, content: string, cwd
 		);
 	}
 	await assertNotEmptySelectorWrite(target, content, isMissing);
+}
+
+/**
+ * The active tool `write` leaves changes to existing files to: the built-in `edit`, else an
+ * `editor` extension tool standing in for it under `edit.mode: none`. A session that does not
+ * track active tools has `edit` unless `edit.mode` unregisters it.
+ */
+function activeEditToolName(session: Pick<ToolSession, "isToolActive" | "settings">): "edit" | "editor" | undefined {
+	const isActive = session.isToolActive;
+	if (!isActive) return cfgEditMode.get(session.settings) === "none" ? undefined : "edit";
+	if (isActive("edit")) return "edit";
+	return isActive("editor") ? "editor" : undefined;
 }
 
 const writeSchema = type({
@@ -436,7 +449,10 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 	readonly label = "Write";
 	get description(): string {
 		// The archive/SQLite target grammar lives in `help://read/sources`; inline it when that doc is unreachable.
-		return prompt.render(writeDescription, { readActive: docTopicsReadable(this.session) });
+		return prompt.render(writeDescription, {
+			readActive: docTopicsReadable(this.session),
+			editTool: activeEditToolName(this.session),
+		});
 	}
 	readonly parameters = writeSchema;
 	readonly strict = true;

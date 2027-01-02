@@ -3,7 +3,7 @@
 		"tools": ["eval"],
 		"pattern": "\\btool\\.(?:read|write|edit|apply_patch|grep|glob|bash)\\s*\\(",
 		"instructions": "Is this code merely wrapping one or a few direct session tool calls (`tool.<name>(...)`) that could be invoked directly as tool calls, rather than orchestrating them inside a programmatic loop or reusable `@tool` definition?",
-		"message": "Do not call dedicated session tools (read, write, edit, grep, glob, bash) through `eval`'s tool bridge when a direct tool call suffices; invoke the tool directly."
+		"message": "Do not call dedicated session tools through `eval`'s tool bridge when a direct tool call suffices; invoke the tool directly."
 	},
 	"evalShell": {
 		"tools": ["eval"],
@@ -38,6 +38,6 @@
 		"suggestedTool": "write",
 		"pattern": "(?:^|[^\\w.])write\\s*\\(|\\.\\s*write_(?:text|bytes)\\s*\\(|(?:^|[^\\w.])(?:io\\.)?open\\s*\\([^()\\n]*,\\s*(?:mode\\s*=\\s*)?(?:[\"'][waxWAX][^\"']*[\"']|[\"'][^\"']*\\+[^\"']*[\"'])|\\bBun\\.write\\s*\\(|\\b(?:writeFile|appendFile)(?:Sync)?\\s*\\(",
 		"instructions": "Is this code writing or modifying text files in the project or workspace that should be written with the write or edit tool (rather than writing to an internal URL such as local:// or agent://, generating binary/plot/image data, or creating an isolated temporary test fixture)?",
-		"message": "Use the `write` or `edit` tool instead of writing or modifying workspace text files in `eval`."
+		"message": "Use the `write` tool or the session's file-editing tool instead of writing or modifying workspace text files in `eval`."
 	}
 }
