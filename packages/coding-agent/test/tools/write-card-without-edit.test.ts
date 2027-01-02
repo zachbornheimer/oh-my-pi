@@ -43,7 +43,7 @@ describe("write card without the built-in edit tool", () => {
 	it("sends existing-file changes to the `editor` extension tool that replaces it", async () => {
 		const card = await writeCardWithoutEdit(["editor"]);
 		expect(card).not.toMatch(EDIT_TOOL_NAME);
-		expect(card).toContain("SHOULD `editor` existing files");
+		expect(card).toContain("SHOULD change existing files with `editor`");
 	});
 
 	it("names no edit tool for a session that does not track active tools", () => {

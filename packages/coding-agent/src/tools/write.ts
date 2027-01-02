@@ -449,9 +449,11 @@ export class WriteTool implements AgentTool<typeof writeSchema, WriteToolDetails
 	readonly label = "Write";
 	get description(): string {
 		// The archive/SQLite target grammar lives in `help://read/sources`; inline it when that doc is unreachable.
+		const active = activeEditToolName(this.session);
 		return prompt.render(writeDescription, {
 			readActive: docTopicsReadable(this.session),
-			editTool: activeEditToolName(this.session),
+			editTool: active === "edit",
+			editorTool: active === "editor",
 		});
 	}
 	readonly parameters = writeSchema;
