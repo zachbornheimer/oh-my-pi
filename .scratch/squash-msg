@@ -1,0 +1,7 @@
+fix(coding-agent): name the active edit tool in write card
+
+The write card named `edit` even under `edit.mode: none`, sending agents to a
+tool that does not exist. It now names `edit` only while that tool is active,
+else an active `editor` extension tool, else no edit tool. Ungated `edit`
+names in the ssh reference, tool-interceptor messages, task agent role and
+yield reminder are dropped so they do not point at a tool the session lacks.
