@@ -26,6 +26,7 @@ import {
 import { InternalUrlRouter } from "../internal-urls";
 import rootSearchRefusedTemplate from "../prompts/tools/root-search-refused.md" with { type: "text" }; // portable-home-ok: relative prompt import, not a home path
 import { type InternalUrlFilesystem, joinUrlPath, UrlFsError } from "../internal-urls/url-filesystem";
+import { nearestExistingDirectoryHint } from "./missing-path-hint";
 import { ToolAbortError } from "./tool-errors";
 import { ToolError } from "./tool-errors";
 
@@ -177,20 +178,6 @@ export function normalizeWindowsDriveAliasPath(
 	if (platform === "win32") return windowsDriveAliasPath(filePath) ?? filePath;
 	if (isWsl(platform, env)) return windowsPathToWslMount(filePath) ?? filePath;
 	return filePath;
-}
-
-const TAIL_SELECTOR_RE = /^-(\d+)$/;
-
-/**
- * Parse a `-N` tail selector into its line count (`:-60` → 60 last lines).
- * Returns `null` when `sel` is not tail-shaped; throws {@link ToolError} for `-0`.
- */
-export function parseTailCount(sel: string): number | null {
-	const match = TAIL_SELECTOR_RE.exec(sel);
-	if (!match) return null;
-	const count = Number.parseInt(match[1]!, 10);
-	if (count < 1) throw new ToolError("Tail selector -0 is invalid; use :-N with N >= 1 to read the last N lines.");
-	return count;
 }
 
 /** Return `true` when `lineNumber` (1-indexed) falls in any of the supplied ranges. */
@@ -1449,30 +1436,7 @@ export async function missingPathRecovery(
 	if (missing.includes("://")) return undefined;
 	const suffix = await findUniqueWorkspaceSuffix(missing, cwd, signal);
 	if (suffix) return `Did you mean \`${suffix.displayPath}\`?`;
-	let existing = path.resolve(cwd, missing);
-	const walked: string[] = [];
-	while (existing !== path.dirname(existing)) {
-		try {
-			if ((await fs.promises.stat(existing)).isDirectory()) break;
-		} catch {}
-		walked.unshift(path.basename(existing));
-		existing = path.dirname(existing);
-	}
-	let entries: fs.Dirent[];
-	try {
-		entries = await fs.promises.readdir(existing, { withFileTypes: true });
-	} catch {
-		return undefined;
-	}
-	const where = formatPathRelativeToCwd(existing, cwd) || ".";
-	const twin = entries.find(entry => entry.name.toLowerCase() === walked[0]?.toLowerCase());
-	if (twin) return `Did you mean \`${path.join(where, twin.name)}\`? Names are case-sensitive.`;
-	const names = entries
-		.map(entry => (entry.isDirectory() ? `${entry.name}/` : entry.name))
-		.sort()
-		.slice(0, 12);
-	const more = entries.length - names.length;
-	return `\`${where}\` exists and holds: ${names.join(", ")}${more > 0 ? ` (+${more} more)` : ""}`;
+	return nearestExistingDirectoryHint(path.resolve(cwd, missing), cwd);
 }
 
 export async function missingPathMessage(missing: string, cwd: string, signal?: AbortSignal): Promise<string> {
