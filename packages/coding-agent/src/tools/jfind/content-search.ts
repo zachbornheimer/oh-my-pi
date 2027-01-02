@@ -34,6 +34,7 @@ import {
 import { resolveFileDisplayMode } from "../../utils/file-display-mode";
 import type { ToolSession } from "..";
 import { resolveToolTier } from "../approval";
+import { assertScopedSearch, resumableTimeoutHint } from "./search-scope";
 import { materializeReadUrlToFile, parseReadUrlTarget } from "../fetch";
 import { createFileRecorder, formatResultPath, resultSnapshotPath } from "../file-recorder";
 import { type FileMatchSection, formatFileMatches } from "@oh-my-pi/pi-tui/tools/grouped-file-output";
@@ -639,6 +640,7 @@ export class ContentSearch {
 				throw new ToolError("Skip must be a non-negative number");
 			}
 			const scopedPaths = toPathList(rawPath);
+			assertScopedSearch(scopedPaths, this.session.cwd);
 			const effectivePaths = scopedPaths.length > 0 ? scopedPaths : ["."];
 			const resolveContext = sessionResolveContext(this.session, { signal });
 			// Internal URLs resolve inside the native search, bounded by the tier this call was approved at.
@@ -902,7 +904,7 @@ export class ContentSearch {
 					}
 					if (err instanceof Error && err.message.includes("Aborted: Timeout")) {
 						throw new ToolError(
-							`find timed out after ${SEARCH_GREP_TIMEOUT_MS / 1000}s searching contents: the tree is too large to scan for this pattern. Narrow \`path\`, add \`glob\` to limit which files are read, or make \`pattern\` more specific.`,
+							`find timed out after ${SEARCH_GREP_TIMEOUT_MS / 1000}s searching contents: the tree is too large to scan for this pattern. Narrow \`path\`, add \`glob\` to limit which files are read, or make \`pattern\` more specific.${resumableTimeoutHint(scopedPaths.join(", ") || ".")}`,
 						);
 					}
 					throw err;
