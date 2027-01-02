@@ -147,6 +147,7 @@ function activeEditToolName(session: Pick<ToolSession, "isToolActive" | "setting
 	if (isActive("edit")) return "edit";
 	return isActive("editor") ? "editor" : undefined;
 }
+
 const writeSchema = type({
 	path: "string",
 	content: "string",
