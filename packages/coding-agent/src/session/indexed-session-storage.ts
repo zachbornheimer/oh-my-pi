@@ -14,7 +14,11 @@ import {
 	type SessionCatalogBudget,
 	type SessionCatalogPager,
 } from "./session-storage";
-import { enoent } from "./session-storage-errors";
+import { enoent, SessionCatalogError } from "./session-storage-errors";
+
+function isOverBudget(error: unknown): boolean {
+	return error instanceof SessionCatalogError && error.code === "SESSION_CATALOG_BUDGET";
+}
 import {
 	overlayTitleSlotContent,
 	overlayTitleSlotPrefix,
@@ -179,6 +183,8 @@ export class IndexedSessionStorage implements SessionStorage {
 	#allLoaded: number | undefined;
 	readonly #loadedScopes = new Map<string, { filter: SessionIndexFilter; generation: number }>();
 	readonly #loading = new Map<string, Promise<void>>();
+	/** Directories too large to load whole; their files load one at a time by exact path. */
+	readonly #overBudget = new Set<string>();
 	#nextMtimeMs = 0;
 	#firstDrainError: Error | undefined;
 	#assertExpectedSize(path: string, expectedSize: number | null | undefined): void {
@@ -197,7 +203,7 @@ export class IndexedSessionStorage implements SessionStorage {
 	async initialize(): Promise<void> {
 		await this.#backend.init();
 		if (this.#startupDir === undefined) await this.refresh();
-		else await this.ensureIndexed({ dir: this.#startupDir });
+		else await this.#loadDirUnlessOverBudget(this.#startupDir);
 	}
 
 	/** A mark for {@link refresh}: scopes loaded after it are already fresher than anything read before it. */
@@ -257,6 +263,11 @@ export class IndexedSessionStorage implements SessionStorage {
 				filter = { prefix };
 			} else filter = scope;
 		}
+		return this.#loadFilter(filter);
+	}
+
+	/** One backend read of `filter` (else the whole catalog) into the index, shared while in flight. */
+	#loadFilter(filter: SessionIndexFilter | undefined): Promise<void> | undefined {
 		const key = JSON.stringify(filter ?? "all");
 		if (this.#loadedScopes.has(key)) return undefined;
 		let loading = this.#loading.get(key);
@@ -295,7 +306,23 @@ export class IndexedSessionStorage implements SessionStorage {
 
 	/** For a `file` not yet indexed, {@link #load} of the directory holding it. */
 	#loadAround(file: string): Promise<void> | undefined {
-		return this.#index.has(file) ? undefined : this.#load({ dir: path.dirname(file) });
+		if (this.#index.has(file)) return undefined;
+		const dir = path.dirname(file);
+		if (this.#overBudget.has(path.resolve(dir))) return this.#loadFilter({ prefix: file });
+		if (!this.#load({ dir })) return undefined;
+		return this.#loadDirUnlessOverBudget(dir).then(() =>
+			this.#overBudget.has(path.resolve(dir)) ? this.#loadFilter({ prefix: file }) : undefined,
+		);
+	}
+
+	/** Load `dir`; past the catalog budget, remember that instead of failing the caller's single-file work. */
+	async #loadDirUnlessOverBudget(dir: string): Promise<void> {
+		try {
+			await this.ensureIndexed({ dir });
+		} catch (error) {
+			if (!isOverBudget(error)) throw error;
+			this.#overBudget.add(path.resolve(dir));
+		}
 	}
 
 	#setIndexRow(row: SessionStorageIndexEntry): void {

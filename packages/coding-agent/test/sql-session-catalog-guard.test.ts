@@ -111,7 +111,7 @@ describe("SQL session catalog guard", () => {
 
 	it("surfaces the rejection from all-project listings instead of an empty catalog", async () => {
 		const storage = await open(7);
-		const rejected = { code: "SESSION_CATALOG_UNBOUNDED" };
+		const rejected = { code: "SESSION_CATALOG_BUDGET" };
 		await expect(listAllSessions(storage)).rejects.toMatchObject(rejected);
 		await expect(
 			resolveResumableSession("no-such-session", "/w", projectDir(7), storage, { allowGlobalFallback: true }),
@@ -119,13 +119,14 @@ describe("SQL session catalog guard", () => {
 	});
 
 	it("fails a load past the byte budget", async () => {
-		await expect(
-			SqlSessionStorage.create({
-				client,
-				startupIndexDir: projectDir(7),
-				catalogBudget: { maxRows: BUDGET.maxRows, maxBytes: 1_000 },
-			}),
-		).rejects.toMatchObject({ code: "SESSION_CATALOG_BUDGET" });
+		const storage = await SqlSessionStorage.create({
+			client,
+			startupIndexDir: projectDir(7),
+			catalogBudget: { maxRows: BUDGET.maxRows, maxBytes: 1_000 },
+		});
+		await expect(storage.ensureIndexed({ dir: projectDir(7) })).rejects.toMatchObject({
+			code: "SESSION_CATALOG_BUDGET",
+		});
 	});
 
 	it("keeps another writer's late lower-clock commit, rename and delete correct under the guard", async () => {
@@ -232,8 +233,8 @@ describe("SQL session catalog guard", () => {
 				resetSessionStorageForTesting();
 				const storage = await resolveSessionStorage();
 				const all = listAllSessions(storage);
-				if (guard === "1") await expect(all).rejects.toMatchObject({ code: "SESSION_CATALOG_UNBOUNDED" });
-				else expect(await all).toEqual([]);
+				expect(storage.catalogPager?.(root, 1) !== undefined).toBe(guard === "1");
+				expect(await all).toEqual([]);
 			}
 		} finally {
 			if (saved.url === undefined) delete process.env.SESSIONS_DB_URL;

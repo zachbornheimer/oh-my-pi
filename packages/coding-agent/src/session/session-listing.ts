@@ -866,17 +866,31 @@ export async function listAllSessions(
 	return (await scanAllSessions(resolved, sessionsRoot)).filter(session => !isForeignSession(session));
 }
 
+/** Every transcript under `sessionsRoot`: in budgeted pages when the store is guarded, else the loaded catalog. */
+async function listCatalogFiles(storage: SessionStorage, sessionsRoot: string): Promise<string[]> {
+	const pages = storage.catalogPager?.(sessionsRoot, SESSION_PICKER_PAGE_SIZE);
+	if (!pages) {
+		await storage.ensureIndexed?.("all");
+		return storage.listFilesSync(sessionsRoot, "*/*.jsonl");
+	}
+	const files: string[] = [];
+	for (let done = false; !done;) {
+		const page = await pages();
+		files.push(...page.items);
+		done = page.done;
+	}
+	return files;
+}
 /** Every session across all project directories (newest first), {@link isForeignSession}s included. */
 async function scanAllSessions(
 	storage: SessionStorage,
 	sessionsRoot: string = getSessionsDir(),
 ): Promise<SessionInfo[]> {
 	try {
-		await storage.ensureIndexed?.("all");
 		const files =
 			storage instanceof FileSessionStorage
 				? await dedupeRealPaths(await scanBucketFiles(sessionsRoot, "*.jsonl"))
-				: storage.listFilesSync(sessionsRoot, "*/*.jsonl");
+				: await listCatalogFiles(storage, sessionsRoot);
 		return await collectSessionsFromFiles(files, storage, true);
 	} catch (error) {
 		if (error instanceof SessionCatalogError) throw error;
@@ -911,9 +925,12 @@ export async function listIndexedTitles(
 	const titleOf = storage.getSessionTitleSync?.bind(storage);
 	if (!titleOf) return undefined;
 	try {
-		await storage.ensureIndexed?.(sessionDir ? { dir: sessionDir } : "all");
+		if (sessionDir) await storage.ensureIndexed?.({ dir: sessionDir });
+		const files = sessionDir
+			? storage.listFilesSync(sessionDir, "*.jsonl")
+			: await listCatalogFiles(storage, getSessionsDir());
 		const titled: IndexedTitle[] = [];
-		for (const file of storage.listFilesSync(sessionDir ?? getSessionsDir(), sessionDir ? "*.jsonl" : "*/*.jsonl")) {
+		for (const file of files) {
 			const title = titleOf(file);
 			if (title !== undefined) titled.push({ path: file, title, modified: storage.statSync(file).mtime });
 		}
@@ -2148,7 +2165,15 @@ export async function resolveExplicitSessionId(
 ): Promise<"resume" | "create"> {
 	assertSessionIdFormat(sessionId);
 	const { sessionDir, resume } = options;
-	if (sessionDir !== undefined) await storage.ensureIndexed?.({ dir: sessionDir });
+	if (sessionDir !== undefined) {
+		try {
+			await storage.ensureIndexed?.({ dir: sessionDir });
+		} catch (error) {
+			if (!(error instanceof SessionCatalogError)) throw error;
+			// Only the files naming this id decide the answer.
+			await storage.ensureIndexed?.({ nameContains: `_${sessionId}` });
+		}
+	}
 	if (sessionDir !== undefined && storage.listFilesSync(sessionDir, `*_${sessionId}.jsonl`).length > 0) {
 		if (resume !== "never") return "resume";
 	} else if ((await findSessionFiles(sessionId)).some(file => sessionIdFromSessionPath(file) === sessionId)) {
@@ -2303,11 +2328,26 @@ export async function resolveResumableSession(
 	const storage = isSessionStorage(storageOrOptions) ? storageOrOptions : await resolveSessionStorage();
 	const resolvedOptions = isSessionStorage(storageOrOptions) ? options : storageOrOptions;
 	const localSessionDir = sessionDir ?? (await computeDefaultSessionDirAsync(cwd, storage));
-	const localFiles = await listSessionDirFiles(localSessionDir, storage);
+	let localFiles: string[];
+	let overBudget: SessionCatalogError | undefined;
+	try {
+		localFiles = await listSessionDirFiles(localSessionDir, storage);
+	} catch (error) {
+		if (!(error instanceof SessionCatalogError)) throw error;
+		// A directory past the budget still answers for the files naming the key.
+		overBudget = error;
+		await storage.ensureIndexed?.({ nameContains: sessionArg });
+		const key = sessionArg.toLowerCase();
+		localFiles = storage
+			.listFilesSync(localSessionDir, "*.jsonl")
+			.filter(file => sessionFileMatchesResumeArg(file, key));
+	}
 	const localMatch = await findResumableSessionInFiles(localFiles, sessionArg, storage);
 	if (localMatch) {
 		return { session: localMatch, scope: "local" };
 	}
+	// A miss among only the named files is not a miss in the directory.
+	if (overBudget) throw overBudget;
 
 	if (sessionDir && resolvedOptions.allowGlobalFallback !== true) {
 		return undefined;
@@ -2325,11 +2365,10 @@ export async function resolveResumableSession(
 		globalMatch = await findResumableSessionInFiles(named, sessionArg, storage);
 	}
 	if (!globalMatch) {
-		await storage.ensureIndexed?.("all");
 		const files =
 			storage instanceof FileSessionStorage
 				? await scanBucketFiles(getSessionsDir(), "*.jsonl")
-				: storage.listFilesSync(getSessionsDir(), "*/*.jsonl");
+				: await listCatalogFiles(storage, getSessionsDir());
 		globalMatch = await findResumableSessionInFiles(
 			files.filter(file => !localPaths.has(file)),
 			sessionArg,
