@@ -115,9 +115,67 @@ export async function spawnParkedBash(job: ParkedBashSpawn): Promise<string> {
 		const cwdFile = quotePosixArgument(path.join(stateDir, "cwd"));
 		const envFile = quotePosixArgument(path.join(stateDir, "env"));
 		// Within the embedded shell the EXIT trap sees the command's own status and preserves it.
+		// A command may set its own EXIT trap; the `trap` wrapper below keeps that trap and the
+		// state-saving chain in one EXIT trap, so neither is lost.
 		inner.push(
-			`__omp_parked_save() { __omp_rc=$?; pwd > ${cwdFile} 2>/dev/null || true; env -0 > ${envFile} 2>/dev/null || true; return $__omp_rc; }`,
-			"trap __omp_parked_save EXIT",
+			`__omp_parked_save() { __omp_rc=\${1:-$?}; pwd > ` +
+				cwdFile +
+				" 2>/dev/null || true; env -0 > " +
+				envFile +
+				" 2>/dev/null || true; return 0; }",
+			"__omp_user_exit_trap=",
+			"__omp_parked_chain() {",
+			'\t__omp_status=$?',
+			'\t__omp_parked_save "$__omp_status"',
+			'\tif [ -n "$__omp_user_exit_trap" ]; then',
+			'\t\teval "$__omp_user_exit_trap"',
+			'\t\t__omp_parked_save "$__omp_status"',
+			"\tfi",
+			'\texit "$__omp_status"',
+			"}",
+			'__omp_is_exit_sig() { case "$1" in EXIT|0) return 0;; esac; return 1; }',
+			"trap() {",
+			'\t__omp_trap_show=0',
+			`\tif [ "\${1:-}" = "-p" ]; then __omp_trap_show=1; shift; fi`,
+			`\tif [ "\${1:-}" = "-l" ]; then builtin trap -l; return $?; fi`,
+			`\tif [ "\${1:-}" = "--" ]; then shift; fi`,
+			'\tif [ "$__omp_trap_show" -eq 1 ] || [ "$#" -eq 0 ]; then',
+			'\t\t__omp_trap_exit=0',
+			'\t\t__omp_trap_other=()',
+			'\t\tif [ "$#" -eq 0 ]; then __omp_trap_exit=1; fi',
+			'\t\tfor __omp_trap_sig in "$@"; do',
+			'\t\t\tif __omp_is_exit_sig "$__omp_trap_sig"; then __omp_trap_exit=1; else __omp_trap_other+=("$__omp_trap_sig"); fi',
+			"\t\tdone",
+			'\t\tif [ "$__omp_trap_exit" -eq 1 ] && [ -n "$__omp_user_exit_trap" ]; then',
+			'\t\t\tprintf "trap -- %q EXIT\\n" "$__omp_user_exit_trap"',
+			"\t\tfi",
+			'\t\tif [ "$__omp_trap_show" -eq 1 ]; then',
+			`\t\t\tif [ \${#__omp_trap_other[@]} -gt 0 ]; then builtin trap -p "\${__omp_trap_other[@]}"; fi`,
+			"\t\telse",
+			"\t\t\tbuiltin trap -p | while IFS= read -r __omp_trap_line; do",
+			'\t\t\t\tcase "$__omp_trap_line" in *__omp_parked_chain*) continue;; esac',
+			'\t\t\t\tprintf "%s\\n" "$__omp_trap_line"',
+			"\t\t\tdone",
+			"\t\tfi",
+			"\t\treturn 0",
+			"\tfi",
+			`\t__omp_trap_action=\${1-}`,
+			'\tif [ "$#" -gt 0 ]; then shift; fi',
+			'\t__omp_trap_clear=0',
+			'\t[ "$__omp_trap_action" = "-" ] && __omp_trap_clear=1',
+			"\t__omp_trap_other=()",
+			'\tfor __omp_trap_sig in "$@"; do',
+			'\t\tif __omp_is_exit_sig "$__omp_trap_sig"; then',
+			'\t\t\tif [ "$__omp_trap_clear" -eq 1 ]; then __omp_user_exit_trap=""; else __omp_user_exit_trap="$__omp_trap_action"; fi',
+			'\t\telse __omp_trap_other+=("$__omp_trap_sig"); fi',
+			"\tdone",
+			`\tif [ \${#__omp_trap_other[@]} -gt 0 ]; then`,
+			`\t\tif [ "$__omp_trap_clear" -eq 1 ]; then builtin trap - "\${__omp_trap_other[@]}"; else builtin trap "$__omp_trap_action" "\${__omp_trap_other[@]}"; fi`,
+			"\tfi",
+			"\tbuiltin trap '__omp_parked_chain' EXIT",
+			"\treturn 0",
+			"}",
+			"builtin trap '__omp_parked_chain' EXIT",
 		);
 	}
 	inner.push(job.command);

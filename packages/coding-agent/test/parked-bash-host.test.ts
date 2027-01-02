@@ -1021,6 +1021,38 @@ echo "$dir"
 		});
 	});
 
+	it("keeps a detached call's exports and directory notice when the command sets its own EXIT trap", async () => {
+		await withJobOwner(async ({ cwd, hostFor }) => {
+			const manager = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const host = hostFor(manager);
+			const changeCall = (): MockResponse =>
+				toolCall("call_trap", "bash", {
+					command: "mkdir -p inner; cd inner; trap 'echo cleanup-ran' EXIT; export OMP_TRAP_VAR=from-trap",
+					timeout: 0,
+				});
+			const probeCall = (): MockResponse =>
+				toolCall("call_probe", "bash", { command: `pwd; printf '|%s|' "$OMP_TRAP_VAR"` });
+			const { session } = open(
+				manager,
+				[host.bash],
+				[changeCall, probeCall, () => reply("done")],
+				host.toolSession,
+			);
+			await session.prompt("run");
+			await session.waitForIdle();
+			const results = resultsOf(session);
+			const change = results.find(result => result.toolCallId === "call_trap");
+			expect(change).toBeDefined();
+			expect(textOf(change!)).toContain("cleanup-ran");
+			expect(textOf(change!)).toContain("cwd →");
+			const probe = results.find(result => result.toolCallId === "call_probe");
+			expect(probe).toBeDefined();
+			const probeText = textOf(probe!);
+			expect(probeText.split("\n")[0]).toBe(cwd);
+			expect(probeText).toContain("|from-trap|");
+		});
+	});
+
 	it("runs every step of a compound background job in a long-declared call", async () => {
 		await withJobOwner(async ({ cwd, hostFor }) => {
 			const manager = SessionManager.create(cwd, harness.dir.join("sessions"));
