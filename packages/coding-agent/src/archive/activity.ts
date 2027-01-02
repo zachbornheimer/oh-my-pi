@@ -146,7 +146,7 @@ export async function archiveCalls(
 	const label = scopeLabel(scope);
 	const text = listing(
 		calls,
-		`No tool calls ${label}.`,
+`No tool calls ${label}.${emptyDiagnostic(transcripts, found.headers, filter.args !== undefined)}`,
 		`Tool calls ${label}, newest first:`,
 		call => {
 			const facts = [originLabel(call, scope), call.at ? ago(call.at) : "undated", call.tool];
@@ -196,7 +196,7 @@ export async function archiveGrep(
 	const subject = `of ${JSON.stringify(pattern)} ${scopeLabel(scope)}`;
 	const text = listing(
 		hits,
-		`No matches ${subject}.`,
+		`No matches ${subject}.${emptyDiagnostic(transcripts, found.headers, options.sources.includes("args"))}`,
 		`Matches ${subject}, newest first:`,
 		hit => {
 			const where = hit.tool ? `${hit.source} of ${hit.tool}` : hit.source;
@@ -249,7 +249,7 @@ export async function archiveStats(
 	const label = scopeLabel(scope);
 	const text = listing(
 		records,
-		`No tool calls ${label}.`,
+`No tool calls ${label}.${emptyDiagnostic(transcripts, found.headers, filter.args !== undefined)}`,
 		`Tool calls by ${by} ${label}: ${countLabel(totals)}`,
 		stat => {
 			let key = stat.key ?? "(unknown)";
@@ -416,6 +416,21 @@ function primaryArgument(args: Record<string, unknown>): string {
 		if (typeof value === "string" && value.length > primary.length) primary = value;
 	}
 	return primary || JSON.stringify(args);
+}
+
+/**
+ * What an empty result covered, so it is not read as a measured zero. The preludes print it even for a `silent`
+ * call. `overArgs`: a regex ran over call arguments, which sees less than the returned `args` hold.
+ */
+function emptyDiagnostic(transcripts: Transcripts, read: readonly TranscriptHeader[], overArgs: boolean): string {
+	const total = transcripts.files.length;
+	if (total === 0) return "\nDIAGNOSTIC: no transcript was in scope, so nothing was searched. Check project and since/until.";
+	let diagnostic = `\nDIAGNOSTIC: nothing matched in ${read.length} of ${total} transcripts (read of in scope). Check project, since/until, subagents and tool before counting this as zero.`;
+	if (overArgs) {
+		diagnostic +=
+			" Argument regexes (`match`, the `args` source) search only the string values inside arguments: key names, booleans and numbers never match. Filter those on the returned `args` and join views by `callId`.";
+	}
+	return diagnostic;
 }
 
 /** `1,234 calls · 56 errors (4.5%)`. */

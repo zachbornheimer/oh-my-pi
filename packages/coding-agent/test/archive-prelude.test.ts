@@ -121,6 +121,38 @@ afterEach(() => {
 	removeSyncWithRetries(root);
 });
 
+describe("archive empty aggregates", () => {
+	const text = async (params: Record<string, unknown>) => {
+		const session = fileToolSession(app, { getActiveModel: () => getBundledModel("openai", "gpt-4o-mini") });
+		const result = await createArchivePrelude(session).invoke(params, { session, toolCallId: "archive-test" });
+		return result.content.map(block => (block.type === "text" ? block.text : "")).join("");
+	};
+
+	it("joins a parked call by callId and says what an empty argument search covered", async () => {
+		writeTranscript(path.join(sessionDirForCwd(app), "1_park.jsonl"), "park", app, [
+			assistant(at(1), [toolCall("call-park", "bash", { command: "sleep 600", park: true })]),
+		]);
+		const calls = await call<ArchiveCall[]>({ action: "calls", match: "sleep 600" });
+		const hits = await call<ArchiveGrepHit[]>({ action: "grep", pattern: "sleep 600", sources: ["args"] });
+		expect(calls.map(found => [found.callId, found.args.park])).toEqual([["call-park", true]]);
+		expect(hits.map(hit => hit.callId)).toEqual(["call-park"]);
+
+		for (const params of [
+			{ action: "grep", pattern: '"park":\\s*true', sources: ["args"] },
+			{ action: "calls", match: '"park":\\s*true' },
+			{ action: "stats", match: '"park":\\s*true' },
+		]) {
+			const shown = await text(params);
+			expect(shown).toContain("DIAGNOSTIC: nothing matched in 1 of 1 transcripts");
+			expect(shown).toContain("string values");
+		}
+	});
+
+	it("says nothing was searched when no transcript is in scope", async () => {
+		expect(await text({ action: "calls" })).toContain("DIAGNOSTIC: no transcript was in scope");
+	});
+});
+
 describe("archive prelude", () => {
 	let oldApp: string;
 	let newApp: string;

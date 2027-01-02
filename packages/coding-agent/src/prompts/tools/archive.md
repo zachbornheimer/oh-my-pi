@@ -28,6 +28,8 @@ The `archive` object exists in JavaScript and Python Eval; it is not a standalon
 - `subagents: true` adds the subagent transcripts of every session in scope; records name them in `agent` (`"Scout"`, `"Scout/Helper"`). Default off: they triple the bytes read.
 - `calls`, `grep`, and `stats` read transcripts from disk; a wide window over every project takes seconds. Narrow `since` and `project` first.
 - Filters see whole texts; returned `calls` records cut a result over 1,000 characters to its first and last 500, and an argument string over 4,000 to its first and last 2,000. `messages` returns records whole.
+- `calls[].args` is the parsed object, but `match` and `grep`'s `args` source run over each string value inside it: key names, booleans and numbers never match (`"park":true` finds nothing). Filter those on `args`. `callId` is the same in `calls` and `grep`.
+- An empty `calls`, `grep`, or `stats` prints a `DIAGNOSTIC:` line, even when `silent`: it is not a measured zero until the scope it names is right.
 - Query matching (`search`, `prompts`): every whitespace-separated word must start a word of the same text, case- and accent-insensitive (`arch` finds `Archive`; `chiv` does not); punctuation inside a word also matches other punctuation or a space (`git-commit` finds `git commit`), but its parts must stay adjacent (`a/b` does not find `alpha and beta`).
 - Python: same names, keyword options: `await archive.sessions(project="*", limit=50)`.
 - Prompt history holds prompts typed into the interactive editor, one row per unique prompt tagged with its latest submission's project and session; subagent tasks and SDK/RPC prompts are absent.

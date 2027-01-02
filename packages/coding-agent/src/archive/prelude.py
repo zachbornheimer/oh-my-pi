@@ -27,7 +27,7 @@ def _make_archive():
         if not isinstance(response, dict):
             raise RuntimeError("archive returned an invalid response")
         text = response.get("text")
-        if not silent and isinstance(text, str) and text:
+        if isinstance(text, str) and text and (not silent or "\nDIAGNOSTIC: " in text):
             print(text)
         return response.get("details")
 
