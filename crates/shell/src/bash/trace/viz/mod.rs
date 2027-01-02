@@ -16,12 +16,9 @@ use serde::Deserialize;
 use super::{
 	Inner, Node, Runner,
 	history::HistoryEvent,
-	syntax::{RootKind, SyntaxTree, UnitSyntax},
+	syntax::{RootKind, SourceParent, SyntaxTree, UnitSyntax},
 };
-use crate::bash::{
-	ids::{ModeId, Vpid},
-	ir,
-};
+use crate::bash::ids::{ModeId, Vpid};
 
 #[cfg(test)]
 mod runtime_tests;
@@ -106,6 +103,12 @@ struct StoredUnit {
 	features:   u32,
 	#[serde(default)]
 	aliases:    Vec<(BString, BString)>,
+	/// The parser offset and originating region of a unit saved without its
+	/// archive.
+	#[serde(default)]
+	offset:     u32,
+	#[serde(default)]
+	parent:     Option<SourceParent>,
 	#[serde(default)]
 	callout:    bool,
 	#[serde(default)]
@@ -220,10 +223,14 @@ impl StoredVisualization {
 					// precisely the announced boundary, never by parsing the
 					// not-yet-compiled remainder.
 					None | Some(Some(RootKind::List)) => {
-						let mut input = ir::Unit::empty(source, ModeId::Bash, unit.features);
-						input.aliases = std::mem::take(&mut unit.aliases);
-						input.line = unit.line;
-						unit.syntax = UnitSyntax::restore(&input);
+						let aliases = std::mem::take(&mut unit.aliases);
+						let pos = crate::bash::syntax::Pos { offset: unit.offset, line: unit.line };
+						unit.syntax = UnitSyntax::parse_at(source, unit.features, &aliases, pos).map(
+							|(syntax, _)| match unit.parent {
+								Some(parent) => syntax.with_parent(parent),
+								None => syntax,
+							},
+						);
 						if unit.syntax.is_none() && !unit.nodes.is_empty() && other.is_none() {
 							return Err(VizError(
 								"legacy trace cannot restore its announced command without its original \

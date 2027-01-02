@@ -87,6 +87,9 @@ pub struct UnitSyntax {
 	pub parent: Option<SourceParent>,
 	context:    Arc<SyntaxContext>,
 	archive:    OnceLock<String>,
+	/// The line a reparse was tried at, and whether it matched
+	/// ([`Self::reparse_context`]).
+	reparse:    OnceLock<(u32, bool)>,
 }
 
 impl PartialEq for UnitSyntax {
@@ -143,6 +146,7 @@ impl UnitSyntax {
 			parent: None,
 			context: Arc::new(SyntaxContext::default()),
 			archive: OnceLock::new(),
+			reparse: OnceLock::new(),
 		}
 	}
 
@@ -151,12 +155,14 @@ impl UnitSyntax {
 		context.mode = mode;
 		context.features = features;
 		self.archive = OnceLock::new();
+		self.reparse = OnceLock::new();
 		self
 	}
 
 	pub(crate) fn with_aliases(mut self, aliases: &[(bstr::BString, bstr::BString)]) -> Self {
 		Arc::make_mut(&mut self.context).aliases = aliases.to_vec();
 		self.archive = OnceLock::new();
+		self.reparse = OnceLock::new();
 		self
 	}
 
@@ -174,6 +180,7 @@ impl UnitSyntax {
 			parent:  Some(parent),
 			context: Arc::clone(&self.context),
 			archive: OnceLock::new(),
+			reparse: OnceLock::new(),
 		}
 	}
 
@@ -199,6 +206,37 @@ impl UnitSyntax {
 		aliases: &[(bstr::BString, bstr::BString)],
 		line: u32,
 	) -> Option<(Self, usize)> {
+		Self::parse_at(source, features, aliases, syn::Pos { offset: 0, line })
+	}
+
+	/// The parser context `(offset, features, aliases)` a saved unit keeps in
+	/// place of its archive, when parsing `source` again gives this same tree.
+	pub(crate) fn reparse_context(
+		&self,
+		source: &[u8],
+		line: u32,
+	) -> Option<(u32, u32, &[(bstr::BString, bstr::BString)])> {
+		let context = self.context.as_ref();
+		let &(tried, same) = self.reparse.get_or_init(|| {
+			let pos = syn::Pos { offset: self.offset, line };
+			let same = Self::parse_at(source, context.features, &context.aliases, pos).is_some_and(
+				|(mut parsed, _)| {
+					parsed.parent = self.parent;
+					parsed == *self
+				},
+			);
+			(line, same)
+		});
+		(same && tried == line).then_some((self.offset, context.features, context.aliases.as_slice()))
+	}
+
+	/// [`Self::parse_boundary`] at the parser position a saved unit recorded.
+	pub(crate) fn parse_at(
+		source: &[u8],
+		features: u32,
+		aliases: &[(bstr::BString, bstr::BString)],
+		pos: syn::Pos,
+	) -> Option<(Self, usize)> {
 		struct Aliases<'a>(&'a [(bstr::BString, bstr::BString)]);
 		impl syn::AliasLookup for Aliases<'_> {
 			fn alias(&self, name: &[u8]) -> Option<&[u8]> {
@@ -210,8 +248,8 @@ impl UnitSyntax {
 			}
 		}
 		let aliases = Aliases(aliases);
-		let mut parser = syn::Parser::new(source, syn::Features::from_bits(features), &aliases)
-			.with_pos(syn::Pos { offset: 0, line });
+		let mut parser =
+			syn::Parser::new(source, syn::Features::from_bits(features), &aliases).with_pos(pos);
 		let cc = parser.next_command()?.ok()?;
 		let end = cc.span.hi as usize;
 		Some((Self::list(cc).with_context(ModeId::Bash, features), end))
@@ -263,6 +301,7 @@ impl<'de> Deserialize<'de> for UnitSyntax {
 			tree,
 			context: Arc::new(context),
 			archive: OnceLock::from(encoded),
+			reparse: OnceLock::new(),
 		})
 	}
 }

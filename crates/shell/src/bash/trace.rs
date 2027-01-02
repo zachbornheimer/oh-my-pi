@@ -1352,8 +1352,26 @@ impl Serialize for UnitJson<'_> {
 			out.serialize_field("source", &text::Text(&unit.source))?;
 		}
 		out.serialize_field("nodes", &unit.nodes)?;
+		// The source already holds the command: the archive is kept only when
+		// parsing that source again would not give it back.
 		if let Some(syntax) = &unit.syntax {
-			out.serialize_field("syntax", syntax.as_ref())?;
+			if let Some((offset, features, aliases)) = syntax.reparse_context(&unit.source, unit.line)
+			{
+				if offset != 0 {
+					out.serialize_field("offset", &offset)?;
+				}
+				if features != 0 {
+					out.serialize_field("features", &features)?;
+				}
+				if !aliases.is_empty() {
+					out.serialize_field("aliases", aliases)?;
+				}
+				if let Some(parent) = &syntax.parent {
+					out.serialize_field("parent", parent)?;
+				}
+			} else {
+				out.serialize_field("syntax", syntax.as_ref())?;
+			}
 		}
 		if unit.projection != 0 {
 			out.serialize_field("projection", &unit.projection)?;

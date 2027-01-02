@@ -544,14 +544,6 @@ async fn actual_shell_presentation_restores_native_archive_and_rewinds_setters()
 	let snapshot = trace.snapshot();
 	assert!(snapshot.units.iter().all(|unit| unit.syntax.is_some()));
 	let saved = trace.snapshot_json();
-	let encoded: Value = serde_json::from_str(&saved).unwrap();
-	assert!(
-		encoded["units"]
-			.as_array()
-			.unwrap()
-			.iter()
-			.all(|unit| unit["syntax"].is_string())
-	);
 	let stored = StoredVisualization::from_snapshot_json(&saved).unwrap();
 	for view in [View::Raw, View::Pseudo] {
 		let options = Options { view, ..Options::default() };
@@ -1066,6 +1058,34 @@ async fn branch_badges_follow_real_negated_and_elif_decisions() {
 	assert!(heads.iter().any(|row| row["meta"] == "↷"));
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_saved_trace_holds_the_command_once_and_renders_the_same() {
+	for script in [
+		"echo a; false; echo b",
+		"for i in 1 2; do echo $i; done",
+		"x=$(echo hi); echo \"got $x\" && read -r d <<E\nbody $x\nE",
+		"f() { echo in-f \"$1\"; }; f z; (f y) || true",
+		"bash -c 'echo nested; false' || true",
+		"eval 'echo evald; false' || true",
+		"shopt -s expand_aliases\nalias ll='echo aliased'\nll one\nif true; then ll two; fi",
+		"shopt -s extglob\ncase ab in a+(b)) echo ext;; esac",
+	] {
+		let shell = Shell::new(None);
+		let trace = run(&shell, script).await;
+		let saved = trace.snapshot_json();
+		let encoded: Value = serde_json::from_str(&saved).unwrap();
+		// The first unit is a plain command list of the script: no second
+		// copy of its text.
+		assert!(encoded["units"][0]["syntax"].is_null(), "{script:?}: {saved}");
+		let stored = StoredVisualization::from_snapshot_json(&saved).unwrap();
+		for view in [View::Raw, View::Pseudo] {
+			let options = Options { view, ..Options::default() };
+			let restored: Value =
+				serde_json::from_str(&stored.presentation_json(&options).unwrap()).unwrap();
+			assert_eq!(present(&trace, &options), restored, "{script:?}");
+		}
+	}
+}
 #[test]
 fn a_trace_saved_by_another_build_restores_from_its_source() {
 	use stencil_encoding::base64::{Engine as _, STANDARD};
