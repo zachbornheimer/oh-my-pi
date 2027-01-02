@@ -594,7 +594,7 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
 		let updateTimer: NodeJS.Timeout | undefined;
 
 		const changes = new FileChanges();
-let hostCalls = 0;
+		let hostCalls = 0;
 		let hostCallSince: number | undefined;
 		/** Live snapshots copy the mutable parts; the final details hand them over. */
 		const buildDetails = (live: boolean): EvalToolDetails => {
@@ -686,7 +686,7 @@ let hostCalls = 0;
 						pushUpdate();
 					},
 					onStatus: event => {
-if (event.op === EVAL_TIMEOUT_PAUSE_OP) {
+						if (event.op === EVAL_TIMEOUT_PAUSE_OP) {
 							if (hostCalls++ === 0) {
 								hostCallSince = Date.now();
 								pushUpdate();

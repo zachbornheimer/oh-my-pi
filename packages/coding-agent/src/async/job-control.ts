@@ -633,7 +633,8 @@ export function buildJobResult(
 				// Uptime and the host call it sits in tell a slow cell that prints nothing from a hung one.
 				const since = manager.getJob(j.id)?.latestDetails?.hostCallSince;
 				suffix = ` — up ${formatDuration(j.durationMs)}`;
-				if (typeof since === "number") suffix += `; host call in flight ${formatDuration(Math.max(0, now - since))}`;
+				if (typeof since === "number")
+					suffix += `; host call in flight ${formatDuration(Math.max(0, now - since))}`;
 			} else if (j.type === "bash") {
 				const job = manager.getJob(j.id);
 				const deadline = job?.deadlineAt;

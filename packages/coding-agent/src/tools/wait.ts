@@ -94,7 +94,7 @@ function waitTopMs(entry: PromptCacheEntry | undefined): number {
 interface IdleStreak {
 	/** When the latest elapsed wait returned. */
 	endedAt: number;
-/** Jobs (`id:generation`) the streak told an interactive caller to end its turn on. */
+	/** Jobs (`id:generation`) the streak told an interactive caller to end its turn on. */
 	told?: ReadonlySet<string>;
 	/** Window time spent across the streak. */
 	waitedMs: number;
@@ -299,7 +299,7 @@ function elapsedReport(
 	what: string,
 	span: IdleSpan,
 	endTurn: boolean,
-blocking: readonly string[],
+	blocking: readonly string[],
 	watchedOnly = false,
 	immediate = false,
 ): string {
@@ -685,7 +685,7 @@ export class WaitTool implements AgentTool<typeof waitSchema, CoordinationDetail
 			});
 		manager?.watchJobs(watchedIds);
 		const replyWait = messaging !== undefined && waited.length === 0 && !serviceRunning;
-const span = this.#idleSpan(replyWait, streak, waited);
+		const span = this.#idleSpan(replyWait, streak, waited);
 		// Told to end its turn on exactly these jobs: another window would only repeat the snapshot.
 		const rearmed =
 			streak?.told !== undefined &&
@@ -760,7 +760,7 @@ const span = this.#idleSpan(replyWait, streak, waited);
 		let timer: NodeJS.Timeout | undefined;
 		if (span) {
 			const waitingSince = performance.now();
-if (rearmed) timedOut();
+			if (rearmed) timedOut();
 			else {
 				timer = setTimeout(() => {
 					elapsedMs = performance.now() - waitingSince;
@@ -917,12 +917,12 @@ if (rearmed) timedOut();
 					const returned = this.#elapsed(
 						{
 							...result,
-...(rearmed ? { noop: true } : {}),
+							...(rearmed ? { noop: true } : {}),
 							...(picks?.length ? { useless: false, noop: false } : {}),
 							content: [{ type: "text", text }],
 						},
 						span,
-elapsedMs,
+						elapsedMs,
 						streak,
 						liveJobs,
 					);
@@ -1015,7 +1015,7 @@ elapsedMs,
 
 	/**
 	 * End a wait whose window elapsed with nothing new: extend the idle streak
-* and append the independent-work reminder on consecutive long waits. An
+	 * and append the independent-work reminder on consecutive long waits. An
 	 * interactive caller gets it on the first job wait that runs out, and later
 	 * back-to-back waits on the same `jobs` return at once.
 	 */
@@ -1023,7 +1023,7 @@ elapsedMs,
 		result: AgentToolResult<CoordinationDetails>,
 		span: IdleSpan,
 		elapsedMs: number,
-streak: IdleStreak | undefined,
+		streak: IdleStreak | undefined,
 		jobs: readonly AsyncJob[] = [],
 	): AgentToolResult<CoordinationDetails> {
 		const waitedMs = (streak?.waitedMs ?? 0) + elapsedMs;
