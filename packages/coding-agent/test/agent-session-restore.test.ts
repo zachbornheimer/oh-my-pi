@@ -210,15 +210,34 @@ describe("AgentSession.restoreInterruptedTurn (omp --restore)", () => {
 		return sessionManager.getSessionFile()!;
 	}
 
-	const reopen = async (file: string, tools?: AgentTool[], responses?: MockHandler[]) =>
-		open(await SessionManager.open(file), tools, responses);
+	const reopen = async (file: string, tools?: AgentTool[], responses?: MockHandler[], toolSession?: ToolSession) =>
+		open(await SessionManager.open(file), tools, responses, toolSession);
+
+	/** A bash tool plus the manager and tool session it shares with its AgentSession. */
+	function hostFor(sessionManager: SessionManager): { bash: AgentTool; toolSession: ToolSession; manager: AsyncJobManager } {
+		const manager = new AsyncJobManager({});
+		const toolSession = toolSessionWith({
+			hasUI: true,
+			settings: Settings.isolated({ "launch.enabled": false, "bash.direnv": "off" }),
+			getSessionId: () => sessionManager.getSessionId(),
+			getAgentId: () => "main",
+			asyncJobManager: manager,
+		});
+		const bash = new BashTool(toolSession);
+		return { bash: bash as AgentTool, toolSession, manager };
+	}
 
 	/**
 	 * A job owner with the real one's directory layout, whose command runs once in its own process group.
-	 * `use` gets a bash tool that can detach, and the directory its commands run in.
+	 * `use` gets a host factory bound to the real job owner, and where its jobs live.
 	 */
 	async function withJobOwner(
-		use: (tool: AgentTool, cwd: string, jobs: string, sessionManager: SessionManager) => Promise<void>,
+		use: (ctx: {
+			cwd: string;
+			jobs: string;
+			hostFor: (sessionManager: SessionManager) => { bash: AgentTool; toolSession: ToolSession; manager: AsyncJobManager };
+			sessionManager: SessionManager;
+		}) => Promise<void>,
 	) {
 		const cwd = harness.dir.path();
 		const owner = harness.dir.join("jobowner.sh");
@@ -240,14 +259,7 @@ echo "$dir"
 		Bun.env.OMP_JOBOWNER = owner;
 		Bun.env.OMP_TERMINAL_PARK_MARKER = harness.dir.join("marker");
 		try {
-			const bash = new BashTool(
-				toolSessionWith({
-					hasUI: true,
-					settings: Settings.isolated({ "launch.enabled": false, "bash.direnv": "off" }),
-					getSessionId: () => sessionManager.getSessionId(),
-				}),
-			);
-			await use(bash as AgentTool, cwd, jobs, sessionManager);
+			await use({ cwd, jobs, hostFor, sessionManager });
 		} finally {
 			for (const [index, name] of ["OMP_JOBOWNER", "OMP_TERMINAL_PARK_MARKER"].entries()) {
 				if (saved[index] === undefined) delete Bun.env[name];
@@ -258,7 +270,7 @@ echo "$dir"
 
 	const gated = "echo ran >>runs; while [ ! -f go ]; do sleep 0.05; done; echo gated-output";
 	const parkedCall = (): MockResponse => ({
-		content: [{ type: "toolCall", id: "call_park", name: "bash", arguments: { command: gated, park: true } }],
+		content: [{ type: "toolCall", id: "call_park", name: "bash", arguments: { command: gated, timeout: 0 } }],
 	});
 
 	async function parkable(session: AgentSession): Promise<{ toolCallId: string; idleSec: number }> {
@@ -269,9 +281,10 @@ echo "$dir"
 		}
 	}
 
-	it("hands a park:true call to the next process, which answers it once without rerunning it", async () => {
-		await withJobOwner(async (bash, cwd, jobs, first) => {
-			const { session } = open(first, [bash], [() => parkedCall()]);
+	it("hands a timeout: 0 call to the next process, which answers it once without rerunning it", async () => {
+		await withJobOwner(async ({ cwd, jobs, hostFor, sessionManager: first }) => {
+			const firstHost = hostFor(first);
+			const { session } = open(first, [firstHost.bash], [() => parkedCall()], firstHost.toolSession);
 			const running = session.prompt("build").catch(() => {});
 			const tool = await parkable(session);
 			expect(fs.existsSync(path.join(jobs, first.getSessionId(), tool.toolCallId))).toBe(true);
@@ -283,15 +296,18 @@ echo "$dir"
 
 			await Bun.write(path.join(cwd, "go"), "");
 			const seen: string[] = [];
-			const second = await reopen(
-				first.getSessionFile()!,
-				[bash],
+			const secondManager = await SessionManager.open(first.getSessionFile()!);
+			const secondHost = hostFor(secondManager);
+			const second = open(
+				secondManager,
+				[secondHost.bash],
 				[
 					context => {
 						seen.push(JSON.stringify(context.messages));
 						return reply("built");
 					},
 				],
+				secondHost.toolSession,
 			);
 			await Bun.file(path.join(cwd, "go")).delete();
 			const resumed = second.session.resumeParkedTool();
@@ -316,16 +332,11 @@ echo "$dir"
 	});
 
 	it("offers no park while a background job lives in the process, and an abort stops the detached command", async () => {
-		await withJobOwner(async (bash, cwd, jobs, sessionManager) => {
-			const manager = new AsyncJobManager({});
-			const { session } = open(
-				sessionManager,
-				[bash],
-				[() => parkedCall()],
-				toolSessionWith({ getAgentId: () => "main", asyncJobManager: manager }),
-			);
+		await withJobOwner(async ({ cwd, jobs, hostFor, sessionManager }) => {
+			const firstHost = hostFor(sessionManager);
+			const { session } = open(sessionManager, [firstHost.bash], [() => parkedCall()], firstHost.toolSession);
 			const release = Promise.withResolvers<string>();
-			manager.register("bash", "other work", () => release.promise, { ownerId: "someone-else" });
+			firstHost.manager.register("bash", "other work", () => release.promise, { ownerId: "someone-else" });
 			const running = session.prompt("build").catch(() => {});
 			while (!fs.existsSync(path.join(cwd, "runs"))) await Bun.sleep(20);
 			expect(session.parkableTool()).toBeUndefined();

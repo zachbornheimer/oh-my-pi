@@ -1,22 +1,34 @@
 /**
- * Host-driven detached bash: a long-declared call (`timeout: 0`, `timeout > 60`, or `async: true`)
- * runs under the job owner when the session can hibernate, so a parking session can exit and answer
- * the call from the next process.
+ * Host-driven detached bash: a long-declared call (`timeout: 0` or `timeout > 60`) runs under the
+ * job owner when the session can hibernate, so a parking session can exit and answer the call from
+ * the next process.
  */
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { AgentTool } from "@oh-my-pi/pi-agent-core";
+import type { AgentTool, AgentToolContext } from "@oh-my-pi/pi-agent-core";
 import type { MockHandler, MockResponse } from "@oh-my-pi/pi-ai/providers/mock";
 import { AsyncJobManager } from "../src/async";
+import * as autoBackground from "../src/async/auto-background";
 import { Settings } from "../src/config/settings";
 import { releaseShellSessions } from "../src/exec/bash-executor";
+import { AgentRegistry } from "../src/registry/agent-registry";
 import { SessionManager } from "../src/session/session-manager";
 import type { ToolSession } from "../src/tools";
 import { BashTool } from "../src/tools/bash";
+import { WaitTool } from "../src/tools/wait";
 import { useSessionHarness } from "./helpers/agent-session-9";
 
 const reply = (text: string): MockResponse => ({ content: [text], stopReason: "stop" });
+const toolCall = (id: string, name: string, args: Record<string, unknown>): MockResponse => ({
+	content: [{ type: "toolCall", id, name, arguments: args }],
+});
+const resultsOf = (session: { sessionManager: SessionManager }) =>
+	session.sessionManager
+		.getBranch()
+		.flatMap(entry => (entry.type === "message" && entry.message.role === "toolResult" ? [entry.message] : []));
+const textOf = (result: { content: Array<{ type: string; text?: string }> }) =>
+	result.content.map(block => (block.type === "text" ? (block.text ?? "") : "")).join("\n");
 
 interface BashHost {
 	manager: AsyncJobManager;
@@ -33,6 +45,7 @@ describe("parked bash host", () => {
 		tools: AgentTool[] = [],
 		responses: MockHandler[] = [],
 		toolSession?: ToolSession,
+		agentRegistry?: AgentRegistry,
 	) {
 		const created = harness.create({
 			sessionManager,
@@ -41,9 +54,13 @@ describe("parked bash host", () => {
 			mock: { responses },
 			settings: { "compaction.enabled": false, "retry.enabled": false },
 			evalToolSession: toolSession,
+			toolRegistry: new Map(tools.map(tool => [tool.name, tool])),
 			agentId: toolSession?.getAgentId?.() ?? undefined,
 			ownedAsyncJobManager:
 				toolSession?.asyncJobManager instanceof AsyncJobManager ? toolSession.asyncJobManager : undefined,
+			...(agentRegistry ? { agentRegistry } : {}),
+			// Production hands each call its batch context (earlier calls, steering); mirror it here.
+			agent: { getToolContext: toolCall => (toolCall ? ({ toolCall } as AgentToolContext) : undefined) },
 		});
 		created.session.subscribe(() => {});
 		return created;
@@ -108,10 +125,12 @@ echo "$dir"
 		}
 	}
 
-	async function until<T>(read: () => T | undefined): Promise<T> {
+	async function until<T>(read: () => T | undefined, label = "condition"): Promise<T> {
+		const deadline = Date.now() + 4000;
 		for (;;) {
 			const value = read();
 			if (value) return value;
+			if (Date.now() > deadline) throw new Error(`Timed out waiting for ${label}`);
 			await new Promise<void>(resolve => setImmediate(resolve));
 		}
 	}
@@ -168,6 +187,238 @@ echo "$dir"
 			expect(seen[0]).toContain("gated-output");
 			const runs = await Bun.file(path.join(cwd, "runs")).text();
 			expect(runs).toBe("ran\n");
+		});
+	});
+
+	it("parks a batch with one finished sibling, keeping exactly one result per call after resume", async () => {
+		await withJobOwner(async ({ cwd, hostFor }) => {
+			const first = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const firstHost = hostFor(first);
+			const batch = (): MockResponse => ({
+				content: [
+					{ type: "toolCall", id: "call_slow", name: "bash", arguments: { command: gated, timeout: 0 } },
+					{ type: "toolCall", id: "call_fast", name: "bash", arguments: { command: "echo fast-output" } },
+				],
+			});
+			const { session } = open(first, [firstHost.bash], [() => batch()], firstHost.toolSession);
+			const running = session.prompt("build").catch(() => {});
+			const tool = await until(() => {
+				if (!fs.existsSync(path.join(cwd, "runs"))) return undefined;
+				return session.parkableTool();
+			});
+			expect(session.parkTool(tool.toolCallId)).toBe(true);
+			await session.dispose();
+			await running;
+
+			await Bun.write(path.join(cwd, "go"), "");
+			const secondManager = await SessionManager.open(first.getSessionFile()!);
+			const secondHost = hostFor(secondManager);
+			const seen: string[] = [];
+			const second = open(
+				secondManager,
+				[secondHost.bash],
+				[
+					context => {
+						seen.push(JSON.stringify(context.messages));
+						return reply("done");
+					},
+				],
+				secondHost.toolSession,
+			);
+			const resumed = second.session.resumeParkedTool();
+			expect(resumed).toBeDefined();
+			await resumed;
+			await second.session.waitForIdle();
+			const results = resultsOf(second.session);
+			expect(results.map(result => result.toolCallId)).toEqual(["call_fast", "call_slow"]);
+			expect(results.find(result => result.toolCallId === "call_fast")!.content).toEqual([
+				{ type: "text", text: "fast-output\n" },
+			]);
+			expect(results.find(result => result.toolCallId === "call_slow")!.content).toEqual([
+				{ type: "text", text: "gated-output\n" },
+			]);
+			expect(seen).toHaveLength(1);
+			expect(seen[0]).toContain("fast-output");
+			expect(seen[0]).toContain("gated-output");
+		});
+	});
+
+	it("parks a timeout: 120 call that auto-backgrounds and its wait, answering the wait after resume", async () => {
+		await withJobOwner(async ({ cwd, hostFor }) => {
+			const first = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const firstHost = hostFor(first);
+			const firstWait = new WaitTool(firstHost.toolSession);
+			const batch = (): MockResponse => ({
+				content: [
+					{ type: "toolCall", id: "call_bg", name: "bash", arguments: { command: gated, timeout: 120 } },
+					{ type: "toolCall", id: "call_wait", name: "wait", arguments: {} },
+				],
+			});
+			const promote = vi.spyOn(autoBackground, "resolveAutoBackgroundWaitMs").mockReturnValue(50);
+			try {
+				const { session } = open(
+					first,
+					[firstHost.bash, firstWait as AgentTool],
+					[() => batch()],
+					firstHost.toolSession,
+				);
+				const running = session.prompt("build").catch(() => {});
+				const tool = await until(() => {
+					if (!fs.existsSync(path.join(cwd, "runs"))) return undefined;
+					const backgrounded = resultsOf(session).some(result => result.toolCallId === "call_bg");
+					return backgrounded ? session.parkableTool() : undefined;
+				}, "the backgrounded call to become parkable");
+				expect(session.parkTool(tool.toolCallId)).toBe(true);
+				await session.dispose();
+				await running;
+
+				await Bun.write(path.join(cwd, "go"), "");
+				const secondManager = await SessionManager.open(first.getSessionFile()!);
+				const secondHost = hostFor(secondManager);
+				const secondWait = new WaitTool(secondHost.toolSession);
+				const second = open(
+					secondManager,
+					[secondHost.bash, secondWait as AgentTool],
+					[() => reply("done")],
+					secondHost.toolSession,
+				);
+				const resumed = second.session.resumeParkedTool();
+				expect(resumed).toBeDefined();
+				await resumed;
+				await second.session.waitForIdle();
+				const results = resultsOf(second.session);
+				expect(results.filter(result => result.toolCallId === "call_wait")).toHaveLength(1);
+				const waitResult = results.find(result => result.toolCallId === "call_wait")!;
+				expect(waitResult.isError).toBe(false);
+				expect(textOf(waitResult)).toContain("gated-output");
+				expect(await Bun.file(path.join(cwd, "runs")).text()).toBe("ran\n");
+			} finally {
+				promote.mockRestore();
+			}
+		});
+	});
+
+	it("shows a detached foreground call's cd and export to the next bash call, live and after resume", async () => {
+		await withJobOwner(async ({ cwd, hostFor }) => {
+			const sub = "inner";
+			const probe = "pwd; printf '|%s|' \"$OMP_PARKED_VAR\"";
+			const changeCall = (): MockResponse =>
+				toolCall("call_change", "bash", {
+					command: `mkdir -p ${sub}; cd ${sub}; export OMP_PARKED_VAR=hello`,
+					timeout: 0,
+				});
+			const probeCall = (): MockResponse => toolCall("call_probe", "bash", { command: probe });
+
+			const live = SessionManager.create(cwd, harness.dir.join("sessions-live"));
+			const liveHost = hostFor(live);
+			const { session: liveSession } = open(
+				live,
+				[liveHost.bash],
+				[changeCall, probeCall, () => reply("done")],
+				liveHost.toolSession,
+			);
+			await liveSession.prompt("start");
+			await liveSession.waitForIdle();
+			const liveProbe = resultsOf(liveSession).find(result => result.toolCallId === "call_probe");
+			expect(liveProbe).toBeDefined();
+			expect(textOf(liveProbe!)).toContain(sub);
+			expect(textOf(liveProbe!)).toContain("|hello|");
+
+			const parked = SessionManager.create(cwd, harness.dir.join("sessions-resume"));
+			const parkedHost = hostFor(parked);
+			const changing = `mkdir -p ${sub}; cd ${sub}; export OMP_PARKED_VAR=hello; echo started >> changed; while [ ! -f go ]; do sleep 0.05; done; echo finished`;
+			const { session: parkedSession } = open(
+				parked,
+				[parkedHost.bash],
+				[() => toolCall("call_change", "bash", { command: changing, timeout: 0 })],
+				parkedHost.toolSession,
+			);
+			const running = parkedSession.prompt("start").catch(() => {});
+			const tool = await until(() => {
+				if (!fs.existsSync(path.join(cwd, sub, "changed"))) return undefined;
+				return parkedSession.parkableTool();
+			});
+			expect(parkedSession.parkTool(tool.toolCallId)).toBe(true);
+			await parkedSession.dispose();
+			await running;
+
+			await Bun.write(path.join(cwd, sub, "go"), "");
+			const resumedManager = await SessionManager.open(parked.getSessionFile()!);
+			const resumedHost = hostFor(resumedManager);
+			const { session: resumed } = open(
+				resumedManager,
+				[resumedHost.bash],
+				[probeCall, () => reply("done")],
+				resumedHost.toolSession,
+			);
+			const resume = resumed.resumeParkedTool();
+			expect(resume).toBeDefined();
+			await resume;
+			await resumed.waitForIdle();
+			const resumedProbe = resultsOf(resumed).find(result => result.toolCallId === "call_probe");
+			expect(resumedProbe).toBeDefined();
+			expect(textOf(resumedProbe!)).toContain(sub);
+			expect(textOf(resumedProbe!)).toContain("|hello|");
+		});
+	});
+
+	it("offers no park while a subagent or an embedded-shell job runs", async () => {
+		await withJobOwner(async ({ cwd, hostFor }) => {
+			const first = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const registry = new AgentRegistry();
+			const firstHost = hostFor(first);
+			const parkedCall = (): MockResponse =>
+				toolCall("call_park", "bash", { command: gated, timeout: 0 });
+			const { session } = open(
+				first,
+				[firstHost.bash],
+				[() => parkedCall()],
+				firstHost.toolSession,
+				registry,
+			);
+			const running = session.prompt("build").catch(() => {});
+			await until(() => {
+				if (!fs.existsSync(path.join(cwd, "runs"))) return undefined;
+				return firstHost.manager.getActiveJobs().some(job => job.detached?.dir) ? true : undefined;
+			});
+
+			const helper = registry.register({
+				id: "Helper",
+				displayName: "Helper",
+				kind: "sub",
+				parentId: "main",
+				session: null,
+				status: "running",
+			});
+			expect(session.parkableTool()).toBeUndefined();
+			registry.unregister(helper.id);
+
+			const pending = Promise.withResolvers<string>();
+			firstHost.manager.register("bash", "embedded work", () => pending.promise, { ownerId: "someone-else" });
+			expect(session.parkableTool()).toBeUndefined();
+			pending.resolve("done");
+
+			const tool = await until(() => session.parkableTool());
+			expect(tool).toBeDefined();
+			await session.abort();
+			await running;
+		});
+	});
+
+	it("runs a call with no long declaration in the embedded shell as before", async () => {
+		await withJobOwner(async ({ cwd, jobs, hostFor }) => {
+			const first = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const firstHost = hostFor(first);
+			const plain = (): MockResponse =>
+				toolCall("call_plain", "bash", { command: "printf '%s' embedded-output" });
+			const { session } = open(first, [firstHost.bash], [plain, () => reply("done")], firstHost.toolSession);
+			await session.prompt("run");
+			await session.waitForIdle();
+			const result = resultsOf(session).find(entry => entry.toolCallId === "call_plain");
+			expect(result).toBeDefined();
+			expect(textOf(result!)).toBe("embedded-output");
+			expect(fs.existsSync(path.join(jobs, first.getSessionId()))).toBe(false);
+			expect(firstHost.manager.getActiveJobs()).toHaveLength(0);
 		});
 	});
 });

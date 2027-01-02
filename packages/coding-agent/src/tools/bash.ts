@@ -67,6 +67,7 @@ import {
 	canParkBash,
 	parkJobOwner,
 	parkedBashWaitForDir,
+	parkedShellCwd,
 	settleParkedBash,
 	spawnParkedBash,
 } from "./parked-bash";
@@ -535,7 +536,6 @@ const SERVICE_READY = type({
 const bashSchemaBase = type({
 	command: "string",
 	"timeout?": type("number").describe(BASH_TIMEOUT_DESCRIPTION),
-	"async?": type("boolean").describe("return at once with a background job; its result is delivered when it finishes"),
 	"pty?": "boolean",
 	"notify?": "string",
 });
@@ -557,8 +557,6 @@ export interface BashToolInput {
 	timeout?: number;
 	name?: string;
 	ready?: ServiceReady;
-	/** Return at once with a background job whose result is delivered when it finishes. */
-	async?: boolean;
 	/** Report matching output lines after promotion, or while a named service runs. */
 	notify?: string;
 	pty?: boolean;
@@ -1471,7 +1469,10 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			const lead = outputLines[0];
 			if (lead !== notice && !lead.startsWith(`${notice}\n`)) notices.push(notice);
 		}
-		const resetNotice = formatShellResetNotice(result, this.session.cwd);
+		const resetNotice = formatShellResetNotice(
+			result,
+			parkedShellCwd(this.session.getSessionId?.() ?? undefined) ?? this.session.cwd,
+		);
 		if (resetNotice) notices.push(resetNotice);
 		const fork = "fork" in result ? result.fork : undefined;
 		if (fork && !fork.carried) notices.push(FORK_STATE_LOST_NOTICE);
@@ -2114,7 +2115,6 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			ready: rawReady,
 			notify: rawNotify,
 			pty,
-			async: rawAsync,
 		}: BashToolInput,
 		ran: { cwd?: string; cdSeparator?: ";" },
 		signal?: AbortSignal,
@@ -2127,6 +2127,8 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		// shell, nor hand it the new session's identity.
 		const sessionId = this.session.getSessionId?.() ?? undefined;
 		const sessionEnv = this.#sessionEnv(toolCallId);
+		// A detached foreground call may have applied a new cwd to this session's shell.
+		const sessionCwd = parkedShellCwd(sessionId) ?? this.session.cwd;
 		// Commands run beside the batch's other commands and reads (the executor isolates overlapping runs on one
 		// shell session) but after its earlier writes (edits, writes, a `wait`). A pty takes over the terminal UI,
 		// so it follows every earlier call, an earlier `ask` or pty included.
@@ -2147,7 +2149,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		const semicolonDirectory =
 			cd?.separator === ";" &&
 			!virtualTarget &&
-			(await fs.promises.stat(resolveShellDirectory(cd.path, this.session.cwd)).catch(() => null))?.isDirectory();
+			(await fs.promises.stat(resolveShellDirectory(cd.path, sessionCwd)).catch(() => null))?.isDirectory();
 		if (cd && (cd.separator === "&&" || semicolonDirectory === true)) {
 			cwd = cd.path;
 			command = cd.rest;
@@ -2257,10 +2259,10 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		const approvalTier = typeof approval === "string" ? approval : approval.tier;
 		const router = InternalUrlRouter.instance();
 		const virtualCwd = cwd && router.canHandle(cwd) ? router.normalize(cwd) : undefined;
-		const commandCwd = virtualCwd ?? (cwd ? resolveShellDirectory(cwd, this.session.cwd) : this.session.cwd);
+		const commandCwd = virtualCwd ?? (cwd ? resolveShellDirectory(cwd, sessionCwd) : sessionCwd);
 		if (cwd) ran.cwd = commandCwd;
 		// Where a process for this command starts: a URL directory has none of its own.
-		const hostCwd = virtualCwd === undefined ? commandCwd : this.session.cwd;
+		const hostCwd = virtualCwd === undefined ? commandCwd : sessionCwd;
 		if (virtualCwd !== undefined) {
 			const cwdStat = await this.#urlFilesystem(signal, { tier: approvalTier })
 				.stat(virtualCwd)
@@ -2370,7 +2372,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		// The host, not the model, decides whether a long-declared call leaves this process: a
 		// park-capable session hands it to the job owner, and anything the owner cannot run falls
 		// back to the embedded shell silently.
-		const declaredLong = rawAsync === true || rawTimeout === 0 || (rawTimeout !== undefined && rawTimeout > 60);
+		const declaredLong = rawTimeout === 0 || (rawTimeout !== undefined && rawTimeout > 60);
 		const autoBgManager = this.session.asyncJobManager;
 		const unsupportedForOwner =
 			name !== undefined ||
@@ -2397,12 +2399,8 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		// At the running-job cap, fall through to direct foreground execution
 		// instead of failing every bash call until a slot frees up.
 		if (!pty && autoBgManager && !autoBgManager.atCapacity) {
-			const immediateBackground = rawAsync === true;
-			const foregroundWaitMs = immediateBackground
-				? 0
-				: this.session.timedPromotion !== false
-					? resolveAutoBackgroundWaitMs(timeoutMs)
-					: undefined;
+			const foregroundWaitMs =
+				this.session.timedPromotion !== false ? resolveAutoBackgroundWaitMs(timeoutMs) : undefined;
 			// A tool command about to ask the user promotes the run to the background at once.
 			const approvalPrompt = Promise.withResolvers<{ kind: "approval" }>();
 			const verdictHold = new VerdictHold();
@@ -2434,7 +2432,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 								command,
 								deadlineMs: timeoutMs === undefined ? undefined : Date.now() + timeoutMs,
 							},
-							persistent: !immediateBackground,
+							persistent: true,
 						}
 					: undefined,
 			});

@@ -5679,6 +5679,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				this.#hibernateWarningTimers.delete(event.toolCallId);
 			}
 			// The agent loop may hold this result behind an earlier pending call; parking persists it.
+			this.#finishedToolResults.delete(event.toolCallId);
 			this.#finishedToolResults.set(event.toolCallId, {
 				role: "toolResult",
 				toolCallId: event.toolCallId,
@@ -6336,6 +6337,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// not progress an agent could mark done.
 		if (event.type === "message_end" && event.message.role === "toolResult") {
 			this.#todo.onToolResult(event.message.toolName, event.message.isError);
+			// The loop emitted this result's message_end, so it needs no parked copy any more.
+			this.#finishedToolResults.delete(event.message.toolCallId);
 		}
 		// Track the settled assistant turn synchronously as well: agent_end
 		// maintenance reads `#lastAssistantMessage`, and when a turn's events all
@@ -6528,7 +6531,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			}
 		}
 
-		if (event.type === "turn_end") this.#ttsr.onTurnEnd();
+		if (event.type === "turn_end") {
+			this.#ttsr.onTurnEnd();
+			// Results the loop already persisted are no longer held behind an earlier call.
+			this.#finishedToolResults.clear();
+		}
 		// Finalize the tool-choice queue's in-flight yield after tools have executed.
 		// This must happen at turn_end (not message_end) because onInvoked handlers
 		// run during tool execution, which happens between message_end and turn_end.
@@ -17638,7 +17645,19 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		if (this.queuedMessageCount > 0) return { blocker: "queued messages" };
 		if (this.isBashRunning) return { blocker: "a user bash command is running" };
 		if (this.isEvalRunning) return { blocker: "eval is running" };
-		if (this.#wakeSources() !== undefined) return { blocker: "wake sources remain" };
+		if (!manager) return { blocker: "no job manager" };
+		if (!(manager instanceof AsyncJobManager)) return { blocker: "job manager is not local" };
+		// Every running job in this manager must be detached: anything else dies with this process.
+		const running = manager.getActiveJobs().filter(job => job.status === "running");
+		for (const job of running) {
+			if (job.detached?.parked) return { blocker: "the batch is already parked" };
+			if (!job.detached?.dir || !job.detached.key) return { blocker: `job ${job.id} runs in this process` };
+		}
+		const detachedIds = new Set(running.map(job => job.id));
+		const wake = this.#wakeSources();
+		if (wake && (wake.queued || wake.agents.length > 0 || wake.jobs.some(id => !detachedIds.has(id)))) {
+			return { blocker: "wake sources remain" };
+		}
 		if (
 			(this.#agentRegistry?.list() ?? []).some(
 				ref => ref.kind === "sub" && ref.status === "running" && ref.session !== this,
@@ -17650,12 +17669,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			return { blocker: "an owned service is running" };
 		}
 		if (this.#leftoverProcesses.hasLiveProcesses()) return { blocker: "leftover processes remain" };
-		if (!manager) return { blocker: "no job manager" };
-		const running = manager.getActiveJobs({ ownerId: this.getAgentId() }).filter(job => job.status === "running");
-		for (const job of running) {
-			if (job.detached?.parked) return { blocker: "the batch is already parked" };
-			if (!job.detached?.dir || !job.detached.key) return { blocker: `job ${job.id} runs in this process` };
-		}
 		const pending = (this.#lastAssistantCalls() ?? []).filter(call => !call.answered && !call.finished);
 		if (pending.length === 0) return { blocker: "no unanswered tool call" };
 		const detachedJobs = running.filter(job => job.detached?.dir && job.detached.key);
@@ -17715,7 +17728,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	parkTool(toolCallId: string): boolean {
 		const candidate = this.#parkCandidate();
 		if ("blocker" in candidate || candidate.toolCallId !== toolCallId) return false;
-		const manager = this.#asyncJobManager!;
+		const manager = this.#asyncJobManager;
+		if (!(manager instanceof AsyncJobManager)) return false;
 		const answered = new Set(
 			this.sessionManager
 				.getBranch()

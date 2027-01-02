@@ -148,6 +148,17 @@ export interface ParkedBashWait {
 
 const waits = new Map<string, ParkedBashWait>();
 
+/**
+ * The cwd a detached foreground call handed back to a session's shell: the session shell resets to the
+ * session cwd on each run, so bash calls read this instead until the session moves elsewhere.
+ */
+const shellCwds = new Map<string, string>();
+
+/** The cwd a detached foreground call applied to `sessionId`'s shell, if any. */
+export function parkedShellCwd(sessionId: string | undefined): string | undefined {
+	return sessionId === undefined ? undefined : shellCwds.get(sessionId);
+}
+
 /** The detachable calls this session is waiting on. */
 export function parkedBashWaits(sessionId: string): ParkedBashWait[] {
 	return [...waits.values()].filter(wait => wait.sessionId === sessionId);
@@ -284,7 +295,10 @@ export async function applyParkedShellState(
 	const baseline = parseEnv(baselineEnvText);
 	const lines: string[] = [];
 	const cwd = finalCwd.trim();
-	if (cwd) lines.push(`cd -- ${quotePosixArgument(cwd)}`);
+	if (cwd) {
+		lines.push(`cd -- ${quotePosixArgument(cwd)}`);
+		shellCwds.set(options.sessionId, cwd);
+	}
 	for (const [key, value] of finalEnv) {
 		if (SHELL_BOOKKEEPING_VARIABLES.has(key)) continue;
 		if (baseline.get(key) === value) continue;
