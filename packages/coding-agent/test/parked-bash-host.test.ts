@@ -850,6 +850,18 @@ echo "$dir"
 		});
 	});
 
+	it("adds nothing of its own to a detached call's output or heredoc", async () => {
+		await withJobOwner(async ({ cwd, jobs, hostFor }) => {
+			const manager = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const host = hostFor(manager);
+			const noclobber = await host.bash.execute("call_noclobber", { command: "set -C; printf ok", timeout: 0 });
+			expect(textOf(noclobber)).toBe("ok");
+			await host.bash.execute("call_heredoc", { command: "cat >body <<EOF\nline", timeout: 0 });
+			expect(fs.readFileSync(path.join(cwd, "body"), "utf8")).toBe("line\n");
+			expect(fs.existsSync(path.join(jobs, manager.getSessionId()))).toBe(true);
+		});
+	});
+
 	it("keeps a detached call's export when a sourced script replaces the EXIT trap", async () => {
 		await withJobOwner(async ({ cwd, jobs, hostFor }) => {
 			await Bun.write(path.join(cwd, "setup.sh"), "trap 'true' EXIT\n");

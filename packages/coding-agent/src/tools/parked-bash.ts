@@ -116,13 +116,13 @@ export async function spawnParkedBash(job: ParkedBashSpawn): Promise<string> {
 		// A script the command sources can still replace the trap, so the state is also saved after the
 		// command returns; the trap covers a command that exits on its own.
 		inner.push(
-			`__omp_parked_save() { __omp_rc=$?; pwd > ${cwdFile} 2>/dev/null || true; env -0 > ${envFile} 2>/dev/null || true; return $__omp_rc; }`,
+			`__omp_parked_save() { __omp_rc=$?; pwd >| ${cwdFile} 2>/dev/null || true; env -0 >| ${envFile} 2>/dev/null || true; return $__omp_rc; }`,
 			"trap __omp_parked_save EXIT",
 		);
 	}
-	inner.push(job.command);
-	// The empty line ends a trailing backslash continuation before the save.
-	if (stateDir) inner.push("", "__omp_parked_save");
+	// `eval` keeps an unterminated heredoc or trailing backslash in the command from taking in the save.
+	if (stateDir) inner.push(`eval ${quotePosixArgument(job.command)}`, "__omp_parked_save");
+	else inner.push(job.command);
 	const worker = shellProcessCommand({
 		command: inner.join("\n"),
 		source: seedPath,
