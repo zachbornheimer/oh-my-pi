@@ -1449,7 +1449,16 @@ export async function missingPathRecovery(
 	if (missing.includes("://")) return undefined;
 	const suffix = await findUniqueWorkspaceSuffix(missing, cwd, signal);
 	if (suffix) return `Did you mean \`${suffix.displayPath}\`?`;
-	let existing = path.resolve(cwd, missing);
+	return nearestExistingDirectoryHint(path.resolve(cwd, missing), cwd);
+}
+
+/**
+ * What is there instead of the missing `absolutePath`: a differently-cased sibling, else the entries of the nearest
+ * directory that exists. `undefined` for a URL or when that directory cannot be listed.
+ */
+export async function nearestExistingDirectoryHint(absolutePath: string, cwd: string): Promise<string | undefined> {
+	if (absolutePath.includes("://")) return undefined;
+	let existing = absolutePath;
 	const walked: string[] = [];
 	while (existing !== path.dirname(existing)) {
 		try {
