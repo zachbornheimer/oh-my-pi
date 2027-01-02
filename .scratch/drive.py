@@ -49,7 +49,7 @@ sock = ["tmux", "-L", f"esc-{label}-{mode}"]
 
 
 def tmux(*args):
-    return subprocess.run(sock + list(args), capture_output=True, text=True).stdout
+    return subprocess.run(sock + list(args), check=False, capture_output=True, text=True).stdout
 
 
 def events():
