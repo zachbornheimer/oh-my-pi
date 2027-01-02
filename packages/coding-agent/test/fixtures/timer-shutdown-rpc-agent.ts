@@ -16,8 +16,11 @@ import { EventBus } from "@oh-my-pi/pi-coding-agent/utils/event-bus";
 // The test cannot watch this process exit through the client, so the process records its own exit code.
 process.on("exit", code => fs.writeFileSync(path.join(process.cwd(), "exit-code"), String(code)));
 
-// An idle-teardown extension asks to shut down from a timer, after startup and with no client frame in flight.
-// The real RPC mode must exit on that request alone instead of waiting for the next frame or for stdin to close.
+// An idle-teardown extension asks to shut down from a timer, after startup or during a running turn, with no
+// client frame in flight. The real RPC mode must exit on that request alone, and must not cut off a running turn.
+const shutdownOn = process.env.PI_TIMER_SHUTDOWN_ON === "agent_start" ? "agent_start" : "session_start";
+const shutdownDelayMs = Number(process.env.PI_TIMER_SHUTDOWN_DELAY_MS ?? "300");
+const mockDelayMs = Number(process.env.PI_MOCK_DELAY_MS ?? "0");
 const authStorage = await AuthStorage.create(path.join(process.cwd(), "auth.db"));
 authStorage.keys.setRuntime("anthropic", "test-key");
 const modelRegistry = new ModelRegistry(authStorage, path.join(process.cwd(), "models.yml"));
@@ -25,9 +28,15 @@ const sessionManager = SessionManager.inMemory(process.cwd());
 const runtime = new ExtensionRuntime();
 const extension = await loadExtensionFromFactory(
 	pi => {
-		pi.on("session_start", (_event, ctx) => {
-			setTimeout(() => ctx.shutdown(), 300);
-		});
+		if (shutdownOn === "agent_start") {
+			pi.on("agent_start", (_event, ctx) => {
+				setTimeout(() => ctx.shutdown(), shutdownDelayMs);
+			});
+		} else {
+			pi.on("session_start", (_event, ctx) => {
+				setTimeout(() => ctx.shutdown(), shutdownDelayMs);
+			});
+		}
 	},
 	process.cwd(),
 	new EventBus(),
@@ -35,7 +44,7 @@ const extension = await loadExtensionFromFactory(
 	"timer-shutdown",
 );
 const extensionRunner = new ExtensionRunner([extension], runtime, process.cwd(), sessionManager, modelRegistry);
-const mock = createMockModel({ handler: { content: ["ok"] } });
+const mock = createMockModel({ handler: { content: ["ok"], delayMs: mockDelayMs } });
 const agent = new Agent({
 	getApiKey: () => "test-key",
 	initialState: { model: getBundledModel("anthropic", "claude-sonnet-4-5")!, systemPrompt: ["Test"], tools: [] },

@@ -2251,6 +2251,8 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 		loopController.observe(event);
 		promptResults.observe(event);
 		settleWatcher.observe(event);
+		// A shutdown requested during a turn is settled at its end, as InteractiveMode does.
+		if (event.type === "agent_end" && shutdownState.requested) shutdownState.settle?.();
 	});
 	await goalController.reconcile();
 	await goalController.settled();
@@ -3569,8 +3571,23 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 	heldFrames = undefined;
 	for (const parsed of held) inputDispatcher.dispatch(parsed);
 	// A shutdown requested from a timer has no frame to carry it. Wait for the serial queue first so every
-	// owed reply is written; a request made during startup is settled here.
-	shutdownState.settle = () => void inputDispatcher.drain().then(() => shutdownCoordinator.checkShutdownRequested());
+	// owed reply is written, then for the idle boundary: a request made during a turn must let that turn end.
+	shutdownState.settle = () => {
+		void (async () => {
+			await inputDispatcher.drain();
+			if (!shutdownState.requested) return;
+			// A handed-off call never settles here, so there is no idle boundary to wait for.
+			if (!session.hasDetachedTool) {
+				await session.waitForIdle();
+				if (session.hasAdmittedSubmission) {
+					await session.waitForAdmittedSubmissions();
+					return;
+				}
+				if (session.isStreaming || session.queuedMessageCount > 0 || session.isRunActive) return;
+			}
+			await shutdownCoordinator.checkShutdownRequested();
+		})();
+	};
 	if (shutdownState.requested) shutdownState.settle();
 	await inputRead;
 
