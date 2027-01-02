@@ -17682,8 +17682,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		const detachedJobs = running.filter(job => job.detached?.dir && job.detached.key);
 		const pending = (this.#lastAssistantCalls() ?? []).filter(call => !call.answered && !call.finished);
 		// A turn that ended after auto-backgrounding a call has no unanswered call, yet the job must
-		// outlive this process for the model to get its result.
-		if (pending.length === 0 && detachedJobs.length === 0) return { blocker: "no unanswered tool call" };
+		// outlive this process for the model to get its result. While the model is still replying or
+		// a turn is running, exiting would cut that reply off and lose what continues it.
+		if (pending.length === 0) {
+			if (this.isStreaming) return { blocker: "the model is streaming" };
+			if (detachedJobs.length === 0) return { blocker: "no unanswered tool call" };
+		}
 		const records: ParkedCallRecord[] = [];
 		for (const call of pending) {
 			if (call.toolName === "bash") {

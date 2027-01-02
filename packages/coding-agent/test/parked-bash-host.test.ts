@@ -689,6 +689,38 @@ echo "$dir"
 		});
 	});
 
+	it("does not allow parking while the model is still replying after a backgrounded call", async () => {
+		await withJobOwner(async ({ cwd, hostFor }) => {
+			const manager = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const host = hostFor(manager);
+			const bgCall = (): MockResponse => toolCall("call_bg", "bash", { command: gated, timeout: 120 });
+			const slowReply = (): MockResponse => ({ ...reply("still thinking"), delayMs: 600 });
+			const promote = vi.spyOn(autoBackground, "resolveAutoBackgroundWaitMs").mockReturnValue(50);
+			try {
+				const { session } = open(
+					manager,
+					[host.bash],
+					[bgCall, slowReply],
+					host.toolSession,
+				);
+				const running = session.prompt("build");
+				await until(() => {
+					const job = host.manager.getActiveJobs().find(entry => entry.detached?.dir);
+					return job && fs.existsSync(path.join(cwd, "runs")) ? true : undefined;
+				}, "the backgrounded call to be running");
+				// The call has answered; the model is writing its reply and the job is still running.
+				await until(() => (session.isStreaming ? true : undefined), "the reply to start");
+				expect(session.parkableTool()).toBeUndefined();
+				await running;
+				await session.waitForIdle();
+				expect(session.isStreaming).toBe(false);
+				expect(session.parkableTool()).toBeDefined();
+			} finally {
+				promote.mockRestore();
+			}
+		});
+	});
+
 	it("keeps a detached foreground call's export but not its cd for the next bash call, live and after resume", async () => {
 		await withJobOwner(async ({ cwd, hostFor }) => {
 			const sub = "inner";
