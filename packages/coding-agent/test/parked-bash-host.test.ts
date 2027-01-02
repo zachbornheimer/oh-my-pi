@@ -21,7 +21,10 @@ import { awaitParkedBash } from "../src/tools/parked-bash";
 import { WaitTool } from "../src/tools/wait";
 import { useSessionHarness } from "./helpers/agent-session-9";
 
-const reply = (text: string): MockResponse => ({ content: [text], stopReason: "stop" });
+const reply = (text: string): MockResponse => ({
+	content: [text],
+	stopReason: "stop",
+});
 const toolCall = (id: string, name: string, args: Record<string, unknown>): MockResponse => ({
 	content: [{ type: "toolCall", id, name, arguments: args }],
 });
@@ -62,7 +65,9 @@ describe("parked bash host", () => {
 				toolSession?.asyncJobManager instanceof AsyncJobManager ? toolSession.asyncJobManager : undefined,
 			...(agentRegistry ? { agentRegistry } : {}),
 			// Production hands each call its batch context (earlier calls, steering); mirror it here.
-			agent: { getToolContext: toolCall => (toolCall ? ({ toolCall } as AgentToolContext) : undefined) },
+			agent: {
+				getToolContext: toolCall => (toolCall ? ({ toolCall } as AgentToolContext) : undefined),
+			},
 		});
 		created.session.subscribe(() => {});
 		return created;
@@ -82,7 +87,11 @@ describe("parked bash host", () => {
 		const manager = new AsyncJobManager({});
 		const toolSession = toolSessionWith({
 			hasUI: true,
-			settings: Settings.isolated({ "launch.enabled": false, "bash.direnv": "off", ...settings }),
+			settings: Settings.isolated({
+				"launch.enabled": false,
+				"bash.direnv": "off",
+				...settings,
+			}),
 			getSessionId: () => sessionManager.getSessionId(),
 			getAgentId: () => "main",
 			asyncJobManager: manager,
@@ -148,7 +157,14 @@ echo "$dir"
 			const first = SessionManager.create(cwd, harness.dir.join("sessions"));
 			const firstHost = hostFor(first);
 			const parkedCall = (): MockResponse => ({
-				content: [{ type: "toolCall", id: "call_park", name: "bash", arguments: { command: gated, timeout: 0 } }],
+				content: [
+					{
+						type: "toolCall",
+						id: "call_park",
+						name: "bash",
+						arguments: { command: gated, timeout: 0 },
+					},
+				],
 			});
 			const { session } = open(first, [firstHost.bash], [() => parkedCall()], firstHost.toolSession);
 			const running = session.prompt("build").catch(() => {});
@@ -200,8 +216,18 @@ echo "$dir"
 			const firstHost = hostFor(first);
 			const batch = (): MockResponse => ({
 				content: [
-					{ type: "toolCall", id: "call_slow", name: "bash", arguments: { command: gated, timeout: 0 } },
-					{ type: "toolCall", id: "call_fast", name: "bash", arguments: { command: "echo fast-output" } },
+					{
+						type: "toolCall",
+						id: "call_slow",
+						name: "bash",
+						arguments: { command: gated, timeout: 0 },
+					},
+					{
+						type: "toolCall",
+						id: "call_fast",
+						name: "bash",
+						arguments: { command: "echo fast-output" },
+					},
 				],
 			});
 			const { session } = open(first, [firstHost.bash], [() => batch()], firstHost.toolSession);
@@ -254,7 +280,12 @@ echo "$dir"
 			const firstWait = new WaitTool(firstHost.toolSession);
 			const batch = (): MockResponse => ({
 				content: [
-					{ type: "toolCall", id: "call_bg", name: "bash", arguments: { command: gated, timeout: 120 } },
+					{
+						type: "toolCall",
+						id: "call_bg",
+						name: "bash",
+						arguments: { command: gated, timeout: 120 },
+					},
 					{ type: "toolCall", id: "call_wait", name: "wait", arguments: {} },
 				],
 			});
@@ -309,7 +340,12 @@ echo "$dir"
 			const firstWait = new WaitTool(firstHost.toolSession);
 			const batch = (): MockResponse => ({
 				content: [
-					{ type: "toolCall", id: "call_bg", name: "bash", arguments: { command: gated, timeout: 120 } },
+					{
+						type: "toolCall",
+						id: "call_bg",
+						name: "bash",
+						arguments: { command: gated, timeout: 120 },
+					},
 					{ type: "toolCall", id: "call_wait", name: "wait", arguments: {} },
 				],
 			});
@@ -742,7 +778,10 @@ echo "$dir"
 			const manager = SessionManager.create(cwd, harness.dir.join("sessions"));
 			const host = hostFor(manager);
 			const bgCall = (): MockResponse => toolCall("call_bg", "bash", { command: gated, timeout: 120 });
-			const slowReply = (): MockResponse => ({ ...reply("still thinking"), delayMs: 600 });
+			const slowReply = (): MockResponse => ({
+				...reply("still thinking"),
+				delayMs: 600,
+			});
 			const promote = vi.spyOn(autoBackground, "resolveAutoBackgroundWaitMs").mockReturnValue(50);
 			try {
 				const { session } = open(manager, [host.bash], [bgCall, slowReply], host.toolSession);
@@ -771,7 +810,12 @@ echo "$dir"
 			const firstWait = new WaitTool(firstHost.toolSession);
 			const batch = (): MockResponse => ({
 				content: [
-					{ type: "toolCall", id: "call_long", name: "bash", arguments: { command: gated, timeout: 0 } },
+					{
+						type: "toolCall",
+						id: "call_long",
+						name: "bash",
+						arguments: { command: gated, timeout: 0 },
+					},
 					{ type: "toolCall", id: "call_wait", name: "wait", arguments: {} },
 				],
 			});
@@ -806,6 +850,27 @@ echo "$dir"
 		});
 	});
 
+	it("keeps a detached call's export when a sourced script replaces the EXIT trap", async () => {
+		await withJobOwner(async ({ cwd, jobs, hostFor }) => {
+			await Bun.write(path.join(cwd, "setup.sh"), "trap 'true' EXIT\n");
+			const manager = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const host = hostFor(manager);
+			const change = (): MockResponse =>
+				toolCall("call_change", "bash", {
+					command: ". ./setup.sh; export OMP_PARKED_VAR=hello",
+					timeout: 0,
+				});
+			const probe = (): MockResponse =>
+				toolCall("call_probe", "bash", {
+					command: "printf '|%s|' \"$OMP_PARKED_VAR\"",
+				});
+			const { session } = open(manager, [host.bash], [change, probe, () => reply("done")], host.toolSession);
+			await session.prompt("run");
+			await session.waitForIdle();
+			expect(textOf(resultsOf(session).find(entry => entry.toolCallId === "call_probe")!)).toContain("|hello|");
+			expect(fs.existsSync(path.join(jobs, manager.getSessionId()))).toBe(true);
+		});
+	});
 	it("keeps a detached foreground call's export but not its cd for the next bash call, live and after resume", async () => {
 		await withJobOwner(async ({ cwd, hostFor }) => {
 			const sub = "inner";
@@ -912,7 +977,9 @@ echo "$dir"
 			const manager = SessionManager.create(cwd, harness.dir.join("sessions"));
 			const host = hostFor(manager);
 			const exported = (): MockResponse =>
-				toolCall("call_env1", "bash", { command: "export DIR=session-dir; export OMP_KEEP=session-keep" });
+				toolCall("call_env1", "bash", {
+					command: "export DIR=session-dir; export OMP_KEEP=session-keep",
+				});
 			const probe = (): MockResponse =>
 				toolCall("call_env2", "bash", {
 					command: `printf 'dir=%s keep=%s\\n' "$DIR" "$OMP_KEEP"; export OMP_MARK=changed`,
@@ -959,7 +1026,9 @@ echo "$dir"
 					() => (fs.existsSync(path.join(cwd, "late", "started")) ? true : undefined),
 					"the job to start",
 				);
-				const during = await host.bash.execute("call_pwd", { command: "pwd" } as never);
+				const during = await host.bash.execute("call_pwd", {
+					command: "pwd",
+				} as never);
 				expect(textOf(during)).toBe(`${cwd}\n`);
 				await Bun.write(path.join(cwd, "late", "go"), "");
 				const job = host.manager.getActiveJobs().find(entry => entry.detached);
@@ -1025,7 +1094,10 @@ echo "$dir"
 			const host = hostFor(manager);
 			const setState = (): MockResponse => toolCall("call_set", "bash", { command: "set -o xtrace; X=kept" });
 			const probe = (): MockResponse =>
-				toolCall("call_long", "bash", { command: `printf 'X=%s\\n' "$X"`, timeout: 0 });
+				toolCall("call_long", "bash", {
+					command: `printf 'X=%s\\n' "$X"`,
+					timeout: 0,
+				});
 			const { session } = open(manager, [host.bash], [setState, probe, () => reply("done")], host.toolSession);
 			await session.prompt("run");
 			await session.waitForIdle();
@@ -1237,7 +1309,10 @@ echo "$dir"
 		await withJobOwner(async ({ cwd, jobs, hostFor }) => {
 			const first = SessionManager.create(cwd, harness.dir.join("sessions"));
 			const firstHost = hostFor(first);
-			const plain = (): MockResponse => toolCall("call_plain", "bash", { command: "printf '%s' embedded-output" });
+			const plain = (): MockResponse =>
+				toolCall("call_plain", "bash", {
+					command: "printf '%s' embedded-output",
+				});
 			const { session } = open(first, [firstHost.bash], [plain, () => reply("done")], firstHost.toolSession);
 			await session.prompt("run");
 			await session.waitForIdle();
