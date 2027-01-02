@@ -537,15 +537,17 @@ import {
 	SESSION_EXIT_CUSTOM_TYPE,
 	type SessionExitData,
 	summarizeToolArguments,
+	TOOL_EXECUTION_START_CUSTOM_TYPE,
+	type ToolExecutionStartData,
+} from "./exit-diagnostics";
+import {
 	PARKED_TOOL_CALL_CUSTOM_TYPE,
 	PARKED_TOOL_CALL_RESUMED_CUSTOM_TYPE,
 	type ParkedBashJobRecord,
 	type ParkedCallRecord,
 	type ParkedToolCallData,
-	TOOL_EXECUTION_START_CUSTOM_TYPE,
 	trailingParkedBatch,
-	type ToolExecutionStartData,
-} from "./exit-diagnostics";
+} from "./parked-batch";
 import { IdleMaintenance, type IdleMaintenanceOptions } from "./idle-maintenance";
 import { type ProjectPathMove, remapMovePath } from "./move-control";
 import { ProjectMoveWriter } from "./project-move-writer";
