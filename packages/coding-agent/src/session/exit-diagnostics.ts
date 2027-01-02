@@ -217,15 +217,11 @@ export function trailingParkedBatch(entries: readonly SessionEntry[]): TrailingP
 	const handoffs: ParkedToolCallData[] = [];
 	const answered = new Set<string>();
 	let assistantCalls: TrailingParkedCall[] | undefined;
-	let stoppedAtMarker = false;
-	// A text reply ended the turn; the synthetic aborted assistant ends an interrupted one instead.
-	let turnEndedAfterBackground = false;
 	for (let index = entries.length - 1; index >= 0; index--) {
 		const entry = entries[index]!;
 		if (entry.type === "reset_boundary") return undefined;
 		if (entry.type === "custom" && entry.customType === PARKED_TOOL_CALL_RESUMED_CUSTOM_TYPE) {
 			// Handoffs newer than this marker are the only candidates; older ones were already taken.
-			stoppedAtMarker = true;
 			break;
 		}
 		if (entry.type === "custom" && entry.customType === PARKED_TOOL_CALL_CUSTOM_TYPE && isObject(entry.data)) {
@@ -252,13 +248,13 @@ export function trailingParkedBatch(entries: readonly SessionEntry[]): TrailingP
 			calls.push({ toolCallId: part.id, toolName: part.name, ...(args ? { args } : {}) });
 		}
 		if (calls.length > 0) assistantCalls = calls;
-		else turnEndedAfterBackground = message.stopReason !== "aborted";
 		break;
 	}
 	const jobsOnly = handoffs.some(handoff => (handoff.jobs?.length ?? 0) > 0);
 	if (!assistantCalls) {
-		// The model ended its turn after auto-backgrounding a call: the parked jobs are the whole batch.
-		return (stoppedAtMarker || turnEndedAfterBackground) && jobsOnly ? { calls: [], handoffs } : undefined;
+		// A handoff newer than the last reply owns its jobs whatever that reply's stop reason is: the
+		// reply may have ended normally or been aborted with Esc while the job kept running.
+		return jobsOnly ? { calls: [], handoffs } : undefined;
 	}
 	const pending = assistantCalls.filter(call => !answered.has(call.toolCallId));
 	if (pending.length === 0) {

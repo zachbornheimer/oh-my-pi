@@ -689,6 +689,58 @@ echo "$dir"
 		});
 	});
 
+	it("resumes a background job after the reply was aborted with Esc", async () => {
+		await withJobOwner(async ({ cwd, hostFor }) => {
+			const first = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const firstHost = hostFor(first);
+			const bgCall = (): MockResponse => toolCall("call_bg", "bash", { command: gated, timeout: 120 });
+			let replying = false;
+			const slowReply = (): MockResponse => {
+				replying = true;
+				return { ...reply("writing a reply"), delayMs: 2000 };
+			};
+			const promote = vi.spyOn(autoBackground, "resolveAutoBackgroundWaitMs").mockReturnValue(50);
+			try {
+				const { session } = open(first, [firstHost.bash], [bgCall, slowReply], firstHost.toolSession);
+				const running = session.prompt("build").catch(() => {});
+				await until(
+					() => (replying && fs.existsSync(path.join(cwd, "runs")) ? true : undefined),
+					"the reply to start with the job running",
+				);
+				await session.abort();
+				await running;
+				await session.waitForIdle();
+				const tool = await until(() => session.parkableTool(), "the aborted reply to allow parking");
+				expect(session.parkTool(tool.toolCallId)).toBe(true);
+				await session.dispose();
+
+				await Bun.write(path.join(cwd, "go"), "");
+				const secondManager = await SessionManager.open(first.getSessionFile()!);
+				const secondHost = hostFor(secondManager, { "launch.enabled": true });
+				const seen: string[] = [];
+				const second = open(
+					secondManager,
+					[secondHost.bash],
+					[
+						context => {
+							seen.push(JSON.stringify(context.messages));
+							return reply("done");
+						},
+					],
+					secondHost.toolSession,
+				);
+				const resumed = second.session.resumeParkedTool();
+				expect(resumed).toBeDefined();
+				await resumed;
+				await until(() => (seen.length > 0 ? true : undefined), "the finished job to wake the model");
+				await second.session.waitForIdle();
+				expect(seen.join("\n")).toContain("gated-output");
+			} finally {
+				promote.mockRestore();
+			}
+		});
+	});
+
 	it("does not allow parking while the model is still replying after a backgrounded call", async () => {
 		await withJobOwner(async ({ cwd, hostFor }) => {
 			const manager = SessionManager.create(cwd, harness.dir.join("sessions"));
