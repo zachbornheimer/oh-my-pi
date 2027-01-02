@@ -660,6 +660,52 @@ function formatShellResetNotice(result: BashResult | BashInteractiveResult, sess
 	return reset.length > 0 ? `[next call: ${reset.join(", ")}]` : undefined;
 }
 
+/**
+ * Whether `command` starts a background job. A detached call runs in a process of its own, and that
+ * process's exit ends its background jobs, so such calls stay in the session shell where background
+ * work outlives the call as it does ordinarily.
+ */
+function startsBackgroundJob(command: string): boolean {
+	let quote: "'" | '"' | undefined;
+	for (let index = 0; index < command.length; index++) {
+		const char = command[index]!;
+		if (quote === "'") {
+			if (char === "'") quote = undefined;
+			continue;
+		}
+		if (quote === '"') {
+			if (char === "\\") {
+				index++;
+				continue;
+			}
+			if (char === '"') quote = undefined;
+			continue;
+		}
+		if (char === "\\") {
+			index++;
+			continue;
+		}
+		if (char === "'" || char === '"') {
+			quote = char;
+			continue;
+		}
+		if (char === "#" && (index === 0 || /\s/.test(command[index - 1]!))) {
+			while (index < command.length && command[index] !== "\n") index++;
+			continue;
+		}
+		if (char !== "&") continue;
+		const prev = command[index - 1] ?? "";
+		const next = command[index + 1] ?? "";
+		if (next === "&") {
+			index++;
+			continue;
+		}
+		if (prev === ">" || prev === "<" || prev === "|" || next === ">") continue;
+		return true;
+	}
+	return false;
+}
+
 function normalizeResultOutput(result: BashResult | BashInteractiveResult): string {
 	return result.output || "";
 }
@@ -2403,6 +2449,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			) ||
 			Boolean(cfgBashGitGuard.get(this.session.settings)) ||
 			Boolean(this.session.settings.getShellConfig().prefix) ||
+			startsBackgroundJob(command) ||
 			(sanitizeOutput !== undefined && sanitizeOutput(command) !== command);
 		const detached =
 			declaredLong &&

@@ -966,6 +966,27 @@ echo "$dir"
 		});
 	});
 
+	it("runs every step of a compound background job in a long-declared call", async () => {
+		await withJobOwner(async ({ cwd, hostFor }) => {
+			const manager = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const host = hostFor(manager);
+			const marks = path.join(cwd, "marks");
+			const result = await host.bash.execute("call_bg_compound", {
+				command: "(echo first >>marks; sleep 2; echo second >>marks) & echo main",
+				timeout: 0,
+			});
+			const output = textOf(result);
+			expect(output.startsWith("main\n")).toBe(true);
+			expect(output).toContain("Still running");
+			expect(fs.readFileSync(marks, "utf8")).toBe("first\n");
+			await until(
+				() => (fs.readFileSync(marks, "utf8").includes("second") ? true : undefined),
+				"the background job's later step to run",
+			);
+			expect(fs.readFileSync(marks, "utf8")).toBe("first\nsecond\n");
+		});
+	});
+
 	it("runs a detached call in the embedded shell with its bash 5 features and utilities", async () => {
 		await withJobOwner(async ({ cwd, hostFor }) => {
 			const manager = SessionManager.create(cwd, harness.dir.join("sessions"));
