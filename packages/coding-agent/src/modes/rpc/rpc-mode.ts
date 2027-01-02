@@ -1939,7 +1939,9 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 	const subagentRegistry = subagentEventBus ? new RpcSubagentRegistry(subagentEventBus, output) : undefined;
 
 	// Shutdown request flag (wrapped in object to allow mutation with const)
-	const shutdownState = { requested: false };
+	// `settle` is assigned once the coordinator exists; a request made earlier (during extension startup)
+	// is settled there too.
+	const shutdownState: { requested: boolean; settle?: () => void } = { requested: false };
 
 	/**
 	 * Extension UI context that uses the RPC protocol.
@@ -2229,6 +2231,9 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 		onShutdown: () => {
 			shutdownState.requested = true;
 			dictationBridge.dispose();
+			// A timer or other callback outside any frame must still end the process; without this the
+			// request waits for the next client frame.
+			shutdownState.settle?.();
 		},
 		trackAgentInvokingMessage: task => {
 			extensionUserMessageTracker.trackAgentMessageTask(task);
@@ -3563,6 +3568,10 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 	const held = heldFrames;
 	heldFrames = undefined;
 	for (const parsed of held) inputDispatcher.dispatch(parsed);
+	// A shutdown requested from a timer has no frame to carry it. Wait for the serial queue first so every
+	// owed reply is written; a request made during startup is settled here.
+	shutdownState.settle = () => void inputDispatcher.drain().then(() => shutdownCoordinator.checkShutdownRequested());
+	if (shutdownState.requested) shutdownState.settle();
 	await inputRead;
 
 	// stdin closed — RPC client is gone. Fail pending side-channel requests
