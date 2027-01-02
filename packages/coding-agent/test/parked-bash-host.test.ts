@@ -1013,7 +1013,7 @@ echo "$dir"
 			const manager = SessionManager.create(cwd, harness.dir.join("sessions"));
 			const host = hostFor(manager);
 			const setState = (): MockResponse =>
-				toolCall("call_set", "bash", { command: "X=unexported; Y=exported; export Y; set -o pipefail; shopt -s extglob" });
+				toolCall("call_set", "bash", { command: "IFS=,; X=unexported; Y=exported; export Y; set -o pipefail; shopt -s extglob" });
 			const probe = (): MockResponse =>
 				toolCall("call_long", "bash", {
 					command:
@@ -1063,35 +1063,50 @@ echo "$dir"
 		});
 	});
 
-	it("keeps a detached call's exports and directory notice when the command sets its own EXIT trap", async () => {
-		await withJobOwner(async ({ cwd, hostFor }) => {
+	it("runs a command that sets its own trap the ordinary way, so its exit status and cleanup are its own", async () => {
+		await withJobOwner(async ({ cwd, jobs, hostFor }) => {
 			const manager = SessionManager.create(cwd, harness.dir.join("sessions"));
 			const host = hostFor(manager);
-			const changeCall = (): MockResponse =>
+			const call = (): MockResponse =>
 				toolCall("call_trap", "bash", {
-					command: "mkdir -p inner; cd inner; trap 'echo cleanup-ran' EXIT; export OMP_TRAP_VAR=from-trap",
+					command: "(trap 'rc=$?; echo cleanup-ran; exit $rc' EXIT; false)",
 					timeout: 0,
 				});
-			const probeCall = (): MockResponse =>
-				toolCall("call_probe", "bash", { command: `pwd; printf '|%s|' "$OMP_TRAP_VAR"` });
-			const { session } = open(
-				manager,
-				[host.bash],
-				[changeCall, probeCall, () => reply("done")],
-				host.toolSession,
-			);
+			const { session } = open(manager, [host.bash], [call, () => reply("done")], host.toolSession);
 			await session.prompt("run");
 			await session.waitForIdle();
-			const results = resultsOf(session);
-			const change = results.find(result => result.toolCallId === "call_trap");
-			expect(change).toBeDefined();
-			expect(textOf(change!)).toContain("cleanup-ran");
-			expect(textOf(change!)).toContain("cwd →");
-			const probe = results.find(result => result.toolCallId === "call_probe");
-			expect(probe).toBeDefined();
-			const probeText = textOf(probe!);
-			expect(probeText.split("\n")[0]).toBe(cwd);
-			expect(probeText).toContain("|from-trap|");
+			const result = resultsOf(session).find(entry => entry.toolCallId === "call_trap");
+			expect(result!.isError).toBe(true);
+			expect(textOf(result!)).toContain("cleanup-ran");
+			expect(fs.existsSync(path.join(jobs, manager.getSessionId()))).toBe(false);
+		});
+	});
+
+	it("keeps a command with a background job in the session shell, whatever quoting precedes it", async () => {
+		await withJobOwner(async ({ cwd, jobs, hostFor }) => {
+			const manager = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const host = hostFor(manager);
+			const result = await host.bash.execute("call_bg_heredoc", {
+				command: "cat <<'EOF'\nit's here\nEOF\n(sleep 1; echo later >>marks) & echo main",
+				timeout: 0,
+			});
+			expect(textOf(result)).toContain("main");
+			expect(fs.existsSync(path.join(jobs, manager.getSessionId()))).toBe(false);
+			await until(() => (fs.existsSync(path.join(cwd, "marks")) ? true : undefined), "the later step");
+		});
+	});
+
+	it("runs a long call the ordinary way when the session shell has a trap", async () => {
+		await withJobOwner(async ({ cwd, jobs, hostFor }) => {
+			const manager = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const host = hostFor(manager);
+			const setTrap = (): MockResponse => toolCall("call_set", "bash", { command: "trap 'echo got-usr1' USR1" });
+			const probe = (): MockResponse => toolCall("call_long", "bash", { command: "printf ok", timeout: 0 });
+			const { session } = open(manager, [host.bash], [setTrap, probe, () => reply("done")], host.toolSession);
+			await session.prompt("run");
+			await session.waitForIdle();
+			expect(textOf(resultsOf(session).find(entry => entry.toolCallId === "call_long")!)).toBe("ok");
+			expect(fs.existsSync(path.join(jobs, manager.getSessionId()))).toBe(false);
 		});
 	});
 

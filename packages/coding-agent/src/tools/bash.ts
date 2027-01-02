@@ -672,50 +672,14 @@ function formatShellResetNotice(result: BashResult | BashInteractiveResult, sess
 }
 
 /**
- * Whether `command` starts a background job. A detached call runs in a process of its own, and that
- * process's exit ends its background jobs, so such calls stay in the session shell where background
- * work outlives the call as it does ordinarily.
+ * A `&` that is not part of `&&`, `>&`, `<&`, `&>` or `|&`, so possibly a background job. A detached call
+ * runs in a process of its own whose exit ends its background jobs, so such a command stays in the session
+ * shell. Quoting is deliberately ignored: a quoted `&` costs only hibernation, a missed one loses work.
  */
-function startsBackgroundJob(command: string): boolean {
-	let quote: "'" | '"' | undefined;
-	for (let index = 0; index < command.length; index++) {
-		const char = command[index]!;
-		if (quote === "'") {
-			if (char === "'") quote = undefined;
-			continue;
-		}
-		if (quote === '"') {
-			if (char === "\\") {
-				index++;
-				continue;
-			}
-			if (char === '"') quote = undefined;
-			continue;
-		}
-		if (char === "\\") {
-			index++;
-			continue;
-		}
-		if (char === "'" || char === '"') {
-			quote = char;
-			continue;
-		}
-		if (char === "#" && (index === 0 || /\s/.test(command[index - 1]!))) {
-			while (index < command.length && command[index] !== "\n") index++;
-			continue;
-		}
-		if (char !== "&") continue;
-		const prev = command[index - 1] ?? "";
-		const next = command[index + 1] ?? "";
-		if (next === "&") {
-			index++;
-			continue;
-		}
-		if (prev === ">" || prev === "<" || prev === "|" || next === ">") continue;
-		return true;
-	}
-	return false;
-}
+const POSSIBLE_BACKGROUND_JOB = /(?<![&<>|])&(?![&>])/;
+
+/** A command that sets traps owns its shell's exit handling, which a detached call needs for itself. */
+const SETS_TRAPS = /\btrap\b/;
 
 function normalizeResultOutput(result: BashResult | BashInteractiveResult): string {
 	return result.output || "";
@@ -1335,6 +1299,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		sessionId: string | undefined,
 		cwd: string,
 		signal: AbortSignal | undefined,
+		detachedCall = false,
 	): Promise<SessionShellSeed> {
 		const dumpPath = path.join(os.tmpdir(), `omp-shell-env-${crypto.randomUUID()}`);
 		const scriptPath = `${dumpPath}.sh`;
@@ -1342,28 +1307,31 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			const sessionKey = sessionId ?? "";
 			const qDump = quotePosixArgument(dumpPath);
 			const qScript = quotePosixArgument(scriptPath);
-			// The copy holds the session shell's full state, so every shell-only piece is dumped: shell
-			// options, functions, aliases, traps, unexported variables and attributes arrays carry.
-			// Exported plain strings already ride the env table; the special and worker-owned ones
-			// (options, pids, counters) are left to the fresh shell.
+			// A detached call stands in for the session shell, so its copy holds the full state: options,
+			// traps, unexported variables and the attributes arrays carry. Services and terminal commands
+			// get exports, functions and aliases only: a service keeps its copy on disk, so unexported
+			// values (tokens included) stay out of it. Exported strings already ride the env table.
 			const specialVariables =
 				"BASH*|EUID|PPID|UID|RANDOM|SRANDOM|SECONDS|LINENO|FUNCNAME|GROUPS|PIPESTATUS|SHELLOPTS|BASHOPTS|BASHPID|EPOCHSECONDS|EPOCHREALTIME|HISTCMD|OPTIND|OPTARG|COMP_WORDBREAKS|DIRSTACK|OSTYPE|MACHTYPE|HOSTTYPE|PWD|OLDPWD|SHLVL|_|__omp_*";
-			const dump = [
-				`env -0 > ${qDump}`,
-				"{",
-				"  shopt -p",
-				"  declare -f",
-				"  alias -p",
-				"  trap -p",
-				"  for __omp_var in $(compgen -v); do",
-				`    case "$__omp_var" in ${specialVariables}) continue ;; esac`,
-				'    __omp_decl=$(declare -p "$__omp_var" 2>/dev/null) || continue',
-				'    case "$__omp_decl" in "declare -x "*) continue ;; esac',
-				'    printf "%s\\n" "$__omp_decl"',
-				"  done",
-				"  set +o",
-				`} > ${qScript} 2>/dev/null`,
-			].join("\n");
+			const dump = detachedCall
+				? [
+						`env -0 > ${qDump}`,
+						"{",
+						"  shopt -p",
+						"  declare -f",
+						"  alias -p",
+						"  trap -p",
+						// Read line by line: the session's IFS must not decide how the names split.
+						"  compgen -v | while IFS= read -r __omp_var; do",
+						`    case "$__omp_var" in ${specialVariables}) continue ;; esac`,
+						'    __omp_decl=$(declare -p "$__omp_var" 2>/dev/null) || continue',
+						'    case "$__omp_decl" in "declare -x "*) continue ;; esac',
+						'    printf "%s\\n" "$__omp_decl"',
+						"  done",
+						"  set +o",
+						`} > ${qScript} 2>/dev/null`,
+					].join("\n")
+				: `env -0 > ${qDump} && { shopt -p expand_aliases; declare -f; alias -p; } > ${qScript} 2>/dev/null`;
 			const result = await executeBash(dump, {
 				cwd,
 				// The same shell options as the session's calls, so the copy is of that session's shell.
@@ -1389,7 +1357,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 				.split("\n")
 				.map(line => /^set -o (.+)$/.exec(line)?.[1])
 				.find(option => option !== undefined && UNCARRYABLE_SHELL_OPTIONS.has(option));
-			const hasTraps = script.startsWith('trap ');
+			const hasTraps = /^trap /m.test(script);
 			const uncarryable =
 				unsupportedOption !== undefined
 					? `shell option ${unsupportedOption} is on`
@@ -1913,7 +1881,9 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 						const sessionCwd = this.session.cwd;
 						const seed =
 							options.detached.seed ??
-							(persistent ? await this.#sessionSeed(options.sessionId, options.commandCwd, runSignal) : undefined);
+							(persistent
+								? await this.#sessionSeed(options.sessionId, options.commandCwd, runSignal, true)
+								: undefined);
 						const shellConfig = this.session.settings.getShellConfig();
 						const preflight = await applyDirenvPreflight(options.command, options.commandCwd, {
 							callerEnv: options.sessionEnv,
@@ -2495,7 +2465,8 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			) ||
 			Boolean(cfgBashGitGuard.get(this.session.settings)) ||
 			Boolean(this.session.settings.getShellConfig().prefix) ||
-			startsBackgroundJob(command) ||
+			POSSIBLE_BACKGROUND_JOB.test(command) ||
+			SETS_TRAPS.test(command) ||
 			(sanitizeOutput !== undefined && sanitizeOutput(command) !== command);
 		const wantsDetached =
 			declaredLong &&
@@ -2506,7 +2477,9 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			!unsupportedForOwner;
 		// Shell state a detached process cannot carry intact (traps, job-control/one-shot options)
 		// sends the call down the ordinary path, where the session shell itself runs it.
-		const detachedSeed = wantsDetached ? await this.#sessionSeed(sessionId, commandCwd, signal) : undefined;
+		const detachedSeed = wantsDetached
+			? await this.#sessionSeed(sessionId, commandCwd, signal, true)
+			: undefined;
 		const detached = wantsDetached && detachedSeed?.uncarryable === undefined;
 
 		// A secret can straddle two chunks, so a redacted run shows only its sanitized result.
