@@ -190,6 +190,7 @@ function sessionContentReader(content: string) {
 		},
 		result(entries: FileEntry[]): SessionLoadResult {
 			applyTitleSlot(entries[0], slot);
+			for (const entry of entries) restoreShellOutput(entry);
 			return {
 				entries,
 				titleSlot: slot,
@@ -204,9 +205,7 @@ function sessionContentReader(content: string) {
 /** Parse session JSONL while stripping and folding the optional fixed title slot. */
 export function parseSessionContent(content: string): SessionLoadResult {
 	const reader = sessionContentReader(content);
-	const loaded = reader.result(parseJsonlLenient<FileEntry>(reader.body, reader));
-	restoreShellOutput(loaded.entries);
-	return loaded;
+	return reader.result(parseJsonlLenient<FileEntry>(reader.body, reader));
 }
 
 /** Read the session id from the header without parsing the rest of the transcript. */
@@ -306,6 +305,7 @@ export async function visitEntriesFromFileStream(
 					sawFirstEntry = true;
 					applyTitleSlot(entry, titleSlot);
 				}
+				restoreShellOutput(entry);
 				try {
 					if (visit(entry) === false) {
 						stopped = true;
@@ -503,7 +503,6 @@ async function loadWithKnownSize(
 		const reader = sessionContentReader(await storage.readText(filePath));
 		loaded = reader.result(await parseJsonlLenientAsync<FileEntry>(reader.body, reader));
 	}
-	restoreShellOutput(loaded.entries);
 	return loaded.invalidHeader ? { ...loaded, entries: [] } : loaded;
 }
 
