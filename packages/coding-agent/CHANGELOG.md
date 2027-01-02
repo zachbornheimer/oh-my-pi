@@ -10,7 +10,6 @@
 
 - An interactive session is told to end its turn on the first `wait` that runs out, and waiting again on the same jobs returns at once instead of blocking another window
 - `wait` shows how long a running `eval` cell has been up and how long it has been inside a host call, so a slow cell that prints nothing no longer looks like a hung one
-
 - An ACP session that an extension moved to a new conversation shows as one entry in the client's list, and opening, renaming or forking it uses that conversation ([#23021](https://github.com/can1357/oh-my-pi/pull/23021) by [@Phoenix-](https://github.com/Phoenix-))
 - Reviewers that finish while a security scan is stopping no longer stay behind after it, and SDK sessions with `bindProcessState: false` and no `agentId` no longer end the host's subagents ([#24945](https://github.com/can1357/oh-my-pi/pull/24945) by [@Xytronix](https://github.com/Xytronix))
 - On Windows, Bash and Eval file tracking no longer probes named pipes such as the ConPTY input pipe before `node-pty` opens them ([#24762](https://github.com/can1357/oh-my-pi/issues/24762)).
