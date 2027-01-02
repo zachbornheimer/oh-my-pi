@@ -11,8 +11,8 @@ import * as path from "node:path";
 import type { AgentToolResult } from "@oh-my-pi/pi-agent-core";
 import { isPidAlive, logger, ptree } from "@oh-my-pi/pi-utils";
 import { executeBash } from "../exec/bash-executor";
-import { shellProcessCommand } from "../exec/shell-process";
 import { cfgBashGitGuard } from "../exec/settings";
+import { shellProcessCommand } from "../exec/shell-process";
 import { nativeShapingOff } from "../spotlight";
 import { ovnfsCommand } from "../task/settings";
 import { quotePosixArgument } from "../utils/shell-quote";
@@ -113,14 +113,21 @@ export async function spawnParkedBash(job: ParkedBashSpawn): Promise<string> {
 		const cwdFile = quotePosixArgument(path.join(stateDir, "cwd"));
 		const envFile = quotePosixArgument(path.join(stateDir, "env"));
 		// Within the embedded shell the EXIT trap sees the command's own status and preserves it.
-		// Commands and sessions that set traps never get here, so this trap is the only one.
+		// A script the command sources can still replace the trap, so the state is also saved after the
+		// command returns; the trap covers a command that exits on its own.
 		inner.push(
 			`__omp_parked_save() { __omp_rc=$?; pwd > ${cwdFile} 2>/dev/null || true; env -0 > ${envFile} 2>/dev/null || true; return $__omp_rc; }`,
 			"trap __omp_parked_save EXIT",
 		);
 	}
 	inner.push(job.command);
-	const worker = shellProcessCommand({ command: inner.join("\n"), source: seedPath, cwd: job.cwd });
+	// The empty line ends a trailing backslash continuation before the save.
+	if (stateDir) inner.push("", "__omp_parked_save");
+	const worker = shellProcessCommand({
+		command: inner.join("\n"),
+		source: seedPath,
+		cwd: job.cwd,
+	});
 	const workerArgv = [worker.application, ...worker.args].map(quotePosixArgument).join(" ");
 
 	// The owner's own variables must not replace the session's env (or reach the command's env dump).
@@ -238,7 +245,9 @@ export function awaitParkedBash(options: {
 				if (bytesRead <= 0) break;
 				outputOffset += bytesRead;
 				// Stream decoding keeps a multibyte character split across chunks intact.
-				const text = decoder.decode(outputBuffer.subarray(0, bytesRead), { stream: true });
+				const text = decoder.decode(outputBuffer.subarray(0, bytesRead), {
+					stream: true,
+				});
 				if (text.length > 0) options.onOutput(text);
 			}
 		} catch {
@@ -269,7 +278,10 @@ export function awaitParkedBash(options: {
 				const pid = Number(fs.readFileSync(path.join(dir, "pid"), "utf8"));
 				if (Number.isInteger(pid) && pid > 1) process.kill(-pid, "SIGTERM");
 			} catch (error) {
-				logger.warn("Failed to stop detached bash job", { dir, error: String(error) });
+				logger.warn("Failed to stop detached bash job", {
+					dir,
+					error: String(error),
+				});
 			}
 		}
 		finish("cancelled");
@@ -429,5 +441,8 @@ export async function settleParkedBash(
 		.content([{ type: "text", text: lines.join("\n") }])
 		.truncationFromSummary(summary, { direction: "tail" });
 	if (timedOut || exitCode !== 0) builder.error();
-	return { result: builder.done(), interrupted: !timedOut && (exitCode === 130 || exitCode === 143) };
+	return {
+		result: builder.done(),
+		interrupted: !timedOut && (exitCode === 130 || exitCode === 143),
+	};
 }
