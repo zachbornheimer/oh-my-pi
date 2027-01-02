@@ -29,6 +29,6 @@ MCP servers (ephemeral, this session):
 Non-`pty` commands still running after {{autoBackgroundSeconds}}s (or 1s before the deadline, if sooner) return a job ID unless the job cap is full.
 {% endif %}
 {% if canPark %}
-no `pty`, `name` or `notify`. The call blocks until the command ends; `timeout` still applies, so set it for long runs (`0`: none).
+A long command should set `timeout: 0` or `async: true` so the session can hibernate while it runs and resumes by itself with its output.
 {% endif %}
 Need a job's outcome? Use `wait`, not `sleep; tail` or `while pgrep`. A build lock? Run the build; let it wait on the lock.

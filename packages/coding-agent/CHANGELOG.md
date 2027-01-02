@@ -4,7 +4,7 @@
 
 ### Added
 
-- `bash` calls can pass `park: true` when a terminal holder and job owner are present: the command survives the session hibernating, and `omp --resume` waits for it and answers the call once without running it again. Extensions drive this with `ctx.getParkableTool()` and `ctx.parkTool(toolCallId)`.
+- In a session that can hibernate, a long `bash` command (`timeout: 0`, a `timeout` over 60 seconds, or `async: true`) keeps running across hibernation: the session resumes by itself with its output, its final `cd` and exported variables carry into the next call, and a following `wait` still returns the job's output.
 - Connect StepFun China and Step Plan accounts through `/login` or their respective API-key environment variables. The `stepfun` provider now supports Step 5, DeepSeek V4.1 Flash, and video input ([#24500](https://github.com/can1357/oh-my-pi/pull/24500) by [@RND332](https://github.com/RND332)).
 - Extensions can check the current session approval mode at any time with `ctx.getApprovalMode()` and veto final tool inputs with `tool_call_final` after rewrites and host approval ([#23878](https://github.com/can1357/oh-my-pi/pull/23878) by [@geibos](https://github.com/geibos), [#23883](https://github.com/can1357/oh-my-pi/pull/23883) by [@geibos](https://github.com/geibos)).
 - Extensions answering tool approvals can read the call's `input` and what raised the prompt from `tool_approval_requested`, and explain their answer with `ctx.resolveToolApproval(id, answer, { reason })`; a denied call shows the reason to the model.

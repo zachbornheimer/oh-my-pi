@@ -247,6 +247,12 @@ export interface AsyncJob {
 	agentOutputPublished?: boolean;
 	/** The process the job runs, when it spawns one. */
 	process?: AsyncJobProcess;
+	/**
+	 * Set when the job's command runs under the external job owner, outside this process, so a
+	 * hibernating session can exit and answer the call from a later process. Filled in by the run
+	 * once the owner returns the job directory.
+	 */
+	detached?: AsyncJobDetached;
 	/** What the job's live widget reads; set by bash and task jobs. */
 	widgetInputs?: JobWidgetInputs;
 	/**
@@ -286,6 +292,28 @@ export interface AsyncJob {
 	retainedArtifactsCleanup?: () => Promise<void>;
 }
 
+/** What a detached job's command is and where its owner keeps it. */
+export interface AsyncJobDetached {
+	/** Job directory the owner created; unset until the spawn returns. */
+	dir?: string;
+	/** Job directory name handed to the terminal extension as its key; unset until the spawn returns. */
+	key?: string;
+	toolCallId: string;
+	command: string;
+	/** Epoch milliseconds at which the owner kills the command; absent for no deadline. */
+	deadlineMs?: number;
+	/** Directory where a foreground call's final cwd and exports are written for write-back. */
+	stateDir?: string;
+	/** The foreground call's shell state is applied back to the session shell when it settles. */
+	writeBack?: boolean;
+	/** This process parked the job for hibernation: dispose leaves it running and does not wait for it. */
+	parked?: boolean;
+	/** Stop watching the job in this process without cancelling it; the promise stays pending. */
+	detach?: () => void;
+}
+
+/**
+ * The process a job runs, for job inspectors (the jobs sheet): set by bodies
 /**
  * The process a job runs, for job inspectors (the jobs sheet): set by bodies
  * that spawn one (bash), absent for in-process work (eval, task).
@@ -454,6 +482,8 @@ export interface AsyncJobRegisterOptions {
 	request?: string;
 	/** See {@link AsyncJob.widgetInputs}. */
 	widgetInputs?: JobWidgetInputs;
+	/** Detached job metadata; the run fills in `dir` and `key` after the owner spawns it. */
+	detached?: AsyncJobDetached;
 	/** See {@link AsyncJob.deliveryGroup}. */
 	deliveryGroup?: string;
 }
@@ -872,6 +902,7 @@ export class AsyncJobManager implements AsyncJobManagerApi {
 			agentId: options?.agentId,
 			process: options?.process,
 			widgetInputs: options?.widgetInputs,
+			...(options?.detached ? { detached: options.detached } : {}),
 			queued: options?.queued === true,
 			...(options?.foreground ? { foreground: true } : {}),
 			...(options?.deliveryGroup ? { deliveryGroup: options.deliveryGroup } : {}),
@@ -1049,6 +1080,8 @@ export class AsyncJobManager implements AsyncJobManagerApi {
 		if (!job) return false;
 		if (filter && job.ownerId !== filter.ownerId) return false;
 		if (job.status !== "running") return false;
+		// A parked job belongs to the next process now; cancelling it here would kill it as this one exits.
+		if (job.detached?.parked) return false;
 		job.status = "cancelled";
 		job.abortController.abort();
 		this.#notifyJobsChanged(id);
@@ -1076,6 +1109,21 @@ export class AsyncJobManager implements AsyncJobManagerApi {
 	/** Every background job row; foreground-backed jobs stay hidden until promoted. */
 	getAllJobs(filter?: AsyncJobFilter): AsyncJob[] {
 		return this.#visibleJobs(filter);
+	}
+
+	/** Every job row, including foreground-backed ones still hidden from listings. */
+	getActiveJobs(filter?: AsyncJobFilter): AsyncJob[] {
+		return this.#filterJobs(this.#jobs.values(), filter);
+	}
+
+	/** Park detached jobs for hibernation: stop watching them here and leave them running on dispose. */
+	parkDetachedJobs(filter?: AsyncJobFilter): void {
+		for (const job of this.#filterJobs(this.#jobs.values(), filter)) {
+			if (!job.detached || job.status !== "running") continue;
+			job.detached.parked = true;
+			job.detached.detach?.();
+			this.#notifyJobsChanged(job.id);
+		}
 	}
 
 	/**
@@ -1286,6 +1334,8 @@ export class AsyncJobManager implements AsyncJobManagerApi {
 	#cancelJobs(filter?: AsyncJobFilter, reason?: unknown): void {
 		for (const job of this.#filterJobs(this.#jobs.values(), filter)) {
 			if (job.status !== "running") continue;
+			// A parked job was handed to the next process: this process only exits.
+			if (job.detached?.parked) continue;
 			job.status = "cancelled";
 			job.abortController.abort(reason);
 			this.#notifyJobsChanged(job.id);
@@ -1405,7 +1455,9 @@ export class AsyncJobManager implements AsyncJobManagerApi {
 	}
 
 	async #waitForAllUntil(deadline: number): Promise<boolean> {
-		const promises = Array.from(this.#jobs.values()).map(job => job.promise);
+		const promises = Array.from(this.#jobs.values())
+			.filter(job => !job.detached?.parked)
+			.map(job => job.promise);
 		if (promises.length === 0) return true;
 		if (deadline === Number.POSITIVE_INFINITY) {
 			await Promise.all(promises);

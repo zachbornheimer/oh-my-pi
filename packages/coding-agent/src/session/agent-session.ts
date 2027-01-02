@@ -369,10 +369,11 @@ import { PROPOSE_COMMAND_NAME, REJECT_COMMAND_NAME } from "../tools/details/reso
 import { resolveTernPane } from "../tools/browser/tern/kind";
 import { sideTernUsages } from "../tools/side-tern";
 import {
+	applyParkedShellState,
 	awaitParkedBash,
 	PARK_TOOL_IDLE_SEC,
-	parkedBashSettled,
-	parkedBashWait,
+	parkedBashWaits,
+	parkJobOwner,
 	settleParkedBash,
 } from "../tools/parked-bash";
 import { formatOutputNotice } from "../tools/output-meta-format";
@@ -536,8 +537,11 @@ import {
 	type SessionExitData,
 	summarizeToolArguments,
 	PARKED_TOOL_CALL_CUSTOM_TYPE,
-	trailingSoleToolCall,
+	type ParkedBashJobRecord,
+	type ParkedCallRecord,
+	type ParkedToolCallData,
 	TOOL_EXECUTION_START_CUSTOM_TYPE,
+	trailingParkedBatch,
 	type ToolExecutionStartData,
 } from "./exit-diagnostics";
 import { IdleMaintenance, type IdleMaintenanceOptions } from "./idle-maintenance";
@@ -5554,6 +5558,18 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		if (args) data.args = args;
 		if (event.intent) data.intent = event.intent;
 		this.sessionManager.appendCustomEntry(TOOL_EXECUTION_START_CUSTOM_TYPE, data);
+		if ((event.toolName === "bash" || event.toolName === "wait") && parkJobOwner() !== undefined) {
+			const timer = setTimeout(() => {
+				this.#hibernateWarningTimers.delete(event.toolCallId);
+				if (this.sessionManager.getBranch().some(entry => entry.type === "message" && entry.message.role === "toolResult" && entry.message.toolCallId === event.toolCallId)) return;
+				const candidate = this.#parkCandidate();
+				if ("blocker" in candidate) {
+					logger.warn("Tool wait cannot hibernate", { blocker: candidate.blocker, toolName: event.toolName });
+				}
+			}, 60_000);
+			timer.unref?.();
+			this.#hibernateWarningTimers.set(event.toolCallId, timer);
+		}
 	}
 
 	/**
@@ -5657,6 +5673,21 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		} else if (event.type === "tool_execution_end") {
 			const frame = this.#activeToolExecutionUpdates.get(event.toolCallId);
 			this.#activeToolExecutionUpdates.delete(event.toolCallId);
+			const timer = this.#hibernateWarningTimers.get(event.toolCallId);
+			if (timer) {
+				clearTimeout(timer);
+				this.#hibernateWarningTimers.delete(event.toolCallId);
+			}
+			// The agent loop may hold this result behind an earlier pending call; parking persists it.
+			this.#finishedToolResults.set(event.toolCallId, {
+				role: "toolResult",
+				toolCallId: event.toolCallId,
+				toolName: event.toolName,
+				content: event.result?.content ?? [],
+				details: event.result?.details,
+				isError: event.isError === true,
+				timestamp: Date.now(),
+			});
 			if (asyncJobState(event.result.details) === "running") {
 				// A job that settled before its call returned already sent its last frame.
 				if (frame && isSettledJobFrame(frame.partialResult.details)) this.#recordJobResult(frame);
@@ -5696,6 +5727,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 * by earlier runs (interrupted, host restarted) must not be revived as active.
 	 */
 	#runToolCallIds = new Set<string>();
+
+	/** Tool results the agent loop emitted but has not persisted yet (held behind an earlier call). */
+	#finishedToolResults = new Map<string, ToolResultMessage>();
+
+	/** One delayed hibernate-blocked warning per pending bash/wait call. */
+	#hibernateWarningTimers = new Map<string, NodeJS.Timeout>();
 
 	/** Tool calls emitted by assistant turns of the current agent run (see `buildTranscriptSessionContext`). */
 	get runToolCallIds(): ReadonlySet<string> {
@@ -9333,12 +9370,12 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// A process ending under a turn still in flight cuts it off instead of
 		// stopping it: label it as interrupted so `omp --restore` goes on with it.
 		const abortReason = cutsTurnOff(options.reason) ? INTERRUPTED_TURN_ERROR : undefined;
-		// A handed-off job outlives this process: stop recording and let its wait go before the abort
-		// below would cancel it or persist a result its call does not have yet.
-		const parked = parkedBashWait(this.sessionId);
-		if (parked?.handedOff) {
+		// A handed-off job outlives this process: stop recording and let its waits go before the abort
+		// below would cancel them or persist a result their calls do not have yet.
+		const parked = parkedBashWaits(this.sessionId).filter(wait => wait.handedOff);
+		if (parked.length > 0) {
 			this.#disconnectFromAgent();
-			parked.release();
+			for (const wait of parked) wait.release();
 		}
 		const postPromptDrain = this.#cancelPostPromptTasks(abortReason);
 		this.agent.abort(abortReason);
@@ -17541,99 +17578,320 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#bash.abort();
 	}
 
-	/** Whether a bash command is currently running */
-	/** The detachable call this session waits on, when exiting now would cancel and lose nothing. */
-	parkableTool(): { toolCallId: string; idleSec: number } | undefined {
-		const wait = parkedBashWait(this.sessionId);
-		if (!wait || wait.detached || parkedBashSettled(wait.dir) || this.#agentKind !== "main") return undefined;
-		if (trailingSoleToolCall(this.sessionManager.getBranch())?.toolCallId !== wait.toolCallId) return undefined;
-		// Everything below lives in this process and would die with it.
-		if (
-			this.queuedMessageCount > 0 ||
-			this.isBashRunning ||
-			this.isEvalRunning ||
-			this.#wakeSources() !== undefined ||
-			(this.#asyncJobManager?.getRunningJobs().length ?? 0) > 0 ||
-			(this.#agentRegistry?.list() ?? []).some(
-				ref => ref.kind === "sub" && ref.status === "running" && ref.session !== this,
-			) ||
-			(this.#evalToolSession && hasLiveOwnedService(this.#evalToolSession)) ||
-			this.#leftoverProcesses.hasLiveProcesses()
-		) {
-			return undefined;
+	/** The last assistant message's tool calls and whether each already has a result. */
+	#lastAssistantCalls(): Array<{
+		toolCallId: string;
+		toolName: string;
+		args?: Record<string, unknown>;
+		answered: boolean;
+		finished: boolean;
+	}> | undefined {
+		const branch = this.sessionManager.getBranch();
+		const answered = new Set<string>();
+		const calls: Array<{
+			toolCallId: string;
+			toolName: string;
+			args?: Record<string, unknown>;
+			answered: boolean;
+			finished: boolean;
+		}> = [];
+		for (let index = branch.length - 1; index >= 0; index--) {
+			const entry = branch[index]!;
+			if (entry.type === "reset_boundary") return undefined;
+			if (entry.type !== "message") continue;
+			const message = entry.message;
+			if (message.role === "toolResult") {
+				if (typeof message.toolCallId === "string") answered.add(message.toolCallId);
+				continue;
+			}
+			if (message.role !== "assistant") return undefined;
+			for (const part of message.content) {
+				if (part.type !== "toolCall" || !part.id || !part.name) continue;
+				const args =
+					"arguments" in part && part.arguments && typeof part.arguments === "object"
+						? (part.arguments as Record<string, unknown>)
+						: undefined;
+				calls.push({
+					toolCallId: part.id,
+					toolName: part.name,
+					...(args ? { args } : {}),
+					answered: answered.has(part.id),
+					finished: this.#finishedToolResults.has(part.id),
+				});
+			}
+			break;
 		}
-		return { toolCallId: wait.key, idleSec: PARK_TOOL_IDLE_SEC };
+		return calls.length > 0 ? calls : undefined;
 	}
 
 	/**
-	 * Hands the wait {@link parkableTool} named to a later process: records the job on the transcript and
-	 * stops watching it. The caller must then shut the process down.
+	 * Whether everything still pending survives this process exiting, and what the terminal holder
+	 * must key on. Returns the first blocker otherwise.
+	 */
+	#parkCandidate():
+		| { toolCallId: string; jobDir: string; calls: ParkedCallRecord[]; jobs: ParkedBashJobRecord[] }
+		| { blocker: string } {
+		const manager = this.#asyncJobManager;
+		if (parkJobOwner() === undefined || this.#agentKind !== "main") {
+			return { blocker: "this session cannot hibernate" };
+		}
+		if (this.queuedMessageCount > 0) return { blocker: "queued messages" };
+		if (this.isBashRunning) return { blocker: "a user bash command is running" };
+		if (this.isEvalRunning) return { blocker: "eval is running" };
+		if (this.#wakeSources() !== undefined) return { blocker: "wake sources remain" };
+		if (
+			(this.#agentRegistry?.list() ?? []).some(
+				ref => ref.kind === "sub" && ref.status === "running" && ref.session !== this,
+			)
+		) {
+			return { blocker: "a subagent is running" };
+		}
+		if (this.#evalToolSession && hasLiveOwnedService(this.#evalToolSession)) {
+			return { blocker: "an owned service is running" };
+		}
+		if (this.#leftoverProcesses.hasLiveProcesses()) return { blocker: "leftover processes remain" };
+		if (!manager) return { blocker: "no job manager" };
+		const running = manager.getActiveJobs({ ownerId: this.getAgentId() }).filter(job => job.status === "running");
+		for (const job of running) {
+			if (job.detached?.parked) return { blocker: "the batch is already parked" };
+			if (!job.detached?.dir || !job.detached.key) return { blocker: `job ${job.id} runs in this process` };
+		}
+		const pending = (this.#lastAssistantCalls() ?? []).filter(call => !call.answered && !call.finished);
+		if (pending.length === 0) return { blocker: "no unanswered tool call" };
+		const detachedJobs = running.filter(job => job.detached?.dir && job.detached.key);
+		const records: ParkedCallRecord[] = [];
+		for (const call of pending) {
+			if (call.toolName === "bash") {
+				const job = detachedJobs.find(candidate => candidate.toolCallId === call.toolCallId);
+				if (!job) return { blocker: `bash call ${call.toolCallId} is not a detached job` };
+				records.push({
+					toolCallId: call.toolCallId,
+					toolName: call.toolName,
+					jobIds: [job.id],
+					...(call.args ? { args: call.args } : {}),
+				});
+			} else if (call.toolName === "wait") {
+				records.push({
+					toolCallId: call.toolCallId,
+					toolName: call.toolName,
+					jobIds: detachedJobs.map(job => job.id),
+					...(call.args ? { args: call.args } : {}),
+				});
+			} else {
+				return { blocker: `${call.toolName} call ${call.toolCallId} runs in this process` };
+			}
+		}
+		const jobs: ParkedBashJobRecord[] = detachedJobs.map(job => {
+			const info = job.detached!;
+			return {
+				jobId: job.id,
+				toolCallId: info.toolCallId,
+				jobDir: info.dir!,
+				command: info.command,
+				...(info.deadlineMs !== undefined ? { deadlineMs: info.deadlineMs } : {}),
+				...(info.writeBack ? { writeBack: true } : {}),
+				...(info.stateDir ? { stateDir: info.stateDir } : {}),
+			};
+		});
+		const primary =
+			detachedJobs.find(job => records.some(record => record.toolName === "bash" && record.jobIds[0] === job.id)) ??
+			detachedJobs[0];
+		if (!primary?.detached?.dir || !primary.detached.key) return { blocker: "no running detached job" };
+		return { toolCallId: primary.detached.key, jobDir: primary.detached.dir, calls: records, jobs };
+	}
+
+	/** The detachable batch this session may hand to a later process, when exiting now loses nothing. */
+	parkableTool(): { toolCallId: string; idleSec: number; coversBackgroundWork?: boolean } | undefined {
+		const candidate = this.#parkCandidate();
+		if ("blocker" in candidate) return undefined;
+		return { toolCallId: candidate.toolCallId, idleSec: PARK_TOOL_IDLE_SEC, coversBackgroundWork: true };
+	}
+
+	/**
+	 * Hands the batch {@link parkableTool} named to a later process: persists finished siblings,
+	 * records the calls and jobs on the transcript, and stops watching the jobs. The caller must
+	 * then shut the process down.
 	 */
 	parkTool(toolCallId: string): boolean {
-		if (this.parkableTool()?.toolCallId !== toolCallId) return false;
-		const wait = parkedBashWait(this.sessionId)!;
+		const candidate = this.#parkCandidate();
+		if ("blocker" in candidate || candidate.toolCallId !== toolCallId) return false;
+		const manager = this.#asyncJobManager!;
+		const answered = new Set(
+			this.sessionManager
+				.getBranch()
+				.flatMap(entry =>
+					entry.type === "message" && entry.message.role === "toolResult" ? [entry.message.toolCallId] : [],
+				),
+		);
+		for (const call of this.#lastAssistantCalls() ?? []) {
+			if (!call.finished) continue;
+			const result = this.#finishedToolResults.get(call.toolCallId);
+			if (!result || answered.has(call.toolCallId)) continue;
+			this.sessionManager.appendMessage(result);
+			this.#finishedToolResults.delete(call.toolCallId);
+		}
 		this.sessionManager.appendCustomEntry(PARKED_TOOL_CALL_CUSTOM_TYPE, {
-			toolCallId: wait.toolCallId,
-			jobDir: wait.dir,
-		});
+			toolCallId: candidate.toolCallId,
+			jobDir: candidate.jobDir,
+			calls: candidate.calls,
+			jobs: candidate.jobs,
+		} satisfies ParkedToolCallData);
 		this.sessionManager.flushSync();
-		wait.detach();
+		manager.parkDetachedJobs({ ownerId: this.getAgentId() });
 		return true;
 	}
 
 	/** A wait was handed off and this process only has to exit. */
 	get hasDetachedTool(): boolean {
-		return parkedBashWait(this.sessionId)?.detached === true;
+		return parkedBashWaits(this.sessionId).some(wait => wait.detached);
+	}
+
+	#parkedToolSession(): Parameters<typeof settleParkedBash>[0] & Parameters<typeof applyParkedShellState>[0] {
+		return (
+			this.#evalToolSession ?? {
+				settings: this.settings,
+				allocateOutputArtifact: undefined,
+				spotlight: undefined,
+				isToolActive: undefined,
+			}
+		) as Parameters<typeof settleParkedBash>[0] & Parameters<typeof applyParkedShellState>[0];
 	}
 
 	/**
-	 * Goes on with a call an earlier process handed off: waits for its job without running the command
-	 * again, answers the call once, and continues the turn. Busy from the moment this returns, so
-	 * prompts queue behind the result. Undefined when the branch has no such call.
+	 * Goes on with calls an earlier process handed off: re-registers their jobs under the same ids,
+	 * waits for them without running any command again, answers each call once, re-runs any `wait`
+	 * call, and continues the turn once. Undefined when the branch has no such batch.
 	 */
 	resumeParkedTool(): Promise<void> | undefined {
-		const call = trailingSoleToolCall(this.sessionManager.getBranch());
-		const jobDir = call?.jobDir;
-		if (!call || !jobDir || this.isStreaming) return undefined;
+		const batch = trailingParkedBatch(this.sessionManager.getBranch());
+		if (!batch || this.isStreaming) return undefined;
+		const jobs: ParkedBashJobRecord[] = batch.handoffs.flatMap(handoff =>
+			Array.isArray(handoff.jobs)
+				? handoff.jobs
+				: [
+						{
+							jobId: handoff.toolCallId,
+							toolCallId: handoff.toolCallId,
+							jobDir: handoff.jobDir,
+							command: "",
+						},
+					] as ParkedBashJobRecord[],
+		);
 		const sessionId = this.sessionId;
 		const settled = Promise.withResolvers<void>();
 		const inFlightEpoch = this.#beginInFlight();
 		this.#schedulePostPromptTask(
 			async signal => {
 				try {
-					const outcome = await awaitParkedBash({
-						sessionId,
-						toolCallId: call.toolCallId,
-						dir: jobDir,
-						handedOff: true,
-						signal,
-					});
-					if (outcome === "released" || this.sessionId !== sessionId) return;
+					const manager = this.#asyncJobManager;
+					const results = new Map<string, Awaited<ReturnType<typeof settleParkedBash>>>();
+					const jobPromises = new Map<string, Promise<void>>();
+					const toolSession = this.#parkedToolSession();
 					const obfuscator = this.#obfuscator;
-					const settledJob =
-						outcome === "cancelled"
-							? undefined
-							: await settleParkedBash(
-									{
-										settings: this.settings,
-										allocateOutputArtifact: this.#evalToolSession?.allocateOutputArtifact,
-									},
-									jobDir,
-									obfuscator?.obfuscates()
-										? text => obfuscator.withOutputRedaction(() => obfuscator.obfuscate(text))
-										: undefined,
-								);
-					if (this.sessionId !== sessionId) return;
-					this.#answerParkedCall(call, settledJob);
-					if (settledJob && !settledJob.interrupted && !signal.aborted) {
-						this.#scheduleAgentContinue({ source: "parked-tool-resume", generation: this.#promptGeneration });
+					const sanitize = obfuscator?.obfuscates()
+						? (text: string) => obfuscator.withOutputRedaction(() => obfuscator.obfuscate(text))
+						: undefined;
+					if (manager) {
+						for (const job of jobs) {
+							const info = {
+								toolCallId: job.toolCallId,
+								command: job.command,
+								dir: job.jobDir,
+								key: path.basename(job.jobDir),
+								deadlineMs: job.deadlineMs,
+								stateDir: job.stateDir,
+								writeBack: job.writeBack,
+							};
+							const done = Promise.withResolvers<void>();
+							jobPromises.set(job.jobId, done.promise);
+							manager.register(
+								"bash",
+								job.command || job.jobId,
+								async ({ signal: runSignal }) => {
+									try {
+										const outcome = await awaitParkedBash({
+											sessionId,
+											toolCallId: job.toolCallId,
+											dir: job.jobDir,
+											handedOff: true,
+											signal: runSignal,
+										});
+										if (outcome === "cancelled" || outcome === "released") throw new Error("[aborted]");
+										const settledJob = await settleParkedBash(toolSession, job.jobDir, sanitize);
+										results.set(job.toolCallId, settledJob);
+										if (job.writeBack && job.stateDir) {
+											await applyParkedShellState(toolSession, {
+												stateDir: job.stateDir,
+												sessionId,
+												sessionEnv: {},
+											});
+										}
+										const text = settledJob.result.content.find(block => block.type === "text")?.text ?? "";
+										if (settledJob.result.isError === true) throw new ToolError(text);
+										return text;
+									} finally {
+										done.resolve();
+									}
+								},
+								{
+									id: job.jobId,
+									ownerId: this.getAgentId(),
+									toolCallId: job.toolCallId,
+									detached: info,
+								},
+							);
+							manager.acknowledgeDeliveries([job.jobId]);
+						}
 					}
+					const waitTool = this.agent.state.tools.find(tool => tool.name === "wait");
+					for (const call of batch.calls) {
+						if (this.sessionId !== sessionId) return;
+						if (call.toolName === "wait") {
+							let content: ToolResultMessage["content"] = [];
+							let details: unknown;
+							let isError = false;
+							if (waitTool) {
+								try {
+									const result = await waitTool.execute(call.toolCallId, (call.args ?? {}) as never, signal);
+									content = result.content as ToolResultMessage["content"];
+									details = result.details;
+									isError = result.isError === true;
+								} catch (error) {
+									content = [{ type: "text", text: error instanceof Error ? error.message : String(error) }];
+									isError = true;
+								}
+							} else {
+								const job = jobs[jobs.length - 1];
+								if (job) await jobPromises.get(job.jobId)?.catch(() => {});
+								const settledJob = job ? results.get(job.toolCallId) : undefined;
+								content = (settledJob?.result.content as ToolResultMessage["content"] | undefined) ?? [
+									{ type: "text", text: "[no wait tool available]" },
+								];
+								details = settledJob?.result.details;
+								isError = settledJob?.result.isError === true;
+							}
+							this.sessionManager.appendMessage({
+								role: "toolResult",
+								toolCallId: call.toolCallId,
+								toolName: call.toolName,
+								content,
+								details,
+								isError,
+								timestamp: Date.now(),
+							});
+							continue;
+						}
+						const job = jobs.find(record => record.toolCallId === call.toolCallId);
+						if (job && !results.has(job.toolCallId)) await jobPromises.get(job.jobId)?.catch(() => {});
+						this.#answerParkedCall(call, job ? results.get(job.toolCallId) : undefined);
+					}
+					this.replaceMessagesFromSessionContext(this.buildDisplaySessionContext().messages);
+					this.#scheduleAgentContinue({ source: "parked-tool-resume", generation: this.#promptGeneration });
 				} catch (error) {
-					logger.warn("Resuming a detached tool call failed", { jobDir, error: String(error) });
+					logger.warn("Resuming a detached tool call failed", { error: String(error) });
 					settled.reject(error);
 				} finally {
 					this.#endInFlight(inFlightEpoch);
-					// An early return above leaves nothing to report.
 					settled.resolve();
 				}
 			},
@@ -17647,7 +17905,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		return settled.promise;
 	}
 
-	/** Records the result of a handed-off call; one that was interrupted also ends its turn. */
+	/** Records the result of a handed-off detached bash call; an interrupted one also ends its turn. */
 	#answerParkedCall(
 		call: { toolCallId: string; toolName: string },
 		outcome: Awaited<ReturnType<typeof settleParkedBash>> | undefined,
@@ -17689,7 +17947,6 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				timestamp: Date.now(),
 			});
 		}
-		this.replaceMessagesFromSessionContext(this.buildDisplaySessionContext().messages);
 	}
 
 	get isBashRunning(): boolean {

@@ -1,7 +1,7 @@
 /**
- * Detachable bash calls (`park: true`): the command runs under the job owner named by `OMP_JOBOWNER`,
- * outside this process, so a hibernating session can exit mid-call and read the result on resume.
- * The command is spawned once; every later wait attaches to the same job directory.
+ * Detachable bash calls: the command runs under the job owner named by `OMP_JOBOWNER`, outside this
+ * process, so a hibernating session can exit mid-call and read the result on resume. The command is
+ * spawned once; every later wait attaches to the same job directory.
  *
  * Job directory, as the owner lays it out: `pid`, `output`, `exit`, and `done.json` written last.
  */
@@ -9,6 +9,10 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { AgentToolResult } from "@oh-my-pi/pi-agent-core";
 import { isPidAlive, logger, ptree } from "@oh-my-pi/pi-utils";
+import { executeBash } from "../exec/bash-executor";
+import { cfgBashGitGuard } from "../exec/settings";
+import { nativeShapingOff } from "../spotlight";
+import { ovnfsCommand } from "../task/settings";
 import { quotePosixArgument } from "../utils/shell-quote";
 import type { ToolSession } from ".";
 import {
@@ -25,6 +29,20 @@ import { toolResult } from "./tool-result";
 export const PARK_TOOL_IDLE_SEC = 20;
 
 const LIVENESS_CHECK_MS = 500;
+
+/** Environment entries a shell manages itself and a write-back must leave alone. */
+const SHELL_BOOKKEEPING_VARIABLES = new Set([
+	"PWD",
+	"OLDPWD",
+	"SHLVL",
+	"_",
+	"BASH_EXECUTION_STRING",
+	"BASH_COMMAND",
+	"FUNCNAME",
+	"LINENO",
+	"RANDOM",
+	"SECONDS",
+]);
 
 /** The job owner, when this process was launched by a holder that can wait for a hibernated call. */
 export function parkJobOwner(env: Record<string, string | undefined> = Bun.env): string | undefined {
@@ -44,8 +62,28 @@ export interface ParkedBashSpawn {
 	command: string;
 	cwd: string;
 	env: Record<string, string>;
+	/** The session shell's functions and aliases the command starts from. */
+	seedScript?: string;
+	/** Directory that receives the command's final cwd and exported environment when it ends. */
+	stateDir?: string;
 	/** Epoch milliseconds at which the owner kills the command; absent for no deadline. */
 	deadlineMs?: number;
+}
+
+function encodeEnv(env: Record<string, string>): string {
+	let encoded = "";
+	for (const [key, value] of Object.entries(env)) encoded += `${key}=${value}\0`;
+	return encoded;
+}
+
+function parseEnv(encoded: string): Map<string, string> {
+	const parsed = new Map<string, string>();
+	for (const entry of encoded.split("\0")) {
+		const equals = entry.indexOf("=");
+		if (equals <= 0) continue;
+		parsed.set(entry.slice(0, equals), entry.slice(equals + 1));
+	}
+	return parsed;
 }
 
 /**
@@ -56,7 +94,23 @@ export async function spawnParkedBash(job: ParkedBashSpawn): Promise<string> {
 	const callId = job.toolCallId.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 100) || "call";
 	const key = `${callId}.${crypto.randomUUID().slice(0, 8)}`;
 	// The owner's own controls must not reach the command, or a job it starts would inherit them.
-	const script = `unset JOB_DEADLINE_MS JOB_DELIVERY_OWNER\ncd -- ${quotePosixArgument(job.cwd)} || exit\n${job.command}`;
+	const lines = ["unset JOB_DEADLINE_MS JOB_DELIVERY_OWNER", `cd -- ${quotePosixArgument(job.cwd)} || exit`];
+	if (job.seedScript) lines.push(job.seedScript);
+	if (job.stateDir) {
+		await fs.promises.mkdir(job.stateDir, { recursive: true });
+		await Promise.all([
+			Bun.write(path.join(job.stateDir, "baseline.env"), encodeEnv(job.env)),
+			Bun.write(path.join(job.stateDir, "baseline.cwd"), `${job.cwd}\n`),
+		]);
+		const cwdFile = quotePosixArgument(path.join(job.stateDir, "cwd"));
+		const envFile = quotePosixArgument(path.join(job.stateDir, "env"));
+		lines.push(
+			`__omp_parked_save() { __omp_rc=$?; pwd > ${cwdFile} 2>/dev/null || true; env -0 > ${envFile} 2>/dev/null || true; exit $__omp_rc; }`,
+			"trap __omp_parked_save EXIT",
+		);
+	}
+	lines.push(job.command);
+	const script = lines.join("\n");
 	const result = await ptree.exec([job.owner, "spawn", job.sessionId, key, script], {
 		cwd: job.cwd,
 		env: {
@@ -94,9 +148,14 @@ export interface ParkedBashWait {
 
 const waits = new Map<string, ParkedBashWait>();
 
-/** The detachable call this session is waiting on. */
-export function parkedBashWait(sessionId: string): ParkedBashWait | undefined {
-	return waits.get(sessionId);
+/** The detachable calls this session is waiting on. */
+export function parkedBashWaits(sessionId: string): ParkedBashWait[] {
+	return [...waits.values()].filter(wait => wait.sessionId === sessionId);
+}
+
+/** The detachable wait on `dir`, if this process still watches it. */
+export function parkedBashWaitForDir(dir: string): ParkedBashWait | undefined {
+	return waits.get(dir);
 }
 
 /** Whether the owner has published the job's result. */
@@ -125,6 +184,8 @@ export function awaitParkedBash(options: {
 	dir: string;
 	handedOff: boolean;
 	signal?: AbortSignal;
+	/** Receives output appended to the job's file while it runs. */
+	onOutput?: (chunk: string) => void;
 }): Promise<"done" | "lost" | "cancelled" | "released"> {
 	const { sessionId, dir, signal } = options;
 	const key = path.basename(dir);
@@ -132,13 +193,27 @@ export function awaitParkedBash(options: {
 	let timer: NodeJS.Timeout | undefined;
 	let handedOff = options.handedOff;
 	let detached = false;
+	let outputOffset = 0;
+	const decoder = new TextDecoder();
+	const drainOutput = (): void => {
+		if (!options.onOutput) return;
+		try {
+			const data = fs.readFileSync(path.join(dir, "output"));
+			if (data.length > outputOffset) {
+				options.onOutput(decoder.decode(data.subarray(outputOffset)));
+				outputOffset = data.length;
+			}
+		} catch {
+			// No output written yet.
+		}
+	};
 	const stop = (): void => {
 		clearInterval(timer);
 		signal?.removeEventListener("abort", cancel);
 	};
 	const finish = (outcome: "done" | "lost" | "cancelled" | "released"): void => {
 		stop();
-		if (waits.get(sessionId) === wait) waits.delete(sessionId);
+		if (waits.get(dir) === wait) waits.delete(dir);
 		resolve(outcome);
 	};
 	const cancel = (): void => {
@@ -155,6 +230,7 @@ export function awaitParkedBash(options: {
 		finish("cancelled");
 	};
 	const check = (): void => {
+		drainOutput();
 		if (parkedBashSettled(dir)) finish("done");
 		else if (runnerGone(dir)) finish("lost");
 	};
@@ -176,7 +252,7 @@ export function awaitParkedBash(options: {
 		},
 		release: () => finish("released"),
 	};
-	waits.set(sessionId, wait);
+	waits.set(dir, wait);
 	if (signal?.aborted) cancel();
 	else {
 		signal?.addEventListener("abort", cancel, { once: true });
@@ -184,6 +260,53 @@ export function awaitParkedBash(options: {
 		check();
 	}
 	return promise;
+}
+
+/**
+ * Applies a foreground detached call's final cwd and exported-variable changes back to the session's
+ * persistent shell. A no-op when the call left the shell where it was.
+ */
+export async function applyParkedShellState(
+	session: Pick<ToolSession, "settings" | "spotlight" | "isToolActive">,
+	options: { stateDir: string; sessionId: string; sessionEnv: Record<string, string>; cwd?: string },
+): Promise<void> {
+	const read = (name: string) =>
+		Bun.file(path.join(options.stateDir, name))
+			.text()
+			.catch(() => "");
+	const [finalCwd, finalEnvText, baselineEnvText] = await Promise.all([
+		read("cwd"),
+		read("env"),
+		read("baseline.env"),
+	]);
+	if (!finalCwd && !finalEnvText) return;
+	const finalEnv = parseEnv(finalEnvText);
+	const baseline = parseEnv(baselineEnvText);
+	const lines: string[] = [];
+	const cwd = finalCwd.trim();
+	if (cwd) lines.push(`cd -- ${quotePosixArgument(cwd)}`);
+	for (const [key, value] of finalEnv) {
+		if (SHELL_BOOKKEEPING_VARIABLES.has(key)) continue;
+		if (baseline.get(key) === value) continue;
+		lines.push(`export ${key}=${quotePosixArgument(value)}`);
+	}
+	for (const key of baseline.keys()) {
+		if (SHELL_BOOKKEEPING_VARIABLES.has(key)) continue;
+		if (!finalEnv.has(key)) lines.push(`unset ${key}`);
+	}
+	if (lines.length === 0) return;
+	const result = await executeBash(lines.join("\n"), {
+		cwd: options.cwd,
+		env: options.sessionEnv,
+		sessionKey: options.sessionId,
+		minimize: !nativeShapingOff(session),
+		gitGuard: cfgBashGitGuard.get(session.settings),
+		ovnfs: ovnfsCommand(session.settings),
+		timeout: 10_000,
+	});
+	if (result.exitCode !== 0) {
+		logger.warn("Could not apply a detached bash call's shell state", { stateDir: options.stateDir, error: result.output });
+	}
 }
 
 async function summarizeOutput(

@@ -18,9 +18,34 @@ export function recordSessionActivation(manager: SessionManager): void {
 /** A tool call whose job a hibernating process left running; resume waits for that job and answers the call. */
 export const PARKED_TOOL_CALL_CUSTOM_TYPE = "parked_tool_call";
 
-export interface ParkedToolCallData {
+/** A detached bash job recorded before exit so the next process re-registers it under the same id. */
+export interface ParkedBashJobRecord {
+	jobId: string;
 	toolCallId: string;
 	jobDir: string;
+	command: string;
+	deadlineMs?: number;
+	/** The call started in the session shell and applies its final cwd/exports back when it settles. */
+	writeBack?: boolean;
+	stateDir?: string;
+}
+
+/** One unanswered tool call of the last assistant message that survives the process exit. */
+export interface ParkedCallRecord {
+	toolCallId: string;
+	toolName: string;
+	/** Detached jobs this call waits on: its own, or the running jobs a `wait` watches. */
+	jobIds: string[];
+	/** The call's arguments, so a `wait` call can run again after resume. */
+	args?: Record<string, unknown>;
+}
+
+export interface ParkedToolCallData {
+	/** The job directory name handed to the terminal holder as its key. */
+	toolCallId: string;
+	jobDir: string;
+	calls?: ParkedCallRecord[];
+	jobs?: ParkedBashJobRecord[];
 }
 
 /**
@@ -165,20 +190,36 @@ function lastToolBatch(entries: readonly SessionEntry[]): { index: number; callI
 	return undefined;
 }
 
+/** An unanswered call of the last assistant message, as resume needs to run it again. */
+export interface TrailingParkedCall {
+	toolCallId: string;
+	toolName: string;
+	args?: Record<string, unknown>;
+}
+
+export interface TrailingParkedBatch {
+	/** Unanswered calls of the last assistant message, in call order. */
+	calls: TrailingParkedCall[];
+	/** The PARKED records covering those calls. */
+	handoffs: ParkedToolCallData[];
+}
+
 /**
- * The unanswered call ending the branch, when it is the only call of its assistant message: the one
- * shape a later process can answer in place. `jobDir` is set once the call was handed to a detached job.
+ * The unanswered calls of the branch's last assistant message, when every one of them was handed to
+ * detached work and recorded in a PARKED entry. Undefined once every call is answered or none is handed off.
  */
-export function trailingSoleToolCall(
-	entries: readonly SessionEntry[],
-): { toolCallId: string; toolName: string; jobDir?: string } | undefined {
+export function trailingParkedBatch(entries: readonly SessionEntry[]): TrailingParkedBatch | undefined {
 	const handoffs: ParkedToolCallData[] = [];
+	const answered = new Set<string>();
+	let assistantCalls: TrailingParkedCall[] | undefined;
 	for (let index = entries.length - 1; index >= 0; index--) {
 		const entry = entries[index]!;
 		if (entry.type === "reset_boundary") return undefined;
 		if (entry.type === "custom" && entry.customType === PARKED_TOOL_CALL_CUSTOM_TYPE && isObject(entry.data)) {
 			const { toolCallId, jobDir } = entry.data;
-			if (typeof toolCallId === "string" && typeof jobDir === "string") handoffs.push({ toolCallId, jobDir });
+			if (typeof toolCallId === "string" && typeof jobDir === "string") {
+				handoffs.push(entry.data as unknown as ParkedToolCallData);
+			}
 			continue;
 		}
 		if (entry.type !== "message") continue;
@@ -186,13 +227,37 @@ export function trailingSoleToolCall(
 		if (message.role === "bashExecution" || message.role === "pythonExecution" || isEvalStateContext(message)) {
 			continue;
 		}
-		if (message.role !== "assistant") return undefined;
-		const calls = message.content.filter(part => part.type === "toolCall");
-		if (calls.length !== 1) return undefined;
-		const { id, name } = calls[0]!;
-		return { toolCallId: id, toolName: name, jobDir: handoffs.find(handoff => handoff.toolCallId === id)?.jobDir };
+		if (message.role === "toolResult") {
+			if (typeof message.toolCallId === "string") answered.add(message.toolCallId);
+			continue;
+		}
+		if (message.role !== "assistant") continue;
+		const calls: TrailingParkedCall[] = [];
+		for (const part of message.content) {
+			if (part.type !== "toolCall" || !part.id || !part.name) continue;
+			const args = "arguments" in part && isObject(part.arguments) ? (part.arguments as Record<string, unknown>) : undefined;
+			calls.push({ toolCallId: part.id, toolName: part.name, ...(args ? { args } : {}) });
+		}
+		if (calls.length > 0) assistantCalls = calls;
+		break;
 	}
-	return undefined;
+	if (!assistantCalls) return undefined;
+	const pending = assistantCalls.filter(call => !answered.has(call.toolCallId));
+	if (pending.length === 0) return undefined;
+	const covered = pending.every(call =>
+		handoffs.some(
+			handoff =>
+				handoff.calls?.some(record => record.toolCallId === call.toolCallId) ||
+				handoff.toolCallId === call.toolCallId,
+		),
+	);
+	if (!covered) return undefined;
+	return { calls: pending, handoffs };
+}
+
+/** Whether a parked handoff covers any call of the branch's unfinished last batch. */
+export function hasParkedToolCalls(entries: readonly SessionEntry[]): boolean {
+	return trailingParkedBatch(entries) !== undefined;
 }
 
 /** Why an interrupted-turn abort record ends a turn its process never finished. */
@@ -283,7 +348,7 @@ function findUnfinishedTurn(
 		return undefined;
 	}
 	if (tail.role === "assistant" && !tail.content.some(isToolCallContent)) return undefined;
-	if (tail.role === "assistant" && trailingSoleToolCall(entries)?.jobDir) return undefined;
+	if (tail.role === "assistant" && hasParkedToolCalls(entries)) return undefined;
 
 	let previousAssistant: AssistantMessage | undefined;
 	for (let index = tailIndex; index >= 0; index--) {
@@ -428,7 +493,7 @@ export function createInterruptedToolResults(
 	}
 	if (!assistant || (context !== "fork" && tail?.role !== "assistant" && tail?.role !== "toolResult")) return [];
 	// A detached job still owns this call; a fork's copy is answered, its parent keeps the job.
-	if (context !== "fork" && trailingSoleToolCall(entries)?.jobDir) return [];
+	if (context !== "fork" && hasParkedToolCalls(entries)) return [];
 	const pendingById = new Map<string, PendingToolCallDiagnostic>();
 	for (const call of collectPendingToolCalls(entries)) {
 		if (call.toolCallId) pendingById.set(call.toolCallId, call);
