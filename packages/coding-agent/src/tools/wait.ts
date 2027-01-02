@@ -94,8 +94,14 @@ function waitTopMs(entry: PromptCacheEntry | undefined): number {
 interface IdleStreak {
 	/** When the latest elapsed wait returned. */
 	endedAt: number;
+/** Jobs (`id:generation`) the streak told an interactive caller to end its turn on. */
+	told?: ReadonlySet<string>;
 	/** Window time spent across the streak. */
 	waitedMs: number;
+}
+
+function jobKey(job: AsyncJob): string {
+	return `${job.id}:${job.generation}`;
 }
 
 interface IdleSpan {
@@ -293,12 +299,13 @@ function elapsedReport(
 	what: string,
 	span: IdleSpan,
 	endTurn: boolean,
-	blocking: readonly string[],
+blocking: readonly string[],
 	watchedOnly = false,
+	immediate = false,
 ): string {
 	return prompt.render(waitElapsedTemplate, {
 		what,
-		duration: formatDuration(span.ms),
+		duration: immediate ? "" : formatDuration(span.ms),
 		blocking: blocking.length > 0 ? idList(blocking) : "",
 		short: span.kind === "short",
 		endTurn,
@@ -678,7 +685,14 @@ export class WaitTool implements AgentTool<typeof waitSchema, CoordinationDetail
 			});
 		manager?.watchJobs(watchedIds);
 		const replyWait = messaging !== undefined && waited.length === 0 && !serviceRunning;
-		const span = this.#idleSpan(replyWait, streak, waited);
+const span = this.#idleSpan(replyWait, streak, waited);
+		// Told to end its turn on exactly these jobs: another window would only repeat the snapshot.
+		const rearmed =
+			streak?.told !== undefined &&
+			!serviceRunning &&
+			jobs.length > 0 &&
+			jobs.length === waited.length &&
+			jobs.every(job => streak.told!.has(jobKey(job)));
 		const serviceAbort = new AbortController();
 		const serviceLeg = serviceRunning ? waitForOwnedServiceCompletion(this.session, serviceAbort.signal) : undefined;
 		const initialReplies = replyWait ? pendingReplies(messaging) : undefined;
@@ -746,10 +760,13 @@ export class WaitTool implements AgentTool<typeof waitSchema, CoordinationDetail
 		let timer: NodeJS.Timeout | undefined;
 		if (span) {
 			const waitingSince = performance.now();
-			timer = setTimeout(() => {
-				elapsedMs = performance.now() - waitingSince;
-				timedOut();
-			}, span.ms);
+if (rearmed) timedOut();
+			else {
+				timer = setTimeout(() => {
+					elapsedMs = performance.now() - waitingSince;
+					timedOut();
+				}, span.ms);
+			}
 		}
 		const abort = Promise.withResolvers<void>();
 		const onAbort = () => abort.resolve();
@@ -893,19 +910,21 @@ export class WaitTool implements AgentTool<typeof waitSchema, CoordinationDetail
 					const blocking = this.#blockedOnIdleCaller(messaging, jobs, serviceRunning);
 					const watchedOnly =
 						this.session.backgroundLifecycle !== "interactive" && liveJobs.every(job => job.holdsRun === false);
-					const text = `${report}\n\n${elapsedReport("No job finished", span, this.#endTurn, blocking, watchedOnly)}`;
+					const text = `${report}\n\n${elapsedReport("No job finished", span, this.#endTurn, blocking, watchedOnly, rearmed)}`;
 					const picks = elapsedTails?.picks.filter(pick =>
 						liveJobs.some(job => job.id === pick.key.jobId && job.generation === pick.key.generation),
 					);
 					const returned = this.#elapsed(
 						{
 							...result,
+...(rearmed ? { noop: true } : {}),
 							...(picks?.length ? { useless: false, noop: false } : {}),
 							content: [{ type: "text", text }],
 						},
 						span,
-						elapsedMs,
+elapsedMs,
 						streak,
+						liveJobs,
 					);
 					if (picks) elapsedTails?.session.commit(picks);
 					return returned;
@@ -996,17 +1015,24 @@ export class WaitTool implements AgentTool<typeof waitSchema, CoordinationDetail
 
 	/**
 	 * End a wait whose window elapsed with nothing new: extend the idle streak
-	 * and append the independent-work reminder on consecutive long waits.
+* and append the independent-work reminder on consecutive long waits. An
+	 * interactive caller gets it on the first job wait that runs out, and later
+	 * back-to-back waits on the same `jobs` return at once.
 	 */
 	#elapsed(
 		result: AgentToolResult<CoordinationDetails>,
 		span: IdleSpan,
 		elapsedMs: number,
-		streak: IdleStreak | undefined,
+streak: IdleStreak | undefined,
+		jobs: readonly AsyncJob[] = [],
 	): AgentToolResult<CoordinationDetails> {
 		const waitedMs = (streak?.waitedMs ?? 0) + elapsedMs;
-		this.#idle = { endedAt: Date.now(), waitedMs };
-		if (span.kind !== "long" || !streak || !result.useless) return result;
+		// A job that does not hold the run never starts a turn, so the caller may have to keep waiting on it.
+		const wakes =
+			this.#endTurn && !this.#assignmentWait && jobs.length > 0 && jobs.every(job => job.holdsRun !== false);
+		const tell = wakes && span.kind !== "short" && Boolean(result.useless);
+		this.#idle = { endedAt: Date.now(), waitedMs, told: tell ? new Set(jobs.map(jobKey)) : streak?.told };
+		if (!tell && (span.kind !== "long" || !streak || !result.useless)) return result;
 		const notice = prompt.render(this.#assignmentWait ? waitIdleForkTemplate : waitIdleTemplate, {
 			waited: formatDuration(waitedMs),
 			endTurn: this.#endTurn,

@@ -629,7 +629,12 @@ export function buildJobResult(
 			// A terminal result beats an elapsed snapshot; don't show uncommitted tails beside it.
 			const tail = !completed.length ? options.elapsedTails?.get(j.id) : undefined;
 			let suffix = runningTaskProgressSuffix(j, { duration: true });
-			if (j.type === "bash") {
+			if (j.type === "eval") {
+				// Uptime and the host call it sits in tell a slow cell that prints nothing from a hung one.
+				const since = manager.getJob(j.id)?.latestDetails?.hostCallSince;
+				suffix = ` — up ${formatDuration(j.durationMs)}`;
+				if (typeof since === "number") suffix += `; host call in flight ${formatDuration(Math.max(0, now - since))}`;
+			} else if (j.type === "bash") {
 				const job = manager.getJob(j.id);
 				const deadline = job?.deadlineAt;
 				let modified = tail?.lastOutputAt ?? job?.process?.outputModified?.();

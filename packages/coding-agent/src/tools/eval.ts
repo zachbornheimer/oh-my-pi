@@ -475,7 +475,7 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
 						(text, details) => {
 							latestText = text;
 							latestDetails = details;
-							void reportProgress(text, { async: asyncState("running") });
+							void reportProgress(text, { async: asyncState("running"), hostCallSince: details.hostCallSince });
 							if (backgrounded) showJobFrame(text, details, "running");
 							else emitToolUpdate?.(text, details);
 						},
@@ -594,6 +594,8 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
 		let updateTimer: NodeJS.Timeout | undefined;
 
 		const changes = new FileChanges();
+let hostCalls = 0;
+		let hostCallSince: number | undefined;
 		/** Live snapshots copy the mutable parts; the final details hand them over. */
 		const buildDetails = (live: boolean): EvalToolDetails => {
 			const details: EvalToolDetails = {
@@ -615,6 +617,7 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
 				}
 				if (backgroundJobs) details.backgroundJobs = backgroundJobs;
 			}
+			if (live && hostCallSince !== undefined) details.hostCallSince = hostCallSince;
 			if (live && images.length > 0) details.images = images;
 			if (mediaPaths) details.mediaPaths = [...mediaPaths];
 			if (notice) details.notice = notice;
@@ -683,8 +686,20 @@ export class EvalTool implements AgentTool<typeof evalSchema> {
 						pushUpdate();
 					},
 					onStatus: event => {
-						if (event.op === EVAL_TIMEOUT_PAUSE_OP) return idle?.pause();
-						if (event.op === EVAL_TIMEOUT_RESUME_OP) return idle?.resume();
+if (event.op === EVAL_TIMEOUT_PAUSE_OP) {
+							if (hostCalls++ === 0) {
+								hostCallSince = Date.now();
+								pushUpdate();
+							}
+							return idle?.pause();
+						}
+						if (event.op === EVAL_TIMEOUT_RESUME_OP) {
+							if (hostCalls > 0 && --hostCalls === 0) {
+								hostCallSince = undefined;
+								pushUpdate();
+							}
+							return idle?.resume();
+						}
 						if (event.op === "run") {
 							if (typeof event.shellJobNotice === "string") shellNotices.push(event.shellJobNotice);
 							// Display events are bounded; recovery must keep handles from earlier bridge calls too.

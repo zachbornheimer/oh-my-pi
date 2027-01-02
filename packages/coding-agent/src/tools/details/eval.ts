@@ -74,6 +74,8 @@ export interface EvalToolDetails {
 	 * Call-level status events, written by older builds beside or instead of `cells`; current results
 	 * keep them on each cell only.
 	 */
+	/** Live only: epoch ms since when the cell has been waiting on a host call (`tool.*`, `agent()`, `completion()`). */
+	hostCallSince?: number;
 	statusEvents?: EvalStatusEvent[];
 	/** Evictable events dropped from the front of `statusEvents` (see {@link recordStatusEvent}). */
 	statusEventsElided?: number;

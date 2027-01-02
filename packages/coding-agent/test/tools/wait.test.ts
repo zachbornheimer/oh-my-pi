@@ -785,12 +785,17 @@ describe("wait", () => {
 		expect(notice(await elapse(tool, 5_000))).toBeUndefined();
 	});
 
-	test("a fresh job wait in the top-level interactive session skips the short window", async () => {
+	test("an interactive session is told to end its turn on the first idle return and arms no second window", async () => {
 		const { manager } = idleJob();
 		const interactive = new WaitTool(
 			session(manager, "Main", false, { tuiTranscript: true, backgroundLifecycle: "interactive" }),
 		);
-		expect(notice(await elapse(interactive, 240_000))).toBeUndefined();
+		expect(notice(await elapse(interactive, 240_000))).toBeDefined();
+		const rearmed = interactive.execute("rearm", {});
+		expect(await stillPending(rearmed)).toBe(false);
+		expect((await rearmed).noop).toBe(true);
+		// A job no window has run on arms one again.
+		runningJob(manager, "lint");
 		expect(notice(await elapse(interactive, 240_000))).toBeDefined();
 		await elapse(new WaitTool(session(manager)), 5_000);
 	});

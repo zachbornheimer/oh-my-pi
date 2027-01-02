@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import type { AgentToolContext } from "@oh-my-pi/pi-agent-core";
 import { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async";
+import { buildJobResult } from "@oh-my-pi/pi-coding-agent/async/job-control";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import * as evalIndex from "@oh-my-pi/pi-coding-agent/eval";
 import { resetVmContext } from "@oh-my-pi/pi-coding-agent/eval/js/context-manager";
@@ -155,6 +156,49 @@ describe("EvalTool auto-background", () => {
 	afterEach(() => {
 		vi.restoreAllMocks();
 	});
+
+it("shows a silent backgrounded cell's uptime and in-flight host call to wait", async () => {
+	vi.useFakeTimers({ now: 0 });
+	const manager = new AsyncJobManager({ onJobComplete: async () => {} });
+	const gate = Promise.withResolvers<void>();
+	const blocked = Promise.withResolvers<void>();
+	vi.spyOn(evalIndex.jsBackend, "execute").mockImplementation((async (
+		_code: string,
+		options: { onStatus?: (event: { op: string }) => void },
+	) => {
+		options.onStatus?.({ op: "timeout-pause" });
+		blocked.resolve();
+		await gate.promise;
+		options.onStatus?.({ op: "timeout-resume" });
+		return baseResult();
+	}) as never);
+	const session: ToolSession = {
+		cwd: "/tmp/eval-test",
+		hasUI: false,
+		getSessionFile: () => null,
+		getSessionSpawns: () => null,
+		settings: Settings.isolated({ "tools.maxTimeout": 0, "launch.enabled": false }),
+		asyncJobManager: manager,
+	};
+	try {
+		await new EvalTool(session).execute(
+			"call-steer",
+			{ language: "js", code: "await query()", timeout: 0 },
+			undefined,
+			undefined,
+			steeringContext(AbortSignal.abort()),
+		);
+		await blocked.promise;
+		vi.advanceTimersByTime(90_000);
+		const report = buildJobResult(session, manager, "wait", manager.getAllJobs(), []);
+		expect(textOf(report)).toContain("up 1m30s; host call in flight 1m30s");
+	} finally {
+		vi.useRealTimers();
+		gate.resolve();
+		await manager.waitForAll();
+		await manager.dispose();
+	}
+});
 
 	it("keeps fast cells inline without a job row or delivery", async () => {
 		const deliveries: string[] = [];
