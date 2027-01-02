@@ -6,10 +6,12 @@
  * Job directory, as the owner lays it out: `pid`, `output`, `exit`, and `done.json` written last.
  */
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import type { AgentToolResult } from "@oh-my-pi/pi-agent-core";
 import { isPidAlive, logger, ptree } from "@oh-my-pi/pi-utils";
 import { executeBash } from "../exec/bash-executor";
+import { shellProcessCommand } from "../exec/shell-process";
 import { cfgBashGitGuard } from "../exec/settings";
 import { nativeShapingOff } from "../spotlight";
 import { ovnfsCommand } from "../task/settings";
@@ -93,25 +95,46 @@ function parseEnv(encoded: string): Map<string, string> {
 export async function spawnParkedBash(job: ParkedBashSpawn): Promise<string> {
 	const callId = job.toolCallId.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 100) || "call";
 	const key = `${callId}.${crypto.randomUUID().slice(0, 8)}`;
-	// The owner's own controls must not reach the command, or a job it starts would inherit them.
-	const lines = ["unset JOB_DEADLINE_MS JOB_DELIVERY_OWNER", `cd -- ${quotePosixArgument(job.cwd)} || exit`];
-	if (job.seedScript) lines.push(job.seedScript);
-	if (job.stateDir) {
-		await fs.promises.mkdir(job.stateDir, { recursive: true });
-		await Promise.all([
-			Bun.write(path.join(job.stateDir, "baseline.env"), encodeEnv(job.env)),
-			Bun.write(path.join(job.stateDir, "baseline.cwd"), `${job.cwd}\n`),
-		]);
-		const cwdFile = quotePosixArgument(path.join(job.stateDir, "cwd"));
-		const envFile = quotePosixArgument(path.join(job.stateDir, "env"));
-		lines.push(
-			`__omp_parked_save() { __omp_rc=$?; pwd > ${cwdFile} 2>/dev/null || true; env -0 > ${envFile} 2>/dev/null || true; exit $__omp_rc; }`,
+	const stateDir = job.stateDir;
+	if (stateDir) await fs.promises.mkdir(stateDir, { recursive: true });
+	// Without a write-back directory, the baseline still rides a temp file the launcher removes.
+	const baselinePath = stateDir
+		? path.join(stateDir, "baseline.env")
+		: path.join(await fs.promises.mkdtemp(path.join(os.tmpdir(), "omp-parked-env-")), "baseline.env");
+	await Bun.write(baselinePath, encodeEnv(job.env));
+	if (stateDir) await Bun.write(path.join(stateDir, "baseline.cwd"), `${job.cwd}\n`);
+
+	// The command runs in this build's embedded shell (bash 5.3 and its in-process utilities), as a
+	// process of its own under the job owner. The launcher script only has to be /bin/bash 3.2-safe.
+	const seedPath = job.seedScript
+		? path.join(stateDir ?? path.dirname(baselinePath), "seed.sh")
+		: undefined;
+	if (seedPath && job.seedScript) await fs.promises.writeFile(seedPath, job.seedScript, { mode: 0o600 });
+	const inner: string[] = [`cd -- ${quotePosixArgument(job.cwd)} || exit 1`];
+	if (stateDir) {
+		const cwdFile = quotePosixArgument(path.join(stateDir, "cwd"));
+		const envFile = quotePosixArgument(path.join(stateDir, "env"));
+		// Within the embedded shell the EXIT trap sees the command's own status and preserves it.
+		inner.push(
+			`__omp_parked_save() { __omp_rc=$?; pwd > ${cwdFile} 2>/dev/null || true; env -0 > ${envFile} 2>/dev/null || true; return $__omp_rc; }`,
 			"trap __omp_parked_save EXIT",
 		);
 	}
-	lines.push(job.command);
-	const script = lines.join("\n");
-	const result = await ptree.exec([job.owner, "spawn", job.sessionId, key, script], {
+	inner.push(job.command);
+	const worker = shellProcessCommand({ command: inner.join("\n"), source: seedPath, cwd: job.cwd });
+	const workerArgv = [worker.application, ...worker.args].map(quotePosixArgument).join(" ");
+
+	// The owner's own variables must not replace the session's env (or reach the command's env dump).
+	const envKeys = Object.keys(job.env);
+	const keepPattern = (envKeys.length > 0 ? envKeys : ["__omp_no_keep__"]).map(quotePosixArgument).join("|");
+	const launcher = [
+		`for __omp_k in $(compgen -e); do case "$__omp_k" in ${keepPattern}) ;; *) unset "$__omp_k" 2>/dev/null || true ;; esac; done`,
+		`while IFS= read -r -d '' __omp_e; do export "$__omp_e" 2>/dev/null || true; done < ${quotePosixArgument(baselinePath)}`,
+		...(stateDir ? [] : [`rm -f ${quotePosixArgument(baselinePath)}`]),
+		`cd -- ${quotePosixArgument(job.cwd)} || exit 1`,
+		`exec ${workerArgv}`,
+	].join("\n");
+	const result = await ptree.exec([job.owner, "spawn", job.sessionId, key, launcher], {
 		cwd: job.cwd,
 		env: {
 			...job.env,

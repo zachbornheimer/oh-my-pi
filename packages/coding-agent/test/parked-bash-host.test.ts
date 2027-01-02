@@ -405,6 +405,44 @@ echo "$dir"
 		});
 	});
 
+	it("reports a failed detached set -euo pipefail command as failed", async () => {
+		await withJobOwner(async ({ cwd, hostFor }) => {
+			const manager = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const host = hostFor(manager);
+			const failed = (): MockResponse =>
+				toolCall("call_fail", "bash", { command: 'set -euo pipefail\ncp -r "$UNSET_DIR/a" /nonexistent', timeout: 0 });
+			const { session } = open(manager, [host.bash], [failed, () => reply("done")], host.toolSession);
+			await session.prompt("run");
+			await session.waitForIdle();
+			const result = resultsOf(session).find(entry => entry.toolCallId === "call_fail");
+			expect(result).toBeDefined();
+			expect(result!.isError).toBe(true);
+			expect(textOf(result!)).toContain("exit code 1");
+		});
+	});
+
+	it("runs a detached call in the embedded shell with its bash 5 features and utilities", async () => {
+		await withJobOwner(async ({ cwd, hostFor }) => {
+			const manager = SessionManager.create(cwd, harness.dir.join("sessions"));
+			const host = hostFor(manager);
+			const command = [
+				"v=abc",
+				"declare -A m=([k]=v5)",
+				"mapfile -t lines <<< $'one\\ntwo'",
+				`printf "%s %s %s\\n" "\${v^^}" "\${m[k]}" "\${lines[1]}"`,
+				"printf 'sponged\\n' | sponge",
+			].join("\n");
+			const call = (): MockResponse => toolCall("call_shell", "bash", { command, timeout: 0 });
+			const { session } = open(manager, [host.bash], [call, () => reply("done")], host.toolSession);
+			await session.prompt("run");
+			await session.waitForIdle();
+			const result = resultsOf(session).find(entry => entry.toolCallId === "call_shell");
+			expect(result).toBeDefined();
+			expect(result!.isError).toBe(false);
+			expect(textOf(result!)).toBe("ABC v5 two\nsponged\n");
+		});
+	});
+
 	it("does not let a queued IRC record block parking and delivers it after resume", async () => {
 		await withJobOwner(async ({ cwd, hostFor }) => {
 			const first = SessionManager.create(cwd, harness.dir.join("sessions"));
