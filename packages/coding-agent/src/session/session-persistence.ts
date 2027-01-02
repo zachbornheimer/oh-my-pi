@@ -12,6 +12,7 @@ import {
 } from "./blob-store";
 import type { FileEntry } from "./session-entries";
 import { SHAKE_DELTA_TYPE } from "./compaction/types";
+import { referenceShellOutput } from "./shell-trace-output";
 
 export const MAX_PERSIST_CHARS = 500_000;
 export const TRUNCATION_NOTICE = "\n\n[Session persistence truncated large content]";
@@ -717,7 +718,10 @@ function stripWaitBashWidgets(entry: FileEntry): FileEntry {
 export function prepareEntryForPersistence(entry: FileEntry, blobStore: BlobStore): FileEntry {
 	if (entry.type === "custom" && entry.customType === SHAKE_DELTA_TYPE) return entry;
 	const projected = externalizeCursorHistoryRecords(
-		stripWaitBashWidgets(stripSpilledMcpStructuredContent(stripReplayedReasoningSignatures(entry))),
+		referenceShellOutput(
+			stripWaitBashWidgets(stripSpilledMcpStructuredContent(stripReplayedReasoningSignatures(entry))),
+			persistedPrefixLength,
+		),
 		blobStore,
 	);
 	try {

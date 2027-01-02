@@ -28,6 +28,7 @@ import {
 import { buildSessionContext } from "./session-context";
 import type { FileEntry, SessionEntry, SessionHeader } from "./session-entries";
 import { migrateToCurrentVersion } from "./session-migrations";
+import { restoreShellOutput } from "./shell-trace-output";
 import { isExternalizableImagePosition, isPersistenceTruncatedString } from "./session-persistence";
 import { customSessionStorage, FileSessionStorage, type SessionStorage } from "./session-storage";
 import { enotdir } from "./session-storage-errors";
@@ -203,7 +204,9 @@ function sessionContentReader(content: string) {
 /** Parse session JSONL while stripping and folding the optional fixed title slot. */
 export function parseSessionContent(content: string): SessionLoadResult {
 	const reader = sessionContentReader(content);
-	return reader.result(parseJsonlLenient<FileEntry>(reader.body, reader));
+	const loaded = reader.result(parseJsonlLenient<FileEntry>(reader.body, reader));
+	restoreShellOutput(loaded.entries);
+	return loaded;
 }
 
 /** Read the session id from the header without parsing the rest of the transcript. */
@@ -500,6 +503,7 @@ async function loadWithKnownSize(
 		const reader = sessionContentReader(await storage.readText(filePath));
 		loaded = reader.result(await parseJsonlLenientAsync<FileEntry>(reader.body, reader));
 	}
+	restoreShellOutput(loaded.entries);
 	return loaded.invalidHeader ? { ...loaded, entries: [] } : loaded;
 }
 
