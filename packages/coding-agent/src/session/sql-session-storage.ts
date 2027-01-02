@@ -850,41 +850,20 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 		pageSize: number,
 		override?: SessionCatalogBudget,
 		mode: "buckets" | "directory" | "root" = "buckets",
+		options?: { directories?: readonly string[]; pinnedIds?: readonly string[] },
 	): SessionCatalogPager<SessionStorageIndexEntry> | undefined {
-		// An override sizes an intentional export; it never turns paging on for an unbounded store.
 		if (!this.#catalogBudget) return undefined;
 		const budget = override ?? this.#catalogBudget;
 		const postgres = this.#adapter === "postgres";
-		const rootMark = postgres ? "$1::text" : "?";
-		const rest = joinSql(
-			"substr(path, ",
-			this.#adapter === "sqlite" ? "length(" : "char_length(",
-			rootMark,
-			") + 1)",
-		);
-		// The bucket/file shape is matched on `/`; keys written on Windows separate with `\`.
-		const shape =
-			sep === "/" ? rest : joinSql("replace(", rest, this.#adapter === "mysql" ? ", '\\\\', '/')" : ", '\\', '/')");
-		const query = joinSql(
-			this.#q.loadIndex,
-			" WHERE substr(path, 1, ",
-			this.#adapter === "sqlite" ? "length(" : "char_length(",
-			rootMark,
-			")) = ",
-			rootMark,
-			" AND ",
-			shape,
-			mode === "buckets" ? " LIKE '%/%.jsonl' AND " : " LIKE '%.jsonl' AND ",
-			shape,
-			mode === "directory" ? " NOT LIKE '%/%' AND (mtime_ms < " : " NOT LIKE '%/%/%' AND (mtime_ms < ",
-			postgres ? "$2" : "?",
-			" OR (mtime_ms = ",
-			postgres ? "$2" : "?",
-			" AND path < ",
-			postgres ? "$3" : "?",
-			")) ORDER BY mtime_ms DESC, path DESC LIMIT ",
-		);
-		let after = { mtimeMs: Number.MAX_SAFE_INTEGER, path: "" };
+		const pins = [...new Set(options?.pinnedIds ?? [])];
+		const roots = [...new Set(options?.directories ?? [root])];
+		if (
+			pins.length > budget.maxRows ||
+			roots.length > budget.maxRows ||
+			Buffer.byteLength(JSON.stringify([pins, roots])) > budget.maxBytes
+		)
+			throw new SessionCatalogError("SESSION_CATALOG_BUDGET", "too many catalog scopes or pins");
+		let after = { rank: -1, mtimeMs: Number.MAX_SAFE_INTEGER, path: "" };
 		let rows = 0;
 		let bytes = 0;
 		const spent = () =>
@@ -894,19 +873,43 @@ class SqlSessionStorageBackend implements SessionStorageBackend {
 			);
 		return async () => {
 			const limit = Math.min(pageSize, budget.maxRows - rows);
-			if (limit <= 0) throw spent();
-			const values = postgres
-				? [root, after.mtimeMs, after.path]
-				: [root, root, root, root, after.mtimeMs, after.mtimeMs, after.path];
-			// One row past the page tells whether another page exists.
-			const found = (await this.#client.unsafe(joinSql(query, String(limit + 1)), values)) as IndexRow[];
+			if (limit <= 0 || bytes >= budget.maxBytes) throw spent();
+			const values: unknown[] = [];
+			const bind = (value: unknown): string => {
+				values.push(value);
+				return postgres ? `$${values.length}` : "?";
+			};
+			const scopes = roots.map(dir => {
+				const rest = `substr(path, ${this.#adapter === "sqlite" ? "length" : "char_length"}(${bind(dir)}) + 1)`;
+				const shape =
+					sep === "/" ? rest : `replace(${rest}, ${this.#adapter === "mysql" ? "'\\\\'" : "'\\'"}, '/')`;
+				// Each expression owns its binds, including the repeated shape on MySQL/SQLite.
+				const prefix = `substr(path, 1, ${this.#adapter === "sqlite" ? "length" : "char_length"}(${bind(dir)})) = ${bind(dir)}`;
+				const depthRest = `substr(path, ${this.#adapter === "sqlite" ? "length" : "char_length"}(${bind(dir)}) + 1)`;
+				const depth =
+					sep === "/" ? depthRest : `replace(${depthRest}, ${this.#adapter === "mysql" ? "'\\\\'" : "'\\'"}, '/')`;
+				return `(${shape} LIKE '${mode === "buckets" ? "%/%.jsonl" : "%.jsonl"}' AND ${prefix} AND ${depth} NOT LIKE '${mode === "directory" ? "%/%" : "%/%/%"}')`;
+			});
+			const pinRank = pins.length
+				? `CASE WHEN ${pins
+						.map(id => {
+							const suffix = `_${id}.jsonl`;
+							const tail = postgres ? `right(path, ${suffix.length})` : `substr(path, -${suffix.length})`;
+							return `${tail} = ${bind(suffix)}`;
+						})
+						.join(" OR ")} THEN 0 ELSE 1 END`
+				: "1";
+			const ranked = `WITH catalog AS (${this.#q.loadIndex} WHERE ${scopes.join(" OR ") || "FALSE"}), ranked AS (SELECT catalog.*, ${pinRank} AS pin_rank FROM catalog)`;
+			const cursor = `(pin_rank > ${bind(after.rank)} OR (pin_rank = ${bind(after.rank)} AND (mtime_ms < ${bind(after.mtimeMs)} OR (mtime_ms = ${bind(after.mtimeMs)} AND path < ${bind(after.path)}))))`;
+			const query = `${ranked} SELECT * FROM ranked WHERE ${cursor} ORDER BY pin_rank, mtime_ms DESC, path DESC LIMIT ${limit + 1}`;
+			const found = (await this.#client.unsafe(query, values)) as (IndexRow & { pin_rank: number })[];
 			const items = found.slice(0, limit).map(indexEntry);
 			const size = Buffer.byteLength(JSON.stringify(items));
 			if (bytes + size > budget.maxBytes) throw spent();
 			bytes += size;
 			rows += items.length;
-			const last = items.at(-1);
-			if (last) after = { mtimeMs: last.mtimeMs, path: last.path };
+			const last = found[Math.min(limit, found.length) - 1];
+			if (last) after = { rank: Number(last.pin_rank), mtimeMs: rowNumber(last.mtime_ms), path: last.path };
 			return { items, done: found.length <= limit };
 		};
 	}

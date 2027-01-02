@@ -987,10 +987,11 @@ export async function listSessionsForPicker(
 	pinnedIds: ReadonlySet<string>,
 	siblingDirs: readonly string[] = [],
 ): Promise<PickerListing> {
-	if (siblingDirs.length === 0) {
-		const pages = storage.catalogPager?.(sessionDir, SESSION_PICKER_PAGE_SIZE, undefined, "directory");
-		if (pages) return pagedPicker(pages, storage, pinnedIds);
-	}
+	const pages = storage.catalogPager?.(sessionDir, SESSION_PICKER_PAGE_SIZE, undefined, "directory", {
+		directories: [sessionDir, ...siblingDirs],
+		pinnedIds: [...pinnedIds],
+	});
+	if (pages) return pagedPicker(pages, storage, pinnedIds);
 	let files: string[];
 	try {
 		files = await listSessionDirFiles(sessionDir, storage, siblingDirs);
@@ -1061,6 +1062,7 @@ export async function listAllSessionsForPicker(
 		SESSION_PICKER_PAGE_SIZE,
 		undefined,
 		sessionsRoot === undefined ? "buckets" : "root",
+		{ pinnedIds: [...pinnedIds] },
 	);
 	if (pages) {
 		const page = async (): Promise<PickerListing> => {

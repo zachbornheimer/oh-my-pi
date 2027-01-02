@@ -47,7 +47,10 @@ const client: SqlSessionStorageClient = {
 };
 
 /** Catalog reads are the only queries that select the metadata projection from the sessions table. */
-const catalogReads = () => queries.filter(q => q.sql.startsWith("SELECT path, mtime_ms"));
+const catalogReads = () =>
+	queries.filter(
+		q => q.sql.startsWith("SELECT path, mtime_ms") || q.sql.startsWith("WITH catalog AS (SELECT path, mtime_ms"),
+	);
 const open = (project: number | undefined, guarded = true) =>
 	SqlSessionStorage.create({
 		client,

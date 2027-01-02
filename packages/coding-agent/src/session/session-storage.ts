@@ -261,6 +261,7 @@ export interface SessionStorage {
 		pageSize: number,
 		budget?: SessionCatalogBudget,
 		mode?: "buckets" | "directory" | "root",
+		options?: { directories?: readonly string[]; pinnedIds?: readonly string[] },
 	): SessionCatalogPager<string> | undefined;
 	/**
 	 * Stored lines of `paths` that may be user prompts matching `likePattern` (`LIKE`, escape `!`), found in the

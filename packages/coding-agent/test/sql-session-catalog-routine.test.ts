@@ -104,3 +104,26 @@ describe("guarded SQL catalog routine operations", () => {
 		expect((await listAllSessions(storage)).length).toBeGreaterThanOrEqual(BIG);
 	});
 });
+it("merges sibling directories in bounded newest-first pages", async () => {
+	const sibling = path.join(root, "routine-sibling");
+	const seed = await open(small);
+	await seed.writeText(file(sibling, 980), header(980));
+	const listing = await listSessionsForPicker(big, await open(big), new Set(), [sibling, big]);
+	expect(listing.sessions).toHaveLength(200);
+	expect(listing.sessions.some(s => s.id === id(980))).toBe(true);
+	const next = await listing.nextPage!();
+	expect(new Set([...listing.sessions, ...next.sessions].map(s => s.id)).size).toBe(400);
+	await seed.unlink(file(sibling, 980));
+});
+
+it("includes old pinned sessions on the first bounded folder and global pages", async () => {
+	const pins = new Set([id(0)]);
+	for (const listing of [
+		await listSessionsForPicker(big, await open(big), pins),
+		await listAllSessionsForPicker(await open(small), pins),
+	]) {
+		expect(listing.sessions.some(s => s.id === id(0))).toBe(true);
+		const next = await listing.nextPage!();
+		expect(next.sessions.some(s => s.id === id(0))).toBe(false);
+	}
+});
