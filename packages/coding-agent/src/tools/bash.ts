@@ -550,7 +550,6 @@ const bashSchemaBaseNoPty = bashSchemaBase.omit("pty");
 
 type BashToolSchema = typeof bashSchemaBase | typeof bashSchemaWithService | typeof bashSchemaBaseNoPty;
 
-
 export interface BashToolInput {
 	command: string;
 	timeout?: number;
@@ -1355,7 +1354,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			}
 			const unsupportedOption = script
 				.split("\n")
-				.map(line => /^set -o (.+)$/.exec(line)?.[1])
+				.map(line => line.match(/^set -o (.+)$/)?.[1])
 				.find(option => option !== undefined && UNCARRYABLE_SHELL_OPTIONS.has(option));
 			const hasTraps = /^trap /m.test(script);
 			const uncarryable =
@@ -1893,7 +1892,10 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 							direnvSetting: cfgBashDirenv.get(this.session.settings),
 						});
 						const baseEnv = { ...shellConfig.env, ...seed?.env };
-						const env: Record<string, string> = { ...baseEnv, ...buildNonInteractiveEnv(preflight.env, { baseEnv }) };
+						const env: Record<string, string> = {
+							...baseEnv,
+							...buildNonInteractiveEnv(preflight.env, { baseEnv }),
+						};
 						// A tagged process is reaped when the session ends, which hibernation is.
 						delete env[BASH_SESSION_ENV];
 						// An omp started by the command must not write this session's park marker.
@@ -1982,106 +1984,107 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 									],
 								}
 							: settled.result;
-						finalResult = (toolSecrets?.transformResult(withNotices, "bash") ?? withNotices) as typeof withNotices;
+						finalResult = (toolSecrets?.transformResult(withNotices, "bash") ??
+							withNotices) as typeof withNotices;
 					} else {
-					const result = await executeBash(options.command, {
-						cwd: options.commandCwd,
-						env: options.sessionEnv,
-						minimize: !nativeShapingOff(this.session),
-						sessionKey: options.sessionId,
-						isSessionCurrent: () => (this.session.getSessionId?.() ?? undefined) === options.sessionId,
-						timeout: options.timeoutMs ?? 0,
-						deadline,
-						backgroundJobs: shellJobLaunch(this.session, {
-							sessionId: options.sessionId,
-							toolCallId: options.toolCallId,
+						const result = await executeBash(options.command, {
 							cwd: options.commandCwd,
-							parentJobId: jobId,
-							seconds: options.seconds,
-							maxTimeout: options.maxTimeout,
+							env: options.sessionEnv,
+							minimize: !nativeShapingOff(this.session),
+							sessionKey: options.sessionId,
+							isSessionCurrent: () => (this.session.getSessionId?.() ?? undefined) === options.sessionId,
+							timeout: options.timeoutMs ?? 0,
 							deadline,
-							sanitize: sanitizeOutput,
-							notify,
-							notifyAllowance,
-						}),
-						signal: runSignal,
-						gitGuard: cfgBashGitGuard.get(this.session.settings),
-						ovnfs: ovnfsCommand(this.session.settings),
-						// Bound to the job's own signal: the job outlives the call that started it.
-						filesystem: this.#urlFilesystem(
-							runSignal,
-							{
-								tier: options.approvalTier,
-								onWrite: noticeUrlWrites(notices),
+							backgroundJobs: shellJobLaunch(this.session, {
+								sessionId: options.sessionId,
 								toolCallId: options.toolCallId,
+								cwd: options.commandCwd,
+								parentJobId: jobId,
+								seconds: options.seconds,
+								maxTimeout: options.maxTimeout,
+								deadline,
+								sanitize: sanitizeOutput,
+								notify,
+								notifyAllowance,
+							}),
+							signal: runSignal,
+							gitGuard: cfgBashGitGuard.get(this.session.settings),
+							ovnfs: ovnfsCommand(this.session.settings),
+							// Bound to the job's own signal: the job outlives the call that started it.
+							filesystem: this.#urlFilesystem(
+								runSignal,
+								{
+									tier: options.approvalTier,
+									onWrite: noticeUrlWrites(notices),
+									toolCallId: options.toolCallId,
+								},
+								access,
+							).shellFilesystem(),
+							speech: sessionShellSpeech(this.session),
+							commands: this.#shellCommands(options.toolCommands, {
+								toolCallId: options.toolCallId,
+								// The job's own signal: the run outlives a call that returned when it was backgrounded.
+								lifetime: commandSignal,
+								context: toolContext,
+								recorder: toolCommandRecorder,
+								onChange: () => toolCommandFrames.request(),
+							}),
+							allocateArtifact: this.session.allocateOutputArtifact,
+							sanitizeOutput,
+							onChunk: chunk => {
+								outputModified = Date.now();
+								journal.push(chunk);
+								if (!sanitizeOutput || notifier) notifyTap.append(chunk);
+								if (backgrounded) notifier?.poll();
+								else notifier?.skip();
 							},
-							access,
-						).shellFilesystem(),
-						speech: sessionShellSpeech(this.session),
-						commands: this.#shellCommands(options.toolCommands, {
+							onRawChunk: options.liveOutput,
+							onPreview: text => {
+								if (sanitizeOutput) outputTap.updateSnapshot(text);
+								void report(text, { output: text, async: { state: "running", jobId, type: "bash" } });
+							},
+							onTrace: cfgDisplayShellVisualization.get(this.session.settings)
+								? trace => {
+										liveTrace = (toolSecrets?.transformResult({ content: [], details: trace }, "bash")
+											.details ?? trace) as ShellTrace;
+										void report(latestText, {
+											output: latestText,
+											async: { state: "running", jobId, type: "bash" },
+										});
+									}
+								: undefined,
+							onMinimizedSave: originalText =>
+								saveOutputArtifact(this.session, sanitizeOutput?.(originalText) ?? originalText),
+							streams,
+							onStart: probe => {
+								pids = probe;
+							},
+						}).finally(() => {
+							commandSignal.end();
+							toolCommandFrames.stop();
+							pids = NO_PIDS;
+							liveTrace = undefined;
+							journal.end();
+							outputTap.close();
+							if (notifyTap !== outputTap) notifyTap.close();
+							// The result that follows carries the job's last output, matches included.
+							notifier?.stop();
+						});
+						if (result.artifactError) latestProgressDetails = { meta: { artifactError: result.artifactError } };
+						const wallTimeMs = performance.now() - wallTimeStart;
+						const rawResult = await this.#buildCompletedResult(result, options.timeoutSec, {
+							command: observableCommand,
+							cwd: observableCwd,
+							sanitizeOutput,
+							requestedTimeoutSec: options.requestedTimeoutSec,
+							notices,
+							wallTimeMs,
 							toolCallId: options.toolCallId,
-							// The job's own signal: the run outlives a call that returned when it was backgrounded.
-							lifetime: commandSignal,
-							context: toolContext,
-							recorder: toolCommandRecorder,
-							onChange: () => toolCommandFrames.request(),
-						}),
-						allocateArtifact: this.session.allocateOutputArtifact,
-						sanitizeOutput,
-						onChunk: chunk => {
-							outputModified = Date.now();
-							journal.push(chunk);
-							if (!sanitizeOutput || notifier) notifyTap.append(chunk);
-							if (backgrounded) notifier?.poll();
-							else notifier?.skip();
-						},
-						onRawChunk: options.liveOutput,
-						onPreview: text => {
-							if (sanitizeOutput) outputTap.updateSnapshot(text);
-							void report(text, { output: text, async: { state: "running", jobId, type: "bash" } });
-						},
-						onTrace: cfgDisplayShellVisualization.get(this.session.settings)
-							? trace => {
-									liveTrace = (toolSecrets?.transformResult({ content: [], details: trace }, "bash").details ??
-										trace) as ShellTrace;
-									void report(latestText, {
-										output: latestText,
-										async: { state: "running", jobId, type: "bash" },
-									});
-								}
-							: undefined,
-						onMinimizedSave: originalText =>
-							saveOutputArtifact(this.session, sanitizeOutput?.(originalText) ?? originalText),
-						streams,
-						onStart: probe => {
-							pids = probe;
-						},
-					}).finally(() => {
-						commandSignal.end();
-						toolCommandFrames.stop();
-						pids = NO_PIDS;
-						liveTrace = undefined;
-						journal.end();
-						outputTap.close();
-						if (notifyTap !== outputTap) notifyTap.close();
-						// The result that follows carries the job's last output, matches included.
-						notifier?.stop();
-					});
-					if (result.artifactError) latestProgressDetails = { meta: { artifactError: result.artifactError } };
-					const wallTimeMs = performance.now() - wallTimeStart;
-					const rawResult = await this.#buildCompletedResult(result, options.timeoutSec, {
-						command: observableCommand,
-						cwd: observableCwd,
-						sanitizeOutput,
-						requestedTimeoutSec: options.requestedTimeoutSec,
-						notices,
-						wallTimeMs,
-						toolCallId: options.toolCallId,
-						programmatic: options.context?.programmatic === true,
-						toolCommands: toolCommandRecorder.list(),
-						access,
-					});
-					finalResult = (toolSecrets?.transformResult(rawResult, "bash") ?? rawResult) as typeof rawResult;
+							programmatic: options.context?.programmatic === true,
+							toolCommands: toolCommandRecorder.list(),
+							access,
+						});
+						finalResult = (toolSecrets?.transformResult(rawResult, "bash") ?? rawResult) as typeof rawResult;
 					}
 					const finalText = this.#extractTextResult(finalResult);
 					latestText = finalText;
@@ -2372,7 +2375,6 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			}
 		}
 
-
 		if (name !== undefined) {
 			// The service is the session's shell as a process of its own: it starts from this
 			// shell's exports, functions and aliases, with the host files behind its URL paths.
@@ -2477,9 +2479,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			!unsupportedForOwner;
 		// Shell state a detached process cannot carry intact (traps, job-control/one-shot options)
 		// sends the call down the ordinary path, where the session shell itself runs it.
-		const detachedSeed = wantsDetached
-			? await this.#sessionSeed(sessionId, commandCwd, signal, true)
-			: undefined;
+		const detachedSeed = wantsDetached ? await this.#sessionSeed(sessionId, commandCwd, signal, true) : undefined;
 		const detached = wantsDetached && detachedSeed?.uncarryable === undefined;
 
 		// A secret can straddle two chunks, so a redacted run shows only its sanitized result.
