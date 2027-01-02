@@ -1,6 +1,34 @@
 import { type LineRange, mergeLineRanges, parseLineRanges } from "./line-ranges";
-import { parseTailCount } from "./path-utils";
 import { ToolError } from "./tool-errors";
+
+/** The selector grammar quoted to a caller whose argument carried a selector. */
+export const READ_SELECTOR_GRAMMAR = "a selector is 50-80, 50+150, :-60, or a comma list such as 5-16,960-973";
+
+/** A tail selector: `-N` reads the last N lines. */
+const TAIL_SELECTOR_RE = /^-(\d+)$/;
+
+/**
+ * Parse a `-N` tail selector into its line count (`:-60` → 60 last lines).
+ * Returns `null` when `sel` is not tail-shaped; throws {@link ToolError} for `-0`.
+ */
+export function parseTailCount(sel: string): number | null {
+	const match = TAIL_SELECTOR_RE.exec(sel);
+	if (!match) return null;
+	const count = Number.parseInt(match[1]!, 10);
+	if (count < 1) throw new ToolError("Tail selector -0 is invalid; use :-N with N >= 1 to read the last N lines.");
+	return count;
+}
+
+/**
+ * Whether `readPath` ends in a `:` tail written as a selector, well-formed or not: `:50-80`, `:raw`, an incomplete
+ * `:50+`, a line:column `:62:105`. Only such an argument is answered with the selector grammar.
+ */
+export function looksLikeSelectorTail(readPath: string): boolean {
+	const colon = readPath.lastIndexOf(":");
+	if (colon <= 0) return false;
+	const tail = readPath.slice(colon + 1);
+	return /^(?:raw|conflicts|img)$/i.test(tail) || (/^[L\d.,+-]+$/i.test(tail) && /\d/.test(tail));
+}
 
 /** Parsed representation of a path-embedded selector. */
 export type ParsedSelector =

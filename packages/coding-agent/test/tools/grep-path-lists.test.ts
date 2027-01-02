@@ -389,8 +389,10 @@ describe("tool path arrays", () => {
 		const missing = "Could not read missing.txt: Path 'missing.txt' not found";
 		expect(text).toContain(note);
 		expect(text).toContain("shared-needle packages");
-		expect(text).toContain(`[${missing}]`);
-		expect(details.notes).toEqual([note, missing]);
+		// The part carried no selector, so its note names the missing path and quotes no selector grammar.
+		expect(text).toContain(`[${missing}: it does not exist.`);
+		expect(text).not.toContain("a selector is");
+		expect(details.notes).toEqual([note, expect.stringContaining(missing)]);
 		// An unreadable part gets a null link; the readable peer keeps its resolved fs path (#11732).
 		expect(details.displayReadTargetLinks).toEqual([null, ...links("packages")]);
 	});

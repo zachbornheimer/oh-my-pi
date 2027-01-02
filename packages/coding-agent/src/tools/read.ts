@@ -98,6 +98,7 @@ import {
 	splitPathAndSelPreferringLiteral,
 	splitPathAndSelPreferringLiteralSync,
 } from "./path-utils";
+import { missingReadPathError, nearestExistingDirectoryHint } from "./missing-path-hint";
 import { type LineRange } from "./line-ranges";
 import { splitPathAndSel } from "./details/read";
 import { resolveArchiveReadPath } from "./read-archive-path";
@@ -157,6 +158,7 @@ import { isVideoPath } from "../utils/video-preview";
 import {
 	isMultiRange,
 	isRawSelector,
+	looksLikeSelectorTail,
 	type ParsedSelector,
 	parseSel,
 	type ResolvedSelector,
@@ -1172,19 +1174,6 @@ function repeatReadNotice(
  * URLs and `lines` schemes do; selector-free schemes (`out://`, `attachment://`),
  * opaque MCP resources and unregistered schemes would read the tail as part of the URL.
  */
-/**
- * A missing file, quoted as the caller passed it. When selector peeling changed the path, the message says so and
- * names the selector grammar, so a line:column such as `file.ts:62:105` is not reported as a missing `file.ts:62`.
- */
-const READ_SELECTOR_GRAMMAR = "a selector is 50-80, 50+150, :-60, or a comma list such as 5-16,960-973";
-
-export function missingReadPathError(requestedPath: string, resolvedPath: string): string {
-	const quoted = "Path '" + requestedPath + "' not found";
-	if (resolvedPath === requestedPath) return quoted + ". " + READ_SELECTOR_GRAMMAR + ".";
-	return (
-		quoted + ". '" + resolvedPath + "' was read after peeling a trailing selector; " + READ_SELECTOR_GRAMMAR + "."
-	);
-}
 function acceptsLineSelector(path: string): boolean {
 	const router = InternalUrlRouter.instance();
 	if (!router.canResolve(path)) return true;
@@ -2359,7 +2348,11 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails>, 
 							`${missingReadPathError(readPath, localReadPath)} Invalid line selector ':${pair[2]}:${pair[3]}'. Use :${pair[2]} for a single line.${range}`,
 						);
 					}
-					throw new ToolError(missingReadPathError(readPath, localReadPath));
+					// A selector left in the looked-up name is the fault to report; otherwise show what is there.
+					const whatExists = looksLikeSelectorTail(localReadPath)
+						? undefined
+						: await nearestExistingDirectoryHint(absolutePath, this.session.cwd);
+					throw new ToolError(missingReadPathError(readPath, localReadPath, whatExists));
 				}
 			} else {
 				throw error;
